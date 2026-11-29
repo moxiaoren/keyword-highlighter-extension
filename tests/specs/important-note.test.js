@@ -370,7 +370,7 @@ module.exports = async function run() {
    * 而再也不自动展开了。要的是：同一批条目内尊重收起；换代即作废、有命中照常展开。
    * ========================================================================== */
 
-  suite('important-note · 默认宽度 250px 可经设置页调整（T26 / 用户 2026-10-12：200 → 250）');
+  suite('important-note · 默认宽度 320px 可经设置页调整（T26 / 2026-11-29：250 → 320）');
 
   await test('★ 宽度只有一处真源（--khin-panel-w 变量），默认值跟 config 对表', () => {
     const src = read('src/features/important-note.js');
@@ -412,13 +412,13 @@ module.exports = async function run() {
 
   await test('★ 新配置键 notePanelWidth：默认 250、越界夹边界、坏值回默认（归一函数只有一个）', () => {
     const C = KH.Config;
-    eq(C.defaults.notePanelWidth, 250, '默认宽度 250（用户 2026-10-12）');
-    eq(C.normalize({}).config.notePanelWidth, 250, '缺键 ⇒ 回默认');
+    eq(C.defaults.notePanelWidth, 320, '默认宽度 320（2026-11-29：250 → 320，值列截断）');
+    eq(C.normalize({}).config.notePanelWidth, 320, '缺键 ⇒ 回默认');
     eq(C.normalize({ notePanelWidth: 320 }).config.notePanelWidth, 320, '合法值原样保留');
     eq(C.normalize({ notePanelWidth: 100 }).config.notePanelWidth, 200, '小于下界 ⇒ 夹到 200（不丢用户的数）');
     eq(C.normalize({ notePanelWidth: 9999 }).config.notePanelWidth, 1200, '超过上界 ⇒ 夹到 1200');
     for (const bad of [0, -5, '', null, undefined, 'abc', NaN]) {
-      eq(C.normalize({ notePanelWidth: bad }).config.notePanelWidth, 250, '坏值 ⇒ 回默认 250：' + String(bad));
+      eq(C.normalize({ notePanelWidth: bad }).config.notePanelWidth, 320, '坏值 ⇒ 回默认 320：' + String(bad));
     }
     eq(C.normalizePanelWidth('320'), 320, '字符串数字要认（导入的旧备份里存过字符串）');
     eq(C.normalizePanelWidth(250.6), 251, '面板宽度只收整数');

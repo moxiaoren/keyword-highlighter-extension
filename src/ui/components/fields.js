@@ -2078,20 +2078,18 @@
             }
             return serialize(row);
           };
-          const tip = isKv
-            ? '每行一条；点任意一行，在右侧改它的 @指向 / 进表 / 比对（勾选多行走底部「批量设置…」）。没改过的条目保存时原样保留。'
-            : isTok
-              ? '每行一个抓取字段；点任意一行，在右侧改它的取值方式（不用手敲 #图3 / ^[复制] / %1-3）；勾选多行后走底部「批量设置…」。'
-              : '每行一条；点任意一行，在右侧改它的名字，保存时用 | 连接。';
           /* 【2026-11-14 批1】三类行型各说一句话：这一屏到底是「词条」「抓取字段」还是「图片词」，
            * 以前只能靠经验看后缀差别。副标题只讲**怎么录**，不重复图例（图例在底部可展开）。 */
           const rowType = isTok ? 'tok' : (isKv ? 'kv' : 'plain');
           const rowTypeName = isTok ? '抓取字段' : (isKv ? '图片词' : '词条');
+          /* 【2.0.19.12 · UI 体检 A 档】底部那条说明并进这里：同一句「每行一条…」以前在最上面
+           * 蓝条、列表空态、底部条各说一遍（用户实测「同一句说了三层」）。底部独有的信息
+           * （`|` 连接、没改过原样保留）收到这一行里，底部条随之删掉。 */
           const rowTypeHint = isTok
             ? '每行一个字段；点一行在右侧改取值，回车添加下一条'
             : (isKv
-              ? '每行一条；点一行在右侧改 @指向 / 进表 / 比对，回车添加下一条'
-              : '每行一条；点一行在右侧改名字，回车添加下一条');
+              ? '每行一条；点一行在右侧改 @指向 / 进表 / 比对，回车添加下一条；没改过的条目保存时原样保留'
+              : '每行一条；点一行在右侧改名字，回车添加下一条；保存时用 | 连接');
           const kickerEl = h('div', { class: 'kh-list-kicker' }, [
             h('span', { class: 'kh-list-type', 'data-rowtype': rowType, text: rowTypeName }),
             h('span', { class: 'kh-list-kicker-t', text: rowTypeHint })
@@ -2106,7 +2104,6 @@
               countEl
             ])
           ]);
-          const footEl = h('div', { class: 'kh-list-foot' }, [h('span', { class: 'kh-list-tip', text: tip })]);
           /* 【2.0.20 · 用户 m04287 方案 A】抓取字段用两栏工作台：左列表一行一个字段，
            * 右边是这一行的取值设置 + 批量入口；行里不再就地展开详情。
            * 词条 / 图片词仍是原来的单栏（它们没有「取值」这一层，改了只会更麻烦）。 */
@@ -2126,8 +2123,8 @@
             ])
           ]);
           const body = h('div', { class: 'kh-list-box' + (workbench ? ' kh-list-wb' : ''), 'data-rowtype': rowType }, workbench
-            ? [kickerEl, headEl2, h('div', { class: 'kh-wb-body' }, [listCol, detailCol]), footEl, isTok ? legendEl() : null]
-            : [kickerEl, headEl2, scopePanel, opsBar, bulkWarn, issueEl, listEl, noResEl, footEl, isTok ? legendEl() : null]);
+            ? [kickerEl, headEl2, h('div', { class: 'kh-wb-body' }, [listCol, detailCol]), isTok ? legendEl() : null]
+            : [kickerEl, headEl2, scopePanel, opsBar, bulkWarn, issueEl, listEl, noResEl, isTok ? legendEl() : null]);
           renderAll();
           paintDetail();
           const commit = () => {

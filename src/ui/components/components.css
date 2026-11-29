@@ -1092,9 +1092,14 @@ input[type="radio"]:focus-visible {
  * 底部是批量条 —— 取值设置不再在行内展开把列表撑高，也不用逐行点开找按钮。
  * 只有抓取字段（isTok）走这套；普通词/键值表仍是原来的单栏。 */
 .kh-list-wb { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+/* 【2.0.19.12 · UI 体检 A 档】高度改成**随内容**：原来是 `height: min(64vh, 600px)`，
+ * 内容只有一行时也把弹窗撑到 768（实测「字段 · 修改」右侧 500×600 全空）。
+ * 现在短内容按 34vh 起、长内容到 64vh 封顶后才出滚动。 */
 .kh-wb-body {
   display: flex; align-items: stretch; gap: 12px;
-  min-height: 0; height: min(64vh, 600px);
+  height: auto;
+  min-height: min(34vh, 320px);
+  max-height: min(64vh, 600px);
 }
 .kh-wb-list {
   flex: 1 1 44%; min-width: 0; min-height: 0;

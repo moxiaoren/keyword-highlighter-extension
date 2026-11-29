@@ -57,7 +57,7 @@
        * 设置页选了别的值 ⇒ panel.render() 把同一个变量写成这一元素上的**内联**样式（内联压过本行）
        * ⇒ 面板宽度与命中词块的上限一起跟着走；没设过（或 JS 还没跑到）就走这个默认。
        * 变量定义处全文件只有这一处：测试会拿它跟 config 的默认值对表，防两处漂移。 */
-      --khin-panel-w: 250px;
+      --khin-panel-w: 320px;
       position: fixed; z-index: 2147483646;
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'PingFang SC', 'Microsoft YaHei', sans-serif;
       user-select: none;
@@ -83,7 +83,8 @@
       border: 2px solid #fff;
     }
     /* ---------- 展开态：面板 ----------
-     * 默认宽 250px（用户 2026-10-12；2026-10-11 那轮的 360 → 300 → 200 已是上一版口径），
+     * 默认宽 320px（2026-11-29：250 → 320，值列截断；用户 2026-10-12 曾定 250；
+     * 2026-10-11 那轮的 360 → 300 → 200 已是更早口径），
      * **可经设置页调整**（变量 --khin-panel-w，定义处在 .khin-wrap）。
      * min-width 必须跟着抬到 200px（用户 2026-10-13 拍板：160 → 200）—— CSS 里 min-width 压过 width，只改 width 等于白改。
      * 宽度不再写死在这里：唯一真源是 .khin-wrap 上的 --khin-panel-w；applyPosition() 的水平钳位

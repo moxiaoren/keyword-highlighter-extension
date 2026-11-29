@@ -223,6 +223,11 @@
       if (!c) return;
       c.el.classList.toggle('is-disabled', !!disabled);
       for (const inp of c.el.querySelectorAll('input, select, textarea, button')) inp.disabled = !!disabled;
+      /* 【2.0.19.12 · UI 体检 A 档】「修改」按钮随分区一起 disabled 后点不动也无声（实测 5 个里
+       * 4 个是禁用态，用户不知道要先启用）。disabled 元素不派发鼠标事件、title 也不弹，
+       * 所以把原因挂在它的父行上（父行没被禁，悬停能读到）。 */
+      const lb = c.el.querySelector('.kh-list-btn');
+      if (lb && lb.parentElement) lb.parentElement.title = disabled ? '本模块已关闭：先点本区右上角「启用」，再来修改' : '';
     }
 
     /**
