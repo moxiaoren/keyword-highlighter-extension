@@ -587,21 +587,26 @@ input[type="radio"]:focus-visible {
   gap: 10px 14px;
 }
 .kh-editor-col {
-  flex: 1 1 260px;                      /* 260px 放得下三个；放不下就换行整列下移 */
-  /* 【2.0.6.5 需求①】列的宽度下限＝**默认弹窗里的实际列宽**（1040 三列、可写区 305）。旧值
-   * `min-width:0` + basis 260 让 808~1009px 这一段只**压窄列**而不换行：实测弹窗拖到 900 时
-   * 「备注 / 笔记内容」只剩 258px，比初始还窄（用户报的就是这个）。现在列不许低于下限 ⇒ 这一段
-   * 自动换行成 2 列/1 列，可写区只会更宽、不会更窄。
-   * 取 321：正文宽 = 1040 − 卡内边距 32 − 滚动条占位 15 = 993，三列加两道 14 的缝是
-   * 3×321+28 = 991 ≤ 993（留 2px 余量，默认版式不折行）；再大就把默认的三列误折成两列（实测过）。
-   * `min(…, 100%)`：极窄宿主（弹窗最小 320）里退回"铺满父宽"，别把列顶出弹窗。 */
-  min-width: min(321px, 100%);
+  /* 【2.0.19.13 · 用户 m08114 拍板】三列不再等宽，重要笔记（第 3 列）拿最宽的一份。
+   * 用 basis 0 + grow 比例（0.9 / 0.95 / 1.35）⇒ 宽度严格按比例分（1040 弹窗实测 269 / 284 / 403）。
+   * 不能保留 2.0.6.5 那套 `min-width: min(321px, 100%)`：一旦有下限，grow 只分配**剩余**空间，
+   * 比例会被摊平（实测 0.95/1/1.2 只得到 316/319/330）。旧版的目的是「不许把列压得比初始窄」，
+   * 现在由窄容器整列堆叠承担（见下面的 @media）——同一个目的，换一种实现。 */
+  flex: 0.9 1 0;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 10px;
 }
 /* 列内最后一张卡片吃掉剩余高度 → 三列的底边对齐（用户实测："三列高度不齐，不太美观"） */
 .kh-editor-col > .kh-editor-sec:last-child { flex: 1 1 auto; }
+/* 【2.0.19.13】三列比例：基本信息 0.9 / 中间两卡 0.95 / 重要笔记 1.35。 */
+.kh-editor-col:nth-child(2) { flex-grow: 0.95; }
+.kh-editor-col:nth-child(3) { flex-grow: 1.35; }
+/* 窄容器（弹窗被压到 <980px）退回整列堆叠：等价于旧版「放不下就换行」，列宽只会更宽不会更窄。 */
+@media (max-width: 980px) {
+  .kh-editor-col { flex: 1 1 100%; min-width: min(321px, 100%); }
+}
 .kh-editor-sec { border: 1px solid var(--border); border-radius: var(--r-md); background: var(--card-2); padding: 8px 10px; }
 /* 标题行 = 折叠按钮（占满剩余宽度）+ 右侧插槽（`head: true` 的字段，如「启用」）。
  * 插槽必须是按钮的**兄弟**：交互控件塞进 <button> 既不合法，点一下还会顺带折叠分区。 */
@@ -1137,6 +1142,11 @@ input[type="radio"]:focus-visible {
 .kh-wb-list .kh-lrow-fx { flex: 0 1 auto; max-width: 11em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kh-wb-form .kh-wb-scope { width: 100%; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kh-wb-form .kh-wb-cmpsel { width: 100%; }
+/* 【2.0.19.13 · 用户 m08114】右栏默认收起：弹窗打开时只有列表，点某一行才在右侧展开详情。
+ * 展开态由 `.kh-wb-body.is-open` 控制（JS 在选中行 / 批量面板时加）。 */
+.kh-wb-detail { display: none; }
+.kh-wb-body.is-open .kh-wb-list { flex: 1 1 52%; }
+.kh-wb-body.is-open .kh-wb-detail { display: flex; flex: 1 1 48%; }
 .kh-wb-batchbar {
   display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
   padding-top: 8px; border-top: 1px solid var(--border);
@@ -1156,6 +1166,7 @@ input[type="radio"]:focus-visible {
   .kh-wb-list { flex: 1 1 auto; max-height: 40vh; }
   .kh-wb-detail { flex: 1 1 auto; padding-left: 0; border-left: 0; border-top: 1px solid var(--border); padding-top: 8px; }
   .kh-wb-form .kh-sfx-grid { grid-template-columns: 1fr; }
+  .kh-wb-body.is-open .kh-wb-detail { flex: 1 1 auto; }
 }
 .kh-sfx-apply { font-size: 12px; }
 /* 关闭确认：只有一句人话，不需要列表区的边距 */

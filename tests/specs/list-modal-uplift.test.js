@@ -154,7 +154,7 @@ module.exports = async function run() {
     falsy(labels.some((t) => t.indexOf('取哪一格') >= 0), '旧的「取哪一格」要消失（和 @ 讲的是同一件事）');
     falsy(labels.some((t) => t.indexOf('值格位置') >= 0), '旧的「值格位置 @」要消失（已并入位置组）');
     truthy(detail.querySelectorAll('.kh-sfx-check').length >= 1, '#1 变成位置组里的一个勾选');
-    /* 行内那个「把这套取值应用到勾选的条目」已撤掉：批量统一走底部「批量设置…」，
+    /* 行内那个「把这套取值应用到勾选的条目」已撤掉：批量统一走列表上方的「批量设置…」，
      * 否则 7 行就是 7 个重复按钮。 */
     falsy(detail.querySelector('.kh-sfx-apply'), '行内不再常驻批量应用按钮');
     KH.ui.Modal.closeAll();
@@ -162,8 +162,9 @@ module.exports = async function run() {
 
   await test('★ 2.0.20 批量设置：没勾选时先说清怎么用，每项第一档都是「不改」', () => {
     const modal = openList(mkTok('开发者'));
-    const btn = Array.from(modal.querySelectorAll('.kh-wb-batchbar button')).filter((b) => /批量设置/.test(String(b.textContent)))[0];
-    truthy(btn, '底部批量条要有「批量设置…」');
+    /* 【2.0.19.13 · m08114】右栏默认收起，批量入口移到列表上方的批量条（原在右栏底部，收起后点不到） */
+    const btn = Array.from(modal.querySelectorAll('.kh-list-ops button')).filter((b) => /批量设置/.test(String(b.textContent)))[0];
+    truthy(btn, '列表上方批量条要有「批量设置…」');
     btn.dispatchEvent({ type: 'click' });
     const toastEl = document.body.querySelector('.kh-toast');
     truthy(toastEl, '点它要有提示（不能静默）');
@@ -180,6 +181,27 @@ module.exports = async function run() {
     truthy(sels.every((s) => String(s.childNodes[0].textContent).indexOf('不改') >= 0),
       '每一项的第一档都必须是「不改」');
     KH.ui.Modal.closeAll();
+  });
+
+  await test('★ 2.0.19.13 右栏默认收起：点行才展开，「收起」回到只有列表（m08114）', () => {
+    const modal = openList(mkTok('开发者'));
+    const body = modal.querySelector('.kh-wb-body');
+    truthy(body, '要有工作台容器');
+    falsy(body.classList.contains('is-open'), '没点行时右栏收起（不带 is-open）');
+    modal.querySelector('.kh-lrow').dispatchEvent({ type: 'click' });
+    truthy(body.classList.contains('is-open'), '点一行要展开右栏');
+    const closeB = modal.querySelector('.kh-wb-close');
+    truthy(closeB, '右栏头部要有「收起」');
+    closeB.dispatchEvent({ type: 'click' });
+    falsy(body.classList.contains('is-open'), '点「收起」回到只有列表');
+    KH.ui.Modal.closeAll();
+  });
+
+  await test('★ 2.0.19.13 批量只追加点名的项：每项第一档「不改」且未点名的项不写回（m08114）', () => {
+    const src = read('src/ui/components/fields.js');
+    truthy(src.indexOf('只有你改动的项才写进去，其余保持原样') >= 0, '批量循环要写明「不覆盖未改项」');
+    truthy(src.indexOf('if (fn) fns.push(fn);') >= 0, '没点名的项返回 null 时不许进 fns');
+    truthy(/'keep'/.test(src), '批量面板第一档必须是 keep（不改）');
   });
 
   await test('★ 有未保存改动时关窗先确认；没改动就直接关', () => {

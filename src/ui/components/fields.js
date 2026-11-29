@@ -1175,11 +1175,22 @@
           /* 取值相关的可批量键：与 parseLabelSpec 的返回字段一一对应（新增后缀记号要同步加进来） */
           const SFX_KEYS = ['noImg', 'imgOnly', 'imgLimit', 'imgPick', 'simple', 'offset', 'offsetInvalid', 'stripSpace', 'anchor', 'anchorMode', 'anchorTo', 'sliceSpec', 'clip', 'clipChars', 'ph', 'term', 'termLabels', 'link', 'linkTpl'];
           let activeRow = null;
+          /* 【2.0.19.13】工作台容器（收起/展开右栏时切 is-open） */
+          let wbBodyEl = null;
           let batchMode = false;
           function paintActive() {
             for (const r of rows) {
               if (r.el && r.el.classList) r.el.classList.toggle('is-active', !batchMode && r === activeRow);
             }
+            /* 【2.0.19.13 · 用户 m08114】右栏默认收起：选中某行 / 打开批量面板时才展开 */
+            if (wbBodyEl) wbBodyEl.classList.toggle('is-open', !!activeRow || batchMode);
+          }
+          /* 【2.0.19.13】收起右栏，回到「只有列表」 */
+          function closeDetail() {
+            activeRow = null;
+            batchMode = false;
+            paintActive();
+            paintDetail();
           }
           function paintDetailName(row) {
             if (!detailBody || !row) return;
@@ -1320,9 +1331,13 @@
               }));
               return;
             }
+            const closeB = h('button', { class: 'kh-mini-btn kh-wb-close', type: 'button', text: '收起' });
+            closeB.title = '收起右侧详情，回到只有列表';
+            closeB.addEventListener('click', closeDetail);
             detailBody.appendChild(h('div', { class: 'kh-wb-detail-head' }, [
               h('span', { class: 'kh-wb-detail-name', text: String(activeRow.name || '（没名字）') }),
-              h('span', { class: 'kh-wb-detail-hint', text: '改这里只影响这一行；要一次改多条走底部「批量设置…」' })
+              h('span', { class: 'kh-wb-detail-hint', text: '改这里只影响这一行；改多条：先勾选，再用列表上方的「批量设置…」' }),
+              closeB
             ]));
             /* 按行型装配：图片词 = 指向/进表/比对（+ 有后缀时再叠取值）；
              * 抓取字段 = 取值 + 比对（和谁比）；普通词条 = 名字。 */
@@ -1342,7 +1357,8 @@
               form.hidden = false;
               detailBody.appendChild(form);
             } else {
-              detailBody.appendChild(buildWordPanel(activeRow));
+              /* 普通词条只有名字，行内就能改：右栏不展开，这里只留一句兜底（用户 m08114） */
+              detailBody.appendChild(h('div', { class: 'kh-wb-empty', text: '名字直接在左边那一行里改' }));
             }
           }
           function openBatch() {
@@ -2007,6 +2023,14 @@
               D().toast('已清空 ' + list.length + ' 条的取值后缀（只留字段名）');
             }, '把勾选行的取值后缀（#图3 / %4 / ^锚点 / ! / ~ / *）一次清掉，只留字段名'));
           }
+          /* 【2.0.19.13 · 用户 m08114】批量设置入口从右栏底部搬到左侧批量条：
+           * 右栏默认收起，入口留在里面就点不到了。
+           * 批量语义不变：每一项默认「不改」，只把你点名的写进勾选行（不覆盖其余配置）。 */
+          ops.push(mkBtn('批量设置…', () => openBatch(), '一次改多条：每一项都能选「不改」，只写你点名的'));
+          if (hasSuffix) {
+            ops.push(mkBtn('只读右邻一格', () => quickBatch('simple'), '把勾选的行都改成只读右邻这一格'));
+            ops.push(mkBtn('关掉期限', () => quickBatch('noterm'), '把勾选的行都关掉自动抓期限'));
+          }
           /* 左「批量改」/ 右「危险区」：删除永远在最后一格，且和改指向隔开至少一条分隔线。 */
           const opsBar = h('div', { class: 'kh-list-ops' }, [
             ops.length ? h('div', { class: 'kh-list-ops-grp', 'data-grp': 'bulk' }, ops) : null,
@@ -2089,7 +2113,7 @@
             ? '每行一个字段；点一行在右侧改取值，回车添加下一条'
             : (isKv
               ? '每行一条；点一行在右侧改 @指向 / 进表 / 比对，回车添加下一条；没改过的条目保存时原样保留'
-              : '每行一条；点一行在右侧改名字，回车添加下一条；保存时用 | 连接');
+              : '每行一条；直接在行里改名字，回车添加下一条；保存时用 | 连接');
           const kickerEl = h('div', { class: 'kh-list-kicker' }, [
             h('span', { class: 'kh-list-type', 'data-rowtype': rowType, text: rowTypeName }),
             h('span', { class: 'kh-list-kicker-t', text: rowTypeHint })
@@ -2113,17 +2137,11 @@
             detailBody,
             /* 指向面板（可搜索 + 多选）跟着右栏走：点行里的「指向」就在表单下面展开，
              * 不再甩到弹窗最底下（那里要先滚一屏才看得见）。批量时也复用这一份。 */
-            scopePanel,
-            h('div', { class: 'kh-wb-batchbar' }, [
-              batchCount,
-              batchTip,
-              mkBtn('批量设置…', () => openBatch(), '一次改多条：每一项都能选「不改」，只写你点名的'),
-              hasSuffix ? mkBtn('只读右邻一格', () => quickBatch('simple'), '把勾选的行都改成只读右邻这一格') : null,
-              hasSuffix ? mkBtn('关掉期限', () => quickBatch('noterm'), '把勾选的行都关掉自动抓期限') : null
-            ])
+            scopePanel
           ]);
+          wbBodyEl = h('div', { class: 'kh-wb-body' }, [listCol, detailCol]);
           const body = h('div', { class: 'kh-list-box' + (workbench ? ' kh-list-wb' : ''), 'data-rowtype': rowType }, workbench
-            ? [kickerEl, headEl2, h('div', { class: 'kh-wb-body' }, [listCol, detailCol]), isTok ? legendEl() : null]
+            ? [kickerEl, headEl2, wbBodyEl, isTok ? legendEl() : null]
             : [kickerEl, headEl2, scopePanel, opsBar, bulkWarn, issueEl, listEl, noResEl, isTok ? legendEl() : null]);
           renderAll();
           paintDetail();
