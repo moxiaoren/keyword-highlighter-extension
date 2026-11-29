@@ -427,6 +427,25 @@
     };
   }
 
+  /* 【2.0.20 · 九问第三条通道】公司内网的 Dify 兼容 API。
+   * 地址与 Key 都只存本机 storage.local：源码里不出现任何主机名，Key 不进导出与分享码，
+   * 设置页也永不回填（只显示末 4 位）。
+   * `baseUrl` 保留用户写的形态（含 /v1），origin 钉扎在 background/jiuwen.js 里做。 */
+  function normalizeAiJiuwen(raw) {
+    const src = (raw && typeof raw === 'object' && !Array.isArray(raw)) ? raw : {};
+    const base = (typeof src.baseUrl === 'string') ? src.baseUrl.trim().replace(/\/+$/, '').slice(0, 300) : '';
+    const key = (typeof src.apiKey === 'string') ? src.apiKey.trim().slice(0, 300) : '';
+    const model = (typeof src.model === 'string') ? src.model.trim().slice(0, 120) : '';
+    return {
+      baseUrl: /^https?:\/\//i.test(base) ? base : '',
+      apiKey: key,
+      model: model
+    };
+  }
+
+  /* 通道只能取这三值之一：显式保留用户的选择，别把九问静默归一成太极AI（评审 B1）。 */
+  const AI_CHANNELS = ['taiji', 'custom', 'jiuwen'];
+
   function normalizeAi(raw) {
     const src = (raw && typeof raw === 'object' && !Array.isArray(raw)) ? raw : {};
     const preset = aiPreset(src.provider);
@@ -446,8 +465,10 @@
       maxTokens: (isFinite(n) && n > 0) ? Math.min(AI_MAX_MAX, Math.max(AI_MAX_MIN, Math.round(n))) : AI_MAX_DEFAULT,
       taiji: normalizeAiTaiji(src.taiji),
       /* 【2.0.19 · m28030】通路口径：`taiji` 走太极AI 网页通路，`custom` 走用户自己填的网页。 */
-      channel: (src.channel === 'custom') ? 'custom' : 'taiji',
-      custom: normalizeAiCustom(src.custom)
+      channel: (AI_CHANNELS.indexOf(src.channel) >= 0) ? src.channel : 'taiji',
+      custom: normalizeAiCustom(src.custom),
+      /* 【2.0.20】九问（内网 Dify 兼容 API）的地址 / Key / 模型。 */
+      jiuwen: normalizeAiJiuwen(src.jiuwen)
     };
   }
 
@@ -533,7 +554,7 @@
        * 默认 DeepSeek 官方（用户口径："默认接入 deepseek 的官网 ai 对话"），但协议是通用的
        * OpenAI 兼容格式，设置页可换成任意兼容服务（含中转）。归一只有 `normalizeAi` 一份。
        * ⚠️ `apiKey` 只存本机 storage，不随导出分享（见 storage 的导出白名单）。 */
-      ai: normalizeAi({ provider: 'deepseek', channel: 'taiji', custom: { url: '', input: '', send: '', answer: '', idleMs: 1200, keepTab: true } }),
+      ai: normalizeAi({ provider: 'deepseek', channel: 'taiji', custom: { url: '', input: '', send: '', answer: '', idleMs: 1200, keepTab: true }, jiuwen: { baseUrl: '', apiKey: '', model: '' } }),
 
       /* ---- 图片文字识别（OCR）----
        * `defaultMax`：每个锚点最多识别几张图（关键词上可单独覆盖，留空即用这个默认）
@@ -656,6 +677,8 @@
     normalizeAi,
     normalizeAiTaiji,
     normalizeAiCustom,
+    normalizeAiJiuwen,
+    AI_CHANNELS: AI_CHANNELS,
     aiPreset,
     AI_PRESET_LIST,
     AI_MODES,

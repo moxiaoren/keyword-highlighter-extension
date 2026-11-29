@@ -1234,6 +1234,7 @@
      * API Key / 单次上限 / 系统提示词这些东西（那些字段连 HTML 一起删了）。这里只回显太极AI 的账号与模型。 */
     renderTaijiForm();
     renderAiCustomForm();
+    renderAiJiuwenForm();
     $('ai-enabled').checked = ai !== null && ai.enabled !== false;
   }
 
@@ -2605,7 +2606,7 @@
     const c = aiCustomOf();
     const ai = KH.Config.normalizeAi(cfg && cfg.ai);
     const ch = $('ai-channel');
-    if (ch) ch.value = (ai.channel === 'custom') ? 'custom' : 'taiji';
+    if (ch) ch.value = ai.channel;
     const set = (id, v) => { const el = $(id); if (el) el.value = v; };
     set('ai-web-url', c.url);
     set('ai-web-input', c.input);
@@ -2616,6 +2617,117 @@
     if (keep) keep.checked = c.keepTab !== false;
     const out = $('ai-web-test-out');
     if (out && !out.textContent) out.textContent = c.url ? '' : '先填网址，再点「测试这一页」。';
+  }
+
+
+  /* ==================================================================================
+   * 【2.0.20】九问 Bot API（公司内网，Dify 兼容）通道。
+   * 评审 B1/B3：地址与 Key 只存本机，不进导出、不进分享码；Key 保存后**永不回填**，
+   * 只显示末 4 位。探测与诊断都由后台发出（读本机配置，不接受页面传地址）。
+   * ================================================================================== */
+  function aiJiuwenOf() {
+    return KH.Config.normalizeAiJiuwen(cfg && cfg.ai && cfg.ai.jiuwen);
+  }
+
+  async function saveAiJiuwen(patch) {
+    const next = Object.assign({}, aiJiuwenOf(), patch);
+    await saveNested({ ai: { jiuwen: next } });
+  }
+
+  function jwMaskKey(k) {
+    const s = String(k || '');
+    return s ? ('****' + s.slice(-4)) : '';
+  }
+
+  function jwShowCard(id, on) {
+    const el = $(id);
+    if (!el) return;
+    el.hidden = !on;
+    /* 项目里有些 kh-sub-card 被别的规则设成 display:block/flex，hidden 会被压过，这里显式兜一层。 */
+    el.style.display = on ? '' : 'none';
+  }
+
+  function jwOut(t) {
+    const o = $('ai-jw-out');
+    if (o) o.textContent = t;
+  }
+
+  function jwForm() {
+    const pick = (id) => String((($(id) || {}).value) || '').trim();
+    return { baseUrl: pick('ai-jw-base'), model: pick('ai-jw-model'), key: pick('ai-jw-key') };
+  }
+
+  function jwStepText(s) {
+    const d = s && s.detail;
+    const parts = [];
+    if (d && typeof d === 'object') {
+      if (d.hint) parts.push(d.hint);
+      if (d.code) parts.push('[' + d.code + ']');
+      if (d.origin) parts.push(d.origin);
+      if (d.masked) parts.push(d.masked);
+      if (d.endpoint) parts.push('命中 ' + d.endpoint);
+      if (d.rows && d.rows.length) {
+        parts.push(d.rows.map((x) => x.path + ' ' + (x.status || '×') + (x.shape ? ' /' + x.shape : '')).join(' · '));
+      }
+      if (d.firstTokenMs != null) parts.push('首字 ' + d.firstTokenMs + 'ms');
+      if (d.totalMs != null) parts.push('总 ' + d.totalMs + 'ms');
+      if (d.chars != null) parts.push(d.chars + ' 字');
+      if (d.error) parts.push(String(d.error));
+    } else if (d) {
+      parts.push(String(d));
+    }
+    return (s.ok ? '✓ ' : '✗ ') + s.name + (parts.length ? '：' + parts.join('，') : '');
+  }
+
+  function jwProbeText(r) {
+    if (!r) return '没有返回';
+    const lines = [];
+    lines.push('九问探测 · 版本 ' + (r.version || '?') + ' · ' + (r.at || ''));
+    (r.steps || []).forEach((s) => lines.push(jwStepText(s)));
+    if (r.ok) lines.push('结论：通了' + (r.sample ? '（回话：' + r.sample + '）' : ''));
+    else lines.push('结论：' + (r.error || '没通过'));
+    return lines.join('\n');
+  }
+
+  function renderAiJiuwenForm() {
+    const j = aiJiuwenOf();
+    const ai = KH.Config.normalizeAi(cfg && cfg.ai);
+    const set = (id, v) => { const el = $(id); if (el) el.value = v; };
+    set('ai-jw-base', j.baseUrl);
+    set('ai-jw-model', j.model);
+    const keyEl = $('ai-jw-key');
+    if (keyEl) keyEl.value = '';                    /* 永不回填 */
+    const st = $('ai-jw-key-state');
+    if (st) {
+      st.textContent = j.apiKey
+        ? ('已保存（' + jwMaskKey(j.apiKey) + '）。要换就填新的再点「保存 Key」。')
+        : '还没有保存 Key。';
+    }
+    jwShowCard('ai-jiuwen-card', ai.channel === 'jiuwen');
+    jwShowCard('ai-custom-card', ai.channel === 'custom');
+  }
+
+  async function jwRun(kind) {
+    const f = jwForm();
+    jwOut(kind === 'diag' ? '正在取诊断…' : '正在探测…（可能要几十秒）');
+    try {
+      if (kind !== 'diag') {
+        const patch = { baseUrl: f.baseUrl, model: f.model };
+        if (f.key) patch.apiKey = f.key;
+        await saveAiJiuwen(patch);
+        if ($('ai-jw-key')) $('ai-jw-key').value = '';
+        renderAiJiuwenForm();
+      }
+      if (kind === 'diag') {
+        const d = await chrome.runtime.sendMessage({ type: KH.MSG.JIUWEN_DIAG });
+        jwOut(JSON.stringify(d || {}, null, 2));
+        return;
+      }
+      const r = await chrome.runtime.sendMessage({ type: KH.MSG.JIUWEN_PROBE });
+      jwOut(jwProbeText(r));
+    } catch (e) {
+      jwOut('✗ ' + String((e && e.message) || e));
+    }
   }
 
   /* 点选元素：先开一张该网页的标签页（要真加载，选择器才有意义），再让后台注入遮罩。 */
@@ -2662,9 +2774,13 @@
 
   if ($('ai-channel')) {
     $('ai-channel').addEventListener('change', async (e) => {
-      const want = (e.target.value === 'custom') ? 'custom' : 'taiji';
+      /* 【2.0.20】三值：taiji / custom / jiuwen（原来只认 custom，九问会被吞成太极AI）。 */
+      const v = String(e.target.value || '');
+      const want = (v === 'custom' || v === 'jiuwen') ? v : 'taiji';
       await saveNested({ ai: { channel: want } });
       renderAiCustomForm();
+      renderAiJiuwenForm();
+      jwOut('');
     });
   }
   ['ai-web-url', 'ai-web-input', 'ai-web-send', 'ai-web-answer'].forEach((id) => {
@@ -2690,6 +2806,33 @@
   if ($('ai-web-pick-send')) $('ai-web-pick-send').addEventListener('click', () => pickWebAiElement('ai-web-send', 'send'));
   if ($('ai-web-pick-answer')) $('ai-web-pick-answer').addEventListener('click', () => pickWebAiElement('ai-web-answer', 'answer'));
   if ($('ai-web-test')) $('ai-web-test').addEventListener('click', testWebAi);
+  if ($('ai-jw-detect')) $('ai-jw-detect').addEventListener('click', () => jwRun('probe'));
+  if ($('ai-jw-test')) $('ai-jw-test').addEventListener('click', () => jwRun('probe'));
+  if ($('ai-jw-diag')) $('ai-jw-diag').addEventListener('click', () => jwRun('diag'));
+  if ($('ai-jw-save')) {
+    $('ai-jw-save').addEventListener('click', async () => {
+      const k = jwForm().key;
+      if (!k) { jwOut('先在上面填 Key，再点「保存 Key」。'); return; }
+      await saveAiJiuwen({ apiKey: k });
+      renderAiJiuwenForm();
+      jwOut('Key 已保存（' + jwMaskKey(k) + '），页面不会再回填它。');
+    });
+  }
+  if ($('ai-jw-clear')) {
+    $('ai-jw-clear').addEventListener('click', async () => {
+      await saveAiJiuwen({ apiKey: '' });
+      renderAiJiuwenForm();
+      jwOut('Key 已清除。');
+    });
+  }
+  ['ai-jw-base', 'ai-jw-model'].forEach((id) => {
+    const el = $(id);
+    if (!el) return;
+    el.addEventListener('change', () => {
+      const f = jwForm();
+      saveAiJiuwen({ baseUrl: f.baseUrl, model: f.model });
+    });
+  });
 
   $('ai-enabled').addEventListener('change', async (e) => {
     aiChanged();

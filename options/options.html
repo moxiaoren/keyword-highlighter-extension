@@ -303,6 +303,7 @@
             <select class="kh-input" id="ai-channel">
               <option value="taiji">太极AI（默认）</option>
               <option value="custom">自定义网页 AI（公司内网等）</option>
+              <option value="jiuwen">九问 Bot API（公司内网，Dify 兼容）</option>
             </select>
           </div>
           <div class="kh-form-fld kh-form-fld-wide">
@@ -360,6 +361,41 @@
           <button class="kh-btn" type="button" id="ai-web-test">测试这一页</button>
           <span class="kh-muted" id="ai-web-test-out"></span>
         </div>
+      </div>
+      <!-- 【2.0.20】九问 Bot API（内网 Dify 兼容）。评审 B1：地址与 Key 只存本机，不进导出、不进分享码；
+           Key 保存后永不回填，只显示末 4 位。后台只往这一个 origin 发请求，重定向一律拒绝。 -->
+      <div class="kh-sub-card" id="ai-jiuwen-card" hidden>
+        <h3 class="kh-sub">九问 Bot API（内网）</h3>
+        <p class="kh-muted">公司内网的 Dify 兼容接口。地址与 Key <strong>只存本机</strong>：不进导出、不进分享码。
+          保存后 Key 只显示末 4 位，<strong>不会回填</strong>。先点「端点探测」看服务器认哪种契约，再点「测试连接」。</p>
+        <div class="kh-form-row">
+          <div class="kh-form-fld kh-form-fld-wide">
+            <label class="kh-fld-label" for="ai-jw-base">接口地址</label>
+            <input class="kh-input" type="text" id="ai-jw-base" placeholder="https://ai.example.com/v1" autocomplete="off" spellcheck="false">
+            <p class="kh-muted">填到 /v1 为止。扩展只往这个地址的 origin 发请求；跳转到别的域名会被拒绝。</p>
+          </div>
+        </div>
+        <div class="kh-form-row">
+          <div class="kh-form-fld kh-form-fld-wide">
+            <label class="kh-fld-label" for="ai-jw-key">API Key</label>
+            <input class="kh-input" type="password" id="ai-jw-key" placeholder="填新的 Key，再点「保存 Key」" autocomplete="new-password">
+            <p class="kh-muted" id="ai-jw-key-state">还没有保存 Key。</p>
+          </div>
+        </div>
+        <div class="kh-form-row">
+          <div class="kh-form-fld">
+            <label class="kh-fld-label" for="ai-jw-model">模型（可留空）</label>
+            <input class="kh-input" type="text" id="ai-jw-model" placeholder="留空用应用自己的默认模型" autocomplete="off">
+          </div>
+        </div>
+        <div class="kh-ai-actions">
+          <button class="kh-btn" type="button" id="ai-jw-detect">端点探测</button>
+          <button class="kh-btn" type="button" id="ai-jw-test">测试连接</button>
+          <button class="kh-btn" type="button" id="ai-jw-save">保存 Key</button>
+          <button class="kh-btn" type="button" id="ai-jw-clear">清除 Key</button>
+          <button class="kh-btn" type="button" id="ai-jw-diag">导出诊断</button>
+        </div>
+        <pre id="ai-jw-out" style="white-space:pre-wrap;word-break:break-all;max-height:240px;overflow:auto;margin:8px 0 0;font-size:12px;line-height:1.6"></pre>
       </div>
     </section>
 

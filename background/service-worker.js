@@ -15,7 +15,7 @@
  */
 'use strict';
 
-importScripts('../src/core/protocol.js', '../src/core/config.js', 'tab-disabled.js', 'ocr.js', 'entity.js', 'policy.js', 'taiji.js', 'ai.js', 'webai.js');
+importScripts('../src/core/protocol.js', '../src/core/config.js', 'tab-disabled.js', 'ocr.js', 'entity.js', 'policy.js', 'taiji.js', 'ai.js', 'webai.js', 'jiuwen.js');
 
 const MSG = self.KH.MSG;
 /* 【2.0.7.2 需求⑤】标签页级临时禁用的状态机（storage.session 读写 + 关标签页清键）在旁边的模块里，
@@ -713,6 +713,17 @@ const HANDLERS = {
     return self.KhWebAi.probe((cfg.ai && cfg.ai.custom) || {});
   },
 
+  /* 【2.0.20 · 九问】设置页的「测试连接 / 端点探测」与「导出诊断」。
+   * 一律读本机保存的配置，不接受页面传进来的地址（防被别的页面借去探测任意主机）。 */
+  [MSG.JIUWEN_PROBE]: async () => {
+    if (!self.KhJiuwen) return { ok: false, error: '九问通道没加载（扩展需要更新）' };
+    const got = await self.KH.Config.load();
+    const cfg = (got && got.config) || got || {};
+    const ai = cfg.ai || {};
+    return self.KhJiuwen.probe(ai.jiuwen || {});
+  },
+  [MSG.JIUWEN_DIAG]: async () => (self.KhJiuwen ? self.KhJiuwen.diagnose() : { traces: [] }),
+
   /* 面板在"还没配置"时给的一键入口：内容脚本调 chrome.runtime.openOptionsPage 不可靠（老内核没有）。 */
   [MSG.AI_OPEN_OPTIONS]: async () => {
     try { await chrome.runtime.openOptionsPage(); return { ok: true }; }
@@ -861,7 +872,21 @@ chrome.runtime.onConnect.addListener((port) => {
         const got = await self.KH.Config.load();
         const cfg = (got && got.config) || got || {};
         const ai = cfg.ai || {};
-        if (ai.channel === 'custom') {
+        /* 【2.0.20】三通道正向枚举：只有明确列出的值才分流，未知值直接报错—— */
+        /* 绝不回落到 taiji（评审 B1：选内网却静默发公网是可达路径，不是假设）。 */
+        const ch = ai.channel;
+        if (ch === 'jiuwen') {
+          if (!self.KhJiuwen) return { ok: false, error: '九问通道没加载（扩展需要更新）' };
+          const r = await self.KhJiuwen.ask({
+            cfg: ai.jiuwen || {},
+            text: self.KhWebAi.promptOf(m.messages),
+            messages: m.messages,
+            files: Array.isArray(m.files) ? m.files : []
+          });
+          if (r && r.ok) return { ok: true, text: String(r.text || '') };
+          return r || { ok: false, error: '九问通道没有返回内容' };
+        }
+        if (ch === 'custom') {
           const r = await self.KhWebAi.ask({
             custom: ai.custom || {},
             text: self.KhWebAi.promptOf(m.messages)
@@ -871,6 +896,9 @@ chrome.runtime.onConnect.addListener((port) => {
             return { ok: true, text: String(r.text || '') + (hadFiles ? '\n\n（自定义网页通道不转发图片，这轮只发了文字）' : '') };
           }
           return r || { ok: false, error: '自定义网页通道没有返回内容' };
+        }
+        if (ch !== 'taiji') {
+          return { ok: false, error: '通道路由异常（' + String(ch || '(空)') + '）：已停止，不会改走公网。请到设置页重新选择通路。' };
         }
         return self.KhAi.chat({
           messages: m.messages,

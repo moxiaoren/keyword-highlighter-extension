@@ -125,6 +125,9 @@
      * 由后台带 cookie 取图标字节、走太极AI 联网核验并回结构化结论；不用长连接，面板可随时关。 */
     RISK_SCAN: 'kh:ai:riskScan',
   /* 【2.0.19 · m28030】自定义网页 AI 的连通性测试（只读，不改配置） */
+  /* 【2.0.20】九问（内网 Dify 兼容 API）第三条通道：设置页测试连接 / 端点探测 / 导出诊断。 */
+  JIUWEN_PROBE: 'kh:ai:jiuwenProbe',
+  JIUWEN_DIAG: 'kh:ai:jiuwenDiag',
   WEB_AI_PROBE: 'kh:ai:webProbe',
   WEB_AI_PICK: 'kh:ai:webPick',
   WEB_AI_PICKED: 'kh:ai:webPicked',

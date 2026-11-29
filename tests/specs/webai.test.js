@@ -56,7 +56,9 @@ module.exports = async function run() {
   await test('★ 接线：后台按 ai.channel 分流、探针与点选各有一条消息，设置页有入口', () => {
     const sw = read('background/service-worker.js');
     truthy(sw.indexOf("'webai.js'") >= 0, 'service worker 要加载 webai.js');
-    truthy(sw.indexOf("if (ai.channel === 'custom')") >= 0, 'ask 要按 channel 分流');
+    truthy(sw.indexOf("if (ch === 'custom')") >= 0, 'ask 要按 channel 分流（自定义网页 AI）');
+  truthy(sw.indexOf("if (ch === 'jiuwen')") >= 0, 'ask 要按 channel 分流（九问）');
+  truthy(sw.indexOf("if (ch !== 'taiji')") >= 0, '未知通道必须 fail-closed，不许落到太极AI');
     truthy(sw.indexOf('self.KhWebAi.promptOf(') >= 0, '网页通道只发最后一问（上下文由页面自己保留）');
     truthy(sw.indexOf('self.KhWebAi.probe(') >= 0, '设置页「测试」走 probe');
     truthy(sw.indexOf('self.KhWebAi.pick(') >= 0, '点选元素走 pick');

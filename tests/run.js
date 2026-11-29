@@ -260,7 +260,9 @@ const specs = [
   /* 自定义网页 AI 通道（内网网页版 AI：不写死站点、由用户点选三个元素）。见 specs/webai.test.js 头部 */
   './specs/webai.test.js',
   /* 2.0.20 UI 体检（批次 A/B）：深色主按钮令牌、焦点环、24px 触区、空态收敛、可访问名称 */
-  './specs/u2020-ui-a11y.test.js'
+  './specs/u2020-ui-a11y.test.js',
+  /* 九问 Bot API 第三条通道（内网 Dify 兼容：地址钉扎 / Key 不外泄 / SSE 半包 / 探测点）。见 specs/jiuwen.test.js 头部 */
+  './specs/jiuwen.test.js'
 ];
 
 (async () => {

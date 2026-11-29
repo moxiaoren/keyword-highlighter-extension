@@ -67,10 +67,25 @@
    * @param {{messages?: Array, model?: string, override?: Object, timeoutMs?: number}} msg
    * @returns {Promise<{ok:boolean, text?:string, error?:string, needLogin?:boolean, usage?:Object}>}
    */
+  /* 【2.0.20】九问通道下，这里的两条直连路径（对话 / 深查）必须停掉：
+   * 评审 B2 —— 深查会把应用名 + 图标 base64 + 开发者主体发往公网太极AI，
+   * 「选内网、数据出内网」是可达路径。宁可显式失败，也不静默改道。 */
+  async function publicOnly(what) {
+    const ai = await readConfig();
+    const ch = ai && ai.channel;
+    if (ch && ch !== 'taiji') {
+      const name = (ch === 'jiuwen') ? '九问（内网）' : '自定义网页 AI';
+      return { ok: false, error: what + '只支持太极AI 通道：当前选的是「' + name + '」，为避免把数据发到公网，这一项已停用。需要用时请到设置页切回太极AI。' };
+    }
+    return null;
+  }
+
   AI.chat = async function (msg) {
     const payload = msg || {};
     const ai = await readConfig();
     if (ai.enabled === false) return { ok: false, error: 'AI 助手已在设置里关闭' };
+    const blocked = await publicOnly('对话');
+    if (blocked) return blocked;
     if (!self.KhTaiji) return { ok: false, error: '太极AI 通道没加载（扩展需要更新）' };
     return self.KhTaiji.chat(payload);
   };
@@ -251,6 +266,9 @@
       const data = await iconDataUrl(icon);
       if (data) files.push({ name: 'icon.png', data: data });
     }
+    /* 【2.0.20】九问/自定义通道下停用深查（见 publicOnly）。 */
+    const blockedRisk = await publicOnly('AI 深查');
+    if (blockedRisk) return blockedRisk;
     /* 【2.0.18.3 · m28516】深查收进一个固定对话窗（后台给的 tab<id>#risk）。 */
     const r = await self.KhTaiji.chat({ model: RISK_MODEL, chatId: String(p.chatId || ''), messages: [{ role: 'user', content: prompt }], webSearch: true, files: files });
     if (!r || !r.ok) return r || { ok: false, error: '没有回执' };

@@ -339,6 +339,16 @@
    * 模型会「猜」，所以结果必须过 personOk 再交出去，source 标成 'ai' —— 面板上一眼能看出这是推断值。
    */
   async function fromAi(name) {
+    /* 【2.0.20】九问/自定义通道下不要偷偷改走公网 AI 补法人（评审 B2）。 */
+    try {
+      const got = await self.KH.Config.load();
+      const ai = ((got && got.config) || got || {}).ai || {};
+      if (ai.channel && ai.channel !== 'taiji') {
+        throw new Error('当前不是太极AI 通道，这一项不走公网 AI 补法人（需要时请到设置页切回太极AI）');
+      }
+    } catch (e) {
+      if (e && e.message && e.message.indexOf('当前不是太极AI') === 0) throw e;
+    }
     const T = self.KhTaiji;
     if (!T || typeof T.repOf !== 'function') throw new Error('太极AI 通道没加载');
     const res = await T.repOf(name, AI_FALLBACK_MS);
