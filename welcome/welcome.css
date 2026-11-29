@@ -199,11 +199,11 @@ kbd {
 .kh-btn:hover { background: var(--card-2); border-color: var(--text-5); }
 .kh-btn:active { transform: translateY(1px); }
 .kh-btn-primary {
-  border-color: transparent; color: var(--white);
-  background: linear-gradient(180deg, var(--brand-2), var(--brand));
+  border-color: transparent; color: var(--btn-solid-ink);
+  background: linear-gradient(180deg, var(--btn-solid-bg-hover), var(--btn-solid-bg));
   box-shadow: var(--sh-brand);
 }
-.kh-btn-primary:hover { background: linear-gradient(180deg, var(--brand), var(--brand-deep)); border-color: transparent; }
+.kh-btn-primary:hover { background: linear-gradient(180deg, var(--btn-solid-bg), var(--btn-solid-bg-hover)); border-color: transparent; }
 
 .kh-linkbtn {
   border: 0; background: none; padding: 0; cursor: pointer;

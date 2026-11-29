@@ -115,6 +115,22 @@
   --sh-brand-inset: 0 0 0 2px rgba(47, 111, 181, .35);
 }
 
+/* ---------------------------------------------------------------- 焦点
+   2.0.20 · UI 体检 A-2：浏览器默认焦点环是 1px 近黑（rgb(16,16,16)）——
+   浅色下勉强可见，深色主题 #10151c 上等于没有（1.0 对比）。
+   这里统一成 2px 品牌色 + 2px 偏移；深浅两套主题都够看。
+   输入类不列进来：它们自带 3px 品牌柔光（.kh-input:focus），重复画环反而脏。 */
+a:focus-visible,
+button:focus-visible,
+summary:focus-visible,
+[role="button"]:focus-visible,
+[tabindex]:focus-visible,
+input[type="checkbox"]:focus-visible,
+input[type="radio"]:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
 /* ---------------------------------------------------------------- 按钮 */
 .kh-btn {
   display: inline-flex;
@@ -139,8 +155,9 @@
 /* 2.0.8.11：主按钮禁用态原为 opacity .45 + 深色字压品牌底（1.41:1），改为中性底 */
 .kh-btn-primary:disabled { background: var(--bg-2); border-color: var(--border-2); color: var(--text-3); opacity: 1; }
 .kh-btn-primary:disabled:hover { background: var(--bg-2); border-color: var(--border-2); color: var(--text-3); }
-.kh-btn-primary { background: var(--brand); border-color: var(--brand); color: var(--white); }
-.kh-btn-primary:hover { background: var(--brand-deep); border-color: var(--brand-deep); color: var(--white); }
+/* 2.0.20 · UI 体检 A-1：主按钮走 --btn-solid-* —— 深色主题白字压亮蓝只有 2.91。 */
+.kh-btn-primary { background: var(--btn-solid-bg); border-color: var(--btn-solid-bg); color: var(--btn-solid-ink); }
+.kh-btn-primary:hover { background: var(--btn-solid-bg-hover); border-color: var(--btn-solid-bg-hover); color: var(--btn-solid-ink); }
 .kh-btn-danger { background: var(--danger); border-color: var(--danger); color: var(--white); }
 .kh-btn-danger:hover { background: var(--danger-strong); border-color: var(--danger-strong); color: var(--white); }
 
@@ -550,6 +567,8 @@
 .kh-table-empty { padding: 30px 8px; color: var(--text-3); text-align: center; line-height: var(--lh-loose); }
 
 .kh-pager { display: flex; align-items: center; gap: 6px; font-size: var(--fs-sm); color: var(--text-3); }
+/* display:flex 是作者样式，会压过浏览器默认的 [hidden]{display:none}（同 .kh-lrow[hidden] 的坑） */
+.kh-pager[hidden] { display: none; }
 .kh-pager-info { white-space: nowrap; }
 .kh-pager-sp { flex: 1 1 auto; }
 .kh-jump { width: 62px; height: 24px; text-align: center; font-size: var(--fs-sm); }
@@ -834,7 +853,7 @@
 .kh-cand-field .kh-lbl-chip { background: var(--brand-softer); border-color: transparent; }
 .kh-cand-field .kh-lbl-chip:hover { border-color: var(--brand); }
 .kh-cand-field .kh-cand-add {
-  width: 20px; height: 20px;
+  width: 24px; height: 24px;
   border: 1px solid var(--border-2); border-radius: var(--r-sm);
   background: var(--card); color: var(--text-3); font-weight: 600;
 }
@@ -1041,8 +1060,8 @@
 /* 【2026-11-16】抓取字段的「和谁比」：勾上「比对」才出现。
  * 没选对象时标黄——但文案本身就写着「和谁比…」，不靠颜色也读得出来。 */
 .kh-lrow-cmp-sel {
-  flex: 0 1 auto; min-width: 6em; max-width: 9em; height: 22px; padding: 0 4px;
-  font-size: 11px; line-height: 20px;
+  flex: 0 1 auto; min-width: 6em; max-width: 9em; height: 24px; padding: 0 4px;
+  font-size: 11px; line-height: 22px;
 }
 .kh-lrow-cmp-sel.is-warn { border-color: var(--warning); color: var(--warn-ink); background: var(--warning-soft); }
 .kh-list-del { flex: 0 0 auto; }
@@ -1188,3 +1207,19 @@
 }
 .kh-list-nores[hidden] { display: none; }
 .kh-list-nores-t { flex: 1 1 auto; }
+
+/* ============================================================================
+ * 2.0.20 · 尊重「减少动态效果」（全库此前 0 命中，而 --tr 是全局 .18s 过渡）
+ * ----------------------------------------------------------------------------
+ * 系统开了「减少动画」后，过渡与动画压到 0.01ms —— 保留事件（transitionend /
+ * animationend 照常触发，scheduler.js 与 important-note.js 依赖它们收尾），
+ * 只是不再有肉眼可见的运动。
+ * ========================================================================= */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

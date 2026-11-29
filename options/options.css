@@ -104,6 +104,9 @@ body {
 .kh-tab.is-active { background: var(--brand-soft); color: var(--brand-deep); font-weight: 600; border-left-color: var(--brand); }
 .kh-sidebar-foot { padding: 12px 16px; border-top: 1px solid var(--border); }
 .kh-sidebar-version { color: var(--text-5); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+/* 2.0.20 · UI 体检 A-3：这个链接实际只有 15px 高（文字行高），补内边距把可点面做到 25px，
+   再用等量负外边距抵掉，版面高度不变。 */
+.kh-sidebar-version.kh-sidebar-link { display: inline-block; padding: 5px 0; margin: -5px 0; }
 /* 侧栏底部的「项目主页 ↗」：与版本号同尺寸，弱一档、可点、自己占一行（原来这些是 HTML 内联样式） */
 .kh-sidebar-link { display: block; margin-top: 6px; opacity: .75; text-decoration: none; }
 .kh-sidebar-link:hover { opacity: 1; text-decoration: underline; }
@@ -193,7 +196,7 @@ body {
 .kh-note-cell { max-height: 46px; overflow: hidden; color: var(--text-2); }
 
 .kh-switch-btn {
-  height: 22px;
+  height: 24px;
   padding: 0 8px;
   border: 1px solid var(--border-2);
   border-radius: var(--r-pill);
@@ -278,7 +281,7 @@ body {
 }
 .kh-reco-row {
   display: flex; align-items: center; gap: 8px; padding: 3px 2px;
-  font-size: 12px; color: var(--text-2); cursor: pointer; min-height: 22px;
+  font-size: 12px; color: var(--text-2); cursor: pointer; min-height: 24px;
 }
 .kh-reco-row.is-dup { opacity: .55; cursor: default; }
 .kh-reco-name { flex: 0 1 auto; color: var(--text); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -348,9 +351,9 @@ body {
 }
 .kh-htab:hover { border-color: var(--brand); color: var(--brand); }
 .kh-htab.active {
-  background: linear-gradient(135deg, var(--brand), var(--brand-deep));
+  background: linear-gradient(135deg, var(--btn-solid-bg), var(--btn-solid-bg-hover));
   border-color: transparent;
-  color: var(--white);
+  color: var(--btn-solid-ink);
   font-weight: 600;
 }
 .kh-hpanel { display: none; }
@@ -765,7 +768,7 @@ body {
 .kh-lex-w input { margin: 0; }
 /* 自定义词：词 + 备注输入一行，备注在 label 外面，点输入框不会切换勾选。 */
 .kh-lex-item { display: inline-flex; align-items: center; gap: 4px; }
-.kh-lex-note { width: 112px; height: 22px; font-size: 10px; padding: 0 6px; }
+.kh-lex-note { width: 112px; height: 24px; font-size: 10px; padding: 0 6px; }
 .kh-lex-w.is-off { color: var(--text-3); text-decoration: line-through; }
 .kh-lex-del { border: none; background: none; color: var(--text-3); cursor: pointer; font-size: 11px; padding: 0 2px; line-height: 1; }
 .kh-lex-del:hover { color: var(--danger); }

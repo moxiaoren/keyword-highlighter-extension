@@ -406,7 +406,9 @@
         pageSize: 50,
         filterSort: createSortSpec(),
         getRowId: (kw) => kw.id,
-        emptyText: total ? '没有符合筛选条件的关键词' : '还没有关键词，点筛选栏「＋ 添加」开始',
+        /* 2.0.20 空态收敛：空库时表体不写占位行，说明交给表外的三步引导（toggleKeywordGuide），
+         * 只有"有数据但筛空了"才在表内提示，避免「还没有关键词」一句话出现两次。 */
+        emptyText: total ? '没有符合筛选条件的关键词' : '',
         onSelectionChange(sel2) { selection = sel2; syncBatchBar(); }
       });
       $('kw-table').appendChild(table.el);

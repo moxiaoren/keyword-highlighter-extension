@@ -37,9 +37,9 @@ body {
   padding: 11px 13px;
   margin-bottom: 10px;
   border-radius: var(--r-lg);
-  background: var(--brand);
+  background: var(--btn-solid-bg);
   box-shadow: var(--sh-brand);
-  color: var(--white);
+  color: var(--btn-solid-ink);
 }
 .kh-pop-brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .kh-pop-logo {
@@ -228,9 +228,9 @@ body {
 /* ============================================================================
  * 2.0.8.11 美化 · P2 工具栏弹窗（只追加覆盖）
  * ========================================================================= */
-.kh-pop-head { background: var(--brand-strong); }
-.kh-pop-title { font-size: var(--fs-md); color: var(--white); }   /* components.css:292 的同名类会把标题染成 --text-2，那是对浮层标题的设定，这里必须显式改回白 */
-.kh-pop-subtitle { color: var(--white); opacity: .92; }
+.kh-pop-head { background: var(--btn-solid-bg); }
+.kh-pop-title { font-size: var(--fs-md); color: var(--btn-solid-ink); }   /* components.css:292 的同名类会把标题染成 --text-2，那是对浮层标题的设定，这里必须显式改回白 */
+.kh-pop-subtitle { color: var(--btn-solid-ink); opacity: .92; }
 .kh-stat-label { font-size: var(--fs-xs); color: var(--text-3); letter-spacing: .2px; }
 .kh-stat-value { font-size: var(--fs-xl); font-weight: 700; color: var(--brand-strong); }
 

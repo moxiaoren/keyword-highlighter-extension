@@ -31,6 +31,37 @@
     if (inst) inst.close();
   }
 
+  /* 可聚焦元素（跳过 disabled / 隐藏 / tabindex=-1）—— 焦点陷阱与"关闭后还原"共用 */
+  function focusables(root) {
+    const sel = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+    return Array.from(root.querySelectorAll(sel)).filter((el) => el.offsetWidth || el.offsetHeight || el.getClientRects().length);
+  }
+  /* 当前焦点：弹窗可能挂在 Shadow DOM 里（内容脚本），那时 document.activeElement 只是宿主节点 */
+  function activeIn(root) {
+    try { return root.activeElement || document.activeElement; } catch (e) { return document.activeElement; }
+  }
+
+  /* Tab 陷阱：只在顶层弹窗内循环。
+   * 2.0.20：原来 Tab 能一路走到背后的设置页（全库 focusTrap / inert 零命中），
+   * 键盘用户在弹窗里按几次 Tab 就"丢了"，读屏也读不到边界。 */
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Tab') return;
+    const inst = top();
+    if (!inst || !inst.dialog) return;
+    const list = focusables(inst.dialog);
+    if (!list.length) { e.preventDefault(); return; }
+    const act = activeIn(inst.dialog.getRootNode());
+    const inside = !!(act && inst.dialog.contains(act));
+    const first = list[0];
+    const last = list[list.length - 1];
+    if (e.shiftKey) {
+      if (!inside || act === first) { e.preventDefault(); last.focus(); }
+    } else if (!inside || act === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  }, true);
+
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
     const inst = top();
@@ -130,6 +161,8 @@
      * 内容脚本里要弹同一个编辑器时传 `mount: shadowRoot` —— 这样 tokens 与组件样式
      * 都活在 Shadow DOM 内，既不与页面样式打架，也不会把 `--brand` 之类的通用变量**注入页面**。
      * 同时把挂载点交给 toast：否则提示会落在 shadow 外、拿不到组件样式。 */
+    /* 打开前的焦点：关闭时还给它（键盘用户不必从页首重新 Tab） */
+    const prevFocus = document.activeElement;
     (o.mount || document.body).appendChild(mask);
     if (o.mount && D().setToastMount) D().setToastMount(o.mount);
     /* ⚠️ `onBeforeClose` 必须一起进栈：Esc 是从栈顶 rec 上取钩子的，漏了它
@@ -155,6 +188,12 @@
       stack.splice(i, 1);
       if (mask.parentNode) mask.parentNode.removeChild(mask);
       if (typeof o.onClose === 'function') { try { o.onClose(); } catch (e) { /* 回调异常不影响关闭 */ } }
+      /* 2.0.20：关窗把焦点还回打开它的那个元素。放在 onClose 之后 —— onClose 里若又开了新弹窗，
+       * 焦点归新弹窗（栈非空），不该被这里抢走。 */
+      const ae = document.activeElement;
+      if (prevFocus && prevFocus.focus && document.contains(prevFocus) && !top() && (!ae || ae === document.body)) {
+        try { prevFocus.focus(); } catch (e) { /* 元素已不可聚焦：忽略 */ }
+      }
     }
 
     return inst;

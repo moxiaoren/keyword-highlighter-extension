@@ -30,6 +30,12 @@
   --brand-on-soft: #2b6cb0;
   --brand-soft: #eaf1fb;
   --brand-softer: #f4f8fd;
+  /* 2.0.20 · UI 体检 A-1：实心品牌面上的一对「底 / 字」令牌。
+     白字压 --brand 浅色够（5.17），深色主题的亮蓝只有 2.91；
+     改 --brand 会连带正文与边框，故单开一对，深色改成亮蓝底 + 近黑字。 */
+  --btn-solid-bg: #2f6fb5;
+  --btn-solid-bg-hover: #2b6cb0;
+  --btn-solid-ink: #ffffff;
 
   /* ---- 语义色 ---- */
   --success: #1a7f54;
@@ -154,6 +160,10 @@
   --brand-soft: #1d2c40;
   --brand-softer: #172334;
   --brand-on-soft: #9ecdf6;
+  /* 深色：亮蓝底压白字只有 2.91，改近黑字（6.4）；hover 再亮一档 */
+  --btn-solid-bg: #5b9be0;
+  --btn-solid-bg-hover: #7db4ec;
+  --btn-solid-ink: #0d1117;
   --success: #4ec38a;
   --danger: #f27c7c;
   --warning: #f0b463;

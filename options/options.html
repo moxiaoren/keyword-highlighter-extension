@@ -68,22 +68,23 @@
     <section class="kh-card" id="sec-keywords">
       <div class="kh-card-head">
         <h2>关键词管理 <span class="kh-count" id="kw-count"></span></h2>
-      <p class="kh-sec-lead">这里是所有关键词的总表：新增、编辑、启停、批量操作都在这。只想先试一下，加一个词、打开网页就能看到高亮。</p>
       </div>
-      <p class="kh-sec-lead">这里列出的词，会在你打开任意网页时被标出来。匹配方式、颜色、备注、重要笔记都是<strong>逐条</strong>配的 —— 点表格里的词就能改。</p>
+      <!-- 2.0.20：页头原本并排一条带左边框的提示、下面又一条说明、表内还有一条空态，三层说同一件事。
+           合并成一句，页头只留标题与计数。 -->
+      <p class="kh-sec-lead">这里是所有关键词的总表：新增、编辑、启停、批量操作都在这；列出的词会在你打开任意网页时被标出来。匹配方式、颜色、备注、重要笔记都是<strong>逐条</strong>配的 —— 点表格里的词就能改。</p>
 
       <!-- 筛选栏：上行是筛选条件，下行是「＋ 添加 / 📥 批量导入」——
            拆两行是刻意的：并成一行时中窄屏会把按钮挤成第二行、留下半行空白，看着像没对齐 -->
       <div class="kh-filter-bar">
         <div class="kh-filter-row">
-          <input class="kh-input kh-filter-search" id="kw-search" type="search" placeholder="搜索关键词 / 标题词 / 备注…">
-          <select class="kh-input kh-filter-sel" id="kw-filter-group"></select>
-          <select class="kh-input kh-filter-sel" id="kw-filter-status">
+          <input class="kh-input kh-filter-search" id="kw-search" type="search" placeholder="搜索关键词 / 标题词 / 备注…" aria-label="搜索关键词">
+          <select class="kh-input kh-filter-sel" id="kw-filter-group" aria-label="按分组筛选"></select>
+          <select class="kh-input kh-filter-sel" id="kw-filter-status" aria-label="按状态筛选">
             <option value="">全部状态</option>
             <option value="on">启用</option>
             <option value="off">停用</option>
           </select>
-          <select class="kh-input kh-filter-sel" id="kw-filter-axis">
+          <select class="kh-input kh-filter-sel" id="kw-filter-axis" aria-label="按类型筛选">
             <option value="">全部类型</option>
             <option value="plain">普通词</option>
             <option value="lr">组合词（左右格）</option>
@@ -91,7 +92,7 @@
             <option value="fetch">仅抓取</option>
             <option value="rare">罕见字</option>
           </select>
-          <select class="kh-input kh-filter-sel" id="kw-filter-sort" title="与表头点击排序并存；筛选栏排序先生效，点表头即由表头排序接管">
+          <select class="kh-input kh-filter-sel" id="kw-filter-sort" aria-label="排序方式" title="与表头点击排序并存；筛选栏排序先生效，点表头即由表头排序接管">
             <option value="updated-desc">最近更新</option>
             <option value="created-desc">最近添加</option>
             <option value="text-asc">名称 A→Z</option>
@@ -196,7 +197,7 @@
           <label class="kh-fld-label">默认文字颜色</label>
           <div id="hl-fg"></div>
         </div>
-        <button class="kh-mini-btn" id="btn-hl-reset" type="button">恢复默认</button>
+        <button class="kh-mini-btn" id="btn-hl-reset" type="button">恢复颜色默认</button>
       </div>
       <div class="kh-preview-wrap">
         <div class="kh-preview-label">实时预览</div>
@@ -204,12 +205,12 @@
       </div>
 
       <h3 class="kh-sub">备注卡片</h3>
-      <p class="kh-muted">点击页面上的高亮词会弹出该词的备注卡片。以下各项可调，「恢复默认」可整体还原。</p>
+      <p class="kh-muted">点击页面上的高亮词会弹出该词的备注卡片。以下各项可调，「恢复卡片默认」可整体还原。</p>
       <div class="kh-nc-grid" id="nc-fields"></div>
       <div class="kh-preview-wrap">
         <div class="kh-preview-head">
           <div class="kh-preview-label">卡片预览</div>
-          <button class="kh-mini-btn" id="btn-nc-reset" type="button">恢复默认</button>
+          <button class="kh-mini-btn" id="btn-nc-reset" type="button">恢复卡片默认</button>
         </div>
         <div class="kh-nc-preview" id="nc-preview">
           <div class="kh-nc-preview-title">关键词名称</div>

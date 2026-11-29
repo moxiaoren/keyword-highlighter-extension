@@ -69,7 +69,8 @@
     function renderHead() {
       D().clear(thead);
       const tr = h('tr');
-      const checkAll = h('input', { type: 'checkbox', title: '全选本页' });
+      /* 2.0.20：只有 title 时读屏拿不到名字（title 不是可访问名称的可靠来源），补 aria-label */
+      const checkAll = h('input', { type: 'checkbox', title: '全选本页', 'aria-label': '全选本页' });
       checkAll.addEventListener('change', () => {
         const pr = pageRows();
         if (checkAll.checked) pr.forEach(r => selected.add(getRowId(r)));
@@ -111,9 +112,11 @@
        * 浏览器每行都要重排一次（几千行 = 几千次 layout）。 */
       const frag = document.createDocumentFragment();
       if (!list.length) {
-        frag.appendChild(h('tr', {}, [h('td', { class: 'kh-table-empty', colspan: String(o.columns.length), text: o.emptyText || '没有数据' })]));
         D().clear(tbody);
-        tbody.appendChild(frag);
+        /* 2.0.20：emptyText === '' 表示"调用方在表外自己给整块空态"（例如关键词页的三步引导），
+         * 表体不再渲染占位行——否则同一句话会在一个页面里出现两次。 */
+        if (o.emptyText === '') return;
+        tbody.appendChild(h('tr', {}, [h('td', { class: 'kh-table-empty', colspan: String(o.columns.length), text: o.emptyText || '没有数据' })]));
         return;
       }
       for (const row of list) {
@@ -148,7 +151,10 @@
     function renderPager() {
       const pc = pageCount();
       if (page > pc) page = pc;
-      pagerInfo.textContent = rows.length ? ('共 ' + rows.length + ' 条 · 第 ' + page + '/' + pc + ' 页') : '共 0 条';
+      /* 2.0.20：一条都没有时整条分页栏不显示——空表格下面挂一排全灰的翻页按钮只是噪音。 */
+      pager.hidden = rows.length === 0;
+      if (!rows.length) return;
+      pagerInfo.textContent = '共 ' + rows.length + ' 条 · 第 ' + page + '/' + pc + ' 页';
       jump.value = String(page);
       jump.max = String(pc);
       btnFirst.disabled = btnPrev.disabled = page <= 1;
