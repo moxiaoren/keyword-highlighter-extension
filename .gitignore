@@ -16,6 +16,8 @@ release/**/*.crx
 release/**/*.zip
 release/lang/
 release/kh-autoupdate.bat
+# 影响面基线：出包脚本每次重写（2.0.19.12 起 8.5 MB，超红线 8 MB），不入库
+release/.impact-baseline.json
 # 说明：release/latest.json、latest-beta.json、update.xml、update-beta.xml
 #       是「当前通道状态」的小文本（测试/稳定双通道），故意跟踪。
 
