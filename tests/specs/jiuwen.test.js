@@ -50,7 +50,7 @@ module.exports = async function run() {
     eq(C.normalizeAi({ channel: 'jiuwen' }).channel, 'jiuwen');
     eq(C.normalizeAi({ channel: 'custom' }).channel, 'custom');
     eq(C.normalizeAi({ channel: 'taiji' }).channel, 'taiji');
-    eq(C.normalizeAi({ channel: 'openai' }).channel, 'taiji', '写错通道回落默认');
+    eq(C.normalizeAi({ channel: 'openai' }).channel, 'openai', '2.0.20 起：未知通道原样保留，交给后台 fail-closed（不再静默回落太极AI）');
     const j = C.normalizeAiJiuwen({ baseUrl: 'https://ai.example.com/v1/', apiKey: 'k-1', model: 'm' });
     eq(j.baseUrl, 'https://ai.example.com/v1', '尾斜杠去掉');
     eq(j.apiKey, 'k-1');
@@ -160,6 +160,32 @@ module.exports = async function run() {
     truthy(ai.indexOf("publicOnly('AI 深查')") >= 0, '深查要过守卫');
     const ent = read('background/entity.js');
     truthy(ent.indexOf('当前不是太极AI') >= 0, '补法人要按通道守卫');
+  });
+
+  await test('★ B1 收口（2.0.20）：脏通道值不回落太极AI，空值才回默认，后台显式报错', () => {
+    eq(C.normalizeAi({ channel: 'openai' }).channel, 'openai', '未知值原样保留');
+    eq(C.normalizeAi({ channel: '' }).channel, 'taiji', '空值回默认');
+    eq(C.normalizeAi({}).channel, 'taiji');
+    eq(C.normalizeAi({ channel: '  jiuwen  ' }).channel, 'jiuwen', '两侧空白不算脏值');
+    const sw = read('background/service-worker.js');
+    truthy(sw.indexOf("'通道路由异常（'") >= 0, '未知通道要有可读的报错');
+    truthy(sw.indexOf('不会改走公网') >= 0, '报错里要写明不改道');
+    const js = read('options/options.js');
+    truthy(js.indexOf('data-kh-unknown') >= 0, '通道值异常时下拉要显示出来而不是空白');
+  });
+
+  await test('★ B2 收口（2.0.20）：太极账号三件与自定义网页 AI 两条都过通道守卫', () => {
+    const ai = read('background/ai.js');
+    truthy(ai.indexOf('async function taijiOnly') >= 0, '要有太极专属守卫');
+    truthy(ai.indexOf("taijiOnly('太极AI 登录')") >= 0, '登录要过守卫');
+    truthy(ai.indexOf("taijiOnly('模型清单')") >= 0, '模型清单要过守卫');
+    truthy(ai.indexOf("taijiOnly('退出登录')") >= 0, '退出要过守卫');
+    const sw = read('background/service-worker.js');
+    truthy(sw.indexOf('async function webAiOnly') >= 0, '要有自定义网页 AI 守卫');
+    truthy(sw.indexOf("webAiOnly('选页面')") >= 0, '选页面要过守卫');
+    truthy(sw.indexOf("webAiOnly('测试连接')") >= 0, '测试连接要过守卫');
+    const ent = read('background/entity.js');
+    truthy(ent.indexOf("ai.channel !== 'taiji'") >= 0, '补法人仍按通道守卫');
   });
 
   await test('设置页接线：九问卡、password 输入、三值切换、保存后永不回填', () => {

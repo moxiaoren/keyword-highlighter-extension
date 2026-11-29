@@ -465,7 +465,13 @@
       maxTokens: (isFinite(n) && n > 0) ? Math.min(AI_MAX_MAX, Math.max(AI_MAX_MIN, Math.round(n))) : AI_MAX_DEFAULT,
       taiji: normalizeAiTaiji(src.taiji),
       /* 【2.0.19 · m28030】通路口径：`taiji` 走太极AI 网页通路，`custom` 走用户自己填的网页。 */
-      channel: (AI_CHANNELS.indexOf(src.channel) >= 0) ? src.channel : 'taiji',
+      /* 【2.0.20 · 评审 B1】白名单外的值**原样保留**，交给后台 fail-closed（'通道路由异常…不会改走公网'）。
+     * 归一成 taiji 等于把「选了内网、值被写坏」的配置静默变成「发公网」——那正是 B1 要消灭的路径。 */
+    channel: (function () {
+      const v = String(src.channel || '').trim();
+      if (AI_CHANNELS.indexOf(v) >= 0) return v;
+      return v || 'taiji';
+    })(),
       custom: normalizeAiCustom(src.custom),
       /* 【2.0.20】九问（内网 Dify 兼容 API）的地址 / Key / 模型。 */
       jiuwen: normalizeAiJiuwen(src.jiuwen)

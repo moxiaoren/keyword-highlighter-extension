@@ -2606,7 +2606,23 @@
     const c = aiCustomOf();
     const ai = KH.Config.normalizeAi(cfg && cfg.ai);
     const ch = $('ai-channel');
-    if (ch) ch.value = ai.channel;
+    if (ch) {
+      /* 【2.0.20 · 评审 B1】通道值被写坏时（白名单外），下拉里补一条可见的异常项并选中；
+       * 只赋 value 会得到空白格，用户看不出「现在到底走哪条路」。 */
+      const v = String(ai.channel || 'taiji');
+      const old = ch.querySelector('option[data-kh-unknown]');
+      if (old && old.parentNode) old.parentNode.removeChild(old);
+      let hit = false;
+      for (let i = 0; i < ch.options.length; i += 1) { if (ch.options[i].value === v) hit = true; }
+      if (!hit) {
+        const o = document.createElement('option');
+        o.value = v;
+        o.textContent = '⚠ 通道配置异常：' + v;
+        o.setAttribute('data-kh-unknown', '1');
+        ch.appendChild(o);
+      }
+      ch.value = v;
+    }
     const set = (id, v) => { const el = $(id); if (el) el.value = v; };
     set('ai-web-url', c.url);
     set('ai-web-input', c.input);

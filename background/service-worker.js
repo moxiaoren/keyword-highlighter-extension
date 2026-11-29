@@ -706,8 +706,14 @@ const HANDLERS = {
   [MSG.RISK_SCAN]: (msg, sender) => self.KhAi.riskCheck({ title: (msg && msg.title) || '', icon: (msg && msg.icon) || '', dev: (msg && msg.dev) || '', chatId: riskChatOf(sender) }),
   /* 【2.0.19 · 用户 m28030】自定义网页 AI：设置页的「测试」与「点选元素」都从这里走。
    * 不带网址参数——一定是用户本机保存的那个，避免设置页被别的页面借去开任意标签页。 */
-  [MSG.WEB_AI_PICK]: (msg) => self.KhWebAi.pick({ tabId: (msg && msg.tabId) || 0 }),
+  [MSG.WEB_AI_PICK]: async (msg) => {
+    const blocked = await webAiOnly('选页面');
+    if (blocked) return blocked;
+    return self.KhWebAi.pick({ tabId: (msg && msg.tabId) || 0 });
+  },
   [MSG.WEB_AI_PROBE]: async () => {
+    const blocked = await webAiOnly('测试连接');
+    if (blocked) return blocked;
     const got = await self.KH.Config.load();
     const cfg = (got && got.config) || got || {};
     return self.KhWebAi.probe((cfg.ai && cfg.ai.custom) || {});
@@ -782,6 +788,21 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
 /* 【2.0.18.3 · m28516】会话身份挂标签页：面板/悬窗重建都不断，只有点「清理」或关掉标签页才断。
  * 深查单独一把键（+ #risk），免得几十段 JSON 挤进助手那段对话里。 */
+/* 【2.0.20 · 评审 B2】自定义网页 AI 的两条（选页面 / 测试连接）只在「自定义」通道下可触发。
+ * 选九问或太极时也放行，界面会以为在测那条通道、实际去开别的页面。 */
+async function webAiOnly(what) {
+  try {
+    const got = await self.KH.Config.load();
+    const cfg = (got && got.config) || got || {};
+    const ch = (cfg.ai && cfg.ai.channel) || 'taiji';
+    if (ch === 'custom') return null;
+    const name = (ch === 'jiuwen') ? '九问（内网）' : '太极AI';
+    return { ok: false, error: what + '只在「自定义网页 AI」通道下可用：当前选的是「' + name + '」。' };
+  } catch (e) {
+    return { ok: false, error: what + '检查通道失败：' + String((e && e.message) || e) };
+  }
+}
+
 function tabChatOf(sender) {
   const tab = sender && sender.tab;
   return (tab && typeof tab.id === 'number') ? 'tab' + tab.id : '';

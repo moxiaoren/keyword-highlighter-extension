@@ -80,6 +80,18 @@
     return null;
   }
 
+  /* 【2.0.20 · 评审 B2】太极账号三件（登录 / 模型清单 / 退出）同样只在太极AI 通道下有意义。
+   * 选九问或自定义时也放行，界面会以为「已登录太极」并继续发请求——一律显式失败。 */
+  async function taijiOnly(what) {
+    const ai = await readConfig();
+    const ch = ai && ai.channel;
+    if (ch && ch !== 'taiji') {
+      const name = (ch === 'jiuwen') ? '九问（内网）' : '自定义网页 AI';
+      return { ok: false, error: what + '只在太极AI 通道下可用：当前选的是「' + name + '」，这一项已停用。需要用时请到设置页切回太极AI。' };
+    }
+    return null;
+  }
+
   AI.chat = async function (msg) {
     const payload = msg || {};
     const ai = await readConfig();
@@ -283,15 +295,21 @@
 
   /* ---------------- 太极AI：设置页的登录 / 模型清单 / 退出 ---------------- */
 
-  AI.taijiLogin = function (msg) {
+  AI.taijiLogin = async function (msg) {
+    const blocked = await taijiOnly('太极AI 登录');
+    if (blocked) return blocked;
     return (self.KhTaiji && self.KhTaiji.login) ? self.KhTaiji.login(msg || {})
       : Promise.resolve({ ok: false, error: '太极AI 通道没加载（扩展需要更新）' });
   };
-  AI.taijiModels = function () {
+  AI.taijiModels = async function () {
+    const blocked = await taijiOnly('模型清单');
+    if (blocked) return blocked;
     return (self.KhTaiji && self.KhTaiji.models) ? self.KhTaiji.models()
       : Promise.resolve({ ok: false, error: '太极AI 通道没加载（扩展需要更新）' });
   };
-  AI.taijiLogout = function () {
+  AI.taijiLogout = async function () {
+    const blocked = await taijiOnly('退出登录');
+    if (blocked) return blocked;
     return (self.KhTaiji && self.KhTaiji.logout) ? self.KhTaiji.logout()
       : Promise.resolve({ ok: false, error: '太极AI 通道没加载（扩展需要更新）' });
   };

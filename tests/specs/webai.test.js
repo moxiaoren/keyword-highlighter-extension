@@ -37,7 +37,7 @@ module.exports = async function run() {
   await test('★ 通路口径：默认走太极AI，显式选 custom 才切；老配置不会误切', () => {
     eq(C.normalizeAi({}).channel, 'taiji', '默认不改变现状');
     eq(C.normalizeAi({ channel: 'custom' }).channel, 'custom');
-    eq(C.normalizeAi({ channel: 'api' }).channel, 'taiji', '未知值一律回太极AI');
+    eq(C.normalizeAi({ channel: 'api' }).channel, 'api', '2.0.20 起未知值不回落太极AI，交给后台 fail-closed');
     truthy(C.normalizeAi({ custom: { url: 'https://x.y/z' } }).custom.url === 'https://x.y/z', 'custom 随 ai 一起归一');
   });
 
