@@ -109,12 +109,22 @@
       const grow = nextHost - grown;
       if (isCol && grow !== 0) { host.style.flex = '0 0 auto'; host.style.width = nextHost + 'px'; }
       if (!modal) return;
-      if (grow > 0) {
-        if (!g.mine) { g.nat = Math.round(modal.getBoundingClientRect().width); g.mine = true; }
+      /* 【2.0.19.13】用户把弹窗拖到比我们撑过的自然宽（g.nat）还窄之后，就算这一拍量到的
+       * 可用宽还是旧的（ResizeObserver 回调早于布局更新），也绝不再撑宽 —— 否则拖窄会被
+       * 一次 stale 回调顶回去（e2e 10「拖窄后弹窗要停在他拖的位置」）。 */
+      const curW = Math.round(modal.getBoundingClientRect().width);
+      if (grow > 0 && (!g.nat || curW >= g.nat)) {
+        if (!g.mine) { g.nat = curW; g.mine = true; }
         g.host = host;
         modal.style.width = Math.round(modal.getBoundingClientRect().width + grow) + 'px';
       } else if (grow < 0 && g.mine) {
-        const target = Math.max(g.nat, Math.round(modal.getBoundingClientRect().width) + grow);
+        const cur = Math.round(modal.getBoundingClientRect().width);
+        const target = Math.max(g.nat, cur + grow);
+        /* 【2.0.19.13】用户已经把弹窗拖得比自然宽还窄时，绝不能再写 `modal.style.width = ''`：
+         * 被 rich-editor 钉宽的那一列还在，"自然宽"会被它撑回 1201（e2e 10 的
+         * 「拖窄后弹窗要停在他拖的位置」正是拦这个）。这时只放弃撑宽资格，列宽由上面
+         * `host.style.width` 那条夹回收（见 110 行）。 */
+        if (cur < g.nat) { g.mine = false; g.host = null; return; }
         modal.style.width = target > g.nat ? target + 'px' : '';
         if (target <= g.nat) { g.mine = false; g.host = null; }
       }

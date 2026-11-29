@@ -1465,11 +1465,18 @@ module.exports = async function runUi(ctx) {
           cols: Array.from(modal.querySelectorAll('.kh-editor-col')).map((c) => Math.round(c.getBoundingClientRect().width))
         };
         modal.style.width = '700px';                                // 人拖窄弹窗
-        await new Promise((res) => setTimeout(res, 340));
-        const narrow = {
-          modal: Math.round(modal.getBoundingClientRect().width),
-          overflow: body.scrollWidth - body.clientWidth
-        };
+        /* 【2.0.19.13】2.0.19.13 起三列按 0.9/0.95/1.35 分，被拖宽的那一列由 ResizeObserver
+         * 回调收回来（多一拍），340ms 时还停在过渡帧。这里轮询到稳态（≤1.5s）再读，断言仍是
+         * 「最终不许横向滚动」，不放宽阈值。 */
+        let narrow = null;
+        for (let i = 0; i < 12; i++) {
+          await new Promise((res) => setTimeout(res, 120));
+          narrow = {
+            modal: Math.round(modal.getBoundingClientRect().width),
+            overflow: body.scrollWidth - body.clientWidth
+          };
+          if (narrow.overflow <= 1) break;
+        }
         ed.style.width = '';
         await new Promise((res) => setTimeout(res, 340));
         out.push({ wide: wide, narrow: narrow });
@@ -2633,7 +2640,7 @@ module.exports = async function runUi(ctx) {
     const sfx0 = await rowsOf().nth(i0).locator('.kh-lrow-suffix').textContent();
     truthy(/第 2 格/.test(String(sfx0)), '这一行的取值说明要跟着变：' + sfx0);
     await rowsOf().nth(i1).locator('input.kh-list-cb').check();
-    await opt.locator('.kh-wb-batchbar button', { hasText: '批量设置' }).click();
+    await opt.locator('.kh-list-ops button', { hasText: '批量设置' }).click();
     await opt.waitForTimeout(220);
     await opt.locator('.kh-wb-batch select').first().selectOption('off');
     await opt.waitForTimeout(120);
@@ -2780,7 +2787,12 @@ module.exports = async function runUi(ctx) {
     truthy(oneLine.chips >= wantChips, '词一个都不能少（只是被收纳）：' + JSON.stringify(oneLine));
     const after = await opt.evaluate(colsOf);
     const ws = after.map((c) => c.w);
-    truthy(Math.max(...ws) - Math.min(...ws) <= 1, '三列应等宽（不许某一列被内容撑宽）：' + JSON.stringify(after));
+    /* 【2.0.19.13 · m08114】三列不再等宽，改按 0.9 / 0.95 / 1.35 分；这里锁比例与「第三列最宽」 */
+    const sumW = ws.reduce((a, b) => a + b, 0);
+    const RATIO = [0.9 / 3.2, 0.95 / 3.2, 1.35 / 3.2];
+    truthy(ws.every((w, i) => Math.abs(w / sumW - RATIO[i]) <= 0.02),
+      '三列按 0.9/0.95/1.35 分配（不许某一列被内容撑变形）：' + JSON.stringify(after));
+    truthy(ws[2] > ws[1] && ws[1] > ws[0], '第三列（重要笔记）必须最宽：' + JSON.stringify(after));
     truthy(after[0].top === after[1].top && after[1].top === after[2].top,
       '三列应在同一行（第三列 = 重要笔记，不许被挤到下一行）：' + JSON.stringify(after));
     const geo = await opt.evaluate(() => {
