@@ -2634,7 +2634,9 @@
     const timer = ctl ? setTimeout(() => { try { ctl.abort(); } catch (e) { /* ignore */ } }, PDF_FETCH_MS) : null;
     let buf = null;
     try {
-      const r = await fetch(src, ctl ? { signal: ctl.signal } : undefined);
+      /* 【2.0.19.22 · 用户 m11856】与展示链路（background/service-worker.js 的 pdfBytes）对齐：
+       * 展示带 credentials、抽取不带，登录态站点就会出现「大图能看、抽取拿到登录页」。 */
+      const r = await fetch(src, ctl ? { signal: ctl.signal, credentials: 'include' } : { credentials: 'include' });
       if (!r || !r.ok) throw pdfErr('pdf-fetch-failed', '取不到这份 PDF（HTTP ' + String(r && r.status) + '）');
       buf = await r.arrayBuffer();
     } catch (e) {
@@ -2648,6 +2650,10 @@
       throw pdfErr('pdf-too-large', '这份 PDF 太大（' + Math.round(buf.byteLength / 1048576) + 'MB），暂不解析');
     }
 
+    /* 拿回来的可能是登录页/重定向的 HTML：先认文件头，别让解析器对着 HTML 硬解 */
+    let head = '';
+    for (let i = 0, n = Math.min(buf.byteLength, 1024); i < n; i += 1) head += String.fromCharCode(buf[i]);
+    if (head.indexOf('%PDF') < 0) throw pdfErr('pdf-not-pdf', '取到的不是 PDF（多半需要登录或地址跳转了）');
     const out = (await P.extractText(new Uint8Array(buf))) || {};
     const warnings = Array.isArray(out.warnings) ? out.warnings.slice() : [];
     let lines = (Array.isArray(out.lines) ? out.lines : []).map((s) => String(s)).filter(Boolean);
@@ -2664,7 +2670,9 @@
       pages: out.pages | 0, fonts: out.fonts | 0, mapped: out.mapped | 0,
       /* 抽不到字时给原因（encrypted / image-only / unmapped / partial），面板据此换提示语 */
       reason: out.reason || '', chars: out.chars | 0,
-      warnings: warnings, conf: 0
+      warnings: warnings, conf: 0,
+      /* 诊断：文字指令/图片/字体映射计数，面板据此说清「为什么没抽到」 */
+      stats: out.stats || null
     };
   }
 

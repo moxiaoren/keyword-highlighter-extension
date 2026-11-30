@@ -80,6 +80,11 @@ module.exports = async function run() {
   H.KH = require('../bootstrap').KH;
   const R = H.KH.RiskAudit;
 
+  await test('★ 后台 RISK_SCAN 必须把包名转发给 riskCheck（2.0.19.22 修：handler 曾只挑 title/icon/dev）', () => {
+    const sw = read('background/service-worker.js');
+    truthy(sw.indexOf('pkg: (msg && msg.pkg)') >= 0, 'service-worker 的 RISK_SCAN handler 必须透传 msg.pkg，否则面板带了也白带');
+  });
+
   await test('★ readCard 读出「包名」行（与主标题同源，来自抓取表）', () => {
     const d = H.el('div', {}, []);
     d.innerHTML = '<table class="kh-table-fetch"><tbody>' +

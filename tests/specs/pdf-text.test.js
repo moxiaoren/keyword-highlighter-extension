@@ -324,6 +324,7 @@ module.exports = async function run() {
     const raw = Buffer.concat([ascii('BT /F1 12 Tf 10 10 Td (Hi'), Buffer.from([1, 0x7F]), ascii('There) Tj ET')]);
     const r = await extract(onePage(streamObj('', raw), HELVETICA));
     eq(r.text, 'HiThere', 'ASCII 要原样出，控制字节不许上屏');
+    truthy(r.stats && r.stats.textOps > 0, '回执要带 stats（面板拿它说清“为什么没抽到”）');
     eq(r.reason, '');
   });
 };

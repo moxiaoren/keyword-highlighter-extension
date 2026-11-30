@@ -818,6 +818,7 @@
       }
       res.text = res.lines.join('\n');
       res.chars = res.text.length;
+      res.stats = stats;
       /* 「没抽到字」要能说出原因，否则用户只能看到一句「可能是扫描件」 */
       if (!res.text) {
         if (encrypted) res.reason = 'encrypted';

@@ -893,12 +893,12 @@
         else why = V.pdfEmptyTip || '';
       }
       const empty = why ? '（' + why + '）' : '';
-      return { cls: 'khin-pdfmiss', tip: (V.pdfMissTip || '') + empty };
+      return { cls: 'khin-pdfmiss', tip: (V.pdfMissTip || '') + empty + ((bare && it.warnings && it.warnings.length) ? '\n' + String(it.warnings[0]) : '') };
     }
     /* 【2.0.16.2 · 用户 m18606】PDF 读失败/取不到字节也不许借用绿框（绿框=读完了没命中）。 */
     if (st === 'fail' || st === 'blocked') {
       const why = String(it.error || it.why || '').trim();
-      return { cls: 'khin-pdffail', tip: (V.pdfFailTip || '') + (why ? '（' + why + '）' : '') };
+      return { cls: 'khin-pdffail', tip: (V.pdfFailTip || '') + (why ? '（' + why + '）' : '') + ((it.warnings && it.warnings.length) ? '\n' + String(it.warnings[0]) : '') };
     }
     return { cls: 'khin-pdfbusy', tip: V.pdfBusyTip || '' };
   }
@@ -2995,11 +2995,13 @@
               if (!one || absSrc(one.src) !== ps) continue;
               const st = String(one.state || '');
               const why = String(one.emptyReason || '');
-              if (st === 'fail' || st === 'blocked') pHint = V.lbPdfTextFail;
+              if (st === 'fail' || st === 'blocked') pHint = (String(one.errorCode || '') === 'pdf-not-pdf') ? (V.lbPdfLogin || V.lbPdfTextFail) : V.lbPdfTextFail;
               else if (st && st !== 'done') pHint = V.lbPdfReading;
               else if (why === 'image-only') pHint = V.lbPdfScan;
               else if (why === 'encrypted') pHint = V.lbPdfEncrypted;
               else if (why === 'unmapped' || why === 'partial') pHint = V.lbPdfUnmapped;
+              /* 有解析器自己的说明（字体无映射、对象流已展开等）就一并展示，别只留一句笼统话 */
+              if (!pText && st === 'done' && one.warnings && one.warnings.length) pHint = pHint + '（' + String(one.warnings[0]) + '）';
               for (const w of ocrHits(one)) if (pHits.indexOf(w) < 0) pHits.push(w);
             }
           } catch (e) { /* 取不到命中就只显示原文 */ }

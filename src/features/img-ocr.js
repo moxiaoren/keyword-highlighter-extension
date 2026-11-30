@@ -1907,6 +1907,7 @@
         if (it.kind === 'pdf') {
           it.pages = msg.pages | 0;
           it.emptyReason = msg.reason || '';
+          it.stats = msg.stats || null;
           it.warnings = Array.isArray(msg.warnings) ? msg.warnings : [];
         }
         /* 引擎**如实告知**的"结果不完整/不可靠"（不变量 1/2，D-14.5）：

@@ -703,7 +703,7 @@ const HANDLERS = {
   [MSG.AI_TAIJI_LOGOUT]: () => self.KhAi.taijiLogout(),
   /* 【2.0.17.3 · 用户 m25410】自动深查：一次问一张卡（不用长连接，面板随时关都不影响已发出的那条）。
    * 面板侧串行排队、结果落 chrome.storage.local；这里只负责取图标字节 + 走太极AI 联网核验。 */
-  [MSG.RISK_SCAN]: (msg, sender) => self.KhAi.riskCheck({ title: (msg && msg.title) || '', icon: (msg && msg.icon) || '', dev: (msg && msg.dev) || '', chatId: riskChatOf(sender) }),
+  [MSG.RISK_SCAN]: (msg, sender) => self.KhAi.riskCheck({ title: (msg && msg.title) || '', icon: (msg && msg.icon) || '', dev: (msg && msg.dev) || '', pkg: (msg && msg.pkg) || '', chatId: riskChatOf(sender) }),
   /* 【2.0.20 · 九问】设置页的「测试连接 / 端点探测」与「导出诊断」。
    * 一律读本机保存的配置，不接受页面传进来的地址（防被别的页面借去探测任意主机）。 */
   [MSG.JIUWEN_PROBE]: async () => {

@@ -1816,13 +1816,14 @@ module.exports = async function run() {
     const src = read('src/features/important-note.js');
     const copy = read('src/ui/ocr-copy.js');
     truthy(src.indexOf('let pHint = V.lbPdfNoText;') >= 0, '占位牌默认文案');
-    truthy(src.indexOf('pHint = V.lbPdfTextFail;') >= 0, '读失败要单独说');
+    truthy(src.indexOf('V.lbPdfTextFail') >= 0, '读失败要单独说');
+    truthy(src.indexOf("=== 'pdf-not-pdf'") >= 0 && src.indexOf('V.lbPdfLogin') >= 0, '没取到正文（登录页/跳转）要单独说');
     truthy(src.indexOf('pHint = V.lbPdfReading;') >= 0, '正在读要说正在读');
     truthy(src.indexOf('pHint = V.lbPdfScan;') >= 0, '扫描件要说扫描件');
     truthy(src.indexOf('pHint = V.lbPdfUnmapped;') >= 0, '字体缺映射要说清');
     truthy(src.indexOf('pHint = V.lbPdfEncrypted;') >= 0, '加密要单独说');
     truthy(src.indexOf("hint: pText ? '' : pHint") >= 0, '有文字就不显示占位');
-    for (const k of ['lbPdfReading', 'lbPdfTextFail', 'lbPdfScan', 'lbPdfUnmapped', 'lbPdfEncrypted']) {
+    for (const k of ['lbPdfReading', 'lbPdfTextFail', 'lbPdfScan', 'lbPdfUnmapped', 'lbPdfEncrypted', 'lbPdfLogin']) {
       truthy(copy.indexOf(k + ':') >= 0, '文案键 ' + k + ' 要存在');
     }
     /* 乱码治理：抽字器不许再「没有 ToUnicode 就整段 latin1 硬吐」。 */
