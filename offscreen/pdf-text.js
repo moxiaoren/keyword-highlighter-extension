@@ -9,7 +9,8 @@
  *
  * 刻意不做的（都为省体积；哪天要了再补，别指望现在有）：
  *   · 只解 FlateDecode；LZW / DCT / JPX 一律跳过并记 warning
- *   · 只认 ToUnicode；没有它的字体按 latin1 降级（中文必乱码，但不崩）
+ *   · 只认 ToUnicode；没有它的字体：CID 字体（Type0/Identity-H）整段跳过（硬解必乱码），
+ *     简单字体按 latin1 只保留可读区间（2.0.19.21 · 用户 m11600）
  *   · 不处理加密 PDF（/Encrypt 只报 warning 后按明文硬解）
  *   · 版式信息全丢，坐标只用来判"这一行结束没有"
  * ========================================================================= */
@@ -540,7 +541,7 @@
           if (cm && cm.map.size) cache.mapped += 1;
           if (fkey != null) cache.fontSeen.add(fkey);
         }
-        if (cm && cm.map.size) scope.decoders.set(fname, cm);
+        if (cm) scope.decoders.set(fname, cm);              /* CID 无映射也要进表：decodeString 靠 dec.cid 拒绝吐乱码 */
       }
     } else if (!fontDict) {
       warn('有页面的 /Resources 里没有 /Font，该页文字只能按降级处理');
@@ -657,13 +658,21 @@
     return lines;
   }
 
-  /** 一个字符串 token → 文本。有 ToUnicode 就走映射，没有就 latin1 硬降级。 */
+  /** 一个字符串 token → 文本。有 ToUnicode 走映射；没有就看字体种类决定丢还是降级。 */
   function decodeString(raw, dec, stats) {
     if (!dec || !dec.map.size) {
-      /* 降级：字节值当 latin1 直接吐出去。ASCII 原样可读，中文必是乱码 ——
-       * 但"乱码"至少还能做 ASCII 关键词匹配，比整页丢掉强。 */
-      for (let i = 0; i < raw.length; i++) if (raw.charCodeAt(i) >= 128) stats.mojibake++;
-      return raw;
+      /* 【2.0.19.21 · 用户 m11600】没有 ToUnicode 时不再无脑 latin1 硬吐：
+       *   · dec.cid（Type0 / Identity-H）：字符串里是字形编号，硬解出来全是乱码 ⇒ 整段跳过；
+       *   · 简单字体：只留可读区间（\t \n \r、ASCII 32-126、Latin-1 补充区 160-255），
+       *     其余高位字节丢弃并计数——宁可少几个怪字符，也不要把乱码给用户看。 */
+      if (dec && dec.cid) { stats.unmapped += raw.length; return ''; }
+      let out = '';
+      for (let i = 0; i < raw.length; i++) {
+        const c = raw.charCodeAt(i);
+        if (c === 9 || c === 10 || c === 13 || (c >= 32 && c <= 126) || (c >= 160 && c <= 255)) out += raw.charAt(i);
+        else { stats.mojibake += 1; stats.unmapped += 1; }
+      }
+      return out;
     }
     let out = '';
     const n = dec.codeLen;
@@ -681,25 +690,42 @@
 
   /** 取一个字体对象的解码表：/ToUnicode → CMap 流 → 解压 → 解析。 */
   async function decoderOf(u8, objs, fontVal, warn, cmapWarned) {
+    /* 【2.0.19.21 · 用户 m11600】没有 /ToUnicode 时先分清字体种类：
+     *   · Type0 / Identity-H 等 CID 字体：字节是**字形编号**，按 latin1 转只会得到乱码
+     *     （用户报的"识别结果是乱码"就出在这里）⇒ 返回带 cid 标记的空表，decodeString 整段跳过；
+     *   · Type1/TrueType 等简单字体：字节值大致就是字符，保留 latin1 降级（英文文档还能读）。 */
+    const subTok = deref(objs, dv(fontVal, 'Subtype'));
+    const subName = (subTok && subTok.t === 'name') ? String(subTok.v) : '';
+    const encTok = deref(objs, dv(fontVal, 'Encoding'));
+    const encName = (encTok && encTok.t === 'name') ? String(encTok.v) : '';
+    const cidFont = subName === 'Type0' || /^Identity-[HV]$/i.test(encName);
+    const noMap = () => {
+      if (!cidFont) return null;
+      if (!cmapWarned['cid-no-unicode']) {
+        cmapWarned['cid-no-unicode'] = 1;
+        warn('有 CID 字体（Type0 / Identity-H）没有 /ToUnicode 映射：字形编号硬解只会是乱码，这段文字已跳过');
+      }
+      return { map: new Map(), codeLen: 2, cid: true };
+    };
     const tu = dv(fontVal, 'ToUnicode');
-    if (!tu) return null;
+    if (!tu) return noMap();
     const entry = (tu.t === 'ref') ? objs.get(tu.num) : null;
     if (!entry) {
       warn('字体声明了 /ToUnicode 但指向的对象不存在，该字体按降级处理');
-      return null;
+      return noMap();
     }
     if (!entry.stream) {
       warn('字体的 /ToUnicode 不是流对象，已按降级处理');
-      return null;
+      return noMap();
     }
     let data;
     try { data = await decodeStream(u8, objs, entry, warn); } catch (e) { data = null; }
-    if (!data) return null;
+    if (!data) return noMap();
     const cm = parseCMap(bytesToLatin1(data));
     if (!cm.map.size) {
       const key = 'empty-cmap';
       if (!cmapWarned[key]) { cmapWarned[key] = 1; warn('有 ToUnicode CMap 解析不出任何映射，该字体按降级处理'); }
-      return null;
+      return noMap();
     }
     return cm;
   }
@@ -784,11 +810,11 @@
 
       /* 码点级降级按全书汇总成一条（按页发会刷屏：一份 300 页的 PDF 会变成 300 条同义警告） */
       if (stats.unmapped) warn('有 ' + stats.unmapped + ' 个字符码在 ToUnicode 里查不到映射，已丢弃');
-      if (stats.mojibake) warn('有 ' + stats.mojibake + ' 个非 ASCII 字节没有对应的 ToUnicode 映射，已按 latin1 降级');
+      if (stats.mojibake) warn('有 ' + stats.mojibake + ' 个非 ASCII 字节没有对应的 ToUnicode 映射，已丢弃（不再把乱码上屏）');
 
       const noMap = res.fonts - res.mapped;
       if (noMap > 0) {
-        warn('有 ' + noMap + ' 个字体没有 ToUnicode 映射，非 ASCII 字符可能丢失（已按 latin1 降级）');
+        warn('有 ' + noMap + ' 个字体没有 ToUnicode 映射：CID 字体的这段文字已跳过，简单字体只保留可读字符');
       }
       res.text = res.lines.join('\n');
       res.chars = res.text.length;

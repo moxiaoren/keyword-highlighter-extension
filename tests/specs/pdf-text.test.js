@@ -305,4 +305,25 @@ module.exports = async function run() {
     eq(r.reason, 'image-only', '图片页要报 image-only（提示文案据此区分扫描件）');
     eq(r.chars, 0);
   });
+
+  /* ⑭ 【2.0.19.21 · 用户 m11600】用户报的「识别结果是乱码」就出在这条路径上：
+   * CID 字体（Type0 / Identity-H）的字符串里是字形编号，旧实现按 latin1 硬吐 ⇒ 一片乱码。
+   * 现在必须整段跳过：text 为空、reason=unmapped、留一条 CID 警告。 */
+  await test('⑭ CID 字体没有 ToUnicode ⇒ 整段跳过，绝不吐乱码', async () => {
+    const r = await extract(onePage(
+      streamObj('', 'BT /F1 12 Tf 10 10 Td <00010002> Tj ET'),
+      '<< /Type /Font /Subtype /Type0 /BaseFont /SimSun /Encoding /Identity-H >>'
+    ));
+    eq(r.text, '', '字形编号不能当文字吐出来');
+    eq(r.reason, 'unmapped', '要报 unmapped（面板据此说“字体没有字符映射”）');
+    truthy(r.warnings.join('|').indexOf('CID') >= 0, '要有 CID 字体的警告');
+  });
+
+  /* ⑮ 简单字体（Type1/WinAnsi，无 ToUnicode）：ASCII 仍要可读，控制字符与高位垃圾要丢。 */
+  await test('⑮ 简单字体无 ToUnicode ⇒ 保留可读字符、丢掉控制字节', async () => {
+    const raw = Buffer.concat([ascii('BT /F1 12 Tf 10 10 Td (Hi'), Buffer.from([1, 0x7F]), ascii('There) Tj ET')]);
+    const r = await extract(onePage(streamObj('', raw), HELVETICA));
+    eq(r.text, 'HiThere', 'ASCII 要原样出，控制字节不许上屏');
+    eq(r.reason, '');
+  });
 };

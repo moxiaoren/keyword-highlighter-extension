@@ -1771,39 +1771,37 @@ module.exports = async function run() {
     falsy(/\.khin-item-note img\.khin-imghit/.test(src), '★ 旧写法（img.khin-imghit）已撤');
   });
 
-  await test('★ 2.0.19.19 大图手势：点左半边上一张、点右半边下一张、右键只出菜单', async () => {
+  await test('★ 2.0.19.21 大图手势：单击图片=下一张，两侧热区已删，上一张只走底栏与键盘', async () => {
     const src = read('src/features/important-note.js');
     truthy(src.indexOf('const PRESS_LONG_MS = 350;') >= 0, '长按阈值要显式定义');
     truthy(src.indexOf('const PRESS_SLOP = 6;') >= 0, '移动阈值要显式定义');
-    /* 2.0.19.19 定稿（用户 m10737）：不要常驻按钮，鼠标移到图片左侧/右侧才浮出 ‹ / ›，点哪边翻哪边。 */
-    truthy(src.indexOf('class="kh-lb-edge kh-lb-edgeprev"') >= 0, '左侧要有悬停热区');
-    truthy(src.indexOf('class="kh-lb-edge kh-lb-edgenext"') >= 0, '右侧要有悬停热区');
-    truthy(src.indexOf('on(edgePrev, () => step(-1));') >= 0, '点左侧热区上一张');
-    truthy(src.indexOf('on(edgeNext, () => step(1));') >= 0, '点右侧热区下一张');
-    truthy(/\.kh-lb-edge:hover[^{]*\{\s*opacity: 1;/.test(src), '悬停时才淡入箭头');
-    truthy(src.indexOf('const w = Math.round(rc.width * 0.3);') >= 0, '两侧热区各占图片宽度 30%（不收窄）');
-    truthy(src.indexOf('.kh-lb-edge { position: fixed;') >= 0, '热区走视口坐标，跟着图片移动');
-    falsy(src.indexOf('tapX') >= 0, '旧的落点翻页要删干净');
+    /* 2.0.19.21（用户 m11600）：图片上的上一张/下一张 UI 全部删掉 —— 不要热区、不要 placeEdges。 */
+    falsy(src.indexOf('kh-lb-edge') >= 0, '两侧热区（DOM/CSS/绑定）要删干净');
+    falsy(src.indexOf('placeEdges') >= 0, '按矩形摆热区的函数要删干净');
+    falsy(src.indexOf('_lbEdgeOnResize') >= 0, '热区的 resize 监听要删干净');
+    /* 左键单击图片任意位置 = 下一张：延后 220ms，给双击复位让路。 */
+    truthy(src.indexOf('let pendingNext = 0;') >= 0, '要有单击待翻页的定时器');
+    truthy(src.indexOf('const tap = !drag.moved && !drag.long;') >= 0, '单击 = 没拖过也没长按');
+    truthy(/pendingNext = setTimeout\(\(\) => \{ pendingNext = 0; step\(1\); \}, 220\)/.test(src), '单击延后 220ms 翻下一张');
+    truthy(/dblclick[\s\S]{0,200}clearTimeout\(pendingNext\)/.test(src), '双击要先取消待翻页');
+    truthy(/dblclick[\s\S]{0,240}resetView\(\);/.test(src), '双击仍复位缩放');
+    /* 上一张不从图片点击走：底栏按钮 + 键盘 ←。 */
+    truthy(src.indexOf('on(prev, () => step(-1));') >= 0, '底栏要能上一张');
+    truthy(src.indexOf("if (e.key === 'ArrowLeft') { e.stopPropagation(); step(-1); return; }") >= 0, '键盘 ← 上一张');
+    truthy(src.indexOf("if (e.key === 'ArrowRight') { e.stopPropagation(); step(1); return; }") >= 0, '键盘 → 下一张');
     /* 右键只出浏览器菜单：不再拦 contextmenu，也不再翻页（2.0.19.19 · 用户 m10650）。 */
     falsy(/img\.addEventListener\('contextmenu'/.test(src), '右键不再拦 contextmenu');
     falsy(src.indexOf('rightDownAt') >= 0, '旧的右键计时逻辑要删干净');
-    truthy(src.indexOf('edgePrev.hidden = !multi;') >= 0, '单张时热区也要隐藏');
-    falsy(src.indexOf('step(1);                                     /* 短按右键') >= 0, '右键翻页的旧实现要删干净');
+    falsy(src.indexOf('tapX') >= 0, '旧的落点翻页要删干净');
     /* 拖动必须过阈值才生效：否则手抖一下就把单击吃掉。 */
     truthy(src.indexOf('if (!drag.moved && Math.abs(dx) + Math.abs(dy) < PRESS_SLOP) return;') >= 0, '小于阈值的移动不算拖动');
-    /* 双击仍复位，且要先取消待定的翻页，否则一次双击会顺带翻一张。 */
-    truthy(/dblclick[\s\S]{0,160}resetView\(\);/.test(src), '双击仍复位缩放');
-    falsy(src.indexOf('pendingPrev') >= 0, '待定翻页的旧实现要删干净');
   });
 
-  await test('★ 2.0.19.20 热区跟随图片、依据可收起、深查可重查', async () => {
+  await test('★ 2.0.19.20/21 依据可收起、深查可重查（热区已随 2.0.19.21 删除）', async () => {
     const src = read('src/features/important-note.js');
     const copy = read('src/ui/ocr-copy.js');
-    /* ① 热区跟随（用户 m11366）：位置/尺寸由 placeEdges() 按图片实际矩形写，apply() 末尾重摆。 */
-    truthy(src.indexOf('const placeEdges = () => {') >= 0, '要有按图片矩形摆热区的函数');
-    truthy(src.indexOf('put(edgeNext, rc.left + rc.width - w);') >= 0, '右侧热区贴图片右缘');
-    truthy(/placeEdges\(\);\s+\/\* 热区贴着图片两侧/.test(src), 'apply() 末尾要重摆热区');
-    truthy(src.indexOf("window.addEventListener('resize', host._lbEdgeOnResize);") >= 0, '窗口尺寸变化要重摆');
+    /* ① 热区跟随曾被 2.0.19.20 实现，2.0.19.21（用户 m11600）整体删除，这里反向守住。 */
+    falsy(src.indexOf('placeEdges') >= 0, '热区摆位函数已删');
     /* ② 依据面板是 line 的兄弟节点：收起必须在整张卡里找，否则每点一次叠一层（用户 m11392）。 */
     truthy(src.indexOf("let why2 = el.querySelector('.khin-ai-why2');") >= 0, '依据面板要在卡片范围里找');
     falsy(src.indexOf("let why2 = line.querySelector('.khin-ai-why2');") >= 0, '旧的窄范围查找要删干净');
@@ -1812,5 +1810,24 @@ module.exports = async function run() {
     truthy(src.indexOf('riskRecheck(key, title, icon, dev, pkg) {') >= 0, '要有强制重查方法');
     truthy(src.indexOf('if (this._riskPending && this._riskPending[key]) return;   /* 已经在跑：不重复发 */') >= 0, '重查不许并发出两份请求');
     truthy(copy.indexOf("riskRecheck: '重查'") >= 0, '文案键 riskRecheck 要存在');
+  });
+
+  await test('★ 2.0.19.21 PDF 占位牌按状态说话：在读 / 失败 / 扫描件 / 缺映射 / 加密', async () => {
+    const src = read('src/features/important-note.js');
+    const copy = read('src/ui/ocr-copy.js');
+    truthy(src.indexOf('let pHint = V.lbPdfNoText;') >= 0, '占位牌默认文案');
+    truthy(src.indexOf('pHint = V.lbPdfTextFail;') >= 0, '读失败要单独说');
+    truthy(src.indexOf('pHint = V.lbPdfReading;') >= 0, '正在读要说正在读');
+    truthy(src.indexOf('pHint = V.lbPdfScan;') >= 0, '扫描件要说扫描件');
+    truthy(src.indexOf('pHint = V.lbPdfUnmapped;') >= 0, '字体缺映射要说清');
+    truthy(src.indexOf('pHint = V.lbPdfEncrypted;') >= 0, '加密要单独说');
+    truthy(src.indexOf("hint: pText ? '' : pHint") >= 0, '有文字就不显示占位');
+    for (const k of ['lbPdfReading', 'lbPdfTextFail', 'lbPdfScan', 'lbPdfUnmapped', 'lbPdfEncrypted']) {
+      truthy(copy.indexOf(k + ':') >= 0, '文案键 ' + k + ' 要存在');
+    }
+    /* 乱码治理：抽字器不许再「没有 ToUnicode 就整段 latin1 硬吐」。 */
+    const pdf = read('offscreen/pdf-text.js');
+    truthy(pdf.indexOf('dec.cid') >= 0, 'CID 字体要能被识别并跳过');
+    truthy(pdf.indexOf('encName') >= 0, '要靠 /Subtype 与 /Encoding 判 CID');
   });
 };

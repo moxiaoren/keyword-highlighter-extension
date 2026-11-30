@@ -1378,24 +1378,8 @@
     .kh-lb img.kh-lb-dragging { cursor: grabbing; transition: none; }
     /* 左右翻页：紧贴图片两侧（容器内 flex），大点击区（48×48）；层级高于图片。
      * 底色**不透明**（rgba(0,0,0,.42) 那种会被浅色图片透上来）→ 用实心底 + 亮描边 + 白字。 */
-    /* 【2.0.19.1】翻页键现在在底部控件栏里：与其它按钮同高的小胶囊，不再是压在图片两侧的 48px 圆键。 */
-    /* 【2.0.19.19 · 用户 m10737】图片左右两侧的悬停热区：默认透明，鼠标移上去才淡入箭头与渐隐底色。
-     * 左右两侧各 30% 宽、高度拉满 ⇒ 侧边任意位置都能翻页；中间 40% 不设热区（无交互）。 */
-    /* 【2.0.19.20 · 用户 m11366】两侧热区跟着图片走：位置与尺寸不再写死在 CSS 里，
-     * 由 placeEdges() 在每次 apply()（拖动 / 缩放 / 旋转 / 换图）末尾按图片实际矩形写内联样式。
-     * position: fixed + 视口坐标 ⇒ 不受父级布局与页面滚动影响，拖完图箭头仍然贴着图片两侧。 */
-    .kh-lb-edge { position: fixed; top: 0; left: 0; width: 0; height: 0; z-index: 2;
-      display: flex; align-items: center; justify-content: center;
-      padding: 0; border: 0; background: transparent; color: #fff;
-      font: inherit; font-size: 30px; line-height: 1; cursor: pointer;
-      opacity: 0; transition: opacity .15s ease-out;
-      pointer-events: auto; -webkit-user-select: none; user-select: none; }
-    .kh-lb-edgeprev { border-radius: 6px 0 0 6px;
-      background: linear-gradient(to right, rgba(0,0,0,.45), rgba(0,0,0,0)); text-shadow: 0 1px 3px rgba(0,0,0,.7); }
-    .kh-lb-edgenext { border-radius: 0 6px 6px 0;
-      background: linear-gradient(to left, rgba(0,0,0,.45), rgba(0,0,0,0)); text-shadow: 0 1px 3px rgba(0,0,0,.7); }
-    .kh-lb-edge:hover, .kh-lb-edge:focus-visible { opacity: 1; }
-    .kh-lb-edge[hidden] { display: none !important; }
+    /* 【2.0.19.21 · 用户 m11600】删掉图片两侧的翻页热区：翻页只走底栏 ‹ / › 与键盘 ← / →；
+     * 图片上的左键单击改成「下一张」，「上一张」不再从图片点击走。 */
     .kh-lb-nav {
       position: relative; z-index: 2;
       flex: 0 0 auto;
@@ -1680,9 +1664,7 @@
         '<div class="kh-lb-pdfbox" hidden><span class="kh-lb-pdfmark">PDF</span><span class="kh-lb-pdfname"></span><span class="kh-lb-pdfstate"></span></div>' +
         '<iframe class="kh-lb-pdfframe" hidden title="PDF"></iframe>' +
         '<img class="kh-lb-img" alt="">' +
-        /* 【2.0.19.19 · 用户 m10737】翻页不改常驻按钮：图片左右两侧各压一块热区，鼠标移上去才淡入箭头。 */
-        '<button class="kh-lb-edge kh-lb-edgeprev" type="button" title="上一张（←）" aria-label="上一张">‹</button>' +
-        '<button class="kh-lb-edge kh-lb-edgenext" type="button" title="下一张（→）" aria-label="下一张">›</button>' +
+        /* 【2.0.19.21 · 用户 m11600】图片上的翻页 UI 已删：不再有两侧热区，翻页靠底栏与键盘。 */
         /* 全文栏（T46）：DOM 顺序 = 图 → 导航（‹/›）→ 浮层。浮层排在行内最后，与两个导航键共用
          * 同一个定位祖先（.kh-lb-row 的 position:relative），右缘只可能落在导航外侧的间隙里 ——
          * 上一版把它挂成容器的直接子元素（行与工具条之后）时，真机实测它压住 › 按钮达 48px
@@ -1732,31 +1714,7 @@
       const pdfCache = (host._pdfCache = host._pdfCache || {});
       const prev = sr.querySelector('.kh-lb-prev');
       const next = sr.querySelector('.kh-lb-next');
-      const edgePrev = sr.querySelector('.kh-lb-edgeprev');
-      const edgeNext = sr.querySelector('.kh-lb-edgenext');
-      /* 【2.0.19.20 · 用户 m11366】翻页热区跟着图片走。
-       * 旧实现是 .kh-lb-row 里的 absolute 定位：图片用 transform 平移/缩放，热区不跟着动，
-       * 拖完图之后箭头还留在原地。改成 fixed + 视口坐标，在每次 apply() 末尾按图片自己的
-       * getBoundingClientRect() 重摆一遍（拖动、缩放、旋转、换图都走 apply）。 */
-      const placeEdges = () => {
-        if (!edgePrev || !edgeNext) return;
-        const rc = img.getBoundingClientRect();
-        if (!rc.width || !rc.height) return;          /* 图片还没解码完：等下一次 apply 再摆 */
-        const w = Math.round(rc.width * 0.3);
-        const h = Math.round(rc.height);
-        const put = (n, left) => {
-          n.style.left = Math.round(left) + 'px';
-          n.style.top = Math.round(rc.top) + 'px';
-          n.style.width = w + 'px';
-          n.style.height = h + 'px';
-        };
-        put(edgePrev, rc.left);
-        put(edgeNext, rc.left + rc.width - w);
-      };
-      /* 窗口尺寸变了图片会重排，但不会触发 apply() ⇒ 单独听一次 resize（每次开灯箱先摘掉上一个）。 */
-      if (host._lbEdgeOnResize) window.removeEventListener('resize', host._lbEdgeOnResize);
-      host._lbEdgeOnResize = placeEdges;
-      window.addEventListener('resize', host._lbEdgeOnResize);
+      /* 【2.0.19.21 · 用户 m11600】图片两侧的翻页热区整套已删除（DOM / CSS / 摆位函数 / resize 监听）。 */
       const idxEl = sr.querySelector('.kh-lb-idx');
       /* 右侧全文栏（用户 m00631 口径：全文不再占据面板，点图放大后看这里）——
        * 标题文案也来自唯一真源 KH.OcrCopy，面板不许自己写中文。 */
@@ -1921,8 +1879,6 @@
         }
         const multi = g.length > 1;
         prev.hidden = !multi;                               // 单张：隐藏（不是置灰）
-        edgePrev.hidden = !multi;
-        edgeNext.hidden = !multi;                           // 两侧热区与底栏翻页同一条件
         next.hidden = !multi;
         /* 全文栏：有识别文本才谈得上显示（没识别出文字的图不摆空栏），且**默认可见** —— 用户口径
          * "默认在大图容器右侧并排展示"（收起入口 = 工具条眼睛按钮 / 浮层自带的 ×）。
@@ -1982,7 +1938,6 @@
         if (p.x !== tx0 || p.y !== ty0) {
           img.style.transform = 'translate(' + p.x + 'px, ' + p.y + 'px) scale(' + s + ') rotate(' + rot + 'deg)';
         }
-        placeEdges();                                     /* 热区贴着图片两侧（2.0.19.20） */
       };
       const step = (d) => {
         const g = host._gallery || [];
@@ -2120,8 +2075,6 @@
       });
       on(prev, () => step(-1));
       on(next, () => step(1));
-      on(edgePrev, () => step(-1));
-      on(edgeNext, () => step(1));
       on(sr.querySelector('.kh-lb-in'), () => zoom(LIGHTBOX_ZOOM_STEP));
       on(sr.querySelector('.kh-lb-out'), () => zoom(1 / LIGHTBOX_ZOOM_STEP));
       on(sr.querySelector('.kh-lb-rot'), rotate);
@@ -2199,17 +2152,18 @@
        *   · 左键点击图片左半边 = 上一张、右半边 = 下一张（延后 220ms 判定，免得把双击复位拆成两次翻页）；
        *   · 右键单击 = 出浏览器自己的菜单，不翻页（2.0.19.19 · 用户 m10650 改回）；
        *   · 左键长按或拖动超过 6px = 平移；拖过就不算单击。
-       * 翻页判据：按下时的横坐标与图片中线比，左侧算上一张、右侧算下一张；点在图片外不翻。
+       * 【2.0.19.21 · 用户 m11600】左键单击图片任意位置 = 下一张（延后 220ms，双击复位优先）；
+       * 上一张只走底栏 ‹ 与键盘 ←。点在图片外不翻。
        * 右键不拦 contextmenu，交给浏览器默认菜单。 */
       const PRESS_LONG_MS = 350;
       const PRESS_SLOP = 6;
       let drag = null;
-      /* 单击图片不翻页（2.0.19.19 定稿）：翻页只认两侧热区上浮出的箭头。 */
+      let pendingNext = 0;                                  /* 单击待翻页（220ms 内被双击取消） */
+      /* 单击图片 = 下一张（2.0.19.21 · 用户 m11600）。 */
       img.addEventListener('pointerdown', (e) => {
         /* 右键不在这里处理：交给浏览器默认菜单（2.0.19.19）。 */
         if (e.button != null && e.button !== 0) return;
         e.preventDefault();
-        if (e.clientX || e.clientX === 0) { /* 位置不再用于翻页 */ }
         drag = { x: e.clientX, y: e.clientY, tx: host._tx || 0, ty: host._ty || 0, moved: false, long: false, timer: 0 };
         drag.timer = setTimeout(() => {
           if (!drag) return;
@@ -2232,18 +2186,28 @@
       const endDrag = () => {
         if (!drag) return;
         clearTimeout(drag.timer);
+        const tap = !drag.moved && !drag.long;              /* 单击 = 没拖过、也没长按 */
         drag = null;
         img.classList.remove('kh-lb-dragging');
+        /* 【2.0.19.21 · 用户 m11600】左键单击图片任意位置 = 下一张。
+         * 延后 220ms 再翻：双击（复位）会先清掉 pending，避免“双击顺带翻一张”。
+         * 上一张不从这里走 —— 只认底栏 ‹ 与键盘 ←。 */
+        if (tap) {
+          clearTimeout(pendingNext);
+          pendingNext = setTimeout(() => { pendingNext = 0; step(1); }, 220);
+        }
       };
       img.addEventListener('pointerup', endDrag);
       img.addEventListener('pointercancel', () => {
         if (drag) { clearTimeout(drag.timer); drag = null; }
+        clearTimeout(pendingNext); pendingNext = 0;          /* 手势被系统收走：不翻页 */
         img.classList.remove('kh-lb-dragging');
       });
       img.addEventListener('lostpointercapture', endDrag);
       /* 2.0.19.19 · 用户 m10650：右键交给浏览器默认菜单，不再拦、不再翻页。 */
       img.addEventListener('dblclick', (e) => {
         e.preventDefault();
+        clearTimeout(pendingNext); pendingNext = 0;          /* 双击复位优先，吞掉单击的下一张 */
         resetView();
       });
 
@@ -3021,16 +2985,27 @@
            * 旧实现只把 text 交给灯箱、hits 留空 ⇒ 图片能标色、PDF 一片纯文本。
            * 命中词与图片共用 `ocrHits`（静态命中 + 比对到上的值），按 src 匹配同一条条目。 */
           const pHits = [];
+          const V = KH.OcrCopy.VIEW;
+          /* 【2.0.19.21 · 用户 m11600】占位牌按条目的真实状态说话，不再一律「还没识别出文字」：
+           * 正在读 / 读失败 / 扫描件 / 字体缺映射 / 加密，五种情况用户该看到的下一步完全不同。 */
+          let pHint = V.lbPdfNoText;
           try {
             const all = (KH.ImgOcr && typeof KH.ImgOcr.items === 'function') ? KH.ImgOcr.items() : [];
             for (const one of all) {
               if (!one || absSrc(one.src) !== ps) continue;
+              const st = String(one.state || '');
+              const why = String(one.emptyReason || '');
+              if (st === 'fail' || st === 'blocked') pHint = V.lbPdfTextFail;
+              else if (st && st !== 'done') pHint = V.lbPdfReading;
+              else if (why === 'image-only') pHint = V.lbPdfScan;
+              else if (why === 'encrypted') pHint = V.lbPdfEncrypted;
+              else if (why === 'unmapped' || why === 'partial') pHint = V.lbPdfUnmapped;
               for (const w of ocrHits(one)) if (pHits.indexOf(w) < 0) pHits.push(w);
             }
           } catch (e) { /* 取不到命中就只显示原文 */ }
           const entry = {
             pdf: true, src: ps, alt: pAlt, text: pText, hits: pHits,
-            hint: pText ? '' : KH.OcrCopy.VIEW.lbPdfNoText
+            hint: pText ? '' : pHint
           };
           openLightbox(ps, pAlt, [entry], 0);
           return;
