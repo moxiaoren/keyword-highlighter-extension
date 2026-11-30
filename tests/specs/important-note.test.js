@@ -1781,7 +1781,8 @@ module.exports = async function run() {
     truthy(src.indexOf('on(edgePrev, () => step(-1));') >= 0, '点左侧热区上一张');
     truthy(src.indexOf('on(edgeNext, () => step(1));') >= 0, '点右侧热区下一张');
     truthy(/\.kh-lb-edge:hover[^{]*\{\s*opacity: 1;/.test(src), '悬停时才淡入箭头');
-    truthy(src.indexOf('width: 30%') >= 0, '两侧热区不收窄');
+    truthy(src.indexOf('const w = Math.round(rc.width * 0.3);') >= 0, '两侧热区各占图片宽度 30%（不收窄）');
+    truthy(src.indexOf('.kh-lb-edge { position: fixed;') >= 0, '热区走视口坐标，跟着图片移动');
     falsy(src.indexOf('tapX') >= 0, '旧的落点翻页要删干净');
     /* 右键只出浏览器菜单：不再拦 contextmenu，也不再翻页（2.0.19.19 · 用户 m10650）。 */
     falsy(/img\.addEventListener\('contextmenu'/.test(src), '右键不再拦 contextmenu');
@@ -1793,5 +1794,23 @@ module.exports = async function run() {
     /* 双击仍复位，且要先取消待定的翻页，否则一次双击会顺带翻一张。 */
     truthy(/dblclick[\s\S]{0,160}resetView\(\);/.test(src), '双击仍复位缩放');
     falsy(src.indexOf('pendingPrev') >= 0, '待定翻页的旧实现要删干净');
+  });
+
+  await test('★ 2.0.19.20 热区跟随图片、依据可收起、深查可重查', async () => {
+    const src = read('src/features/important-note.js');
+    const copy = read('src/ui/ocr-copy.js');
+    /* ① 热区跟随（用户 m11366）：位置/尺寸由 placeEdges() 按图片实际矩形写，apply() 末尾重摆。 */
+    truthy(src.indexOf('const placeEdges = () => {') >= 0, '要有按图片矩形摆热区的函数');
+    truthy(src.indexOf('put(edgeNext, rc.left + rc.width - w);') >= 0, '右侧热区贴图片右缘');
+    truthy(/placeEdges\(\);\s+\/\* 热区贴着图片两侧/.test(src), 'apply() 末尾要重摆热区');
+    truthy(src.indexOf("window.addEventListener('resize', host._lbEdgeOnResize);") >= 0, '窗口尺寸变化要重摆');
+    /* ② 依据面板是 line 的兄弟节点：收起必须在整张卡里找，否则每点一次叠一层（用户 m11392）。 */
+    truthy(src.indexOf("let why2 = el.querySelector('.khin-ai-why2');") >= 0, '依据面板要在卡片范围里找');
+    falsy(src.indexOf("let why2 = line.querySelector('.khin-ai-why2');") >= 0, '旧的窄范围查找要删干净');
+    /* ③ 重查（用户 m11366）：缓存命中默认不重跑，卡片给显式入口。 */
+    truthy(src.indexOf('class="khin-ai-recheck"') >= 0, '卡片要有重查按钮');
+    truthy(src.indexOf('riskRecheck(key, title, icon, dev, pkg) {') >= 0, '要有强制重查方法');
+    truthy(src.indexOf('if (this._riskPending && this._riskPending[key]) return;   /* 已经在跑：不重复发 */') >= 0, '重查不许并发出两份请求');
+    truthy(copy.indexOf("riskRecheck: '重查'") >= 0, '文案键 riskRecheck 要存在');
   });
 };

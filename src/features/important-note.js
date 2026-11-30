@@ -422,6 +422,12 @@
       border: 1px solid #dde5f0; border-radius: 7px; padding: 0 5px; background: #fff;
     }
     .khin-ai-txt { margin: 2px 0 0; font-size: 10.5px; line-height: 15px; color: #52607a; word-break: break-word; }
+    /* 【2.0.19.20 · 用户 m11366】「重查」紧挨「依据」：缓存命中默认不重跑，点它才重发一次。 */
+    .khin-ai-recheck {
+      flex: 0 0 auto; border: 0; background: none; color: #94a3b8; font: inherit; font-size: 10px;
+      cursor: pointer; padding: 1px 2px; margin-top: 1px;
+    }
+    .khin-ai-recheck:hover { color: #2f6fb5; }
     .khin-ai-more {
       flex: 0 0 auto; border: 0; background: none; color: #2f6fb5; font: inherit; font-size: 10px;
       cursor: pointer; padding: 1px 2px; margin-top: 1px;
@@ -1375,15 +1381,18 @@
     /* 【2.0.19.1】翻页键现在在底部控件栏里：与其它按钮同高的小胶囊，不再是压在图片两侧的 48px 圆键。 */
     /* 【2.0.19.19 · 用户 m10737】图片左右两侧的悬停热区：默认透明，鼠标移上去才淡入箭头与渐隐底色。
      * 左右两侧各 30% 宽、高度拉满 ⇒ 侧边任意位置都能翻页；中间 40% 不设热区（无交互）。 */
-    .kh-lb-edge { position: absolute; top: 0; bottom: 0; width: 30%; z-index: 2;   /* 2.0.19.19：两侧整条边都是热区（不收窄），中间 40% 留空 */
+    /* 【2.0.19.20 · 用户 m11366】两侧热区跟着图片走：位置与尺寸不再写死在 CSS 里，
+     * 由 placeEdges() 在每次 apply()（拖动 / 缩放 / 旋转 / 换图）末尾按图片实际矩形写内联样式。
+     * position: fixed + 视口坐标 ⇒ 不受父级布局与页面滚动影响，拖完图箭头仍然贴着图片两侧。 */
+    .kh-lb-edge { position: fixed; top: 0; left: 0; width: 0; height: 0; z-index: 2;
       display: flex; align-items: center; justify-content: center;
       padding: 0; border: 0; background: transparent; color: #fff;
       font: inherit; font-size: 30px; line-height: 1; cursor: pointer;
       opacity: 0; transition: opacity .15s ease-out;
       pointer-events: auto; -webkit-user-select: none; user-select: none; }
-    .kh-lb-edgeprev { left: 0; border-radius: 6px 0 0 6px;
+    .kh-lb-edgeprev { border-radius: 6px 0 0 6px;
       background: linear-gradient(to right, rgba(0,0,0,.45), rgba(0,0,0,0)); text-shadow: 0 1px 3px rgba(0,0,0,.7); }
-    .kh-lb-edgenext { right: 0; border-radius: 0 6px 6px 0;
+    .kh-lb-edgenext { border-radius: 0 6px 6px 0;
       background: linear-gradient(to left, rgba(0,0,0,.45), rgba(0,0,0,0)); text-shadow: 0 1px 3px rgba(0,0,0,.7); }
     .kh-lb-edge:hover, .kh-lb-edge:focus-visible { opacity: 1; }
     .kh-lb-edge[hidden] { display: none !important; }
@@ -1725,6 +1734,29 @@
       const next = sr.querySelector('.kh-lb-next');
       const edgePrev = sr.querySelector('.kh-lb-edgeprev');
       const edgeNext = sr.querySelector('.kh-lb-edgenext');
+      /* 【2.0.19.20 · 用户 m11366】翻页热区跟着图片走。
+       * 旧实现是 .kh-lb-row 里的 absolute 定位：图片用 transform 平移/缩放，热区不跟着动，
+       * 拖完图之后箭头还留在原地。改成 fixed + 视口坐标，在每次 apply() 末尾按图片自己的
+       * getBoundingClientRect() 重摆一遍（拖动、缩放、旋转、换图都走 apply）。 */
+      const placeEdges = () => {
+        if (!edgePrev || !edgeNext) return;
+        const rc = img.getBoundingClientRect();
+        if (!rc.width || !rc.height) return;          /* 图片还没解码完：等下一次 apply 再摆 */
+        const w = Math.round(rc.width * 0.3);
+        const h = Math.round(rc.height);
+        const put = (n, left) => {
+          n.style.left = Math.round(left) + 'px';
+          n.style.top = Math.round(rc.top) + 'px';
+          n.style.width = w + 'px';
+          n.style.height = h + 'px';
+        };
+        put(edgePrev, rc.left);
+        put(edgeNext, rc.left + rc.width - w);
+      };
+      /* 窗口尺寸变了图片会重排，但不会触发 apply() ⇒ 单独听一次 resize（每次开灯箱先摘掉上一个）。 */
+      if (host._lbEdgeOnResize) window.removeEventListener('resize', host._lbEdgeOnResize);
+      host._lbEdgeOnResize = placeEdges;
+      window.addEventListener('resize', host._lbEdgeOnResize);
       const idxEl = sr.querySelector('.kh-lb-idx');
       /* 右侧全文栏（用户 m00631 口径：全文不再占据面板，点图放大后看这里）——
        * 标题文案也来自唯一真源 KH.OcrCopy，面板不许自己写中文。 */
@@ -1950,6 +1982,7 @@
         if (p.x !== tx0 || p.y !== ty0) {
           img.style.transform = 'translate(' + p.x + 'px, ' + p.y + 'px) scale(' + s + ') rotate(' + rot + 'deg)';
         }
+        placeEdges();                                     /* 热区贴着图片两侧（2.0.19.20） */
       };
       const step = (d) => {
         const g = host._gallery || [];
@@ -3481,6 +3514,7 @@
         line.innerHTML = '<span class="khin-ai-badge"></span>'
           + '<div class="khin-ai-main"><div class="khin-ai-hd"><span class="khin-ai-hdt"></span><span class="khin-ai-tag"></span></div>'
           + '<div class="khin-ai-txt"></div></div>'
+          + '<button type="button" class="khin-ai-recheck"></button>'
           + '<button type="button" class="khin-ai-more"></button>';
         el.appendChild(line);
       }
@@ -3493,6 +3527,7 @@
       const tagEl = line.querySelector('.khin-ai-tag');
       const txt = line.querySelector('.khin-ai-txt');
       const more = line.querySelector('.khin-ai-more');
+      const recheck = line.querySelector('.khin-ai-recheck');
       const SYM2 = { 'is-ok': '✓', 'is-bad': '!', 'is-warn': '?', 'is-scan': '…', 'is-unknown': '—' };
       let headTxt = '';
       let bodyTxt = '';
@@ -3535,7 +3570,9 @@
           more.style.display = '';
           more.onclick = (e) => {
             e.stopPropagation();
-            let why2 = line.querySelector('.khin-ai-why2');
+            /* 【2.0.19.20 · 用户 m11392】面板是 line 的**兄弟**（插在 line.nextSibling），
+             * 旧代码却只在 line 内部找 ⇒ 永远找不到、每点一次叠一层。改成在整张卡里找。 */
+            let why2 = el.querySelector('.khin-ai-why2');
             if (why2) { why2.remove(); return; }
             why2 = doc.createElement('div');
             why2.className = 'khin-ai-why2';
@@ -3584,6 +3621,24 @@
         } else {
           more.style.display = 'none';
           more.onclick = null;
+        }
+      }
+      /* 【2.0.19.20 · 用户 m11366】重查：同一张卡缓存没过期时默认不再发请求（省额度），
+       * 但结论可能来自旧版提示词 —— 点这里强制重跑一次。旧结论先留着（下面的 pending 分支
+       * 会先把它盖成「正在核验」），新结论回来再覆盖；请求失败时用户至少还能看到上一次的判断。 */
+      if (recheck) {
+        if (cached && (cached.verdict || cached.error)) {
+          recheck.textContent = V.riskRecheck || '重查';
+          recheck.title = V.riskRecheckTip || '重新核验这一张（会重新消耗额度）';
+          recheck.style.display = '';
+          recheck.onclick = (e) => {
+            e.stopPropagation();
+            if (!key) return;
+            this.riskRecheck(key, cardName, res.icon, res.dev, res.pkg);
+          };
+        } else {
+          recheck.style.display = 'none';
+          recheck.onclick = null;
         }
       }
       /* ④ 自动深查排队：本地结论已渲染，AI 结果后到再补 —— 不阻塞看清卡片。 */
@@ -3659,6 +3714,14 @@
       this._riskPending[key] = true;
       this._riskQueue.push({ key: key, title: String(title || ''), icon: String(icon || ''), dev: String(dev || ''), pkg: String(pkg || '') });
       this.riskPump();
+    },
+
+    /** 【2.0.19.20 · 用户 m11366】强制重查一张卡：绕过「缓存没过期就不发请求」，排队逻辑不变。 */
+    riskRecheck(key, title, icon, dev, pkg) {
+      if (!key) return;
+      if (this._riskPending && this._riskPending[key]) return;   /* 已经在跑：不重复发 */
+      this.riskEnqueue(key, title, icon, dev, pkg);
+      this.paintVerdictsAll();                                   /* 立刻切成「正在核验」 */
     },
 
     /** 单列串行：一次只发一张卡（站点有并发限制，也避免一次刷爆额度）。 */
