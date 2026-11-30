@@ -342,10 +342,17 @@
     const user = await deviceId();
     const query = String(m.text || '');
     const files = [];
+    let filesSkipped = 0;
     if (Array.isArray(m.files) && m.files.length) {
       for (let i = 0; i < m.files.length; i += 1) {
         const up = await uploadImage(cfg, m.files[i], user);
-        if (!up.ok) return { ok: false, error: up.error || '图片上传失败', code: 'UPLOAD', trace: traceBuf.slice(-8) };
+        if (!up.ok) {
+          /* 【为什么降级而不是整轮失败】深查默认带图标；平台若没开上传端点，整轮失败等于深查全废。
+             这里跳过这张图继续文字问答，并把跳过次数记进 trace/诊断。 */
+          filesSkipped += 1;
+          push('upload', { ok: false, skipped: true, code: 'UPLOAD' });
+          continue;
+        }
         if (up.id) files.push({ type: 'image', transfer_method: 'local_file', upload_file_id: up.id });
         else if (up.workUrl) files.push({ type: 'image', url: up.workUrl });
       }
@@ -457,7 +464,8 @@
       nonJson: ctx.nonJson,
       events: ctx.events,
       firstTokenMs: ctx.firstTokenMs,
-      totalMs: elapsed
+      totalMs: elapsed,
+      filesSkipped: filesSkipped
     });
     if (ctx.error && !ctx.answer) {
       return { ok: false, error: describeFail(ctx.error), code: ctx.error.code, trace: traceBuf.slice(-8) };
@@ -471,7 +479,8 @@
       text: ctx.answer,
       conversationId: ctx.conversationId,
       taskId: ctx.taskId,
-      trace: { firstTokenMs: ctx.firstTokenMs, totalMs: elapsed, events: ctx.events, pings: ctx.pings, blocks: ctx.blocks }
+      filesSkipped: filesSkipped,
+      trace: { firstTokenMs: ctx.firstTokenMs, totalMs: elapsed, events: ctx.events, pings: ctx.pings, blocks: ctx.blocks, filesSkipped: filesSkipped }
     };
   };
 
@@ -566,7 +575,7 @@
     return {
       version: VERSION, at: new Date().toISOString(),
       traces: traceBuf.slice(-20).map(function (r) {
-        return { id: r.id, stage: r.stage, ok: r.ok, code: r.code || '', status: r.status || 0, ms: r.ms || 0, events: r.events || null, pings: r.pings || 0, nonJson: r.nonJson || 0, firstTokenMs: r.firstTokenMs || 0, totalMs: r.totalMs || 0 };
+        return { id: r.id, stage: r.stage, path: r.path || '', ok: r.ok, code: r.code || '', status: r.status || 0, ms: r.ms || 0, events: r.events || null, pings: r.pings || 0, nonJson: r.nonJson || 0, firstTokenMs: r.firstTokenMs || 0, totalMs: r.totalMs || 0, filesSkipped: r.filesSkipped || 0 };
       })
     };
   };

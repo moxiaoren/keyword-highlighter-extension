@@ -81,6 +81,8 @@ function loadAi(aiSeed, opt) {
     TextDecoder: TextDecoder,
     TextEncoder: TextEncoder,
     AbortController: AbortController,
+    Blob: Blob,
+    FormData: FormData,
     chrome: {
       storage: { local: st.api, onChanged: { addListener() {} } },
       runtime: { getManifest: () => ({ version: '2.0.20' }) }
@@ -107,7 +109,7 @@ function loadAi(aiSeed, opt) {
     };
   }
   vm.runInContext(read('background/ai.js'), ctx, { filename: 'background/ai.js' });
-  return { AI: sandbox.self.KhAi, calls: calls, store: st.store };
+  return { AI: sandbox.self.KhAi, J: sandbox.self.KhJiuwen, calls: calls, store: st.store };
 }
 
 module.exports = async function run() {
@@ -169,6 +171,33 @@ module.exports = async function run() {
     eq(r.data.via, 'jiuwen');
     truthy(r.data.cats.indexOf('网赚') >= 0, 'cats 要解析出来');
     eq(r.data.ref, '花开见喜');
+  });
+
+  await test('★ 图片上传失败不阻断文字问答：跳过图片，仍回一行 JSON', async () => {
+    const answer = JSON.stringify({ verdict: 'suspect', cats: ['资金盘'], iconRisk: 'unknown', why: '只有文字也够判' });
+    const sse = 'data: ' + JSON.stringify({ event: 'message', answer: answer }) + '\n\n'
+      + 'data: ' + JSON.stringify({ event: 'message_end' }) + '\n\n';
+    const fetchStub = (url) => {
+      const s = String(url);
+      if (s.indexOf('data:') === 0) return Promise.resolve({ ok: true, blob: () => Promise.resolve(new Blob(['x'], { type: 'image/png' })) });
+      if (s.indexOf('/files/') >= 0) return Promise.resolve({ ok: false, status: 404, url: s, headers: { get: () => null }, text: () => Promise.resolve('not found'), body: null });
+      return Promise.resolve(sseResponse([sse]));
+    };
+    const { J } = loadAi(
+      { channel: 'jiuwen', jiuwen: { baseUrl: 'https://ai.example.com', apiKey: 'app-test-1234' } },
+      { realJiuwen: true, fetch: fetchStub }
+    );
+    const r = await J.ask({
+      cfg: { baseUrl: 'https://ai.example.com', apiKey: 'app-test-1234' },
+      text: '核验这个应用',
+      files: [{ name: 'icon.png', data: 'data:image/png;base64,AAAA' }]
+    });
+    truthy(r.ok, r.error || '');
+    eq(r.filesSkipped, 1, '上传 404 要记为跳过 1 张');
+    truthy(String(r.text).indexOf('suspect') >= 0, '文字答案仍要回填');
+    const diag = J.diagnose();
+    truthy(diag.traces.some((t) => t.stage === 'upload' && t.path === '/files/upload' && t.ok === false), '诊断要能看出是哪个上传端点失败');
+    truthy(diag.traces.every((t) => typeof t.path === 'string'), '每行 trace 都要带 path 字段（否则分不清 info 端点）');
   });
 
   await test('★ 对话固定走太极：ask 分支里没有九问/网页通道的调用', () => {
