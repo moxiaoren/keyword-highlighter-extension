@@ -3946,6 +3946,13 @@
           : '：正文里没有这段文字';
         return name + '「' + shown + '」' + tail;
       };
+      /* 【2.0.19.25 · 用户 m12696】卡片那一格只有 94 字时（多半是摘要 / 按钮文字，不是政策正文），
+       * 链接正文又没抓到 ⇒ 三项必然「正文里没有」，据此判红等于冤枉。改成「暂时判不了」。
+       * 正文真抓到（got.ok）时照常判；正文超过 400 字也照常判 —— 长到那个量级基本就是正文了。 */
+      const bodyLen = flatLen(body);
+      /* 弱正文只降结论、不吞小标：「开」「名」仍要挂出来（用户需要知道是谁没在正文里找到），
+       * 只是结论从「不一致」改成「暂时判不了」，不能因为正文可能不全就假装这一行没校验过。 */
+      const weakBody = !v.ok && !(got && got.ok) && bodyLen < 400;
       const lines = [];
       /* 小标横排放在同一个容器里（见 CSS 注释）：容器绝对定位、不参与排版，
        * 「名」「开」从左到右依次排开，需要时直接压在标题文字尾部。 */
@@ -3982,9 +3989,11 @@
       }
       /* 【T6】悬停最多三句：结论 → 逐项依据（压成一行）→ 比对口径。 */
       const miss = (v.missing || []).map((k) => labelOf[k] || k);
-      const tipHead = v.ok
-        ? (v.paramUsed ? '一致（正文是通用模板，主体名取自链接参数）' : '一致（主标题 / 开发者 / 链接 都在正文里）')
-        : '不一致（有项没对上）';
+      const tipHead = weakBody
+        ? ('暂时判不了（正文只有 ' + bodyLen + ' 字，多半是卡片上的摘要，不是政策正文；正文没抓全时不下「不一致」的结论，可点这条链接在浏览器里打开一次再点重试）')
+        : (v.ok
+          ? (v.paramUsed ? '一致（正文是通用模板，主体名取自链接参数）' : '一致（主标题 / 开发者 / 链接 都在正文里）')
+          : '不一致（有项没对上）');
       const tip = [
         '隐私政策校验：' + tipHead,
         '正文 ' + v.len + ' 字（' + sourceLine + '）；' + (lines.join('；') || '没有可比的项') + (miss.length ? '；没抓到：' + miss.join(' / ') : ''),
@@ -3994,7 +4003,7 @@
       /* 【台账 #3/#4】一致态挂 ✔一致；不一致态本来就有「名」「开」橙色小标（文字标记），
        * 再来一枚 ⚠ 会跟它们抢同一条右侧窄带、把标题压得看不见 —— 两态各有非颜色标记即达标，
        * 所以这里只给「全中」加徽标，有缺时把上一轮的徽标撤掉。 */
-      setVerdictMark(tr, v.ok ? 'ok' : null, v.ok ? tip : '');
+      setVerdictMark(tr, weakBody ? 'unknown' : (v.ok ? 'ok' : null), weakBody ? tip : (v.ok ? tip : ''));
     },
 
     /**
@@ -6253,6 +6262,27 @@
         }
       }
     } catch (e) { /* 保底：任何异常都不动表（宁可多一行旧主体，也不丢用户已经看到的内容） */ }
+    /* 【2.0.19.25 · 用户 m12696】同一来源、同一标签出现「一条是另一条子串」时只留长的。
+     * 现场：著作权人既有公司全名，又多出一条只有「股份有限公司」的残片（OCR 把换行拆开了）。
+     * 判据收得很紧：同 src、同标签、短值 ≥4 字、短值是长值的子串 —— 「张三 / 张三丰」这种不会被吞。 */
+    try {
+      const K2 = (KH.TextNorm && typeof KH.TextNorm.keyOf === 'function')
+        ? KH.TextNorm.keyOf : (x) => String(x == null ? '' : x).trim().toLowerCase();
+      for (let i = out.length - 1; i >= 0; i--) {
+        const a = out[i];
+        const av = String((a && a.value) || '').replace(/\s+/g, '');
+        if (av.length < 4) continue;
+        for (let j = 0; j < out.length; j++) {
+          if (i === j) continue;
+          const b = out[j];
+          if (!b) continue;
+          if (K2(String(b.label || '')) !== K2(String(a.label || ''))) continue;
+          if (String((a.from && a.from.src) || '') !== String((b.from && b.from.src) || '')) continue;
+          const bv = String(b.value || '').replace(/\s+/g, '');
+          if (bv.length > av.length && bv.indexOf(av) >= 0) { out.splice(i, 1); break; }
+        }
+      }
+    } catch (e) { /* 保底：去重出问题也不动表 */ }
     /* 【2.0.19.2 需求⑥】期限行：每条抓取规则能单独关掉、也能点名只抓哪几个期限字段，
      * 进表的值统一成「至 yyyy-mm-dd」（终期）。用户口径 m02473：「自动抓取的期限字段改为可配置
      * （指定哪些抓、哪些不抓），进表统一为『至yyyy-mm-dd』」。 */
@@ -6287,6 +6317,9 @@
         const want = (KH.OcrAuto && typeof KH.OcrAuto.termLabelFor === 'function')
           ? KH.OcrAuto.termLabelFor(lab, names6, alias6) : '';
         if (!want) { out.splice(i, 1); continue; }
+        /* 【2.0.19.25 · 用户 m12696】记下这一行期限归哪个字段；多个字段都写了 #期 时，
+         * 下面按这个标记把同名期限行合并成一行，不再出现两条一模一样的「授权期限」。 */
+        row.termOf = want;
         if (want !== lab) {
           /* 改成用户起的字段名；已经有同名的行就不改（宁可留着「授权期限」，也不制造两行同名） */
           const taken = out.some((r) => r !== row && String((r && r.label) || '') === want);
@@ -6295,6 +6328,20 @@
         if (KH.OcrAuto && typeof KH.OcrAuto.termEnd === 'function') {
           try { row.value = KH.OcrAuto.termEnd(row.value); } catch (e2) { /* 原样保留 */ }
         }
+      }
+      /* 同名期限行合并：抽出来的是**文档级同一段时间**，多字段 #期 不该重复成多行。
+       * 值不同就用「 / 」并列（例如两份授权书日期不同），一行看全。 */
+      const termSeen = new Map();
+      for (let i = out.length - 1; i >= 0; i--) {
+        const row = out[i];
+        if (!row || !row.termOf) continue;
+        const k = String(row.label || '');
+        const prev = termSeen.get(k);
+        if (!prev) { termSeen.set(k, row); continue; }
+        const pv = String(prev.value || '');
+        const rv = String(row.value || '');
+        if (rv && pv.indexOf(rv) < 0) prev.value = pv ? (pv + ' / ' + rv) : rv;
+        out.splice(i, 1);
       }
     } catch (e) { /* 保底：期限过滤出问题也不动表 */ }
     return out;

@@ -1092,6 +1092,10 @@ input[type="radio"]:focus-visible {
 .kh-sfx-out.is-empty { color: var(--text-4); }
 /* 【2.0.11 批2】位置组的说明句：讲清「留空 = 右邻这一格」，不占一个表单项 */
 .kh-sfx-hint { font-size: 12px; line-height: 1.5; color: var(--text-3); }
+/* 【2.0.19.25】锚点三个控件横排：方向下拉定宽，两个锚点输入平分剩余宽度（容器窄时自动落成两行）。 */
+.kh-sfx-anchorline { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.kh-sfx-anchorline .kh-sfx-anchormode { flex: 0 0 96px; }
+.kh-sfx-anchorline .kh-sfx-anchor, .kh-sfx-anchorline .kh-sfx-anchor2 { flex: 1 1 120px; min-width: 0; }
 /* 批量设取值：跟在后缀面板最后，与上面的表单项拉开一档 */
 .kh-sfx-applybar { display: flex; justify-content: flex-end; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
 

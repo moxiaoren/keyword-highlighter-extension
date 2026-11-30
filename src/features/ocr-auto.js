@@ -62,7 +62,8 @@
    *   ③ 数字位读成字母：`2O26SR1OO1O64`。
    * 规则：年份 4 位（允许易混字符，修好后必须是 19xx/20xx）；年份之后、字母段之前多出来的数字
    * 一律丢弃（流水号不可能在字母段前面）；字母段最多 3 位；流水号只认数字与易混字符，读到别的
-   * 字符就停；不足 7 位时把字母段末尾的易混字母（O→0 之类）挪进流水号；超过 7 位裁到 7 位。 */
+   * 字符就停；字母段原样保留（只有末位不可能是合法字母段时才挪进流水号，见下面的 CODE_LETTERS）；
+ * 流水号接受 5–10 位，超过 10 位才截。 */
   function codeAt(s, i) {
     var year = fixDigits(String(s).slice(i, i + 4));
     if (!/^(?:19|20)\d{2}$/.test(year)) return '';
@@ -82,14 +83,29 @@
       if (CONFUSE[ch]) { num += CONFUSE[ch]; j++; continue; }
       break;
     }
-    while (num.length < 7 && letters.length > 1) {
+    /* 【2.0.19.25 · 用户 m12696】旧实现有两条"猜数字"的规则，都改掉了：
+     *   ① 流水号不足 7 位就把字母段末尾的易混字母搬进流水号 —— `2021SRA005403` 的 A 被搬成 4
+     *      卡片上出现 2021SR4005403（证书印的就是 SRA，A 是真实字母）；
+     *   ② 流水号超过 7 位就裁到 7 位 —— `2024S40034739` 末尾的 9 被切掉（用户报的就是少一位）。
+     * 现在的口径：字母段原样保留（只把"不可能是合法字母段"的末位搬进流水号，例如 SRO242674 的 O），
+     * 流水号接受 5–10 位（与 CODE_RE 一致），超过 10 位才按前 10 位收（多出来的只可能是粘上的杂字）。 */
+    /* 真实编号里出现过的字母只有 S / R / A / D（SR、SA、SRA、SRD）。
+     * 末位不在这几个里、又是易混数字（O/I/L/Z/G/T/B…）时才当成数字搬进流水号，
+     * 例如 `2024SRO242674` 的 O（流水号开头的 0 被读成字母）。 */
+    var CODE_LETTERS = /^[SRAD]+$/;
+    if (letters.length > 1 && !CODE_LETTERS.test(letters) && num.length < 10) {
       var last = letters.charAt(letters.length - 1);
-      if (!CONFUSE[last]) break;
-      letters = letters.slice(0, -1);
-      num = CONFUSE[last] + num;
+      if (CONFUSE[last]) {
+        letters = letters.slice(0, -1);
+        num = CONFUSE[last] + num;
+      }
     }
     if (!/^\d{5,10}$/.test(num)) return '';
-    if (num.length > 7) num = num.slice(0, 7);
+    if (num.length > 10) num = num.slice(0, 10);
+    /* 流水号多出来的位只可能是粘上的杂字：软著/认证证书都是「两位以上字母 + 7 位流水号」
+     * （`2024SR0242674` 被读成 `2024SR02426747:`），裁回 7 位。
+     * 单字母的电子版权认证号流水号可以到 8–10 位（`2024S40034739`），不能裁。 */
+    if (num.length > 7 && letters.length >= 2) num = num.slice(0, 7);
     return year + letters + num;
   }
 

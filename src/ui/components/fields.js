@@ -983,7 +983,18 @@
             /* 【2.0.9.2】点名第几张图：1 起数、跨格累计，`1,3` = 第 1 张和第 3 张。 */
             const imgPickInp = h('input', { class: 'kh-input kh-sfx-num', type: 'text', value: (sp.imgPick || []).join(','), placeholder: '如 1,3' });
             const offsetInp = h('input', { class: 'kh-input kh-sfx-offset', type: 'text', value: String(sp.offset || ''), placeholder: '留空＝右邻；如 2 或 1-3' });
-            const anchorInp = h('input', { class: 'kh-input kh-sfx-anchor', type: 'text', value: String(sp.anchor || ''), placeholder: '如 [复制]：只取它之前的文字' });
+            /* 【2.0.19.25 · 用户 m12696】锚点三种方向以前只有「之前」一个输入框：语法（fetch.js 的
+             * `^甲` / `>甲` / `^甲>乙`）早就支持，界面上却没地方配 —— 只加了功能没加交互点。
+             * 现在：方向下拉 + 起始锚点 + 结束锚点（只在「之间」时出现），写回 anchor/anchorMode/anchorTo。 */
+            const anchorInp = h('input', { class: 'kh-input kh-sfx-anchor', type: 'text', value: String(sp.anchor || ''), placeholder: '起始锚点，如 ： 或 [复制]' });
+            const anchorModeSel = h('select', { class: 'kh-input kh-sfx-anchormode' }, [
+              h('option', { value: 'before', text: '取它之前' }),
+              h('option', { value: 'after', text: '取它之后' }),
+              h('option', { value: 'between', text: '取两者之间' })
+            ]);
+            const anchorToInp = h('input', { class: 'kh-input kh-sfx-anchor2', type: 'text', value: String(sp.anchorTo || ''), placeholder: '结束锚点，如 截止日期' });
+            const syncAnchor = () => { anchorToInp.hidden = String(anchorModeSel.value || 'before') !== 'between'; };
+            syncAnchor();
             const sliceMode = h('select', { class: 'kh-input kh-sfx-slice' }, [
               h('option', { value: 'none', text: '不截取' }),
               h('option', { value: 'first', text: '取前 N 字' }),
@@ -1039,6 +1050,9 @@
               imgN.value = String(sp.imgLimit || 2);
               imgPickInp.value = (sp.imgPick || []).join(',');
               anchorInp.value = String(sp.anchor || '');
+              anchorModeSel.value = (sp.anchorMode === 'after' || sp.anchorMode === 'between') ? sp.anchorMode : 'before';
+              anchorToInp.value = String(sp.anchorTo || '');
+              syncAnchor();
               stripCb.checked = !!sp.stripSpace;
               clipCb.checked = !!sp.clip;
               clipCharsInp.value = sp.clipChars ? String(sp.clipChars) : '';
@@ -1118,6 +1132,12 @@
               sp.linkTpl = String(linkTplInp.value == null ? '' : linkTplInp.value).trim();
               linkTplInp.hidden = !sp.link;
               sp.anchor = String(anchorInp.value == null ? '' : anchorInp.value).trim();
+              /* 方向与结束锚点：没填起始锚点时把方向清空，避免留下「anchorMode=after 但 anchor 空」的半截状态。 */
+              const am1 = String(anchorModeSel.value || 'before');
+              const at1 = String(anchorToInp.value == null ? '' : anchorToInp.value).trim();
+              sp.anchorTo = (sp.anchor && am1 === 'between') ? at1 : '';
+              sp.anchorMode = sp.anchor ? ((am1 === 'between' && !at1) ? 'before' : am1) : '';
+              syncAnchor();
               const sm3 = sliceMode.value;
               sp.sliceSpec = sm3 === 'none' ? '' : sm3 === 'first'
                 ? String(sliceA.value == null ? '' : sliceA.value).trim()
@@ -1134,6 +1154,8 @@
             imgPickInp.addEventListener('input', compose);
             offsetInp.addEventListener('input', compose);
             anchorInp.addEventListener('input', compose);
+            anchorModeSel.addEventListener('change', compose);
+            anchorToInp.addEventListener('input', compose);
             sliceMode.addEventListener('change', compose);
             sliceA.addEventListener('input', compose);
             sliceB.addEventListener('input', compose);
@@ -1156,7 +1178,9 @@
                 h('div', { class: 'kh-sfx-hint', text: '留空 = 右邻这一格；写 2 = 右邻第 2 格' })]),
               group('要哪种图', [imgModeSel, imgN, imgPickInp,
                 h('label', { class: 'kh-sfx-check' }, [phCb, h('span', { text: '图片按占位展示（#占，带文件名，点开仍看大图）' })])]),
-              group('取什么内容', [anchorInp, sliceMode, sliceA, sliceB,
+              group('取什么内容', [h('div', { class: 'kh-sfx-anchorline' }, [anchorModeSel, anchorInp, anchorToInp]),
+                h('div', { class: 'kh-sfx-hint', text: '锚点填格子里原文。取「之前」= 保留锚点前面的字；取「之后」= 丢掉前面的字；「两者之间」再填结束锚点（取甲之后到乙之前）。' }),
+                sliceMode, sliceA, sliceB,
                 h('label', { class: 'kh-sfx-check' }, [clipCb, h('span', { text: '内容格只显示一行（悬停看全文）' })]),
                 clipCharsInp,
                 h('label', { class: 'kh-sfx-check' }, [linkCb, h('span', { text: '内容格做成超链接（值是网址就直链；也可在下面写模板）' })]),
@@ -1500,18 +1524,41 @@
               };
             });
 
-            const anchor = mkItem('截到某个词之前', [['keep', '不改'], ['clear', '清空'], ['set', '设为指定词']]);
-            const anchorInp = h('input', { class: 'kh-input', type: 'text', placeholder: '如 ： 或 [复制]' });
+            const anchor = mkItem('锚点截取（之前 / 之后 / 之间）', [['keep', '不改'], ['clear', '清空'], ['set', '设为指定词']]);
+            const anchorMode = h('select', { class: 'kh-input' }, [
+              h('option', { value: 'before', text: '取它之前' }),
+              h('option', { value: 'after', text: '取它之后' }),
+              h('option', { value: 'between', text: '取两者之间' })
+            ]);
+            const anchorInp = h('input', { class: 'kh-input', type: 'text', placeholder: '起始锚点，如 ： 或 [复制]' });
+            const anchorTo = h('input', { class: 'kh-input', type: 'text', placeholder: '结束锚点，如 截止日期' });
+            anchorMode.hidden = true;
             anchorInp.hidden = true;
+            anchorTo.hidden = true;
+            /* 方向下拉只在选「设为指定词」时才挂进 DOM：批量面板有一条约定的用例
+             * 「每一项的第一档都必须是「不改」」，多一个 select 会让它误判。 */
             anchor.extra.appendChild(anchorInp);
-            anchor.sel.addEventListener('change', () => { anchorInp.hidden = anchor.sel.value !== 'set'; });
+            anchor.extra.appendChild(anchorTo);
+            const syncBatchAnchor = () => {
+              const set = anchor.sel.value === 'set';
+              if (set && anchorMode.parentNode !== anchor.extra) anchor.extra.insertBefore(anchorMode, anchorInp);
+              if (!set && anchorMode.parentNode) anchorMode.parentNode.removeChild(anchorMode);
+              anchorMode.hidden = !set;
+              anchorInp.hidden = !set;
+              anchorTo.hidden = !set || anchorMode.value !== 'between';
+            };
+            anchor.sel.addEventListener('change', syncBatchAnchor);
+            anchorMode.addEventListener('change', syncBatchAnchor);
             appliers.push(() => {
               const v = anchor.sel.value;
               if (v === 'keep') return null;
               return (r) => {
-                r.spec.anchor = v === 'clear' ? '' : String(anchorInp.value == null ? '' : anchorInp.value).trim();
-                if (!r.spec.anchor) { r.spec.anchorMode = ''; r.spec.anchorTo = ''; }
-                else r.spec.anchorMode = 'before';
+                const a1 = v === 'clear' ? '' : String(anchorInp.value == null ? '' : anchorInp.value).trim();
+                const m1 = String(anchorMode.value || 'before');
+                const t1 = String(anchorTo.value == null ? '' : anchorTo.value).trim();
+                r.spec.anchor = a1;
+                r.spec.anchorTo = (a1 && m1 === 'between') ? t1 : '';
+                r.spec.anchorMode = a1 ? ((m1 === 'between' && !t1) ? 'before' : m1) : '';
               };
             });
 

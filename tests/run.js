@@ -267,7 +267,9 @@ const specs = [
   /* 2.0.19.22：PDF 取字节链路与诊断（凭据对齐 / 非 PDF 单独报错 / stats 与 warnings 上屏）。见 specs/pdf-fetch.test.js 头部 */
   './specs/pdf-fetch.test.js',
   /* 2.0.19.24 方案 B：pdf.js 本地解析（vendor 落地 / 全程本地 / 清洗乱码 / 75s 必回执 / 体积预算）。见 specs/pdfjs.test.js 头部 */
-  './specs/pdfjs.test.js'
+  './specs/pdfjs.test.js',
+  /* 2.0.19.25 用户 m12696 五项：隐私弱正文不判红 / 登记号字母段与位数 / 期限归属 / 锚点方向。见 specs/m12696.test.js 头部 */
+  './specs/m12696.test.js'
 ];
 
 (async () => {
