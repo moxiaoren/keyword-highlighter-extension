@@ -137,6 +137,7 @@ module.exports = async function run() {
     eq(calls.jiuwen.length, 1);
     eq(calls.taiji.length, 0, '九问通道不许把应用数据发给太极AI');
     const q = calls.jiuwen[0].text;
+    truthy(q.indexOf('请按系统提示词核验') >= 0, '保留一句引导，免得平台没把输入对上');
     truthy(q.indexOf('应用名称：花开见喜') >= 0, '问题里要填应用名');
     truthy(q.indexOf('开发者/主体：某某公司') >= 0, '问题里要填开发者');
     /* 【2.0.19.16 · 用户 m09759】九问应用已配系统提示词，扩展侧不再重复下指令与输出骨架。 */

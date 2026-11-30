@@ -575,7 +575,7 @@
     return {
       version: VERSION, at: new Date().toISOString(),
       traces: traceBuf.slice(-20).map(function (r) {
-        return { id: r.id, stage: r.stage, path: r.path || '', ok: r.ok, code: r.code || '', status: r.status || 0, ms: r.ms || 0, events: r.events || null, pings: r.pings || 0, nonJson: r.nonJson || 0, firstTokenMs: r.firstTokenMs || 0, totalMs: r.totalMs || 0, filesSkipped: r.filesSkipped || 0 };
+        return { id: r.id, stage: r.stage, path: r.path || '', ok: r.ok, code: r.code || '', status: r.status || 0, ms: r.ms || 0, events: r.events || null, pings: r.pings || 0, nonJson: r.nonJson || 0, firstTokenMs: r.firstTokenMs || 0, totalMs: r.totalMs || 0, filesSkipped: r.filesSkipped || 0, hasId: !!r.hasId, hasUrl: !!r.hasUrl };
       })
     };
   };
