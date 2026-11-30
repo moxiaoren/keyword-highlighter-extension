@@ -2614,6 +2614,8 @@
   const PDF_MAX_BYTES = 40 * 1024 * 1024;     // 再大就内存与超时都扛不住（回可读错误，不硬撑）
   const PDF_MAX_CHARS = 200000;               // 回执要塞进消息通道和面板，太长会拖垮两边
   const PDF_FETCH_MS = 20000;                 // 一份 PDF 取不回来就别让用户等超时看门狗（120s）
+  /* 解析护栏：一份畸形 PDF 不许把串行链（以及排在后面的所有 PDF）永远堵住 */
+  const PDF_PARSE_MS = 30000;
   let pdfChain = Promise.resolve();
 
   function pdfErr(code, message) {
@@ -2633,12 +2635,44 @@
     const ctl = (typeof AbortController === 'function') ? new AbortController() : null;
     const timer = ctl ? setTimeout(() => { try { ctl.abort(); } catch (e) { /* ignore */ } }, PDF_FETCH_MS) : null;
     let buf = null;
+    let credUsed = false;
+    const grab = async (withCred) => {
+      const opts = { signal: ctl ? ctl.signal : undefined };
+      if (withCred) opts.credentials = 'include';
+      const r = await fetch(src, opts);
+      if (!r || !r.ok) {
+        const e = pdfErr('pdf-fetch-failed', '取不到这份 PDF（HTTP ' + String(r && r.status) + '）');
+        e.httpStatus = r ? r.status : 0;
+        throw e;
+      }
+      return await r.arrayBuffer();
+    };
+    const hasPdfHead = (b) => {
+      if (!b) return false;
+      const n = Math.min(b.byteLength, 1024);
+      let head = '';
+      for (let i = 0; i < n; i += 1) head += String.fromCharCode(b[i]);
+      return head.indexOf('%PDF') >= 0;
+    };
     try {
-      /* 【2.0.19.22 · 用户 m11856】与展示链路（background/service-worker.js 的 pdfBytes）对齐：
-       * 展示带 credentials、抽取不带，登录态站点就会出现「大图能看、抽取拿到登录页」。 */
-      const r = await fetch(src, ctl ? { signal: ctl.signal, credentials: 'include' } : { credentials: 'include' });
-      if (!r || !r.ok) throw pdfErr('pdf-fetch-failed', '取不到这份 PDF（HTTP ' + String(r && r.status) + '）');
-      buf = await r.arrayBuffer();
+      emitProgress({ job: 'pdf', requestId: msg.requestId, phase: 'fetch' });
+      /* 【2.0.19.23 · 用户 m12038】先按**匿名**口径取（2.0.19.21 及以前的行为，原本能取到的继续能取到）：
+       * 2.0.19.22 一上来就 credentials:'include'，个别站点会因此被拒或被跳走，
+       * 表现正是「以前能读到、现在读不出来」。只有被 401/403 拒掉时才带登录态重试一次。 */
+      try {
+        buf = await grab(false);
+      } catch (e) {
+        if (!e || (e.httpStatus !== 401 && e.httpStatus !== 403)) throw e;
+        credUsed = true;
+        buf = await grab(true);
+      }
+      /* 匿名拿到的是登录页 / 跳转页（没有文件头）⇒ 带凭据再取一次 */
+      if (!hasPdfHead(buf)) {
+        try {
+          const again = await grab(true);
+          if (hasPdfHead(again)) { buf = again; credUsed = true; }
+        } catch (e2) { /* 带凭据也取不到：就用匿名那份，交给下面的头校验给出结论 */ }
+      }
     } catch (e) {
       if (e && e.code) throw e;
       throw pdfErr('pdf-fetch-failed', '取不到这份 PDF：' + String((e && e.message) || e));
@@ -2651,10 +2685,16 @@
     }
 
     /* 拿回来的可能是登录页/重定向的 HTML：先认文件头，别让解析器对着 HTML 硬解 */
-    let head = '';
-    for (let i = 0, n = Math.min(buf.byteLength, 1024); i < n; i += 1) head += String.fromCharCode(buf[i]);
-    if (head.indexOf('%PDF') < 0) throw pdfErr('pdf-not-pdf', '取到的不是 PDF（多半需要登录或地址跳转了）');
-    const out = (await P.extractText(new Uint8Array(buf))) || {};
+    if (!hasPdfHead(buf)) throw pdfErr('pdf-not-pdf', '取到的不是 PDF（多半需要登录或地址跳转了）');
+    emitProgress({ job: 'pdf', requestId: msg.requestId, phase: 'parse', bytes: buf.byteLength });
+    let parseTimer = null;
+    const out = (await Promise.race([
+      Promise.resolve(P.extractText(new Uint8Array(buf))),
+      new Promise((_, rej) => {
+        parseTimer = setTimeout(() => rej(pdfErr('pdf-parse-timeout', '这份 PDF 解析超时（' + Math.round(PDF_PARSE_MS / 1000) + 's），已放弃')), PDF_PARSE_MS);
+        if (parseTimer && typeof parseTimer.unref === 'function') parseTimer.unref();
+      })
+    ]).finally(() => { if (parseTimer) { clearTimeout(parseTimer); parseTimer = null; } })) || {};
     const warnings = Array.isArray(out.warnings) ? out.warnings.slice() : [];
     let lines = (Array.isArray(out.lines) ? out.lines : []).map((s) => String(s)).filter(Boolean);
     let text = lines.join('\n');
@@ -2669,7 +2709,7 @@
       via: 'pdf', src, lines, text,
       pages: out.pages | 0, fonts: out.fonts | 0, mapped: out.mapped | 0,
       /* 抽不到字时给原因（encrypted / image-only / unmapped / partial），面板据此换提示语 */
-      reason: out.reason || '', chars: out.chars | 0,
+      reason: out.reason || '', chars: out.chars | 0, credUsed: !!credUsed,
       warnings: warnings, conf: 0,
       /* 诊断：文字指令/图片/字体映射计数，面板据此说清「为什么没抽到」 */
       stats: out.stats || null

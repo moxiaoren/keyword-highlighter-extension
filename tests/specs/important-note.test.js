@@ -1818,7 +1818,8 @@ module.exports = async function run() {
     truthy(src.indexOf('let pHint = V.lbPdfNoText;') >= 0, '占位牌默认文案');
     truthy(src.indexOf('V.lbPdfTextFail') >= 0, '读失败要单独说');
     truthy(src.indexOf("=== 'pdf-not-pdf'") >= 0 && src.indexOf('V.lbPdfLogin') >= 0, '没取到正文（登录页/跳转）要单独说');
-    truthy(src.indexOf('pHint = V.lbPdfReading;') >= 0, '正在读要说正在读');
+    truthy(src.indexOf('V.lbPdfReading') >= 0, '正在读要说正在读');
+    truthy(src.indexOf('V.lbPdfFetching') >= 0 && src.indexOf('V.lbPdfParsing') >= 0, '2.0.19.23：有阶段进度就说取文件 / 解析');
     truthy(src.indexOf('pHint = V.lbPdfScan;') >= 0, '扫描件要说扫描件');
     truthy(src.indexOf('pHint = V.lbPdfUnmapped;') >= 0, '字体缺映射要说清');
     truthy(src.indexOf('pHint = V.lbPdfEncrypted;') >= 0, '加密要单独说');

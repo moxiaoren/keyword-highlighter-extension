@@ -1630,6 +1630,7 @@
     awaitingId += 1;
     if (cls.src) inflight.add(cls.src);
     entry.state = 'pending';
+    entry.phase = '';            /* 阶段进度（PDF：fetch / parse），回来一条刷一次 */
     try {
       chrome.runtime.sendMessage(Object.assign({
         type: isPdf ? MSG.OCR_PDF : MSG.OCR_IMAGE,
@@ -2403,6 +2404,18 @@
       /* 受理即回执（右键那一刻）：先把行建出来，面板立刻有东西可画 */
       if (msg.type === MSG.OCR_QUEUED) {
         adoptContextMenu({ src: msg.src, requestId: msg.requestId, accepted: true });
+        return false;
+      }
+      /* 【2.0.19.23 · 用户 m12038】PDF 的阶段进度：面板据此把「正在读」换成「取文件中 / 解析中」。
+       * 只更新还在等结果的那条，别把已经落定的状态改回去。 */
+      if (msg.type === MSG.OCR_PROGRESS) {
+        const token = pending.get(msg.requestId);
+        const rec = token ? held.get(token) : null;
+        const it = rec ? items.get(rec.key) : null;
+        if (it && it.state === 'pending') {
+          it.phase = String(msg.phase || '');
+          notify();
+        }
         return false;
       }
       if (msg.type !== MSG.OCR_RESULT) return false;

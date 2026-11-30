@@ -20,8 +20,9 @@ module.exports = async function run() {
   {
     await test('★ 抽取链路的 fetch 与展示链路一致：都带 credentials', () => {
       const src = read('offscreen/ocr.js');
-      truthy(src.indexOf("credentials: 'include'") >= 0,
-        'extractPdf 的 fetch 必须带 credentials: include（否则登录态站点拿到的是登录页）');
+      truthy(src.indexOf("opts.credentials = 'include';") >= 0,
+        'extractPdf 必须能带 credentials: include（否则登录态站点拿到的是登录页）');
+      truthy(src.indexOf('buf = await grab(false);') >= 0, '2.0.19.23：先匿名取，别再一上来就带凭据');
       truthy(src.indexOf("head.indexOf('%PDF')") >= 0,
         '取回来先认文件头：不是 PDF 要单独报错，别让解析器对着 HTML 硬解');
       truthy(src.indexOf("'pdf-not-pdf'") >= 0, '要有可读的错误码 pdf-not-pdf');
@@ -41,6 +42,27 @@ module.exports = async function run() {
     await test('★ img-ocr 把 stats 挂到条目上，供诊断使用', () => {
       const src = read('src/features/img-ocr.js');
       truthy(src.indexOf('it.stats = msg.stats') >= 0, 'PDF 条目要存 stats');
+    });
+
+    await test('★ 2.0.19.23：先匿名取、失败才带凭据；解析有超时护栏；有阶段进度', () => {
+      const src = read('offscreen/ocr.js');
+      /* 顺序必须是「先匿名」：2.0.19.22 一上来就 include，个别站点因此取不到 */
+      const iAnon = src.indexOf('buf = await grab(false);');
+      const iCred = src.indexOf('buf = await grab(true);');
+      truthy(iAnon >= 0 && iCred >= 0 && iAnon < iCred, '先匿名取，401/403 或非 PDF 才带凭据重试');
+      truthy(src.indexOf('const hasPdfHead = (b) =>') >= 0, '文件头判定要收成一个函数（两处都用）');
+      truthy(src.indexOf('const PDF_PARSE_MS = 30000;') >= 0, '解析要有 30s 护栏');
+      truthy(src.indexOf("'pdf-parse-timeout'") >= 0, '超时要给可读错误码');
+      truthy(src.indexOf("emitProgress({ job: 'pdf', requestId: msg.requestId, phase: 'fetch' })") >= 0, '取文件阶段要发进度');
+      truthy(src.indexOf("emitProgress({ job: 'pdf', requestId: msg.requestId, phase: 'parse'") >= 0, '解析阶段要发进度');
+      const bg = read('background/ocr.js');
+      truthy(bg.indexOf("msg.job === 'pdf' && msg.requestId") >= 0, '后台要把 PDF 进度回投给发起那一帧');
+      const front = read('src/features/img-ocr.js');
+      truthy(front.indexOf('it.phase = String(msg.phase') >= 0, '内容脚本要把阶段记到条目上');
+      const note = read('src/features/important-note.js');
+      truthy(note.indexOf('V.lbPdfFetching') >= 0 && note.indexOf('V.lbPdfParsing') >= 0, '面板要按阶段换提示语');
+      const copy = read('src/ui/ocr-copy.js');
+      truthy(copy.indexOf('lbPdfFetching:') >= 0 && copy.indexOf('lbPdfParsing:') >= 0, '两条阶段文案要有键');
     });
   }
 };

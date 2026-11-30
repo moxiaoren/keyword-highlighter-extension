@@ -39,7 +39,9 @@
   lbClose: '关闭（Esc）',
   /* 2.0.16.8（用户 m21072）：PDF 当页打开时没有可渲染的页面，舞台只放占位牌；正文栏空着要说清原因。 */
   lbPdfNoText: '这份 PDF 还没识别出文字；原件可以点「在新标签页打开」',
-    lbPdfReading: '正在读取这份 PDF 的文字…',
+    lbPdfFetching: '正在取 PDF 文件…',
+  lbPdfParsing: '正在解析 PDF 文字…',
+  lbPdfReading: '正在读取这份 PDF 的文字…',
     lbPdfTextFail: '这份 PDF 没读下来（文件过大或超时）；原件可以点「在新标签页打开」',
     lbPdfScan: '这份 PDF 整页都是图片（多为扫描件），抽不到文字；原件可以点「在新标签页打开」',
     lbPdfUnmapped: '这份 PDF 的字体没有字符映射，抽不出文字；原件可以点「在新标签页打开」',

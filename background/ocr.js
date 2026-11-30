@@ -373,6 +373,12 @@
         job.lastProgressAt = now;
         armWatchdog(job);
       }
+      /* 【2.0.19.23 · 用户 m12038】PDF 的阶段进度要送到**发起那一帧**：面板据此把「正在读」
+       * 换成「取文件中 / 解析中」，用户才看得到进展（也证明链子在动，不是死了）。 */
+      if (msg.job === 'pdf' && msg.requestId) {
+        const pdfJob = imageJobs.get(msg.requestId);
+        if (pdfJob) route(pdfJob, { type: MSG.OCR_PROGRESS, requestId: msg.requestId, phase: String(msg.phase || '') });
+      }
       try { chrome.runtime.sendMessage(Object.assign({}, msg, { to: 'ui' })); } catch (e) { /* ignore */ }
       return true;
     }
