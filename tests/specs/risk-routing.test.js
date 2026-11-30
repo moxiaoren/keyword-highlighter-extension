@@ -137,10 +137,11 @@ module.exports = async function run() {
     eq(calls.jiuwen.length, 1);
     eq(calls.taiji.length, 0, '九问通道不许把应用数据发给太极AI');
     const q = calls.jiuwen[0].text;
-    truthy(q.indexOf('应用名称（主标题-副标题）：花开见喜') >= 0, '问题里要填应用名');
+    truthy(q.indexOf('应用名称：花开见喜') >= 0, '问题里要填应用名');
     truthy(q.indexOf('开发者/主体：某某公司') >= 0, '问题里要填开发者');
-    truthy(q.indexOf('"verdict":"safe|suspect|risky"') >= 0, '问题里带一行 JSON 的字段骨架');
-    truthy(q.indexOf('只输出一行 JSON') >= 0);
+    /* 【2.0.19.16 · 用户 m09759】九问应用已配系统提示词，扩展侧不再重复下指令与输出骨架。 */
+    falsy(q.indexOf('只输出一行 JSON') >= 0, '不许再把输出指令发一遍');
+    falsy(q.indexOf('"verdict"') >= 0, '不许再发 JSON 骨架（口径在平台提示词里）');
   });
 
   await test('★ 历史 custom 迁回 taiji：已下架的通路不再进深查分流', () => {

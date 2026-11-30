@@ -273,11 +273,14 @@
      * 对话不在这里：对话固定走太极，见 background/service-worker.js 的 ask 分支。
      * 自定义网页 AI 通路已下架，历史 `custom` 值在 config.js 的归一里迁回 taiji。 */
     const ch = String(ai.channel || 'taiji');
+    /* 【2.0.19.16 · 用户 m09759】九问应用里已经配好系统提示词（见 docs/九问应用-系统提示词.md），
+     * 扩展再发一遍指令就是两套口径打架：这里只填数据（名称 / 开发者 / 是否附图），
+     * 输出格式与判定顺序全部交给平台提示词。 */
     const dataQuery = [
-      '核验下面这个应用，只输出一行 JSON（不要代码块、不要解释）：',
-      '{"verdict":"safe|suspect|risky","ref":"相似的违规应用名，没有写空串","brand":"蹭到的正规品牌或空串","cats":["资金盘"],"iconRisk":"none|similar|risky","why":"30 字以内依据"}',
-      '应用名称（主标题-副标题）：' + title
-    ].concat(dev ? ['开发者/主体：' + dev] : []).join('\n');
+      '应用名称：' + title
+    ].concat(dev ? ['开发者/主体：' + dev] : [])
+      .concat(files.length ? ['附图：应用图标'] : [])
+      .join('\n');
     let r = null;
     if (ch === 'jiuwen') {
       if (!self.KhJiuwen) return { ok: false, error: '九问通道没加载（扩展需要更新）' };
