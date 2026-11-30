@@ -2126,28 +2126,72 @@
           }, 1200);
         });
       });
-      /* 图片：**拖动平移**（不再"点一下就退出"）。pointer 捕获 → 拖出图片范围也不丢指针。
-       * 双击 = 复位（放大后想一步回到原始视图时的出口）。 */
+      /* 图片手势（2.0.19.17 · 用户 m10005）：
+       *   · 左键单击 = 上一张（延后 220ms 判定，免得把双击复位拆成两次翻页）；
+       *   · 右键单击 = 下一张；右键**长按**（≥350ms）= 出浏览器自己的菜单，我们不拦；
+       *   · 左键长按或拖动超过 6px = 平移；拖过就不算单击。
+       * 右键菜单在 Windows 的 Chrome 上是 mouseup 时才弹，所以 contextmenu 里按
+       * 「按下到现在过了多久」区分单击与长按，短按吞掉并翻页，长按放行给浏览器。 */
+      const PRESS_LONG_MS = 350;
+      const PRESS_SLOP = 6;
       let drag = null;
+      let rightDownAt = 0;
+      let pendingPrev = 0;
       img.addEventListener('pointerdown', (e) => {
+        if (e.button === 2) { rightDownAt = Date.now(); return; }
         if (e.button != null && e.button !== 0) return;
+        clearTimeout(pendingPrev);
+        pendingPrev = 0;
         e.preventDefault();
-        drag = { x: e.clientX, y: e.clientY, tx: host._tx || 0, ty: host._ty || 0 };
-        img.classList.add('kh-lb-dragging');
+        drag = { x: e.clientX, y: e.clientY, tx: host._tx || 0, ty: host._ty || 0, moved: false, long: false, timer: 0 };
+        drag.timer = setTimeout(() => {
+          if (!drag) return;
+          drag.long = true;
+          img.classList.add('kh-lb-dragging');
+        }, PRESS_LONG_MS);
         try { img.setPointerCapture(e.pointerId); } catch (err) { /* 拿不到捕获也还能靠 move */ }
       });
       img.addEventListener('pointermove', (e) => {
         if (!drag) return;
+        const dx = e.clientX - drag.x;
+        const dy = e.clientY - drag.y;
+        if (!drag.moved && Math.abs(dx) + Math.abs(dy) < PRESS_SLOP) return;
+        drag.moved = true;
         e.preventDefault();
-        host._tx = drag.tx + (e.clientX - drag.x);
-        host._ty = drag.ty + (e.clientY - drag.y);
+        host._tx = drag.tx + dx;
+        host._ty = drag.ty + dy;
         apply();
       });
-      const endDrag = () => { drag = null; img.classList.remove('kh-lb-dragging'); };
+      const endDrag = () => {
+        if (!drag) return;
+        const tap = !drag.moved && !drag.long;
+        clearTimeout(drag.timer);
+        drag = null;
+        img.classList.remove('kh-lb-dragging');
+        if (tap) {
+          pendingPrev = setTimeout(() => { pendingPrev = 0; step(-1); }, 220);
+        }
+      };
       img.addEventListener('pointerup', endDrag);
-      img.addEventListener('pointercancel', endDrag);
+      img.addEventListener('pointercancel', () => {
+        if (drag) { clearTimeout(drag.timer); drag = null; }
+        img.classList.remove('kh-lb-dragging');
+      });
       img.addEventListener('lostpointercapture', endDrag);
-      img.addEventListener('dblclick', (e) => { e.preventDefault(); resetView(); });
+      img.addEventListener('contextmenu', (e) => {
+        const held = rightDownAt ? (Date.now() - rightDownAt) : 0;
+        rightDownAt = 0;
+        if (held >= PRESS_LONG_MS) return;          /* 长按：放行，出浏览器菜单 */
+        e.preventDefault();
+        e.stopPropagation();
+        step(1);                                     /* 短按右键：下一张 */
+      });
+      img.addEventListener('dblclick', (e) => {
+        e.preventDefault();
+        clearTimeout(pendingPrev);
+        pendingPrev = 0;
+        resetView();
+      });
 
       /* 关闭口径见下一条注释（2.0.19.5 起只认 document 上的左键双击）。 */
       /* 【2.0.19.5 · 用户 m04179】退出只认「左键双击空白区」，单击一律不关：
@@ -3370,6 +3414,7 @@
         ? [String(cached.why || ''), cached.ref ? String(V.riskLike || '与「{ref}」高度相似').replace('{ref}', cached.ref) : '',
           cached.brand ? String(V.riskBrandShort || '蹭「{w}」').replace('{w}', cached.brand) : '',
           cached.iconSkip ? String(V.riskIconSkip || '') : '',
+          (cached.iconFetch && cached.iconSent === false) ? String(V.riskIconLost || '') : '',
           (cached.cats || []).join('、')].filter(Boolean).join('；')
         : '';
       const chips = [];

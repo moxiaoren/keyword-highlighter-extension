@@ -255,6 +255,8 @@
   /* ---------------- 图片上传（本期范围内；两种契约都试） ---------------- */
 
   const UPLOAD_PATHS = ['/files/upload', '/files/media-upload'];
+  /* 1×1 透明 PNG：端点探测拿它真打一次上传，不占带宽也不碰用户数据（2.0.19.17）。 */
+  const PROBE_PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 
   /**
    * 上传一张图，返回引用。两种口径都试一遍，谁通用谁：
@@ -343,10 +345,20 @@
     const query = String(m.text || '');
     const files = [];
     let filesSkipped = 0;
+    let filesFallback = 0;
     if (Array.isArray(m.files) && m.files.length) {
       for (let i = 0; i < m.files.length; i += 1) {
-        const up = await uploadImage(cfg, m.files[i], user);
+        const one = m.files[i];
+        const up = await uploadImage(cfg, one, user);
         if (!up.ok) {
+          /* 【2.0.19.17 · 用户 m09918】上传端点不通时，若图标本身是公网 https 地址，
+             改发 remote_url 让平台自己去取；取不到或不是公网地址才跳过。 */
+          if (one && /^https:\/\//i.test(String(one.src || ''))) {
+            files.push({ type: 'image', transfer_method: 'remote_url', url: String(one.src) });
+            filesFallback += 1;
+            push('upload', { ok: true, fallback: 'remote_url', skipped: 1 });
+            continue;
+          }
           /* 【为什么降级而不是整轮失败】深查默认带图标；平台若没开上传端点，整轮失败等于深查全废。
              这里跳过这张图继续文字问答，并把跳过次数记进 trace/诊断。 */
           filesSkipped += 1;
@@ -480,7 +492,8 @@
       conversationId: ctx.conversationId,
       taskId: ctx.taskId,
       filesSkipped: filesSkipped,
-      trace: { firstTokenMs: ctx.firstTokenMs, totalMs: elapsed, events: ctx.events, pings: ctx.pings, blocks: ctx.blocks, filesSkipped: filesSkipped }
+      filesFallback: filesFallback,
+      trace: { firstTokenMs: ctx.firstTokenMs, totalMs: elapsed, events: ctx.events, pings: ctx.pings, blocks: ctx.blocks, filesSkipped: filesSkipped, filesFallback: filesFallback }
     };
   };
 
@@ -558,6 +571,12 @@
     if (!info.ok) { report.error = info.error; return report; }
     const deviceId2 = await deviceId();
     report.deviceId = deviceId2;
+    /* 【2.0.19.17 · 用户 m09918】上传自检：拿一张 1×1 PNG 真打一次上传端点，
+       端点通不通、回执认不认 id/url，当场看出来，不必等深查失败。 */
+    const probeUp = await uploadImage(cfg, { name: 'probe.png', data: PROBE_PNG }, deviceId2);
+    step('上传自检', !!probeUp.ok, probeUp.ok
+      ? { path: probeUp.path, hasId: !!probeUp.id, hasUrl: !!probeUp.workUrl }
+      : { error: probeUp.error || '', attempts: probeUp.attempts || [] });
     /* 真打一句最短的话：只看能不能收到 message 与 message_end，不评价内容。 */
     const chat = await J.ask({ cfg: cfg, text: '你好', messages: [{ role: 'user', content: '你好' }] });
     if (chat.ok) {
@@ -575,7 +594,7 @@
     return {
       version: VERSION, at: new Date().toISOString(),
       traces: traceBuf.slice(-20).map(function (r) {
-        return { id: r.id, stage: r.stage, path: r.path || '', ok: r.ok, code: r.code || '', status: r.status || 0, ms: r.ms || 0, events: r.events || null, pings: r.pings || 0, nonJson: r.nonJson || 0, firstTokenMs: r.firstTokenMs || 0, totalMs: r.totalMs || 0, filesSkipped: r.filesSkipped || 0, hasId: !!r.hasId, hasUrl: !!r.hasUrl };
+        return { id: r.id, stage: r.stage, path: r.path || '', ok: r.ok, code: r.code || '', status: r.status || 0, ms: r.ms || 0, events: r.events || null, pings: r.pings || 0, nonJson: r.nonJson || 0, firstTokenMs: r.firstTokenMs || 0, totalMs: r.totalMs || 0, filesSkipped: r.filesSkipped || 0, filesFallback: r.filesFallback || 0, hasId: !!r.hasId, hasUrl: !!r.hasUrl };
       })
     };
   };

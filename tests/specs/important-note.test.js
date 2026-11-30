@@ -1770,4 +1770,19 @@ module.exports = async function run() {
     truthy(/\.khin-item-note \.khin-imghit \{/.test(src), '★ 三态框选择器不能再限定 img.');
     falsy(/\.khin-item-note img\.khin-imghit/.test(src), '★ 旧写法（img.khin-imghit）已撤');
   });
+
+  await test('★ 2.0.19.17 大图手势：左键短按上一张、右键短按下一张、长按才拖动/出菜单', async () => {
+    const src = read('src/features/important-note.js');
+    truthy(src.indexOf('const PRESS_LONG_MS = 350;') >= 0, '长按阈值要显式定义');
+    truthy(src.indexOf('const PRESS_SLOP = 6;') >= 0, '移动阈值要显式定义');
+    /* 短按左键 → 延迟判定后上一张（延迟是为了不和双击复位打架）。 */
+    truthy(/pendingPrev = setTimeout\(\(\) => \{ pendingPrev = 0; step\(-1\); \}, 220\);/.test(src), '左键短按要翻到上一张，且延后 220ms 判定');
+    /* 右键短按 → 下一张；长按放行菜单。 */
+    truthy(/if \(held >= PRESS_LONG_MS\) return;/.test(src), '右键长按要放行浏览器菜单');
+    truthy(/e\.preventDefault\(\);\s*\n\s*e\.stopPropagation\(\);\s*\n\s*step\(1\);/.test(src), '右键短按要吞掉菜单并翻到下一张');
+    /* 拖动必须过阈值才生效：否则手抖一下就把单击吃掉。 */
+    truthy(src.indexOf('if (!drag.moved && Math.abs(dx) + Math.abs(dy) < PRESS_SLOP) return;') >= 0, '小于阈值的移动不算拖动');
+    /* 双击仍复位，且要先取消待定的翻页，否则一次双击会顺带翻一张。 */
+    truthy(/clearTimeout\(pendingPrev\);\s*\n\s*pendingPrev = 0;\s*\n\s*resetView\(\);/.test(src), '双击复位前要取消待定翻页');
+  });
 };

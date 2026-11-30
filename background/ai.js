@@ -265,7 +265,8 @@
     const iconSkip = icon ? AI.iconSkip(icon) : '';
     if (icon && !iconSkip) {
       const data = await iconDataUrl(icon);
-      if (data) files.push({ name: 'icon.png', data: data });
+      /* src 只在公网 https 时保留：上传端点不通时九问能改走 remote_url 自己取图（2.0.19.17）。 */
+      if (data) files.push({ name: 'icon.png', data: data, src: /^https:\/\//i.test(icon) ? icon : '' });
     }
     /* 【2.0.20.1 · 用户 m09119 / m09112】深查按通道分流：九问只承载深查，选中哪条就用哪条。
      * 非太极通道下改用「数据填入问题」—— 平台侧（九问应用）已经配好系统提示词，
@@ -274,13 +275,12 @@
      * 自定义网页 AI 通路已下架，历史 `custom` 值在 config.js 的归一里迁回 taiji。 */
     const ch = String(ai.channel || 'taiji');
     /* 【2.0.19.16 · 用户 m09759】九问应用里已经配好系统提示词（见 docs/九问应用-系统提示词.md），
-     * 扩展再发一遍指令就是两套口径打架：这里只填数据（名称 / 开发者 / 是否附图），
+     * 扩展再发一遍指令就是两套口径打架：这里只填数据（名称 / 开发者），
      * 输出格式与判定顺序全部交给平台提示词。 */
     const dataQuery = [
       '请按系统提示词核验下面这个应用，只回一行 JSON：',
       '应用名称：' + title
     ].concat(dev ? ['开发者/主体：' + dev] : [])
-      .concat(files.length ? ['附图：应用图标'] : [])
       .join('\n');
     let r = null;
     if (ch === 'jiuwen') {
@@ -301,6 +301,12 @@
     const out = Object.assign({}, got);
     out.via = ch;            /* 诊断用：这张结论是哪条通道给的（taiji / jiuwen） */
     if (iconSkip) out.iconSkip = iconSkip;
+    /* 【2.0.19.17 · 用户 m09873】图标到底有没有随请求送达，由回执说，不由问题文本说：
+       本地取到图标 ≠ 平台收到；上传失败时 J.ask 跳过该图并回 filesSkipped，这里如实透出。 */
+    out.iconFetch = files.length > 0;
+    out.iconSent = files.length > 0 && (r.filesSkipped || 0) < files.length;
+    out.filesSkipped = r.filesSkipped || 0;
+    out.filesFallback = r.filesFallback || 0;
     return { ok: true, data: out, text: String(r.text || '').slice(0, 400) };
   };
 

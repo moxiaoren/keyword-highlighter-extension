@@ -143,6 +143,10 @@ module.exports = async function run() {
     /* 【2.0.19.16 · 用户 m09759】九问应用已配系统提示词，扩展侧不再重复下指令与输出骨架。 */
     falsy(q.indexOf('只输出一行 JSON') >= 0, '不许再把输出指令发一遍');
     falsy(q.indexOf('"verdict"') >= 0, '不许再发 JSON 骨架（口径在平台提示词里）');
+    /* 【2.0.19.17 · 用户 m09873】问题里不许自称附图：上传可能失败，说了附图实际没带就是假承诺。 */
+    falsy(q.indexOf('附图') >= 0, '不许在问题里写附图（是否带上由图/回执决定）');
+    eq(r.data.iconFetch, false, '没传图标要如实记 false');
+    eq(r.data.iconSent, false, '没传图标要如实记没送达');
   });
 
   await test('★ 历史 custom 迁回 taiji：已下架的通路不再进深查分流', () => {
@@ -210,5 +214,52 @@ module.exports = async function run() {
     const seg = sw.slice(at, at + 3000);
     truthy(seg.indexOf('self.KhAi.chat(') >= 0, '对话只走 KhAi.chat（内部转太极）');
     falsy(seg.indexOf('const ch = ai.channel') >= 0, '对话分支不再读通道');
+  });
+
+  await test('★ 上传端点不通时改走 remote_url：公网图标仍随请求送到', async () => {
+    const answer = JSON.stringify({ verdict: 'suspect', cats: ['网赚'], iconRisk: 'similar', why: '图标与网赚应用相似' });
+    const sse = 'data: ' + JSON.stringify({ event: 'message', answer: answer }) + '\n\n'
+      + 'data: ' + JSON.stringify({ event: 'message_end' }) + '\n\n';
+    let chatBody = null;
+    const iconUrl = 'https://cdn.example.com/icon.png';
+    const fetchStub = (url, init) => {
+      const s = String(url);
+      if (s.indexOf('data:') === 0) return Promise.resolve({ ok: true, status: 200, url: s, headers: { get: () => 'image/png' }, blob: () => Promise.resolve(new Blob(['x'], { type: 'image/png' })), text: () => Promise.resolve('') });
+      if (s === iconUrl) return Promise.resolve({ ok: true, status: 200, url: s, headers: { get: () => 'image/png' }, arrayBuffer: () => Promise.resolve(new Uint8Array([137, 80, 78, 71]).buffer), text: () => Promise.resolve('') });
+      if (s.indexOf('/files/') >= 0) return Promise.resolve({ ok: false, status: 404, url: s, headers: { get: () => null }, text: () => Promise.resolve('not found'), body: null });
+      if (s.indexOf('/chat-messages') >= 0) { chatBody = JSON.parse(String(init && init.body || '{}')); return Promise.resolve(sseResponse([sse])); }
+      return Promise.resolve({ ok: false, status: 500, url: s, headers: { get: () => null }, text: () => Promise.resolve(''), body: null });
+    };
+    const { AI } = loadAi(
+      { channel: 'jiuwen', jiuwen: { baseUrl: 'https://ai.example.com', apiKey: 'app-test-1234' } },
+      { realJiuwen: true, fetch: fetchStub }
+    );
+    const r = await AI.riskCheck({ title: '花开见喜', icon: iconUrl });
+    truthy(r.ok, r.error || '');
+    eq(r.data.iconFetch, true, '图标已取到');
+    eq(r.data.filesSkipped, 0, '改成 remote_url 后不算跳过');
+    eq(r.data.filesFallback, 1, '要记一次兜底');
+    eq(r.data.iconSent, true, '图标随请求送达');
+    truthy(chatBody, '要能抓到 /chat-messages 的请求体');
+    const f = (chatBody.files || [])[0] || {};
+    eq(f.transfer_method, 'remote_url', '上传不通时改让平台自己取图');
+    eq(f.url, iconUrl, 'remote_url 要指向原图标地址');
+  });
+
+  await test('★ 端点探测带「上传自检」：1×1 PNG 真打上传端点', async () => {
+    const fetchStub = (url) => {
+      const s = String(url);
+      if (s.indexOf('data:') === 0) return Promise.resolve({ ok: true, status: 200, url: s, headers: { get: () => 'image/png' }, blob: () => Promise.resolve(new Blob(['x'], { type: 'image/png' })), text: () => Promise.resolve('') });
+      if (s.indexOf('/chat-messages') >= 0) return Promise.resolve(sseResponse(['data: ' + JSON.stringify({ event: 'message', answer: '你好' }) + '\n\n']));
+      if (s.indexOf('/files/') >= 0) return Promise.resolve({ ok: true, status: 200, url: s, headers: { get: () => 'application/json' }, text: () => Promise.resolve('{"id":"f-1"}'), body: null });
+      if (s.indexOf('ai.example.com') >= 0) return Promise.resolve({ ok: true, status: 200, url: s, headers: { get: () => 'application/json' }, text: () => Promise.resolve('{"app_name":"九问"}'), body: null });
+      return Promise.resolve({ ok: false, status: 404, url: s, headers: { get: () => null }, text: () => Promise.resolve(''), body: null });
+    };
+    const { J } = loadAi({ channel: 'jiuwen' }, { realJiuwen: true, fetch: fetchStub });
+    const rep = await J.probe({ baseUrl: 'https://ai.example.com', apiKey: 'app-test-1234' });
+    const up = (rep.steps || []).filter((x) => x.name === '上传自检')[0];
+    truthy(up, '探测步骤里要有上传自检');
+    eq(up.ok, true, '上传端点通：' + JSON.stringify(up.detail));
+    eq(up.detail.hasId, true, '回执 id 要认出来');
   });
 };
