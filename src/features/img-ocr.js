@@ -127,6 +127,8 @@
    * 真死的 job 由后台的 `NO_PROGRESS_MS`(60s) 先判，这一层轮不到。
    */
   const JOB_STALE_MS = 330000;
+  /* PDF 走 pdf.js，最慢也应当在 75s 内回执；比图片的 330s 短得多，别让用户干等 */
+  const PDF_STALE_MS = 90000;
   /** 收口定时器（只在有在途请求时武装；`unref` 是不拖住 node 单测进程） */
   let sweepTimer = null;
   /** 订阅者（面板） */
@@ -1551,7 +1553,8 @@
     const t = typeof now === 'number' ? now : Date.now();
     let n = 0;
     for (const [token, rec] of Array.from(held.entries())) {
-      if (t - rec.at < JOB_STALE_MS) continue;
+      const staleMs = (rec.kind === 'pdf') ? PDF_STALE_MS : JOB_STALE_MS;
+      if (t - rec.at < staleMs) continue;
       if (rec.reqId) pending.delete(rec.reqId);
       if (rec.src) inflight.delete(rec.src);
       held.delete(token);
@@ -1626,7 +1629,7 @@
     }
     tokenSeq += 1;
     const token = 't' + tokenSeq;
-    held.set(token, { key: entry.key, src: cls.src, reqId: null, at: Date.now() });
+    held.set(token, { key: entry.key, src: cls.src, reqId: null, at: Date.now(), kind: isPdf ? 'pdf' : '' });
     awaitingId += 1;
     if (cls.src) inflight.add(cls.src);
     entry.state = 'pending';

@@ -2616,6 +2616,91 @@
   const PDF_FETCH_MS = 20000;                 // 一份 PDF 取不回来就别让用户等超时看门狗（120s）
   /* 解析护栏：一份畸形 PDF 不许把串行链（以及排在后面的所有 PDF）永远堵住 */
   const PDF_PARSE_MS = 30000;
+  /* 【2.0.19.24 · 用户 m12373 方案 B】PDF 解析改由 pdf.js 兜底。
+   * 隐私口径（用户明确要求「解析是本地，不要出现信息泄露」）：
+   *   · 库与字库都随扩展发布（vendor/pdfjs/），**不引任何 CDN**；
+   *   · worker 用 chrome.runtime.getURL 指扩展内文件，cmaps 指扩展内目录；
+   *   · 解析全程在本机 offscreen 文档里跑，PDF 字节不外发、不上传；
+   *   · 关掉 isEvalSupported，避免用 eval 拼函数。
+   * 内置抽取器仍先跑：它更快，也不占 pdf.js worker 的启动开销。 */
+  const PDFJS_DIR = 'vendor/pdfjs/';
+  const PDF_JOB_MS = 75000;                  // 整份 PDF 的兜死时间（取 + 解析），到点一定会回执
+  function withTimeout(p, ms, code) {
+    let t = null;
+    return Promise.race([
+      Promise.resolve(p),
+      new Promise((_, rej) => {
+        t = setTimeout(() => rej(pdfErr(code || 'timeout', '超时')), ms);
+        if (t && typeof t.unref === 'function') t.unref();
+      })
+    ]).finally(() => { if (t) clearTimeout(t); });
+  }
+  function pdfjsLib() {
+    const lib = self.pdfjsLib;
+    if (!lib || typeof lib.getDocument !== 'function') return null;
+    if (!lib.__khWorkerSet) {
+      try {
+        lib.GlobalWorkerOptions.workerSrc = chrome.runtime.getURL(PDFJS_DIR + 'pdf.worker.min.js');
+        lib.__khWorkerSet = true;
+      } catch (e) { return null; }
+    }
+    return lib;
+  }
+  async function pdfjsExtract(buf) {
+    const lib = pdfjsLib();
+    if (!lib) throw pdfErr('pdfjs-missing', '内置 PDF 引擎没加载（扩展需要重新加载）');
+    const task = lib.getDocument({
+      data: new Uint8Array(buf),
+      cMapUrl: chrome.runtime.getURL(PDFJS_DIR + 'cmaps/'),
+      cMapPacked: true,
+      isEvalSupported: false,
+      disableFontFace: true,
+      useSystemFonts: false,
+      disableRange: true,
+      disableStream: true,
+      useWorkerFetch: false
+    });
+    const doc = await task.promise;
+    const numPages = doc.numPages | 0;
+    const parts = [];
+    const upto = Math.min(numPages, 400);
+    for (let i = 1; i <= upto; i += 1) {
+      const page = await doc.getPage(i);
+      const tc = await page.getTextContent();
+      let line = '';
+      for (const it of (tc.items || [])) {
+        if (typeof it.str === 'string') line += it.str;
+        if (it.hasEOL) { parts.push(line); line = ''; }
+      }
+      if (line) parts.push(line);
+      try { page.cleanup(); } catch (e) { /* ignore */ }
+    }
+    try { doc.destroy(); } catch (e) { /* ignore */ }
+    const lines = parts.map(cleanPdfjsLine).filter((s) => s && hasReadableText(s));
+    return { lines: lines, text: lines.join('\n'), pages: numPages };
+  }
+  /* pdf.js 读不出 ToUnicode 的 CID 字体时会把 2 字节码原样吐出来（\u0000…），
+   * 必须过一遍清洗：控制字符丢掉，一行里没有任何文字/数字/汉字就整行丢掉。
+   * 否则会把乱码当成功结果上屏 —— 那是比「没抽到字」更坏的错。 */
+  function cleanPdfjsLine(s) {
+    let out = '';
+    for (const ch of String(s)) {
+      const c = ch.codePointAt(0);
+      if (c === 9) { out += ' '; continue; }
+      if (c < 0x20) continue;
+      if (c >= 0x7f && c < 0xa0) continue;
+      if (c === 0xfffd) continue;
+      out += ch;
+    }
+    return out.trim();
+  }
+  function hasReadableText(s) {
+    return /[0-9A-Za-z\u00C0-\u024F\u3000-\u9fff\uac00-\ud7af]/.test(String(s || ''));
+  }
+  function needPdfJs(text, reason) {
+    if (!String(text || '').trim()) return true;
+    return reason === 'unmapped' || reason === 'partial' || reason === 'encrypted';
+  }
   let pdfChain = Promise.resolve();
 
   function pdfErr(code, message) {
@@ -2705,11 +2790,35 @@
     }
     /* `lines` 与 `text` 必须同源：内容脚本按「行号 ↔ lineList 下标」取值（重要笔记表格靠它）。 */
     lines = text ? text.split('\n') : [];
+    /* 【2.0.19.24 · 方案 B】内置抽取器没出字（或只出乱码）时，改由 pdf.js 在本地再解一次 */
+    let viaOut = 'pdf';
+    let pagesOut = out.pages | 0;
+    let reasonOut = out.reason || '';
+    if (needPdfJs(text, reasonOut)) {
+      try {
+        emitProgress({ job: 'pdf', requestId: msg.requestId, phase: 'parse', engine: 'pdfjs' });
+        const js = await withTimeout(pdfjsExtract(buf), PDF_PARSE_MS, 'pdfjs-timeout');
+        if (js && js.text) {
+          text = js.text.length > PDF_MAX_CHARS ? js.text.slice(0, PDF_MAX_CHARS) : js.text;
+          if (js.text.length > PDF_MAX_CHARS) warnings.push('文字太长，只取了前 ' + PDF_MAX_CHARS + ' 字');
+          lines = text.split('\n');
+          viaOut = 'pdfjs';
+          pagesOut = js.pages | 0;
+          reasonOut = '';
+          warnings.push('内置抽取器没读出文字，已用 pdf.js 在本地重解（' + pagesOut + ' 页）');
+        } else if (js && !reasonOut) {
+          reasonOut = 'image-only';
+          pagesOut = js.pages | 0;
+        }
+      } catch (e) {
+        warnings.push('pdf.js 也没读出来（' + String((e && e.message) || e) + '）');
+      }
+    }
     return {
-      via: 'pdf', src, lines, text,
-      pages: out.pages | 0, fonts: out.fonts | 0, mapped: out.mapped | 0,
+      via: viaOut, src, lines, text,
+      pages: pagesOut, fonts: out.fonts | 0, mapped: out.mapped | 0,
       /* 抽不到字时给原因（encrypted / image-only / unmapped / partial），面板据此换提示语 */
-      reason: out.reason || '', chars: out.chars | 0, credUsed: !!credUsed,
+      reason: reasonOut, chars: text.length, credUsed: !!credUsed,
       warnings: warnings, conf: 0,
       /* 诊断：文字指令/图片/字体映射计数，面板据此说清「为什么没抽到」 */
       stats: out.stats || null
@@ -2787,7 +2896,7 @@
     }
     if (msg.type === MSG.OCR_PDF) {
       /* 串行：解析是纯 CPU 活，并发只会互相拖慢（也不占 OCR 队列的额度） */
-      const job = pdfChain.then(() => extractPdf(msg));
+      const job = withTimeout(pdfChain.then(() => extractPdf(msg)), PDF_JOB_MS, 'pdf-timeout');
       pdfChain = job.then(() => {}, () => {});
       return settle(job);
     }
