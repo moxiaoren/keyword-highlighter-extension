@@ -67,18 +67,8 @@
    * @param {{messages?: Array, model?: string, override?: Object, timeoutMs?: number}} msg
    * @returns {Promise<{ok:boolean, text?:string, error?:string, needLogin?:boolean, usage?:Object}>}
    */
-  /* 【2.0.20】九问通道下，这里的两条直连路径（对话 / 深查）必须停掉：
-   * 评审 B2 —— 深查会把应用名 + 图标 base64 + 开发者主体发往公网太极AI，
-   * 「选内网、数据出内网」是可达路径。宁可显式失败，也不静默改道。 */
-  async function publicOnly(what) {
-    const ai = await readConfig();
-    const ch = ai && ai.channel;
-    if (ch && ch !== 'taiji') {
-      const name = (ch === 'jiuwen') ? '九问（内网）' : '自定义网页 AI';
-      return { ok: false, error: what + '只支持太极AI 通道：当前选的是「' + name + '」，为避免把数据发到公网，这一项已停用。需要用时请到设置页切回太极AI。' };
-    }
-    return null;
-  }
+  /* 【2.0.20.1 · 用户 m09119】publicOnly 已删除：对话固定走太极、深查按通道分流，
+   * 不再有「某条路只能走太极」的一刀切守卫（未知通道仍在 riskCheck 里显式失败）。 */
 
   /* 【2.0.20 · 评审 B2】太极账号三件（登录 / 模型清单 / 退出）同样只在太极AI 通道下有意义。
    * 选九问或自定义时也放行，界面会以为「已登录太极」并继续发请求——一律显式失败。 */
@@ -96,8 +86,8 @@
     const payload = msg || {};
     const ai = await readConfig();
     if (ai.enabled === false) return { ok: false, error: 'AI 助手已在设置里关闭' };
-    const blocked = await publicOnly('对话');
-    if (blocked) return blocked;
+    /* 【2.0.20.1 · 用户 m09119】对话固定走太极：不再按通道拦（选了九问也照常用对话）。
+     * 通道只影响「AI 深查」，分流在下面 riskCheck 里。 */
     if (!self.KhTaiji) return { ok: false, error: '太极AI 通道没加载（扩展需要更新）' };
     return self.KhTaiji.chat(payload);
   };
@@ -254,7 +244,6 @@
     if (!title) return { ok: false, error: '没有主标题，没法核验' };
     const ai = await readConfig();
     if (ai.enabled === false) return { ok: false, error: 'AI 助手已在设置里关闭' };
-    if (!self.KhTaiji) return { ok: false, error: '太极AI 通道没加载（扩展需要更新）' };
     /* 【2.0.17.6 · 用户 m26871】开发者/主体一起给模型：名称对得上品牌但开发者是官方主体时不要判蹭品牌。 */
     const dev = String(p.dev || '').trim();
     const prompt = [
@@ -278,17 +267,35 @@
       const data = await iconDataUrl(icon);
       if (data) files.push({ name: 'icon.png', data: data });
     }
-    /* 【2.0.20】九问/自定义通道下停用深查（见 publicOnly）。 */
-    const blockedRisk = await publicOnly('AI 深查');
-    if (blockedRisk) return blockedRisk;
-    /* 【2.0.18.3 · m28516】深查收进一个固定对话窗（后台给的 tab<id>#risk）。 */
-    const r = await self.KhTaiji.chat({ model: RISK_MODEL, chatId: String(p.chatId || ''), messages: [{ role: 'user', content: prompt }], webSearch: true, files: files });
+    /* 【2.0.20.1 · 用户 m09119 / m09112】深查按通道分流：九问只承载深查，选中哪条就用哪条。
+     * 非太极通道下改用「数据填入问题」—— 平台侧（九问应用）已经配好系统提示词，
+     * 扩展只负责把应用名 / 开发者 / 图标填进问题；未知通道显式失败，绝不回落到太极（评审 B1）。
+     * 对话不在这里：对话固定走太极，见 background/service-worker.js 的 ask 分支。
+     * 自定义网页 AI 通路已下架，历史 `custom` 值在 config.js 的归一里迁回 taiji。 */
+    const ch = String(ai.channel || 'taiji');
+    const dataQuery = [
+      '核验下面这个应用，只输出一行 JSON（不要代码块、不要解释）：',
+      '{"verdict":"safe|suspect|risky","ref":"相似的违规应用名，没有写空串","brand":"蹭到的正规品牌或空串","cats":["资金盘"],"iconRisk":"none|similar|risky","why":"30 字以内依据"}',
+      '应用名称（主标题-副标题）：' + title
+    ].concat(dev ? ['开发者/主体：' + dev] : []).join('\n');
+    let r = null;
+    if (ch === 'jiuwen') {
+      if (!self.KhJiuwen) return { ok: false, error: '九问通道没加载（扩展需要更新）' };
+      r = await self.KhJiuwen.ask({ cfg: ai.jiuwen || {}, text: dataQuery, messages: [{ role: 'user', content: dataQuery }], files: files });
+    } else if (ch === 'taiji') {
+      if (!self.KhTaiji) return { ok: false, error: '太极AI 通道没加载（扩展需要更新）' };
+      /* 【2.0.18.3 · m28516】深查收进一个固定对话窗（后台给的 tab<id>#risk）。 */
+      r = await self.KhTaiji.chat({ model: RISK_MODEL, chatId: String(p.chatId || ''), messages: [{ role: 'user', content: prompt }], webSearch: true, files: files });
+    } else {
+      return { ok: false, error: '通道路由异常（' + String(ch || '(空)') + '）：AI 深查已停止，不会改走公网。请到设置页重新选择通路。' };
+    }
     if (!r || !r.ok) return r || { ok: false, error: '没有回执' };
     const got = parseRisk(r.text);
     if (!got || !got.verdict) {
       return { ok: false, error: '模型没有按约定回结构化结论（已跳过，不猜）', text: String(r.text || '').slice(0, 400) };
     }
     const out = Object.assign({}, got);
+    out.via = ch;            /* 诊断用：这张结论是哪条通道给的（taiji / jiuwen） */
     if (iconSkip) out.iconSkip = iconSkip;
     return { ok: true, data: out, text: String(r.text || '').slice(0, 400) };
   };

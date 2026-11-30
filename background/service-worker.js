@@ -15,7 +15,7 @@
  */
 'use strict';
 
-importScripts('../src/core/protocol.js', '../src/core/config.js', 'tab-disabled.js', 'ocr.js', 'entity.js', 'policy.js', 'taiji.js', 'ai.js', 'webai.js', 'jiuwen.js');
+importScripts('../src/core/protocol.js', '../src/core/config.js', 'tab-disabled.js', 'ocr.js', 'entity.js', 'policy.js', 'taiji.js', 'ai.js', 'jiuwen.js');
 
 const MSG = self.KH.MSG;
 /* 【2.0.7.2 需求⑤】标签页级临时禁用的状态机（storage.session 读写 + 关标签页清键）在旁边的模块里，
@@ -704,21 +704,6 @@ const HANDLERS = {
   /* 【2.0.17.3 · 用户 m25410】自动深查：一次问一张卡（不用长连接，面板随时关都不影响已发出的那条）。
    * 面板侧串行排队、结果落 chrome.storage.local；这里只负责取图标字节 + 走太极AI 联网核验。 */
   [MSG.RISK_SCAN]: (msg, sender) => self.KhAi.riskCheck({ title: (msg && msg.title) || '', icon: (msg && msg.icon) || '', dev: (msg && msg.dev) || '', chatId: riskChatOf(sender) }),
-  /* 【2.0.19 · 用户 m28030】自定义网页 AI：设置页的「测试」与「点选元素」都从这里走。
-   * 不带网址参数——一定是用户本机保存的那个，避免设置页被别的页面借去开任意标签页。 */
-  [MSG.WEB_AI_PICK]: async (msg) => {
-    const blocked = await webAiOnly('选页面');
-    if (blocked) return blocked;
-    return self.KhWebAi.pick({ tabId: (msg && msg.tabId) || 0 });
-  },
-  [MSG.WEB_AI_PROBE]: async () => {
-    const blocked = await webAiOnly('测试连接');
-    if (blocked) return blocked;
-    const got = await self.KH.Config.load();
-    const cfg = (got && got.config) || got || {};
-    return self.KhWebAi.probe((cfg.ai && cfg.ai.custom) || {});
-  },
-
   /* 【2.0.20 · 九问】设置页的「测试连接 / 端点探测」与「导出诊断」。
    * 一律读本机保存的配置，不接受页面传进来的地址（防被别的页面借去探测任意主机）。 */
   [MSG.JIUWEN_PROBE]: async () => {
@@ -775,8 +760,6 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   /* 【2.0.19 体检】纵深防御：只认本扩展自己的上下文（内容脚本/设置页/offscreen 的 sender.id 都是本扩展）。
    * 现在没有 externally_connectable，外部扩展本就连不进来；真加了别的入口时这一道能兜住。 */
   if (sender && sender.id && sender.id !== chrome.runtime.id) return false;
-  /* 【2.0.19 · m28030】点选元素的结果由页面直接发回：交给正在等的那次 pick，不算普通请求。 */
-  if (msg && msg.type === MSG.WEB_AI_PICKED) { try { self.KhWebAi.picked(msg); } catch (e) { /* ignore */ } return false; }
   const handler = msg && HANDLERS[msg.type];
   if (!handler) return false;
   Promise.resolve()
@@ -788,21 +771,6 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
 /* 【2.0.18.3 · m28516】会话身份挂标签页：面板/悬窗重建都不断，只有点「清理」或关掉标签页才断。
  * 深查单独一把键（+ #risk），免得几十段 JSON 挤进助手那段对话里。 */
-/* 【2.0.20 · 评审 B2】自定义网页 AI 的两条（选页面 / 测试连接）只在「自定义」通道下可触发。
- * 选九问或太极时也放行，界面会以为在测那条通道、实际去开别的页面。 */
-async function webAiOnly(what) {
-  try {
-    const got = await self.KH.Config.load();
-    const cfg = (got && got.config) || got || {};
-    const ch = (cfg.ai && cfg.ai.channel) || 'taiji';
-    if (ch === 'custom') return null;
-    const name = (ch === 'jiuwen') ? '九问（内网）' : '太极AI';
-    return { ok: false, error: what + '只在「自定义网页 AI」通道下可用：当前选的是「' + name + '」。' };
-  } catch (e) {
-    return { ok: false, error: what + '检查通道失败：' + String((e && e.message) || e) };
-  }
-}
-
 function tabChatOf(sender) {
   const tab = sender && sender.tab;
   return (tab && typeof tab.id === 'number') ? 'tab' + tab.id : '';
@@ -886,41 +854,12 @@ chrome.runtime.onConnect.addListener((port) => {
     busy = true;
     const post = (obj) => { try { port.postMessage(obj); } catch (e) { /* 页面关了 */ } };
     /* 【2.0.16.4】只剩太极AI：一律走 AI.chat（内部转 KhTaiji），不开任何标签页。
-     * 【2.0.19 · m28030】如果用户在设置页选了「自定义网页 AI」，改由 KhWebAi 驱动他自己填的那个页面；
-     * 这条通路不经过太极AI、也不外发任何内容，图片暂不支持（面板会给一句说明）。 */
+     * 【2.0.20.1 · 用户 m09119】对话固定走太极，不再按通道分流到九问 / 自定义网页 AI。 */
     const run = Promise.resolve()
-      .then(async () => {
-        const got = await self.KH.Config.load();
-        const cfg = (got && got.config) || got || {};
-        const ai = cfg.ai || {};
-        /* 【2.0.20】三通道正向枚举：只有明确列出的值才分流，未知值直接报错—— */
-        /* 绝不回落到 taiji（评审 B1：选内网却静默发公网是可达路径，不是假设）。 */
-        const ch = ai.channel;
-        if (ch === 'jiuwen') {
-          if (!self.KhJiuwen) return { ok: false, error: '九问通道没加载（扩展需要更新）' };
-          const r = await self.KhJiuwen.ask({
-            cfg: ai.jiuwen || {},
-            text: self.KhWebAi.promptOf(m.messages),
-            messages: m.messages,
-            files: Array.isArray(m.files) ? m.files : []
-          });
-          if (r && r.ok) return { ok: true, text: String(r.text || '') };
-          return r || { ok: false, error: '九问通道没有返回内容' };
-        }
-        if (ch === 'custom') {
-          const r = await self.KhWebAi.ask({
-            custom: ai.custom || {},
-            text: self.KhWebAi.promptOf(m.messages)
-          });
-          if (r && r.ok) {
-            const hadFiles = Array.isArray(m.files) && m.files.length > 0;
-            return { ok: true, text: String(r.text || '') + (hadFiles ? '\n\n（自定义网页通道不转发图片，这轮只发了文字）' : '') };
-          }
-          return r || { ok: false, error: '自定义网页通道没有返回内容' };
-        }
-        if (ch !== 'taiji') {
-          return { ok: false, error: '通道路由异常（' + String(ch || '(空)') + '）：已停止，不会改走公网。请到设置页重新选择通路。' };
-        }
+      .then(() => {
+        /* 【2.0.20.1 · 用户 m09119】AI 助手（面板对话）固定走太极AI：不看 ai.channel。
+         * 通道选择只决定「AI 深查」走哪条路（background/ai.js 的 riskCheck）——
+         * 用户明确要求九问只承载深查、对话仍走太极；设置页与 PRIVACY 已写明这一分工。 */
         return self.KhAi.chat({
           messages: m.messages,
           model: m.model || '',

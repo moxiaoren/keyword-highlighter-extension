@@ -409,23 +409,8 @@
     return { account: account, base: base, model: model };
   }
 
-  /* 【2.0.19 · 用户 m28030】「自定义网页 AI」：公司内网 AI 往往只有网页版，网址也只该留在本机。
-   * 四个值全部由用户填（网址 + 输入框/发送按钮/回答区选择器），代码里不出现任何站点；
-   * `idleMs` 是「回答区安静多久算说完」的判定阈值，`keepTab` 决定通道页要不要钉住回收。 */
-  function normalizeAiCustom(raw) {
-    const src = (raw && typeof raw === 'object' && !Array.isArray(raw)) ? raw : {};
-    const url = (typeof src.url === 'string') ? src.url.trim().slice(0, 400) : '';
-    const sel = (v) => ((typeof v === 'string') ? v.trim().slice(0, 300) : '');
-    const n = intOrNaN(src.idleMs);
-    return {
-      url: /^https?:\/\//i.test(url) ? url : '',
-      input: sel(src.input),
-      send: sel(src.send),
-      answer: sel(src.answer),
-      idleMs: (isFinite(n) && n > 0) ? Math.min(10000, Math.max(400, Math.round(n))) : 1200,
-      keepTab: src.keepTab !== false
-    };
-  }
+  /* 【2.0.20.1 · 用户 m09112】「自定义网页 AI」通路已下架（对话固定走太极、深查只剩太极/九问），
+   * 这里原来的 normalizeAiCustom 一并删除；历史 `custom` 值在 normalizeAi 里迁回 taiji。 */
 
   /* 【2.0.20 · 九问第三条通道】公司内网的 Dify 兼容 API。
    * 地址与 Key 都只存本机 storage.local：源码里不出现任何主机名，Key 不进导出与分享码，
@@ -443,8 +428,9 @@
     };
   }
 
-  /* 通道只能取这三值之一：显式保留用户的选择，别把九问静默归一成太极AI（评审 B1）。 */
-  const AI_CHANNELS = ['taiji', 'custom', 'jiuwen'];
+  /* 通道只能取这两值之一：显式保留用户的选择，别把九问静默归一成太极AI（评审 B1）。
+   * 【2.0.20.1 · 用户 m09112】自定义网页 AI 已下架，历史 `custom` 迁回 taiji。 */
+  const AI_CHANNELS = ['taiji', 'jiuwen'];
 
   function normalizeAi(raw) {
     const src = (raw && typeof raw === 'object' && !Array.isArray(raw)) ? raw : {};
@@ -464,15 +450,16 @@
       system: (typeof src.system === 'string') ? src.system.trim() : '',
       maxTokens: (isFinite(n) && n > 0) ? Math.min(AI_MAX_MAX, Math.max(AI_MAX_MIN, Math.round(n))) : AI_MAX_DEFAULT,
       taiji: normalizeAiTaiji(src.taiji),
-      /* 【2.0.19 · m28030】通路口径：`taiji` 走太极AI 网页通路，`custom` 走用户自己填的网页。 */
+      /* 【2.0.20.1 · 用户 m09119】通路口径只决定「AI 深查」走哪条路；对话固定走太极。 */
       /* 【2.0.20 · 评审 B1】白名单外的值**原样保留**，交给后台 fail-closed（'通道路由异常…不会改走公网'）。
      * 归一成 taiji 等于把「选了内网、值被写坏」的配置静默变成「发公网」——那正是 B1 要消灭的路径。 */
     channel: (function () {
       const v = String(src.channel || '').trim();
+      /* 历史 `custom`（已下架的通路）迁回默认，免得老配置被判成「通道配置异常」。 */
+      if (v === 'custom') return 'taiji';
       if (AI_CHANNELS.indexOf(v) >= 0) return v;
       return v || 'taiji';
     })(),
-      custom: normalizeAiCustom(src.custom),
       /* 【2.0.20】九问（内网 Dify 兼容 API）的地址 / Key / 模型。 */
       jiuwen: normalizeAiJiuwen(src.jiuwen)
     };
@@ -560,7 +547,7 @@
        * 默认 DeepSeek 官方（用户口径："默认接入 deepseek 的官网 ai 对话"），但协议是通用的
        * OpenAI 兼容格式，设置页可换成任意兼容服务（含中转）。归一只有 `normalizeAi` 一份。
        * ⚠️ `apiKey` 只存本机 storage，不随导出分享（见 storage 的导出白名单）。 */
-      ai: normalizeAi({ provider: 'deepseek', channel: 'taiji', custom: { url: '', input: '', send: '', answer: '', idleMs: 1200, keepTab: true }, jiuwen: { baseUrl: '', apiKey: '', model: '' } }),
+      ai: normalizeAi({ provider: 'deepseek', channel: 'taiji', jiuwen: { baseUrl: '', apiKey: '', model: '' } }),
 
       /* ---- 图片文字识别（OCR）----
        * `defaultMax`：每个锚点最多识别几张图（关键词上可单独覆盖，留空即用这个默认）
@@ -682,7 +669,6 @@
     /** 【2.0.8.4 需求④ / 2.0.8.5 网页对话】AI 助手的接口配置归一    /** 【2.0.8.4 需求④ / 2.0.8.5 网页对话】AI 助手的接口配置归一 + 预设清单（设置页 / 后台请求共用一份） */
     normalizeAi,
     normalizeAiTaiji,
-    normalizeAiCustom,
     normalizeAiJiuwen,
     AI_CHANNELS: AI_CHANNELS,
     aiPreset,

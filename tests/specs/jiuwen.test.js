@@ -46,9 +46,9 @@ module.exports = async function run() {
 
   suite('九问 Bot API 通道（2.0.20 · m08477）');
 
-  await test('★ 配置归一：通道三值只认 taiji/custom/jiuwen，地址去尾斜杠、非 http(s) 丢弃', () => {
+  await test('★ 配置归一：通道只认 taiji/jiuwen，历史 custom 迁回 taiji，地址去尾斜杠、非 http(s) 丢弃', () => {
     eq(C.normalizeAi({ channel: 'jiuwen' }).channel, 'jiuwen');
-    eq(C.normalizeAi({ channel: 'custom' }).channel, 'custom');
+    eq(C.normalizeAi({ channel: 'custom' }).channel, 'taiji', '已下架的历史通路迁回默认');
     eq(C.normalizeAi({ channel: 'taiji' }).channel, 'taiji');
     eq(C.normalizeAi({ channel: 'openai' }).channel, 'openai', '2.0.20 起：未知通道原样保留，交给后台 fail-closed（不再静默回落太极AI）');
     const j = C.normalizeAiJiuwen({ baseUrl: 'https://ai.example.com/v1/', apiKey: 'k-1', model: 'm' });
@@ -143,23 +143,29 @@ module.exports = async function run() {
     falsy(/apiKey|baseUrl|Authorization|Bearer/i.test(txt), '诊断 JSON 里不许出现 Key 与地址');
   });
 
-  await test('后台接线：importScripts 有 jiuwen.js，ask 三值分流，未知通道不落到太极AI（B2）', () => {
+  await test('后台接线：加载 jiuwen.js；对话固定走太极，深查才按通道分流（2.0.20.1 · m09119）', () => {
     const sw = read('background/service-worker.js');
     truthy(sw.indexOf("'jiuwen.js'") >= 0, 'service worker 要加载九问模块');
-    truthy(sw.indexOf("if (ch === 'jiuwen')") >= 0, '九问单独分流');
-    truthy(sw.indexOf("if (ch !== 'taiji')") >= 0, '未知通道 fail-closed');
+    falsy(sw.indexOf('self.KhJiuwen.ask(') >= 0, '对话分支不许再把消息发给九问');
+    truthy(sw.indexOf('AI 助手（面板对话）固定走太极AI') >= 0, '要写明对话固定走太极');
+    const aiSrc = read('background/ai.js');
+    truthy(aiSrc.indexOf("if (ch === 'jiuwen')") >= 0, '深查按通道分流（九问）');
+    falsy(aiSrc.indexOf("if (ch === 'custom')") >= 0, '自定义网页 AI 已下架，深查不再有 custom 分支');
+    truthy(aiSrc.indexOf('通道路由异常（') >= 0, '未知通道 fail-closed');
     truthy(sw.indexOf('MSG.JIUWEN_PROBE') >= 0, '设置页探测入口');
     truthy(sw.indexOf('MSG.JIUWEN_DIAG') >= 0, '设置页诊断入口');
     truthy(sw.indexOf('importScripts') >= 0, '后台要有 importScripts 段');
   });
 
-  await test('公网旁路关闭：深查 / 补法人在非太极AI 通道下明确失败，不改道（B2）', () => {
+  await test('深查不再被通道锁死：非太极通道走「数据填入问题」，未知通道仍显式失败（2.0.20.1 · m09119）', () => {
     const ai = read('background/ai.js');
-    truthy(ai.indexOf('async function publicOnly') >= 0, '要有通道守卫');
-    truthy(ai.indexOf("publicOnly('对话')") >= 0, '对话要过守卫');
-    truthy(ai.indexOf("publicOnly('AI 深查')") >= 0, '深查要过守卫');
+    falsy(ai.indexOf("publicOnly('AI 深查')") >= 0, '深查不再一刀切停用');
+    falsy(ai.indexOf("publicOnly('对话')") >= 0, '对话不再过通道守卫（固定走太极）');
+    truthy(ai.indexOf('const dataQuery = [') >= 0, '非太极通道用数据填入问题');
+    truthy(ai.indexOf('开发者/主体：') >= 0, '问题里要带开发者');
+    truthy(ai.indexOf('out.via = ch') >= 0, '回执要标出走的是哪条通道（诊断用）');
     const ent = read('background/entity.js');
-    truthy(ent.indexOf('当前不是太极AI') >= 0, '补法人要按通道守卫');
+    truthy(ent.indexOf('当前不是太极AI') >= 0, '补法人仍按通道守卫');
   });
 
   await test('★ B1 收口（2.0.20）：脏通道值不回落太极AI，空值才回默认，后台显式报错', () => {
@@ -167,28 +173,25 @@ module.exports = async function run() {
     eq(C.normalizeAi({ channel: '' }).channel, 'taiji', '空值回默认');
     eq(C.normalizeAi({}).channel, 'taiji');
     eq(C.normalizeAi({ channel: '  jiuwen  ' }).channel, 'jiuwen', '两侧空白不算脏值');
-    const sw = read('background/service-worker.js');
-    truthy(sw.indexOf("'通道路由异常（'") >= 0, '未知通道要有可读的报错');
-    truthy(sw.indexOf('不会改走公网') >= 0, '报错里要写明不改道');
+    const aiSrc = read('background/ai.js');
+    truthy(aiSrc.indexOf("'通道路由异常（'") >= 0, '未知通道要有可读的报错（文案已挪到深查分流处）');
+    truthy(aiSrc.indexOf('不会改走公网') >= 0, '报错里要写明不改道');
     const js = read('options/options.js');
     truthy(js.indexOf('data-kh-unknown') >= 0, '通道值异常时下拉要显示出来而不是空白');
   });
 
-  await test('★ B2 收口（2.0.20）：太极账号三件与自定义网页 AI 两条都过通道守卫', () => {
+  await test('★ B2 收口（2.0.20）：太极账号三件过通道守卫；自定义网页 AI 已下架', () => {
     const ai = read('background/ai.js');
     truthy(ai.indexOf('async function taijiOnly') >= 0, '要有太极专属守卫');
     truthy(ai.indexOf("taijiOnly('太极AI 登录')") >= 0, '登录要过守卫');
     truthy(ai.indexOf("taijiOnly('模型清单')") >= 0, '模型清单要过守卫');
     truthy(ai.indexOf("taijiOnly('退出登录')") >= 0, '退出要过守卫');
-    const sw = read('background/service-worker.js');
-    truthy(sw.indexOf('async function webAiOnly') >= 0, '要有自定义网页 AI 守卫');
-    truthy(sw.indexOf("webAiOnly('选页面')") >= 0, '选页面要过守卫');
-    truthy(sw.indexOf("webAiOnly('测试连接')") >= 0, '测试连接要过守卫');
+    falsy(read('background/service-worker.js').indexOf('webAiOnly') >= 0, '自定义网页 AI 已下架，守卫一并删除');
     const ent = read('background/entity.js');
     truthy(ent.indexOf("ai.channel !== 'taiji'") >= 0, '补法人仍按通道守卫');
   });
 
-  await test('设置页接线：九问卡、password 输入、三值切换、保存后永不回填', () => {
+  await test('设置页接线：九问卡、password 输入、两值切换、保存后永不回填', () => {
     const html = read('options/options.html');
     truthy(html.indexOf('id="ai-jiuwen-card"') >= 0, '要有九问卡片');
     truthy(html.indexOf('value="jiuwen"') >= 0, '通道下拉要有九问');
@@ -198,7 +201,7 @@ module.exports = async function run() {
     const js = read('options/options.js');
     truthy(js.indexOf('function renderAiJiuwenForm()') >= 0);
     truthy(js.indexOf("keyEl.value = ''") >= 0, '渲染时清空 Key 输入框 = 永不回填');
-    truthy(js.indexOf("v === 'custom' || v === 'jiuwen'") >= 0, '通道切换要认三值');
+    truthy(js.indexOf("v === 'jiuwen' ? 'jiuwen' : 'taiji'") >= 0, '通道切换只认两值');
     truthy(js.indexOf('KH.MSG.JIUWEN_PROBE') >= 0, '测试连接走后台');
     truthy(js.indexOf('KH.MSG.JIUWEN_DIAG') >= 0, '导出诊断走后台');
   });
