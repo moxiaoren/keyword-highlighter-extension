@@ -95,6 +95,8 @@
   Risk.TITLE_ALIASES = ['主标题', '标题', '应用名称', '应用名', '软件名称', 'APP名称', 'app名称'];
   /** 开发者/主体字段的别名：优先走 Compare.Sources 的 dev / entity 口径，这里再兜住常见写法。 */
   Risk.DEV_ALIASES = ['开发者', '开发者名称', '开发商', '开发公司', '研发商', '运营者', '运营主体', '公司名称'];
+  /** 包名字段的别名：与 Compare.Sources 的 pkg 同口径。上架后的包名至少两段、带点（com.x.y）。 */
+  Risk.PKG_ALIASES = ['包名', '包名称', '应用包名', 'APP包名', 'Bundle ID', 'bundleId', 'applicationId', 'Application ID'];
 
   /* 【2.0.17.6 · 用户 m26871】品牌 → 官方主体关键词：名字对得上只说明「叫这个名字」，是不是官方要看谁在做。
    * 两条判据，先①后②：
@@ -379,6 +381,17 @@
     return false;
   }
 
+  /** 包名行：先认 Sources 的 pkg，再用别名兜底（用户 m10521 要求把包名一起送深查）。 */
+  function isPkgLabel(label) {
+    const S = sources();
+    if (S && typeof S.fieldKey === 'function') {
+      try { if (S.fieldKey(label) === 'pkg') return true; } catch (e) { /* 落到别名 */ }
+    }
+    const k = keyOf(label);
+    for (let i = 0; i < Risk.PKG_ALIASES.length; i++) if (keyOf(Risk.PKG_ALIASES[i]) === k) return true;
+    return false;
+  }
+
   /** 从值格里取第一张图（站内相对地址补成绝对；data: 原样）。 */
   function firstImgSrc(td) {
     if (!td || !td.querySelector) return '';
@@ -396,7 +409,7 @@
    * @returns {{found:boolean,title:string,icon:string}}
    */
   Risk.readCard = function (tableEl) {
-    const out = { found: false, title: '', subtitle: '', name: '', icon: '', dev: '' };
+    const out = { found: false, title: '', subtitle: '', name: '', icon: '', dev: '', pkg: '' };
     if (!tableEl || !tableEl.querySelectorAll) return out;
     const trs = tableEl.querySelectorAll('tr');
     for (let i = 0; i < trs.length; i++) {
@@ -424,6 +437,10 @@
           const d = cellText(tds.length > 1 ? tds[1] : null).trim();
           if (d) out.dev = d;
         }
+        if (!out.pkg && isPkgLabel(label)) {
+          const pk = cellText(tds.length > 1 ? tds[1] : null).trim();
+          if (pk) out.pkg = pk;
+        }
       }
     }
     /* 主标题与副标题用「-」连成一个名称：风险判定 / AI 核验 / 缓存键都认这一个。 */
@@ -446,6 +463,7 @@
       name: got.name || got.title,
       icon: got.icon,
       dev: got.dev,
+      pkg: got.pkg,
       official: res.official,
       level: res.level,
       verdict: res.verdict,

@@ -202,6 +202,13 @@
     riskQueued: '未发现命中词，AI 核验排队中',
     riskAutoOff: '未发现命中词（自动深查已关）',
     riskWhy: '依据',
+    /* 【2.0.19.19 · 用户 m10521】依据面板分四行：依据 / 上架市场 / 开发者风险 / 信源。 */
+    riskWhyMk: '上架市场',
+    riskWhyDev: '开发者',
+    riskWhySrc: '信源',
+    riskDevNone: '未发现异常',
+    riskDevWatch: '有可疑迹象',
+    riskDevRisky: '有风险迹象',
     aiGoLogin: '去登录',
     aiSeed1: '用一句话解释什么是 CSS Highlight',
     aiSeed2: '帮我把这段话改得更简洁',

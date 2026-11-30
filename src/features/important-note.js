@@ -427,6 +427,10 @@
       cursor: pointer; padding: 1px 2px; margin-top: 1px;
     }
     .khin-ai-why2 { margin: 2px 0 0 21px; font-size: 9.5px; line-height: 14px; color: #8b97ab; word-break: break-word; }
+    /* 【2.0.19.19 · 用户 m10521】依据面板一行一条；信源是链接，按域名展示、点开新标签。 */
+    .khin-ai-why-row { margin-top: 1px; }
+    .khin-ai-why-row b { font-weight: 600; color: #6b7a90; }
+    .khin-ai-why-src { display: inline-block; max-width: 132px; margin-right: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; color: #2f6fb5; text-decoration: underline; }
     .khin-item.khin-folded .khin-ai-line { display: none; }
     /* 点体检格的定位闪光：滚到对应行后闪一下，帮眼睛落点。 */
     @keyframes kh-flash { 0%, 100% { background: transparent; } 30% { background: rgba(47,111,181,.16); } }
@@ -1369,6 +1373,20 @@
     /* 左右翻页：紧贴图片两侧（容器内 flex），大点击区（48×48）；层级高于图片。
      * 底色**不透明**（rgba(0,0,0,.42) 那种会被浅色图片透上来）→ 用实心底 + 亮描边 + 白字。 */
     /* 【2.0.19.1】翻页键现在在底部控件栏里：与其它按钮同高的小胶囊，不再是压在图片两侧的 48px 圆键。 */
+    /* 【2.0.19.19 · 用户 m10737】图片左右两侧的悬停热区：默认透明，鼠标移上去才淡入箭头与渐隐底色。
+     * 左右两侧各 30% 宽、高度拉满 ⇒ 侧边任意位置都能翻页；中间 40% 不设热区（无交互）。 */
+    .kh-lb-edge { position: absolute; top: 0; bottom: 0; width: 30%; z-index: 2;   /* 2.0.19.19：两侧整条边都是热区（不收窄），中间 40% 留空 */
+      display: flex; align-items: center; justify-content: center;
+      padding: 0; border: 0; background: transparent; color: #fff;
+      font: inherit; font-size: 30px; line-height: 1; cursor: pointer;
+      opacity: 0; transition: opacity .15s ease-out;
+      pointer-events: auto; -webkit-user-select: none; user-select: none; }
+    .kh-lb-edgeprev { left: 0; border-radius: 6px 0 0 6px;
+      background: linear-gradient(to right, rgba(0,0,0,.45), rgba(0,0,0,0)); text-shadow: 0 1px 3px rgba(0,0,0,.7); }
+    .kh-lb-edgenext { right: 0; border-radius: 0 6px 6px 0;
+      background: linear-gradient(to left, rgba(0,0,0,.45), rgba(0,0,0,0)); text-shadow: 0 1px 3px rgba(0,0,0,.7); }
+    .kh-lb-edge:hover, .kh-lb-edge:focus-visible { opacity: 1; }
+    .kh-lb-edge[hidden] { display: none !important; }
     .kh-lb-nav {
       position: relative; z-index: 2;
       flex: 0 0 auto;
@@ -1653,6 +1671,9 @@
         '<div class="kh-lb-pdfbox" hidden><span class="kh-lb-pdfmark">PDF</span><span class="kh-lb-pdfname"></span><span class="kh-lb-pdfstate"></span></div>' +
         '<iframe class="kh-lb-pdfframe" hidden title="PDF"></iframe>' +
         '<img class="kh-lb-img" alt="">' +
+        /* 【2.0.19.19 · 用户 m10737】翻页不改常驻按钮：图片左右两侧各压一块热区，鼠标移上去才淡入箭头。 */
+        '<button class="kh-lb-edge kh-lb-edgeprev" type="button" title="上一张（←）" aria-label="上一张">‹</button>' +
+        '<button class="kh-lb-edge kh-lb-edgenext" type="button" title="下一张（→）" aria-label="下一张">›</button>' +
         /* 全文栏（T46）：DOM 顺序 = 图 → 导航（‹/›）→ 浮层。浮层排在行内最后，与两个导航键共用
          * 同一个定位祖先（.kh-lb-row 的 position:relative），右缘只可能落在导航外侧的间隙里 ——
          * 上一版把它挂成容器的直接子元素（行与工具条之后）时，真机实测它压住 › 按钮达 48px
@@ -1702,6 +1723,8 @@
       const pdfCache = (host._pdfCache = host._pdfCache || {});
       const prev = sr.querySelector('.kh-lb-prev');
       const next = sr.querySelector('.kh-lb-next');
+      const edgePrev = sr.querySelector('.kh-lb-edgeprev');
+      const edgeNext = sr.querySelector('.kh-lb-edgenext');
       const idxEl = sr.querySelector('.kh-lb-idx');
       /* 右侧全文栏（用户 m00631 口径：全文不再占据面板，点图放大后看这里）——
        * 标题文案也来自唯一真源 KH.OcrCopy，面板不许自己写中文。 */
@@ -1866,6 +1889,8 @@
         }
         const multi = g.length > 1;
         prev.hidden = !multi;                               // 单张：隐藏（不是置灰）
+        edgePrev.hidden = !multi;
+        edgeNext.hidden = !multi;                           // 两侧热区与底栏翻页同一条件
         next.hidden = !multi;
         /* 全文栏：有识别文本才谈得上显示（没识别出文字的图不摆空栏），且**默认可见** —— 用户口径
          * "默认在大图容器右侧并排展示"（收起入口 = 工具条眼睛按钮 / 浮层自带的 ×）。
@@ -2062,6 +2087,8 @@
       });
       on(prev, () => step(-1));
       on(next, () => step(1));
+      on(edgePrev, () => step(-1));
+      on(edgeNext, () => step(1));
       on(sr.querySelector('.kh-lb-in'), () => zoom(LIGHTBOX_ZOOM_STEP));
       on(sr.querySelector('.kh-lb-out'), () => zoom(1 / LIGHTBOX_ZOOM_STEP));
       on(sr.querySelector('.kh-lb-rot'), rotate);
@@ -2136,22 +2163,20 @@
         });
       });
       /* 图片手势（2.0.19.17 · 用户 m10005）：
-       *   · 左键单击 = 上一张（延后 220ms 判定，免得把双击复位拆成两次翻页）；
-       *   · 右键单击 = 下一张；右键**长按**（≥350ms）= 出浏览器自己的菜单，我们不拦；
+       *   · 左键点击图片左半边 = 上一张、右半边 = 下一张（延后 220ms 判定，免得把双击复位拆成两次翻页）；
+       *   · 右键单击 = 出浏览器自己的菜单，不翻页（2.0.19.19 · 用户 m10650 改回）；
        *   · 左键长按或拖动超过 6px = 平移；拖过就不算单击。
-       * 右键菜单在 Windows 的 Chrome 上是 mouseup 时才弹，所以 contextmenu 里按
-       * 「按下到现在过了多久」区分单击与长按，短按吞掉并翻页，长按放行给浏览器。 */
+       * 翻页判据：按下时的横坐标与图片中线比，左侧算上一张、右侧算下一张；点在图片外不翻。
+       * 右键不拦 contextmenu，交给浏览器默认菜单。 */
       const PRESS_LONG_MS = 350;
       const PRESS_SLOP = 6;
       let drag = null;
-      let rightDownAt = 0;
-      let pendingPrev = 0;
+      /* 单击图片不翻页（2.0.19.19 定稿）：翻页只认两侧热区上浮出的箭头。 */
       img.addEventListener('pointerdown', (e) => {
-        if (e.button === 2) { rightDownAt = Date.now(); return; }
+        /* 右键不在这里处理：交给浏览器默认菜单（2.0.19.19）。 */
         if (e.button != null && e.button !== 0) return;
-        clearTimeout(pendingPrev);
-        pendingPrev = 0;
         e.preventDefault();
+        if (e.clientX || e.clientX === 0) { /* 位置不再用于翻页 */ }
         drag = { x: e.clientX, y: e.clientY, tx: host._tx || 0, ty: host._ty || 0, moved: false, long: false, timer: 0 };
         drag.timer = setTimeout(() => {
           if (!drag) return;
@@ -2173,13 +2198,9 @@
       });
       const endDrag = () => {
         if (!drag) return;
-        const tap = !drag.moved && !drag.long;
         clearTimeout(drag.timer);
         drag = null;
         img.classList.remove('kh-lb-dragging');
-        if (tap) {
-          pendingPrev = setTimeout(() => { pendingPrev = 0; step(-1); }, 220);
-        }
       };
       img.addEventListener('pointerup', endDrag);
       img.addEventListener('pointercancel', () => {
@@ -2187,18 +2208,9 @@
         img.classList.remove('kh-lb-dragging');
       });
       img.addEventListener('lostpointercapture', endDrag);
-      img.addEventListener('contextmenu', (e) => {
-        const held = rightDownAt ? (Date.now() - rightDownAt) : 0;
-        rightDownAt = 0;
-        if (held >= PRESS_LONG_MS) return;          /* 长按：放行，出浏览器菜单 */
-        e.preventDefault();
-        e.stopPropagation();
-        step(1);                                     /* 短按右键：下一张 */
-      });
+      /* 2.0.19.19 · 用户 m10650：右键交给浏览器默认菜单，不再拦、不再翻页。 */
       img.addEventListener('dblclick', (e) => {
         e.preventDefault();
-        clearTimeout(pendingPrev);
-        pendingPrev = 0;
         resetView();
       });
 
@@ -3515,10 +3527,10 @@
         txt.textContent = bodyTxt;
         txt.style.display = bodyTxt ? '' : 'none';
       }
-      /* 「依据」= 模型原始回执（存进缓存才给）：结论之外还能看到它到底回了什么。 */
+      /* 「依据」= 结论 + 上架市场 + 开发者风险 + 信源（2.0.19.19 · 用户 m10521）。 */
       const rawWhy = String((cached && cached.text) || '').trim();
       if (more) {
-        if (rawWhy && cached && cached.verdict) {
+        if (cached && cached.verdict) {
           more.textContent = V.riskWhy || '依据';
           more.style.display = '';
           more.onclick = (e) => {
@@ -3527,7 +3539,46 @@
             if (why2) { why2.remove(); return; }
             why2 = doc.createElement('div');
             why2.className = 'khin-ai-why2';
-            why2.textContent = rawWhy.slice(0, 400);
+            /* 【2.0.19.19 · 用户 m10521】一行一条：依据 / 上架市场 / 开发者风险 / 信源。
+             * 信源只渲染 http(s)，点开新标签，不在扩展里主动请求。 */
+            const addRow = (label, text) => {
+              const s = String(text || '').trim();
+              if (!s) return;
+              const row = doc.createElement('div');
+              row.className = 'khin-ai-why-row';
+              const b = doc.createElement('b');
+              b.textContent = label + '：';
+              row.appendChild(b);
+              row.appendChild(doc.createTextNode(s));
+              why2.appendChild(row);
+            };
+            addRow(String(V.riskWhy || '依据'), cached.why || rawWhy.slice(0, 400));
+            addRow(String(V.riskWhyMk || '上架市场'), cached.markets);
+            const devMap = { none: V.riskDevNone, watch: V.riskDevWatch, risky: V.riskDevRisky };
+            addRow(String(V.riskWhyDev || '开发者'), devMap[String(cached.devRisk || '')] || '');
+            const srcs = (cached.srcs instanceof Array) ? cached.srcs : [];
+            const links = doc.createElement('div');
+            links.className = 'khin-ai-why-row';
+            for (let i = 0; i < srcs.length && i < 5; i++) {
+              const u = String(srcs[i] || '');
+              if (!/^https?:\/\//i.test(u)) continue;
+              let host = u;
+              try { host = new URL(u).hostname || u; } catch (err) { /* 留原文 */ }
+              const a = doc.createElement('a');
+              a.className = 'khin-ai-why-src';
+              a.href = u;
+              a.target = '_blank';
+              a.rel = 'noopener noreferrer';
+              a.textContent = host;
+              a.title = u;
+              links.appendChild(a);
+            }
+            if (links.querySelector('a')) {
+              const b2 = doc.createElement('b');
+              b2.textContent = String(V.riskWhySrc || '信源') + '：';
+              links.insertBefore(b2, links.firstChild);
+              why2.appendChild(links);
+            }
             if (line.parentNode) line.parentNode.insertBefore(why2, line.nextSibling);
           };
         } else {
@@ -3536,7 +3587,7 @@
         }
       }
       /* ④ 自动深查排队：本地结论已渲染，AI 结果后到再补 —— 不阻塞看清卡片。 */
-      if (auto && key && retry && !checking) this.riskEnqueue(key, cardName, res.icon, res.dev);
+      if (auto && key && retry && !checking) this.riskEnqueue(key, cardName, res.icon, res.dev, res.pkg);
     },
 
     /* ---------- 自动深查：缓存 / 串行队列 / 回填（2.0.17.3 · 用户 m25410） ---------- */
@@ -3600,13 +3651,13 @@
       } catch (e) { /* 读不到磁盘现值就不写 */ }
     },
 
-    riskEnqueue(key, title, icon, dev) {
+    riskEnqueue(key, title, icon, dev, pkg) {
       if (!key) return;
       if (this._riskPending && this._riskPending[key]) return;
       if (!this._riskQueue) this._riskQueue = [];
       if (!this._riskPending) this._riskPending = {};
       this._riskPending[key] = true;
-      this._riskQueue.push({ key: key, title: String(title || ''), icon: String(icon || ''), dev: String(dev || '') });
+      this._riskQueue.push({ key: key, title: String(title || ''), icon: String(icon || ''), dev: String(dev || ''), pkg: String(pkg || '') });
       this.riskPump();
     },
 
@@ -3644,7 +3695,7 @@
         if (!api) return resolve({ ok: false, error: '当前上下文没有后台通道' });
         const type = (KH.MSG && KH.MSG.RISK_SCAN) || 'kh:ai:riskScan';
         try {
-          api.sendMessage({ type: type, title: job.title, icon: job.icon, dev: job.dev || '' }, (res) => {
+          api.sendMessage({ type: type, title: job.title, icon: job.icon, dev: job.dev || '', pkg: job.pkg || '' }, (res) => {
             void (chrome.runtime && chrome.runtime.lastError);
             resolve(res || { ok: false, error: '后台没有回执' });
           });

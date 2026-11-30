@@ -261,7 +261,9 @@ const specs = [
   './specs/u2020-ui-a11y.test.js',
   /* 九问 Bot API 第三条通道（内网 Dify 兼容：地址钉扎 / Key 不外泄 / SSE 半包 / 探测点）。见 specs/jiuwen.test.js 头部 */
   './specs/jiuwen.test.js',
-  './specs/risk-routing.test.js'
+  './specs/risk-routing.test.js',
+  /* 深查新字段：包名入参 / 上架市场 / 开发者风险 / 低质灰产 / 可点击信源。见 specs/risk-fields.test.js 头部 */
+  './specs/risk-fields.test.js'
 ];
 
 (async () => {

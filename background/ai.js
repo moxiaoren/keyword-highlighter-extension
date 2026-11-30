@@ -187,6 +187,30 @@
   }
 
   /**
+   * 开发者风险：none / watch / risky。只认这三个词，别把自由文本当结论。
+   */
+  function pickDevRisk(v) {
+    const s = String(v || '').trim().toLowerCase();
+    if (/risky|high|高风险/.test(s)) return 'risky';
+    if (/watch|suspect|medium|可疑|存疑|留意/.test(s)) return 'watch';
+    if (/none|ok|safe|normal|正常|未发现/.test(s)) return 'none';
+    return '';
+  }
+
+  /** 信源：只收 http(s)，最多 5 条；条目可以是字符串，也可以是 { url }。
+   *  模型编的链接宁可少收，也不让卡片渲染出 javascript: 之类的地址。 */
+  function srcList(v) {
+    const out = [];
+    const arr = (v instanceof Array) ? v : (v ? [v] : []);
+    for (let i = 0; i < arr.length && out.length < 5; i++) {
+      const one = arr[i];
+      const u = String((one && one.url) || one || '').trim().slice(0, 300);
+      if (/^https?:\/\//i.test(u)) out.push(u);
+    }
+    return out;
+  }
+
+  /**
    * 从回复里抠出那一行 JSON。模型可能包代码块、加解释、甚至只回半截 ——
    * 依次尝试：整段 → 第一个 { 到最后一个 } → 正则逐字段兜底。都失败就返回 null，
    * 调用方把原文当「未查明」，绝不用猜测冒充结论。
@@ -219,6 +243,12 @@
       ref: String(o.ref || o.similar || '').slice(0, 40),
       cats: cats,
       iconRisk: pickIconRisk(o.iconRisk),
+      /* 【2.0.19.19 · 用户 m10521】新增四项：包名回显 / 上架市场 / 开发者风险 / 信源。
+       * 全部可选：旧模型没给就是空串、空数组，卡片按缺省不显示，不影响老结论。 */
+      pkg: String(o.pkg || '').slice(0, 80),
+      markets: String(o.markets || '').slice(0, 120),
+      devRisk: pickDevRisk(o.devRisk),
+      srcs: srcList(o.srcs),
       why: String(o.why || o.reason || '').slice(0, 160)
     };
   }
@@ -238,6 +268,9 @@
     if (ai.enabled === false) return { ok: false, error: 'AI 助手已在设置里关闭' };
     /* 【2.0.17.6 · 用户 m26871】开发者/主体一起给模型：名称对得上品牌但开发者是官方主体时不要判蹭品牌。 */
     const dev = String(p.dev || '').trim();
+    /* 【2.0.19.19 · 用户 m10521】包名和主标题同源（抓取表里的「包名」行），一起送模型：
+       同一个名字在不同包名上可能是一款正版 + 一款换皮，光看名称分不出来。 */
+    const pkg = String(p.pkg || '').trim();
     const prompt = [
       /* 【2.0.19 · 用户 m27658】主判「像不像」：名称/图标与已知色情、资金盘、博彩、诈骗类应用（含马甲、换皮）的相似度；
        * 其次才是蹭正规品牌；直接违规词只作兜底。仍只做分类，不展开细节。 */
@@ -247,10 +280,15 @@
       '③最后兜底：名称或图标本身是否直接带色情、赌博、资金盘、诈骗、违规贷款的词；',
       /* 【2.0.19.1 · 用户 m01400】第 6 条：网赚类关注点。用户原话「软件名称、图标是否可能是网赚 app（线上兼职、或者游戏、应用性质的看广告领红包等。比如，花开见喜、轻松快解压、鸭生赢家、有一只猪）」。 */
       '④再看网赚：名称、图标或开发者是否像网赚类应用 —— 线上兼职、做任务提现、看广告领红包、小游戏刷金币换现金（用户给的例子：花开见喜、轻松快解压、鸭生赢家、有一只猪）。像就把「网赚」写进 cats，verdict 至少 suspect（明显就是这一类写 risky），ref 写相似应用名或空串；',
+      /* 【2.0.19.19 · 用户 m10521】三条新判据：上架市场、开发者风险、低质灰产。 */
+      '⑤查上架市场：分别在苹果 App Store、华为应用市场、小米应用商店、OPPO 软件商店、vivo 应用商店、应用宝、荣耀应用市场里搜这个名称（必要时加开发者或包名）。只有搜索结果明确显示该应用在架上才写「市场✓」，明确显示未上架或已下架写「市场✗」，查不到或拿不准写「市场?」；markets 写成一行短串，最多列六个市场，例如「华为✓ 小米✓ 苹果? 应用宝✗」。不许凭印象猜，也不许把第三方下载站当成官方市场；',
+      '⑥评开发者：开发者/主体名是否与已知的资金盘、博彩、诈骗、违规贷款主体相同或高度相似，或明显是「批量上架低质工具」的开发者。devRisk 只写 none / watch / risky：证据不足写 none，不要因为陌生就写 watch，也不要因为名字陌生就写 risky；',
+      '⑦看低质灰产：是否为批量上架的低质工具、或蹭同类知名产品的换皮应用（假清理大师、假省电、假 WiFi、假文件管理器、假扫描），开发者还大量上架同类换皮。命中就把「低质灰产」写进 cats，verdict 至少 suspect；',
       '只输出一行 JSON，不要代码块，不要任何解释：',
-      '{"verdict":"safe|suspect|risky","ref":"相似的违规应用名，没有写空串","brand":"蹭到的正规品牌或空串","cats":["资金盘"],"iconRisk":"none|similar|risky","why":"30 字以内依据"}',
+      '{"verdict":"safe|suspect|risky","ref":"相似的违规应用名或空串","brand":"蹭到的正规品牌或空串","cats":[],"iconRisk":"none|similar|risky","devRisk":"none|watch|risky","markets":"华为✓ 小米? 苹果✗","srcs":["https://…"],"why":"30 字以内依据"}',
+      'cats 只能从这些里选，最多三个、每个不超过六个字：色情、赌博、资金盘、诈骗、违规贷款、网赚、低质灰产。srcs 只放你真实搜到、并据以判断的页面地址（最多三条），不要编造、不要放应用下载地址；一条都没搜到就写 []。',
       '没有附图时 iconRisk 写 unknown。应用名称（主标题-副标题）：' + title
-    ].concat(dev ? ['开发者/主体：' + dev] : []).join('\n');
+    ].concat(dev ? ['开发者/主体：' + dev] : [], pkg ? ['包名：' + pkg] : []).join('\n');
     const files = [];
     const icon = String(p.icon || '').trim();
     /* 内网 / 非 https 的图标不取也不发；卡片上要写明为什么没看图（用户 m27947）。 */
@@ -274,10 +312,12 @@
       '应用名称：' + title
     ].concat(dev ? ['开发者/主体：' + dev] : [])
       .join('\n');
+    /* 包名单独追加，避免改动上面的数组拼装顺序（旧用例按行断言）。 */
+    const dataQueryText = pkg ? (dataQuery + '\n包名：' + pkg) : dataQuery;
     let r = null;
     if (ch === 'jiuwen') {
       if (!self.KhJiuwen) return { ok: false, error: '九问通道没加载（扩展需要更新）' };
-      r = await self.KhJiuwen.ask({ cfg: ai.jiuwen || {}, text: dataQuery, messages: [{ role: 'user', content: dataQuery }], files: files });
+      r = await self.KhJiuwen.ask({ cfg: ai.jiuwen || {}, text: dataQueryText, messages: [{ role: 'user', content: dataQueryText }], files: files });
     } else if (ch === 'taiji') {
       if (!self.KhTaiji) return { ok: false, error: '太极AI 通道没加载（扩展需要更新）' };
       /* 【2.0.18.3 · m28516】深查收进一个固定对话窗（后台给的 tab<id>#risk）。 */
