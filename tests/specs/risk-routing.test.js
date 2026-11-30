@@ -238,12 +238,35 @@ module.exports = async function run() {
     truthy(r.ok, r.error || '');
     eq(r.data.iconFetch, true, '图标已取到');
     eq(r.data.filesSkipped, 0, '改成 remote_url 后不算跳过');
+    eq(r.data.uploadMediumsCount, 1, '九问要收到 1 条 upload_mediums');
     eq(r.data.filesFallback, 1, '要记一次兜底');
     eq(r.data.iconSent, true, '图标随请求送达');
     truthy(chatBody, '要能抓到 /chat-messages 的请求体');
-    const f = (chatBody.files || [])[0] || {};
-    eq(f.transfer_method, 'remote_url', '上传不通时改让平台自己取图');
-    eq(f.url, iconUrl, 'remote_url 要指向原图标地址');
+    eq(chatBody.files, undefined, 'body 不许再带 files（九问会静默忽略）');
+    const f = (chatBody.upload_mediums || [])[0] || {};
+    eq(f.type, 'image', 'upload_mediums 条目必须带 type=image');
+    eq(f.url, iconUrl, '上传不通时 url 指回原图标地址，让平台自己取图');
+  });
+
+  await test('★ 只拿到 Dify 口径 id（无 url）⇒ 跳过并记 ID_ONLY，body 不带 upload_mediums', async () => {
+    const answer = JSON.stringify({ verdict: 'safe', cats: [], iconRisk: 'unknown', why: '没图也能判' });
+    const sse = 'data: ' + JSON.stringify({ event: 'message', answer: answer }) + '\n\n'
+      + 'data: ' + JSON.stringify({ event: 'message_end' }) + '\n\n';
+    let chatBody = null;
+    const fetchStub = (url, init) => {
+      const s = String(url);
+      if (s.indexOf('data:') === 0) return Promise.resolve({ ok: true, status: 200, url: s, headers: { get: () => 'image/png' }, blob: () => Promise.resolve(new Blob(['x'], { type: 'image/png' })), text: () => Promise.resolve('') });
+      if (s.indexOf('/files/') >= 0) return Promise.resolve({ ok: true, status: 200, url: s, headers: { get: () => 'application/json' }, text: () => Promise.resolve('{"id":"f-1"}'), body: null });
+      if (s.indexOf('/chat-messages') >= 0) { chatBody = JSON.parse(String(init && init.body || '{}')); return Promise.resolve(sseResponse([sse])); }
+      return Promise.resolve({ ok: false, status: 404, url: s, headers: { get: () => null }, text: () => Promise.resolve(''), body: null });
+    };
+    const { J } = loadAi({ channel: 'jiuwen' }, { realJiuwen: true, fetch: fetchStub });
+    const r = await J.ask({ cfg: { baseUrl: 'https://ai.example.com', apiKey: 'app-test-1234' }, text: '核验', files: [{ name: 'icon.png', data: 'data:image/png;base64,AAAA' }] });
+    truthy(r.ok, r.error || '');
+    eq(r.filesSkipped, 1, '只有 id、引用不到，要算跳过');
+    eq(r.uploadMediumsCount, 0, '没有任何可用的 url');
+    eq(chatBody.upload_mediums, undefined, '没有可用 url 就不许发空数组');
+    truthy(J.diagnose().traces.some((t) => t.stage === 'upload' && t.code === 'ID_ONLY'), '诊断要能看出是 ID_ONLY');
   });
 
   await test('★ 端点探测带「上传自检」：1×1 PNG 真打上传端点', async () => {

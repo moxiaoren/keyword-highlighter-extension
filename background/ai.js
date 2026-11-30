@@ -70,17 +70,9 @@
   /* 【2.0.20.1 · 用户 m09119】publicOnly 已删除：对话固定走太极、深查按通道分流，
    * 不再有「某条路只能走太极」的一刀切守卫（未知通道仍在 riskCheck 里显式失败）。 */
 
-  /* 【2.0.20 · 评审 B2】太极账号三件（登录 / 模型清单 / 退出）同样只在太极AI 通道下有意义。
-   * 选九问或自定义时也放行，界面会以为「已登录太极」并继续发请求——一律显式失败。 */
-  async function taijiOnly(what) {
-    const ai = await readConfig();
-    const ch = ai && ai.channel;
-    if (ch && ch !== 'taiji') {
-      const name = (ch === 'jiuwen') ? '九问（内网）' : '自定义网页 AI';
-      return { ok: false, error: what + '只在太极AI 通道下可用：当前选的是「' + name + '」，这一项已停用。需要用时请到设置页切回太极AI。' };
-    }
-    return null;
-  }
+  /* 【2.0.19.18 · 用户 m10205】通道只管「AI 深查」，不再管太极账号：
+   * 选九问时照样能登录、取模型清单、退出 —— 面板 AI 助手本来就固定走太极，
+   * 旧守卫会让「换深查通道」连带弄坏 AI 助手（模型清单取不到），两个模块必须互不影响。 */
 
   AI.chat = async function (msg) {
     const payload = msg || {};
@@ -304,7 +296,10 @@
     /* 【2.0.19.17 · 用户 m09873】图标到底有没有随请求送达，由回执说，不由问题文本说：
        本地取到图标 ≠ 平台收到；上传失败时 J.ask 跳过该图并回 filesSkipped，这里如实透出。 */
     out.iconFetch = files.length > 0;
-    out.iconSent = files.length > 0 && (r.filesSkipped || 0) < files.length;
+    /* 【2.0.19.18 · 用户 m10205】以九问真正收到的 upload_mediums 条数为准：
+       只有 Dify 口径的 id 时 J.ask 会跳过，这里就不能说「已送达」。 */
+    out.uploadMediumsCount = r.uploadMediumsCount || 0;
+    out.iconSent = files.length > 0 && out.uploadMediumsCount > 0;
     out.filesSkipped = r.filesSkipped || 0;
     out.filesFallback = r.filesFallback || 0;
     return { ok: true, data: out, text: String(r.text || '').slice(0, 400) };
@@ -313,20 +308,14 @@
   /* ---------------- 太极AI：设置页的登录 / 模型清单 / 退出 ---------------- */
 
   AI.taijiLogin = async function (msg) {
-    const blocked = await taijiOnly('太极AI 登录');
-    if (blocked) return blocked;
     return (self.KhTaiji && self.KhTaiji.login) ? self.KhTaiji.login(msg || {})
       : Promise.resolve({ ok: false, error: '太极AI 通道没加载（扩展需要更新）' });
   };
   AI.taijiModels = async function () {
-    const blocked = await taijiOnly('模型清单');
-    if (blocked) return blocked;
     return (self.KhTaiji && self.KhTaiji.models) ? self.KhTaiji.models()
       : Promise.resolve({ ok: false, error: '太极AI 通道没加载（扩展需要更新）' });
   };
   AI.taijiLogout = async function () {
-    const blocked = await taijiOnly('退出登录');
-    if (blocked) return blocked;
     return (self.KhTaiji && self.KhTaiji.logout) ? self.KhTaiji.logout()
       : Promise.resolve({ ok: false, error: '太极AI 通道没加载（扩展需要更新）' });
   };

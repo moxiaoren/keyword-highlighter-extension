@@ -180,12 +180,12 @@ module.exports = async function run() {
     truthy(js.indexOf('data-kh-unknown') >= 0, '通道值异常时下拉要显示出来而不是空白');
   });
 
-  await test('★ B2 收口（2.0.20）：太极账号三件过通道守卫；自定义网页 AI 已下架', () => {
+  await test('★ 2.0.19.18：太极账号三件不再受深查通道影响（两个模块解耦）', () => {
     const ai = read('background/ai.js');
-    truthy(ai.indexOf('async function taijiOnly') >= 0, '要有太极专属守卫');
-    truthy(ai.indexOf("taijiOnly('太极AI 登录')") >= 0, '登录要过守卫');
-    truthy(ai.indexOf("taijiOnly('模型清单')") >= 0, '模型清单要过守卫');
-    truthy(ai.indexOf("taijiOnly('退出登录')") >= 0, '退出要过守卫');
+    falsy(ai.indexOf('taijiOnly') >= 0, '通道守卫已删除：选九问也要能登录、取模型清单、退出');
+    truthy(ai.indexOf('AI.taijiLogin') >= 0 && ai.indexOf('AI.taijiLogout') >= 0, '登录/退出门面方法要保留');
+    truthy(ai.indexOf('AI.taijiModels = async function () {') >= 0, '模型清单门面方法要保留');
+    falsy(ai.indexOf('只在太极AI 通道下可用') >= 0, '三件里不许再有通道拦截文案');
     falsy(read('background/service-worker.js').indexOf('webAiOnly') >= 0, '自定义网页 AI 已下架，守卫一并删除');
     const ent = read('background/entity.js');
     truthy(ent.indexOf("ai.channel !== 'taiji'") >= 0, '补法人仍按通道守卫');

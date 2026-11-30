@@ -873,7 +873,16 @@
       return { cls: 'khin-pdfhit', tip: KH.OcrCopy.render(V.pdfHitTip, { matched: words.join('、') }) };
     }
     if (st === 'done') {
-      const empty = String(it.text || '').trim() ? '' : '（' + (V.pdfEmptyTip || '') + '）';
+      const bare = !String(it.text || '').trim();
+      const reason = String(it.emptyReason || '');
+      let why = '';
+      if (bare) {
+        if (reason === 'image-only') why = V.pdfEmptyScan || V.pdfEmptyTip || '';
+        else if (reason === 'encrypted') why = V.pdfEmptyEncrypted || V.pdfEmptyTip || '';
+        else if (reason === 'unmapped' || reason === 'partial') why = V.pdfEmptyUnmapped || V.pdfEmptyTip || '';
+        else why = V.pdfEmptyTip || '';
+      }
+      const empty = why ? '（' + why + '）' : '';
       return { cls: 'khin-pdfmiss', tip: (V.pdfMissTip || '') + empty };
     }
     /* 【2.0.16.2 · 用户 m18606】PDF 读失败/取不到字节也不许借用绿框（绿框=读完了没命中）。 */

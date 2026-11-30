@@ -485,18 +485,90 @@
 
   /* ---------------------------------------------------------------- 一页的文本 */
 
+  /** 从一个 Resources 字典里取资源；没有就沿 /Parent 往上找 ——
+   * 很多生成器只把 /Resources 写在 /Pages 节点上（页面自己不带），旧实现在这些 PDF 上整页丢字。 */
+  function resourcesOf(objs, val) {
+    let cur = deref(objs, val);
+    let guard = 0;
+    while (cur && cur.t === 'dict' && guard++ < 32) {
+      if (dv(cur, 'Font') || dv(cur, 'XObject')) return cur;
+      const parent = dv(cur, 'Parent');
+      if (!parent) return cur;
+      cur = deref(objs, parent);
+    }
+    return null;
+  }
+
+  /** 页面的 /Resources：自己也带就从自己取；没有就沿 /Parent 往上找（/Pages 节点常带）。 */
+  function pageResourcesOf(objs, pageVal) {
+    let cur = pageVal;
+    let guard = 0;
+    while (cur && cur.t === 'dict' && guard++ < 32) {
+      const own = dv(cur, 'Resources');
+      if (own) return own;
+      const parent = dv(cur, 'Parent');
+      if (!parent) return null;
+      cur = deref(objs, parent);
+    }
+    return null;
+  }
+
   /**
-   * 跑一页的内容流。
-   * 换行判据（都写在这，别猜）：
-   *   · T* / ' / " 是语义上的"下一行"，无条件换行
-   *   · Td / TD / Tm 里 y 变化 ≥ 2pt 算换行（2pt 是经验阈值：下标/上标一般 < 2pt，
-   *     而最小行距不会比字号小到哪去）；y 不变表示同一行的横向续接
-   *   · y 不变的续接**不补空格**：真实字宽未知，按坐标补空格会造出原文没有的词边界，
-   *     宁可两段贴在一起（关键词匹配时也不会因此误命中 —— 贴一起只会漏，不会多做）
-   *   · TJ 数组里 ≤ -100 的数字是"词间距"（千分之一字号），补一个空格；
-   *     ≥ 100 是收紧字距，忽略（补空格反而是错的）
+   * 一个 Resources 作用域：字体名 → 解码表，Form XObject 名 → 流对象。
+   * 「文字画在 Form XObject 里」是很常见的写法（排版器/水印/表格），旧实现只跑页面
+   * /Contents、不认 `Do` ⇒ 整页一个字都抽不出，症状与扫描件一模一样。
    */
-  function pageLines(text, decoders, stats) {
+  async function scopeOf(u8, objs, resVal, warn, cmapWarned, cache) {
+    const scope = { decoders: new Map(), xobjects: new Map(), images: new Set() };
+    const res = resourcesOf(objs, resVal);
+    if (!res) return scope;
+    const fontDict = deref(objs, dv(res, 'Font'));
+    if (fontDict && fontDict.t === 'dict') {
+      for (const fname of Object.keys(fontDict.v)) {
+        const fref = fontDict.v[fname];
+        const fval = deref(objs, fref);
+        if (!fval || fval.t !== 'dict') continue;
+        const fkey = (fref && fref.t === 'ref') ? fref.num : null;
+        let cm = (fkey != null) ? cache.decoders.get(fkey) : undefined;
+        if (cm === undefined) {
+          try { cm = await decoderOf(u8, objs, fval, warn, cmapWarned); }
+          catch (e) { cm = null; }
+          if (fkey != null) cache.decoders.set(fkey, cm);
+        }
+        if (fkey == null || !cache.fontSeen.has(fkey)) {
+          cache.fonts += 1;
+          if (cm && cm.map.size) cache.mapped += 1;
+          if (fkey != null) cache.fontSeen.add(fkey);
+        }
+        if (cm && cm.map.size) scope.decoders.set(fname, cm);
+      }
+    } else if (!fontDict) {
+      warn('有页面的 /Resources 里没有 /Font，该页文字只能按降级处理');
+    }
+    const xoDict = deref(objs, dv(res, 'XObject'));
+    if (xoDict && xoDict.t === 'dict') {
+      for (const xname of Object.keys(xoDict.v)) {
+        const xref = xoDict.v[xname];
+        if (!xref || xref.t !== 'ref') continue;
+        const entry = objs.get(xref.num);
+        if (!entry || !entry.stream) continue;
+        if (isName(dv(deref(objs, xref), 'Subtype'), 'Form')) {
+          scope.xobjects.set(xname, { entry: entry, num: xref.num });
+        } else {
+          scope.images.add(xname);
+        }
+      }
+    }
+    return scope;
+  }
+
+  /**
+   * 跑一段内容流（页面 /Contents，或递归进来的一层 Form XObject）。
+   * 换行判据与旧实现一致，见 2.0.6.5 的说明；这里只多两件事：
+   *   · `Do` 命中 Form XObject 就递归跑它的流（深度 ≤ 4、按对象号防环）；
+   *   · 记 textOps / imageOps —— 「没抽到字」到底是扫描件、加密还是字体映射缺失，靠它们分辨。
+   */
+  async function runContent(u8, objs, text, scope, stats, depth, visited, warn, cmapWarned, cache) {
     const lines = [];
     const toks = tokenize(text, 0, false).v;
     let line = '';
@@ -515,7 +587,7 @@
     const emit = function (tokens) {
       for (const tk of tokens) {
         if (tk.t === 's') {
-          const dec = font ? decoders.get(font) : null;
+          const dec = font ? scope.decoders.get(font) : null;
           line += decodeString(tk.v, dec, stats);
         }
       }
@@ -529,10 +601,11 @@
         case 'Tf':
           for (const x of stack) if (x.t === 'name') { font = x.v; break; }
           break;
-        case 'Tj': emit([stack[stack.length - 1]]); break;
-        case "'": flush(); emit([stack[stack.length - 1]]); break;
-        case '"': flush(); emit([stack[stack.length - 1]]); break;
+        case 'Tj': stats.textOps += 1; emit([stack[stack.length - 1]]); break;
+        case "'": stats.textOps += 1; flush(); emit([stack[stack.length - 1]]); break;
+        case '"': stats.textOps += 1; flush(); emit([stack[stack.length - 1]]); break;
         case 'TJ': {
+          stats.textOps += 1;
           const arr = stack[stack.length - 1];
           if (arr && arr.t === 'arr') {
             for (const el of arr.v) {
@@ -556,11 +629,31 @@
           curY = f;
           break;
         }
+        case 'Do': {
+          let nm = null;
+          for (const x of stack) if (x.t === 'name') { nm = x.v; break; }
+          if (!nm) break;
+          if (scope.images.has(nm)) { stats.imageOps += 1; break; }
+          const xo = scope.xobjects.get(nm);
+          if (!xo) break;
+          if (depth >= 4 || (xo.num != null && visited.has(xo.num))) break;
+          if (xo.num != null) visited.add(xo.num);
+          let data = null;
+          try { data = await decodeStream(u8, objs, xo.entry, warn); } catch (e) { data = null; }
+          if (data) {
+            flush();                                  /* 表单里的文字从下一行开始，别和本行粘成一个词 */
+            const childRes = dv(deref(objs, xo.entry.val), 'Resources');
+            const childScope = childRes ? await scopeOf(u8, objs, childRes, warn, cmapWarned, cache) : scope;
+            const sub = await runContent(u8, objs, bytesToLatin1(data), childScope, stats, depth + 1, visited, warn, cmapWarned, cache);
+            for (const l of sub) lines.push(l);
+          }
+          break;
+        }
         default: break;
       }
       stack.length = 0;
     }
-    flush();                                            /* 页尾自动收行 */
+    flush();
     return lines;
   }
 
@@ -636,7 +729,8 @@
         warn('不是 PDF（文件头没有 %PDF），未解析');
         return res;
       }
-      if (/\/Encrypt\s+\d+\s+\d+\s+R/.test(src)) {
+      const encrypted = /\/Encrypt\s+\d+\s+\d+\s+R/.test(src);
+      if (encrypted) {
         warn('PDF 带 /Encrypt（已加密），文本抽取结果不可信');
       }
 
@@ -655,38 +749,15 @@
       if (!pageEntries.length) warn('没找到任何 /Type /Page 页面对象');
 
       const cmapWarned = Object.create(null);
-      const fontSeen = new Set();
-      const decoderCache = new Map();
-      /* 降级计数（跨页累加，最后汇总成一条 warning） */
-      const stats = { unmapped: 0, mojibake: 0 };
+      /* 字体解码表按对象号缓存（同一字体被 300 页引用只解一次）；fonts/mapped 计数也放这 */
+      const cache = { decoders: new Map(), fontSeen: new Set(), fonts: 0, mapped: 0 };
+      /* 降级计数（跨页累加，最后汇总成一条 warning）；textOps/imageOps 用来分辨「没抽到字」的原因 */
+      const stats = { unmapped: 0, mojibake: 0, textOps: 0, imageOps: 0 };
 
       for (const page of pageEntries) {
-        const resources = deref(objs, dv(page.val, 'Resources'));
-        const fontDict = deref(objs, dv(resources, 'Font'));
-        const decoders = new Map();
-
-        if (fontDict && fontDict.t === 'dict') {
-          for (const fname of Object.keys(fontDict.v)) {
-            const fref = fontDict.v[fname];
-            const fval = deref(objs, fref);
-            if (!fval || fval.t !== 'dict') continue;
-            const fkey = (fref && fref.t === 'ref') ? fref.num : null;
-            let cm = (fkey != null) ? decoderCache.get(fkey) : undefined;
-            if (cm === undefined) {
-              try { cm = await decoderOf(u8, objs, fval, warn, cmapWarned); }
-              catch (e) { cm = null; }
-              if (fkey != null) decoderCache.set(fkey, cm);
-            }
-            if (fkey == null || !fontSeen.has(fkey)) {
-              res.fonts++;
-              if (cm && cm.map.size) res.mapped++;
-              if (fkey != null) fontSeen.add(fkey);
-            }
-            if (cm && cm.map.size) decoders.set(fname, cm);
-          }
-        } else {
-          warn('有页面没有 /Resources /Font，该页文字只能按降级处理');
-        }
+        const resources = pageResourcesOf(objs, page.val);
+        if (!resources) warn('有页面没有 /Resources（也不是从父节点继承来的），该页文字只能按降级处理');
+        const scope = await scopeOf(u8, objs, resources, warn, cmapWarned, cache);
 
         /* /Contents 可能是单个引用，也可能是引用数组 */
         const refs = [];
@@ -704,9 +775,12 @@
           try { data = await decodeStream(u8, objs, entry, warn); } catch (e) { data = null; }
           if (data) text += bytesToLatin1(data) + '\n';
         }
-        const pageOut = text ? pageLines(text, decoders, stats) : [];
+        const pageOut = text ? await runContent(u8, objs, text, scope, stats, 0, new Set(), warn, cmapWarned, cache) : [];
         for (const l of pageOut) res.lines.push(l);
       }
+
+      res.fonts = cache.fonts;
+      res.mapped = cache.mapped;
 
       /* 码点级降级按全书汇总成一条（按页发会刷屏：一份 300 页的 PDF 会变成 300 条同义警告） */
       if (stats.unmapped) warn('有 ' + stats.unmapped + ' 个字符码在 ToUnicode 里查不到映射，已丢弃');
@@ -717,6 +791,18 @@
         warn('有 ' + noMap + ' 个字体没有 ToUnicode 映射，非 ASCII 字符可能丢失（已按 latin1 降级）');
       }
       res.text = res.lines.join('\n');
+      res.chars = res.text.length;
+      /* 「没抽到字」要能说出原因，否则用户只能看到一句「可能是扫描件」 */
+      if (!res.text) {
+        if (encrypted) res.reason = 'encrypted';
+        else if (!stats.textOps) res.reason = stats.imageOps ? 'image-only' : 'no-text';
+        else if (stats.unmapped) res.reason = 'unmapped';
+        else res.reason = 'no-text';
+      } else if (stats.unmapped > res.text.length) {
+        res.reason = 'partial';
+      } else {
+        res.reason = '';
+      }
       return res;
     } catch (e) {
       /* 兜底：走到这都算解析失败，保留已经抽到的东西，只补一条说明 */

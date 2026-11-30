@@ -264,4 +264,45 @@ module.exports = async function run() {
     eq(a.pages, b.pages);
     eq(a.fonts, 1, '同一个字体对象跨页共享时只计一次');
   });
+
+  /* ⑪ 生成器常把 /Resources 只写在 /Pages 父节点上：页面自己不带 ⇒ 旧实现整页丢字 */
+  await test('⑪ /Resources 只写在父节点 ⇒ 仍能抽出中文（沿 /Parent 继承）', async () => {
+    const r = await extract(buildPdf([
+      { num: 1, body: '<< /Type /Catalog /Pages 2 0 R >>' },
+      { num: 2, body: '<< /Type /Pages /Kids [3 0 R] /Count 1 /Resources << /Font << /F1 4 0 R >> >> >>' },
+      { num: 3, body: '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 5 0 R >>' },
+      { num: 4, body: SIMSUN },
+      { num: 5, body: streamObj('', 'BT /F1 12 Tf 72 720 Td <000100020003> Tj ET') },
+      { num: 6, body: streamObj('', CMAP_BFCHAR) }
+    ]));
+    deepEq(r.lines, ['中图馆'], '页面没有 /Resources 时应从 /Parent 继承，不许整页丢字');
+    eq(r.mapped, 1);
+  });
+
+  /* ⑫ 文字画在 Form XObject 里（排版器/水印/表格常见）：页面 /Contents 只有「/Fm1 Do」 */
+  await test('⑫ 文字在 Form XObject 里 ⇒ 递归 `Do` 能把字抽出来', async () => {
+    const r = await extract(buildPdf([
+      { num: 1, body: '<< /Type /Catalog /Pages 2 0 R >>' },
+      { num: 2, body: '<< /Type /Pages /Kids [3 0 R] /Count 1 >>' },
+      { num: 3, body: '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /XObject << /Fm1 6 0 R >> >> /Contents 5 0 R >>' },
+      { num: 5, body: streamObj('', 'q /Fm1 Do Q') },
+      { num: 6, body: streamObj('/Type /XObject /Subtype /Form /BBox [0 0 612 792] /Resources << /Font << /F1 7 0 R >> >>', 'BT /F1 12 Tf 72 720 Td (In Form) Tj ET') },
+      { num: 7, body: HELVETICA }
+    ]));
+    deepEq(r.lines, ['In Form'], 'Form XObject 里的 Tj 必须被跑到（按对象号防环）');
+  });
+
+  /* ⑬ 整页只有一张图、没有文字操作 ⇒ 要说清「是扫描件」，别和加密/字体缺失混成一句 */
+  await test('⑬ 只有图片 XObject 的页面 ⇒ text 为空且 reason=image-only', async () => {
+    const r = await extract(buildPdf([
+      { num: 1, body: '<< /Type /Catalog /Pages 2 0 R >>' },
+      { num: 2, body: '<< /Type /Pages /Kids [3 0 R] /Count 1 >>' },
+      { num: 3, body: '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /XObject << /Im1 6 0 R >> >> /Contents 5 0 R >>' },
+      { num: 5, body: streamObj('', 'q 612 0 0 792 0 0 cm /Im1 Do Q') },
+      { num: 6, body: streamObj('/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8', Buffer.from([0])) }
+    ]));
+    eq(r.text, '', '没有文字操作 ⇒ text 必须为空');
+    eq(r.reason, 'image-only', '图片页要报 image-only（提示文案据此区分扫描件）');
+    eq(r.chars, 0);
+  });
 };

@@ -2662,6 +2662,8 @@
     return {
       via: 'pdf', src, lines, text,
       pages: out.pages | 0, fonts: out.fonts | 0, mapped: out.mapped | 0,
+      /* 抽不到字时给原因（encrypted / image-only / unmapped / partial），面板据此换提示语 */
+      reason: out.reason || '', chars: out.chars | 0,
       warnings: warnings, conf: 0
     };
   }

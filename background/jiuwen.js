@@ -343,7 +343,11 @@
     }
     const user = await deviceId();
     const query = String(m.text || '');
-    const files = [];
+    /* 【2.0.19.18 · 用户 m10205】九问只认 upload_mediums，条目是 { url, type:'image' }。
+       Dify 口径的 files / transfer_method / upload_file_id 会被**静默忽略**，症状正是
+       「文字问答正常、图标永远没到模型」⇒ iconRisk 恒为 unknown，API 也不报错。
+       拿不到可外链 url（只有 Dify 的 id）时无法引用，跳过并记 ID_ONLY，由诊断如实透出。 */
+    const uploadMediums = [];
     let filesSkipped = 0;
     let filesFallback = 0;
     if (Array.isArray(m.files) && m.files.length) {
@@ -351,10 +355,9 @@
         const one = m.files[i];
         const up = await uploadImage(cfg, one, user);
         if (!up.ok) {
-          /* 【2.0.19.17 · 用户 m09918】上传端点不通时，若图标本身是公网 https 地址，
-             改发 remote_url 让平台自己去取；取不到或不是公网地址才跳过。 */
+          /* 上传端点不通时，若图标本身是公网 https 地址，直接把地址交给平台自己取。 */
           if (one && /^https:\/\//i.test(String(one.src || ''))) {
-            files.push({ type: 'image', transfer_method: 'remote_url', url: String(one.src) });
+            uploadMediums.push({ url: String(one.src), type: 'image' });
             filesFallback += 1;
             push('upload', { ok: true, fallback: 'remote_url', skipped: 1 });
             continue;
@@ -365,8 +368,12 @@
           push('upload', { ok: false, skipped: true, code: 'UPLOAD' });
           continue;
         }
-        if (up.id) files.push({ type: 'image', transfer_method: 'local_file', upload_file_id: up.id });
-        else if (up.workUrl) files.push({ type: 'image', url: up.workUrl });
+        if (up.workUrl) uploadMediums.push({ url: String(up.workUrl), type: 'image' });
+        else {
+          /* 只回了 Dify 口径的 id：九问引用不到它，别假装发过了。 */
+          filesSkipped += 1;
+          push('upload', { ok: false, skipped: true, code: 'ID_ONLY' });
+        }
       }
     }
     const body = {
@@ -374,9 +381,9 @@
       query: query,
       response_mode: 'streaming',
       conversation_id: ctx.conversationId,
-      user: user,
-      files: files
+      user: user
     };
+    if (uploadMediums.length) body.upload_mediums = uploadMediums;
     const ctrl = new AbortController();
     activeCtrl = ctrl;
     let firstTimer = null;
@@ -477,7 +484,8 @@
       events: ctx.events,
       firstTokenMs: ctx.firstTokenMs,
       totalMs: elapsed,
-      filesSkipped: filesSkipped
+      filesSkipped: filesSkipped,
+      uploadMediums: uploadMediums.length
     });
     if (ctx.error && !ctx.answer) {
       return { ok: false, error: describeFail(ctx.error), code: ctx.error.code, trace: traceBuf.slice(-8) };
@@ -493,7 +501,8 @@
       taskId: ctx.taskId,
       filesSkipped: filesSkipped,
       filesFallback: filesFallback,
-      trace: { firstTokenMs: ctx.firstTokenMs, totalMs: elapsed, events: ctx.events, pings: ctx.pings, blocks: ctx.blocks, filesSkipped: filesSkipped, filesFallback: filesFallback }
+      uploadMediumsCount: uploadMediums.length,
+      trace: { firstTokenMs: ctx.firstTokenMs, totalMs: elapsed, events: ctx.events, pings: ctx.pings, blocks: ctx.blocks, filesSkipped: filesSkipped, filesFallback: filesFallback, uploadMediums: uploadMediums.length }
     };
   };
 
@@ -594,7 +603,7 @@
     return {
       version: VERSION, at: new Date().toISOString(),
       traces: traceBuf.slice(-20).map(function (r) {
-        return { id: r.id, stage: r.stage, path: r.path || '', ok: r.ok, code: r.code || '', status: r.status || 0, ms: r.ms || 0, events: r.events || null, pings: r.pings || 0, nonJson: r.nonJson || 0, firstTokenMs: r.firstTokenMs || 0, totalMs: r.totalMs || 0, filesSkipped: r.filesSkipped || 0, filesFallback: r.filesFallback || 0, hasId: !!r.hasId, hasUrl: !!r.hasUrl };
+        return { id: r.id, stage: r.stage, path: r.path || '', ok: r.ok, code: r.code || '', status: r.status || 0, ms: r.ms || 0, events: r.events || null, pings: r.pings || 0, nonJson: r.nonJson || 0, firstTokenMs: r.firstTokenMs || 0, totalMs: r.totalMs || 0, filesSkipped: r.filesSkipped || 0, filesFallback: r.filesFallback || 0, uploadMediums: r.uploadMediums || 0, hasId: !!r.hasId, hasUrl: !!r.hasUrl };
       })
     };
   };

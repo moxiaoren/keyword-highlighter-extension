@@ -248,6 +248,9 @@
     pdfBusyTip: '正在读这份 PDF…',
     pdfMissTip: '已读完，未命中',
     pdfEmptyTip: '没抽到文字，可能是扫描件',
+    pdfEmptyScan: '整份都是图片，没抽到文字（多为扫描件）',
+    pdfEmptyEncrypted: '文件加密了，读不出文字',
+    pdfEmptyUnmapped: '字体没有字符映射，读不出文字',
     pdfHitTip: '这份 PDF 里出现了「{matched}」',
     pdfFailTip: '这份 PDF 读不出文字',
     /* 【2.0.2.13 · 用户 m03971】右键识别的图折进「重要笔记」主模块，作为一张表格卡片：
