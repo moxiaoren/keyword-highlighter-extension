@@ -20,8 +20,10 @@
   const AI = {};
 
   /* 【2.0.19 体检】深查是串行跑的，每张卡都 get(null) 一次 = 把整库（政策缓存、笔记）
-   * 复制进 JS。配置是低频变更：3s 短缓存 + storage.onChanged 立即失效，不靠猜过期。 */
-  const CFG_TTL = 3000;
+   * 复制进 JS。配置是低频变更：短缓存 + storage.onChanged 立即失效，不靠猜过期。
+   * 【2.0.20 · 体检 B6】3s 太短：每次 readConfig 都 storage.local.get(null)，会把 300 条深查缓存
+   * （100–250KB）一起反序列化；变更事件本来就立即清缓存，拉长到 10s 不影响设置生效速度。 */
+  const CFG_TTL = 10000;
   let cfgCache = null;
   let cfgAt = 0;
   let cfgGen = 0;            /* 配置代：变更事件一来就 ++，在飞的 get 不许把旧值写回缓存 */

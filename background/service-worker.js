@@ -65,6 +65,10 @@ function setActionBadge(text) {
   try { chrome.action.setBadgeText({ text: text || '' }); } catch (e) { /* 扩展已卸载：忽略 */ }
 }
 
+/* 【2.0.20 · 体检 B4】SW 随时可能被回收：徽标闪 1.6 秒的定时器会跟着一起死，OFF/ON 就永久挂在
+ * 工具栏上。冷启动第一件事先把这件回执清掉（平常它本来就是空的）。 */
+setActionBadge('');
+
 let flashTabTimer = 0;
 async function flashTabState(disabled) {
   try { setActionBadge(disabled ? 'OFF' : 'ON'); } catch (e) { return; }

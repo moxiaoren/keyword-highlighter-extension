@@ -35,7 +35,9 @@
   const RPC_TIMEOUT_MS = 180000;      // 语言包下载 + 建引擎，给足时间
   const NO_PROGRESS_MS = 60000;       // 收到过进度之后，静默多久算死
   const HARD_CAP_MS = 120000;         // 一次进度都没收到时，最多等多久
-  const JOB_ABS_MAX_MS = 600000;      // 绝对上限：进度也救不回来的僵尸 job
+  /* 【2.0.20 · 体检 A3】Chrome 会在 SW 空闲约 5 分钟后强制回收，绝对上限写得比它还大等于兜底永远轮不到；
+ * 收到过进度的 job 由 NO_PROGRESS_MS 接管，这里只兜「连进度都没有」的僵尸。 */
+const JOB_ABS_MAX_MS = 240000;      // 绝对上限：进度也救不回来的僵尸 job（< SW 5 分钟硬顶）
   /* 【2.0.19.28 · 用户 m14106】PDF 串行排队时，排队本身不算「没响应」；这份预算只覆盖「还没轮到」。
    * 开始解析后由 offscreen 的 start/心跳接管（NO_PROGRESS_MS 判死）。 */
   const PDF_QUEUE_MS = 240000;
@@ -166,11 +168,12 @@
      * 收到 start/心跳（sawProgress）后才按静默 NO_PROGRESS_MS 判死。 */
     if (job && job.kind === 'pdf') {
       if (!job.sawProgress) return Math.min(job.at + PDF_QUEUE_MS, job.at + JOB_ABS_MAX_MS);
-      return Math.min((job.lastProgressAt || job.at) + NO_PROGRESS_MS, job.at + JOB_ABS_MAX_MS);
+      return (job.lastProgressAt || job.at) + NO_PROGRESS_MS;
     }
-    const basis = job.sawProgress ? (job.lastProgressAt || job.at) : job.at;
-    const window = job.sawProgress ? NO_PROGRESS_MS : HARD_CAP_MS;
-    return Math.min(basis + window, job.at + JOB_ABS_MAX_MS);
+    /* 【2.0.20 · 体检 A3】收到过进度就只按「静默 60s」判死：绝对上限是给「一直没有进度」
+     * 的僵尸准备的，不能再把还在发心跳的 job 砍掉（否则 240s 一到，正常解析也被当成超时）。 */
+    if (job.sawProgress) return (job.lastProgressAt || job.at) + NO_PROGRESS_MS;
+    return Math.min(job.at + HARD_CAP_MS, job.at + JOB_ABS_MAX_MS);
   }
 
   function armWatchdog(job) {

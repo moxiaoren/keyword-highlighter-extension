@@ -1722,10 +1722,19 @@
           const rec = held.get(token);
           if (rec) rec.reqId = res.requestId;
           pending.set(res.requestId, token);
+          /* 【2.0.20 · 体检 C3】后台蒸发时这笔映射永远等不到回执：给个上限，超了丢最老的
+           * （丢了只是回到 sweepStale 的兜底，不会把结果记到别人头上）。 */
+          if (pending.size > 400) {
+            const oldest = pending.keys().next();
+            if (!oldest.done) pending.delete(oldest.value);
+          }
         } else {
           releaseHold(token);
           entry.state = 'fail';
           entry.error = (res && res.error) || 'OCR 引擎未响应';
+          /* 【2.0.20 · 体检 B3】连发都没发出去也要记账：不记 failSrc，pump 会每轮把同一张图重发。 */
+          noteFail(cls.src);
+          noteFailWhy(cls.src, 'no-reply', entry.error);
           failTwin(cls.src, entry.key, entry.error, '');   // T55：这张图的孪生条目一起落失败
           notify();
           pump();                                    // 额度已归还 ⇒ 把队里的接着发
@@ -1736,6 +1745,8 @@
       releaseHold(token);
       entry.state = 'fail';
       entry.error = String((e && e.message) || e);
+      noteFail(cls.src);
+      noteFailWhy(cls.src, 'send-fail', entry.error);
       failTwin(cls.src, entry.key, entry.error, '');     // T55：同上
       notify();
       pump();                                        // 同上：同步失败也占过一次额度

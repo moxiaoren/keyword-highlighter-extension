@@ -37,7 +37,7 @@ module.exports = async function run() {
     truthy(bg.indexOf('const PDF_QUEUE_MS = 240000;') >= 0, '排队要单独给预算');
     truthy(bg.indexOf("if (job && job.kind === 'pdf') {") >= 0, 'PDF 走单独死线');
     truthy(bg.indexOf('if (!job.sawProgress) return Math.min(job.at + PDF_QUEUE_MS, job.at + JOB_ABS_MAX_MS);') >= 0, '没开始 ⇒ 只按排队预算');
-    truthy(bg.indexOf('return Math.min((job.lastProgressAt || job.at) + NO_PROGRESS_MS, job.at + JOB_ABS_MAX_MS);') >= 0, '开始后 ⇒ 按静默判死');
+    truthy(bg.indexOf('return (job.lastProgressAt || job.at) + NO_PROGRESS_MS;') >= 0, '开始后 ⇒ 按静默判死');
   });
 
   await test('★ 进度只给同 requestId 的 job 续命（别让别的 job 白蹭）', () => {

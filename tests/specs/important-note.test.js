@@ -1794,6 +1794,10 @@ module.exports = async function run() {
     /* 右键只出浏览器菜单：不再拦 contextmenu，也不再翻页（2.0.19.19 · 用户 m10650）。 */
     falsy(/img\.addEventListener\('contextmenu'/.test(src), '右键不再拦 contextmenu');
     falsy(src.indexOf('rightDownAt') >= 0, '旧的右键计时逻辑要删干净');
+    /* 【2.0.20 · 用户 m15234】单击立刻翻下一张（只去掉 220ms 等待与双击复位）。 */
+    truthy(src.indexOf('const clicked = !!(drag && !drag.moved && !drag.long);') >= 0, '单击判定：拖过/长按过都不算');
+    truthy(src.indexOf('if (clicked && !box.hidden) step(1);') >= 0, '单击要立刻翻下一张');
+    falsy(src.indexOf('pendingNext') >= 0, '仍不许回到 220ms 等待');
     falsy(src.indexOf('tapX') >= 0, '旧的落点翻页要删干净');
     /* 拖动必须过阈值才生效：否则手抖一下就把单击吃掉。 */
     truthy(src.indexOf('if (!drag.moved && Math.abs(dx) + Math.abs(dy) < PRESS_SLOP) return;') >= 0, '小于阈值的移动不算拖动');

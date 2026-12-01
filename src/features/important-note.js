@@ -432,11 +432,21 @@
       flex: 0 0 auto; border: 0; background: none; color: #2f6fb5; font: inherit; font-size: 10px;
       cursor: pointer; padding: 1px 2px; margin-top: 1px;
     }
-    .khin-ai-why2 { margin: 2px 0 0 21px; font-size: 9.5px; line-height: 14px; color: #8b97ab; word-break: break-word; }
+    /* 【2.0.20 · 用户 m14835】依据面板要有自己的容器：白底、细边、圆角、内边距，
+     * 字号与颜色提一档（9.5px/#8b97ab → 10.5px/#43506a），长句折行不糊成一片。 */
+    .khin-ai-why2 {
+      margin: 5px 0 0 21px; padding: 7px 9px 8px; background: #fff;
+      border: 1px solid #e2e8f2; border-radius: 7px; box-shadow: 0 1px 2px rgba(15, 23, 42, .04);
+      font-size: 10.5px; line-height: 15.5px; color: #43506a; word-break: break-word;
+      /* 【2.0.20 · 实机测量 m15140】细节最长可到 400 字，整块会撑满屏；限高 + 内部滚动，内容不丢。 */
+      max-height: 46vh; overflow-y: auto; overscroll-behavior: contain;
+    }
     /* 【2.0.19.19 · 用户 m10521】依据面板一行一条；信源是链接，按域名展示、点开新标签。 */
-    .khin-ai-why-row { margin-top: 1px; }
-    .khin-ai-why-row b { font-weight: 600; color: #6b7a90; }
-    .khin-ai-why-src { display: inline-block; max-width: 132px; margin-right: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; color: #2f6fb5; text-decoration: underline; }
+    .khin-ai-why-row { margin-top: 4px; }
+    .khin-ai-why-row:first-child { margin-top: 0; }
+    .khin-ai-why-row b { font-weight: 600; color: #2b3a52; margin-right: 1px; }
+    /* 【2.0.20 · 实机测量 m15140】6px 间距在 10.5px 字号下两条域名会黏成一片，放到 10px 并放宽截断宽度。 */
+    .khin-ai-why-src { display: inline-block; max-width: 168px; margin-right: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; color: #1f5f9e; text-decoration: underline; }
     .khin-item.khin-folded .khin-ai-line { display: none; }
     /* 点体检格的定位闪光：滚到对应行后闪一下，帮眼睛落点。 */
     @keyframes kh-flash { 0%, 100% { background: transparent; } 30% { background: rgba(47,111,181,.16); } }
@@ -1773,6 +1783,15 @@
        * 刻意做成闭包变量：挂 host 上会跨次开灯箱存活（host 是缓存的 DOM 宿主），
        * 存进扩展的持久化存储更会跨会话 —— 那都不是"临时收起全文"该有的生命周期。 */
       let sideHidden = false;
+      /* 【2.0.20 · 体检 ⑥】灯箱的 load / resize / wheel 挂在长期存活的节点上：不摘就每开一次再叠一份。
+       * close 统一摘；wheel 再加一层合帧（一轮滚动里 n 个事件只算一次缩放）。 */
+      const lbCleanup = [];
+      const track = (el, type, fn, opt) => {
+        el.addEventListener(type, fn, opt);
+        lbCleanup.push(() => el.removeEventListener(type, fn, opt));
+      };
+      let wheelRAF = 0;
+      let wheelQueued = 0;
       const close = () => {
         /* 【2.0.16.17 · 体检】作废还在路上的 PDF 取字节回调：关灯箱后它若照常建 blob、写缓存、
          * 给隐藏的 iframe 设 src，那份 PDF 就白白常驻到下次「同相册打开再关闭」。 */
@@ -1788,6 +1807,9 @@
           if (it && it.url) { try { URL.revokeObjectURL(it.url); } catch (e) { /* ignore */ } }
           delete cache[k];
         }
+        if (wheelRAF) { cancelAnimationFrame(wheelRAF); wheelRAF = 0; }
+        wheelQueued = 0;
+        while (lbCleanup.length) { const off = lbCleanup.pop(); try { off(); } catch (e) { /* 摘不掉也不影响关闭 */ } }
         sideHidden = false;
       };
       /** 平移夹紧：图可以摆到**整屏任意位置**，只保证「至少 LIGHTBOX_PAN_KEEP 像素仍在视口内」，
@@ -2083,7 +2105,7 @@
       sideGrip.addEventListener('pointercancel', endPaneSize);
       sideGrip.addEventListener('lostpointercapture', endPaneSize);
       /* 图解码完才拿得到真实矩形 ⇒ 默认停靠要在 load 后再摆一次（首次打开那一刻 rect 还是 0）。 */
-      img.addEventListener('load', () => {
+      track(img, 'load', () => {
         if (!box.hidden && !side.hidden && !host._sideMoved) dockSide();
       });
       /* 开灯箱期间改窗口大小也要跟手（2.0.2.2 需求 1；原「下版本修复预录」那一条）——不然浮层停在
@@ -2091,18 +2113,24 @@
        *   · 浮层藏着（眼睛收起）时不摆，免得再展开时跳一下；
        *   · **只对没被手动拖过的那一档跟手** —— 用户拖到的位置就是他的意图，resize 不许抢走。
        *     双击标题栏复位会把 `_sideMoved` 归 false ⇒ 之后重新跟手（回程出口没被削掉）。 */
-      window.addEventListener('resize', () => {
+      track(window, 'resize', () => {
         if (!box.hidden && !side.hidden && !host._sideMoved) dockSide();
       });
 
       /* 滚轮缩放（需求 5）：作用域 = 整块遮罩，但**正文区里滚 = 读文本**，不抢它的滚动。
        * 每 100px 滚动 ≈ 一档（LIGHTBOX_ZOOM_STEP）并夹在 ±2 档内 —— 滚轮与触控板的 deltaY
        * 量纲差得远（行模式一滚就是 3），不夹的话一次能跳四倍。 */
-      box.addEventListener('wheel', (e) => {
+      track(box, 'wheel', (e) => {
         if (side.contains(e.target)) return;
         e.preventDefault();
-        const k = Math.max(-2, Math.min(2, e.deltaY / 100));
-        if (k) zoom(Math.pow(LIGHTBOX_ZOOM_STEP, -k));
+        wheelQueued += Math.max(-2, Math.min(2, e.deltaY / 100));
+        if (wheelRAF) return;
+        wheelRAF = requestAnimationFrame(() => {
+          wheelRAF = 0;
+          const k = wheelQueued;
+          wheelQueued = 0;
+          if (k) zoom(Math.pow(LIGHTBOX_ZOOM_STEP, -k));
+        });
       }, { passive: false });
 
       const on = (el, fn) => el.addEventListener('click', (e) => {
@@ -2223,7 +2251,13 @@
         img.classList.remove('kh-lb-dragging');
         /* 【2.0.19.28 · 用户 m14124】单击不再翻页：翻页交给底栏、方向键与空格。 */
       };
-      img.addEventListener('pointerup', endDrag);
+      img.addEventListener('pointerup', () => {
+        /* 【2.0.20 · 用户 m15234】单击 = 立刻翻下一张（去掉的只是 220ms 判双击与双击复位）。
+         * 拖过或长按过的都不算单击；单张时 step 自己兜住。 */
+        const clicked = !!(drag && !drag.moved && !drag.long);
+        endDrag();
+        if (clicked && !box.hidden) step(1);
+      });
       img.addEventListener('pointercancel', () => {
         if (drag) { clearTimeout(drag.timer); drag = null; }
 
@@ -3578,13 +3612,15 @@
       if (more) {
         if (cached && cached.verdict) {
           more.textContent = V.riskWhy || '依据';
+          more.setAttribute('aria-expanded', 'false');
+          more.title = V.riskWhyTip || '展开判断细节与信源';
           more.style.display = '';
           more.onclick = (e) => {
             e.stopPropagation();
             /* 【2.0.19.20 · 用户 m11392】面板是 line 的**兄弟**（插在 line.nextSibling），
              * 旧代码却只在 line 内部找 ⇒ 永远找不到、每点一次叠一层。改成在整张卡里找。 */
             let why2 = el.querySelector('.khin-ai-why2');
-            if (why2) { why2.remove(); return; }
+            if (why2) { why2.remove(); more.setAttribute('aria-expanded', 'false'); return; }
             why2 = doc.createElement('div');
             why2.className = 'khin-ai-why2';
             /* 【2.0.19.19 · 用户 m10521】一行一条：依据 / 上架市场 / 开发者风险 / 信源。
@@ -3633,6 +3669,7 @@
               why2.appendChild(links);
             }
             if (line.parentNode) line.parentNode.insertBefore(why2, line.nextSibling);
+            more.setAttribute('aria-expanded', 'true');
           };
         } else {
           more.style.display = 'none';
@@ -3769,14 +3806,20 @@
     },
 
     riskAsk(job) {
+      /* 【2.0.20 · 体检 C5】后台（SW）被回收时 sendMessage 可能永远不回执：90s 兜底，
+       * 别让卡一直挂「核验中」，也别让它最后被记成结论失败并缓存一小时。 */
+      const RISK_ASK_MS = 90000;
       return new Promise((resolve) => {
         const api = (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.sendMessage) ? chrome.runtime : null;
         if (!api) return resolve({ ok: false, error: '当前上下文没有后台通道' });
         const type = (KH.MSG && KH.MSG.RISK_SCAN) || 'kh:ai:riskScan';
         try {
+          let done = false;
+          const finish = (v) => { if (done) return; done = true; clearTimeout(timer); resolve(v); };
+          const timer = setTimeout(() => finish({ ok: false, error: '后台长时间没有回执（可能被浏览器回收了），稍后可点「重查」' }), RISK_ASK_MS);
           api.sendMessage({ type: type, title: job.title, icon: job.icon, dev: job.dev || '', pkg: job.pkg || '' }, (res) => {
             void (chrome.runtime && chrome.runtime.lastError);
-            resolve(res || { ok: false, error: '后台没有回执' });
+            finish(res || { ok: false, error: '后台没有回执' });
           });
         } catch (e) { resolve({ ok: false, error: String((e && e.message) || e) }); }
       });

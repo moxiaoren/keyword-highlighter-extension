@@ -215,6 +215,7 @@
     riskWhyDev: '开发者',
     riskWhySrc: '信源',
   riskWhyJudge: '判断',
+  riskWhyTip: '展开判断细节与信源',
   riskWhyDetail: '细节',
   riskWhyPkg: '包名',
   riskPkgNone: '未关联违规网站',

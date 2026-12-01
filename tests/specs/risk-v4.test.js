@@ -100,4 +100,23 @@ module.exports = async function run() {
       truthy(copy.indexOf(k + ':') >= 0, '缺文案键 ' + k);
     });
   });
+
+  await test('★ 2.0.20 依据面板：有自己的容器、字号与对比度提一档、可收起带 aria', () => {
+    const src = read('src/features/important-note.js');
+    const i = src.indexOf('.khin-ai-why2 {');
+    truthy(i >= 0, '依据面板要有独立容器规则');
+    const block = src.slice(i, i + 460);
+    truthy(block.indexOf('padding: 7px 9px 8px') >= 0, '容器要有内边距');
+    truthy(block.indexOf('background: #fff') >= 0, '容器要有自己的底色');
+    truthy(block.indexOf('border: 1px solid #e2e8f2') >= 0, '容器要有细边');
+    truthy(block.indexOf('border-radius: 7px') >= 0, '容器要圆角');
+    truthy(block.indexOf('font-size: 10.5px') >= 0, '字号不能还是 9.5px');
+    truthy(block.indexOf('color: #43506a') >= 0, '正文颜色要看不清了');
+    truthy(src.indexOf('.khin-ai-why-row:first-child { margin-top: 0; }') >= 0, '第一行不要多出上边距');
+    truthy(src.indexOf('color: #2b3a52; margin-right: 1px;') >= 0, '标签要更深一档');
+    truthy(src.indexOf("more.setAttribute('aria-expanded', 'false')") >= 0, '收起要回写 aria-expanded');
+    truthy(src.indexOf("more.setAttribute('aria-expanded', 'true')") >= 0, '展开要回写 aria-expanded');
+    const copy = read('src/ui/ocr-copy.js');
+    truthy(copy.indexOf('riskWhyTip:') >= 0, '「依据」要有悬停提示');
+  });
 };
