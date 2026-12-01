@@ -280,7 +280,7 @@ module.exports = async function run() {
     eq(O.matchedInText(rule, '通用', '名称').length, 1, '名称字段：没被限定的词照旧全局生效');
   });
 
-  await test('★ 【2.0.21 · 用户 m16325】未限定的词对每个字段都生效（并集，不再覆盖）', () => {
+  await test('★ 【2.0.20.1 · 用户 m16325】未限定的词对每个字段都生效（并集，不再覆盖）', () => {
     const rule = scopeRule('一对一@截图|通用');
     eq(O.matchedInText(rule, '通用', '截图').length, 1,
       '★ 「全部字段」的词必须到处生效：截图字段同时认专属词「一对一」与未限定的「通用」');

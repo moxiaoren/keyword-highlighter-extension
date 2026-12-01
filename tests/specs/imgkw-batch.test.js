@@ -22,7 +22,7 @@ module.exports = async function run() {
   const rule = (kw) => ({ meta: { imgOcr: true, imgOcrKeyword: kw, fetchLabels: '截图|名称|开发者' } });
 
   suite('2.0.7.2 需求①：词尾 `@字段名` 可连写多个（一个词管多个字段的图）');
-    await test('★ 单个 `@截图`：专属词归截图字段，未限定的词对所有字段都生效（2.0.21 并集）', () => {
+    await test('★ 单个 `@截图`：专属词归截图字段，未限定的词对所有字段都生效（2.0.20.1 并集）', () => {
       const k = O.scopeKnown(rule(''));
       eq(JSON.stringify(k), JSON.stringify(known));
       eq(O.scopedRaw('一对一@截图|通用', '截图', k), '一对一|通用');

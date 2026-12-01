@@ -529,7 +529,7 @@
     const parts = chips.map((c) => splitScope(c, known));
     const key = String(field == null ? '' : field).trim();
     const mine = key ? parts.filter((p) => p.scopes.some((sc) => sameField(sc, key))) : [];
-    /* 【2.0.21 · 用户 m16325】并集：未限定的词对**每个**字段都生效（不再被该字段的专属词吞掉）。 */
+    /* 【2.0.20.1 · 用户 m16325】并集：未限定的词对**每个**字段都生效（不再被该字段的专属词吞掉）。 */
     const use = parts.filter((p) => !p.scopes.length || mine.indexOf(p) >= 0);
     return use.map((p) => p.text).join('|');
   }
@@ -541,7 +541,7 @@
     const parts = chips.map((c) => splitScope(c, known));
     const key = String(field == null ? '' : field).trim();
     const mine = key ? parts.filter((p) => !p.cmp && p.scopes.some((sc) => sameField(sc, key))) : [];
-    /* 【2.0.21】同上：命中判定也取并集（`#比` 仍不进命中）。 */
+    /* 【2.0.20.1】同上：命中判定也取并集（`#比` 仍不进命中）。 */
     const use = parts.filter((p) => !p.cmp && (!p.scopes.length || mine.indexOf(p) >= 0));
     return use.map((p) => p.text).join('|');
   }
@@ -1271,7 +1271,7 @@
     const key = String(field == null ? '' : field).trim();
     const mine = key ? parts.filter((p) => p.scopes.some((sc) => sameField(sc, key))) : [];
     /* 覆盖式：这个字段有 `@字段名` 词 ⇒ 只用它们；否则用全部无作用域的（旧行为） */
-    /* 【2.0.21 · 用户 m16325】动态词同口径取并集。 */
+    /* 【2.0.20.1 · 用户 m16325】动态词同口径取并集。 */
     const pickAll = parts.filter((p) => !p.scopes.length || mine.indexOf(p) >= 0);
     /* 【用户口径 m05666】`#比` 项**只用来比**：不进动态判据、不决定图片红/绿框。
      * 只有比对取值自己（`cmpFieldValues`）才带着它们进来。 */

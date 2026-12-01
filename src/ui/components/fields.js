@@ -887,7 +887,7 @@
           const refreshScopeBoxes = (cur) => {
             const all = !(cur && cur.length);
             scopeAll.checked = all;
-            /* 【2.0.21 · 用户 m16325】「全部字段」= 每个字段都生效，所以各字段显示为**已勾选**；
+            /* 【2.0.20.1 · 用户 m16325】「全部字段」= 每个字段都生效，所以各字段显示为**已勾选**；
              * 勾选框同时置灰（配置里没有「除了某个字段」这种表达），要挑字段就先取消「全部字段」。 */
             for (const b of scopeBoxes) {
               b.cb.checked = all ? true : (cur.indexOf(b.name) >= 0);
@@ -924,7 +924,7 @@
               const picked = scopeChecked().length;
               const allPicked = scopeBoxes.length > 0 && picked === scopeBoxes.length;
               if (!picked || allPicked) {
-                /* 【2.0.21】一个都不勾 / 全都勾上 ⇒ 都回到「全部字段」（不限定），
+                /* 【2.0.20.1】一个都不勾 / 全都勾上 ⇒ 都回到「全部字段」（不限定），
                  * 这样以后新增的抓取字段也自动生效。 */
                 scopeAll.checked = true;
                 refreshScopeBoxes([]);
@@ -942,7 +942,7 @@
           }
           scopeAll.addEventListener('change', () => {
             if (!scopeAll.checked) {
-              /* 【2.0.21】取消「全部字段」⇒ 进入挑字段状态：各字段先保持勾上（当前语义就是全都生效），
+              /* 【2.0.20.1】取消「全部字段」⇒ 进入挑字段状态：各字段先保持勾上（当前语义就是全都生效），
                * 用户再取消不想要的；此时不写盘，免得点一下取消就变成显式全字段列表。 */
               for (const b of scopeBoxes) { b.cb.disabled = false; b.cb.checked = true; }
               return;
