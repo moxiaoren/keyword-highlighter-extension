@@ -28,7 +28,7 @@
 ## 发布链路：只走本地（2026-11-11 定稿）
 
 **唯一发布路径 = 本机三连**：`release-beta.js` / `release.js` 出包 → `publish-gh.js` 推 gh-pages →
-（**每条通道出包后都要再跑 `gh-release.js` 建 Release**：测试版标 pre-release，稳定版标正式）。**CI 不参与发布**。
+（**每条通道出包后都要再跑 `gh-release.js` 建 Release**：测试版标 pre-release，稳定版标正式；稳定版 Release 会**同时挂同版本 beta crx/zip**）。**CI 不参与发布**。
 
 - `.github/workflows/release.yml` 已在仓库里**手动停用**（Actions 页面状态 `disabled_manually`），
   所以 `git push` 一个 tag 不会再触发它、也不会再出现 Release 红 X。
@@ -80,7 +80,7 @@ node "C:/Users/caitiff/.dsh/profiles/desktop/node_modules/answer-me-with-html/sk
 | 参数 | 含义 |
 |---|---|
 | `--channel beta` | **已移除（2026-10-05）**：本脚本只发稳定版，传它**直接报错**并指路（绝不静默当成"发稳定版"）。测试版唯一实现是 `scripts/release-beta.js`（CI 也走它，见 `release.yml:126`） |
-| `--channel stable` / `--promote` | 发稳定通道（写 `latest.json` + `update.xml`）。**只有 `--promote` 会顺带跑 `release-beta.js --skip-gates` 出同号测试包**；`--channel stable` 不碰 `update-beta.xml`，测试版用户收不到这一版（2026-11-26 事故） |
+| `--channel stable` / `--promote` | 发稳定通道（写 `latest.json` + `update.xml`）。**发版必须用 `--promote`**：它顺带跑 `release-beta.js --skip-gates` 出同号测试包；只写 `--channel stable` 会被 `requireBetaSameVersion` 硬闸**直接中止**（2026-11-26 事故：测试通道停在旧号，装测试版的人收不到这一版） |
 | `--with-crx` | 已无意义（旧参数，静默忽略）：稳定通道总是打 crx；测试版 crx 由 `release-beta.js` 出 |
 | `--key <pem>` | 指定签名密钥（默认 `release/key.pem`；**必须与线上同一把**） |
 | `--no-crx` | **已移除（2026-10-05）**：发版一律出 crx（它是唯一交付物），传它**直接报错**并指路 |
@@ -99,7 +99,7 @@ GH_TOKEN=… node scripts/gh-release.js                  # 建 v<ver>-beta Relea
 node scripts/release.js --promote --key release/key.pem   # --promote 必带：同时出同号 beta 镜像
 node scripts/publish-gh.js
 
-# 若已经用 --channel stable 发了稳定版（漏了 beta 镜像）——补发：
+# 如果稳定版漏了 beta 镜像（正常已被硬闸拦住）——补发：
 node scripts/release-beta.js --skip-gates
 node scripts/publish-gh.js --beta-only --skip-assets
 GH_TOKEN=… node scripts/gh-release.js
@@ -173,6 +173,14 @@ node _e2e/probe-s2d-thresholds.js            # 耗时阈值 ⓪①…⑥（含�
 node scripts/release.js --promote             # 同一份构建，改发到 latest.json + update.xml
 node scripts/publish-gh.js
 ```
+
+> **硬规则（2026-12-01 用户口径）**：发稳定版**必须**带 `--promote`，把测试通道拉到**同一版本**。
+> 两条通道是两个扩展（不同 ID / 不同 update_url），稳定版发得再对也碰不到测试版用户；
+> 漏了就会出现「装了测试版的人永远收不到这一版」。
+> - 发版命令：`node scripts/release.js --promote --key release/key.pem`（`--promote` 的 1b 步自动出同版本 beta 包）。
+> - 硬闸：`scripts/release.js` 收尾前核对 `release/latest-beta.json` 的 version，不一致**直接中止**（不再只告警）。
+> - 发布后核对：`latest-beta.json` 与 `latest.json` 必须同版本；`node scripts/check-channels.js --live` 两通道都应 ✓。
+> - Release 附件：同版本的 beta crx/zip **挂在稳定版 Release 里**（`gh-release.js` 会自动带上），不单独再建 `v<ver>-beta` 预发布。
 
 `--promote` 等价于 `--channel stable`：会更新 `latest.json`（**默认只有 crx 字段**）与 `update.xml`（crx 自动更新源），
 并顺带跑一次 `scripts/release-beta.js --skip-gates`，把**同版本号的测试包**也留在 `release/` 里（历史沿用）。

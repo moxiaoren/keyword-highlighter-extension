@@ -208,6 +208,25 @@ async function fetchPublished() {
   }
 
   /* ------------------------------------------------------- ② 打包 + 清单 */
+  /* 【2.0.20 · 用户 m15622】稳定版必须把测试通道拉到同一版本 —— 硬闸，不通过直接中止。
+   * 为什么不能只告警：两条通道是**两个扩展**（不同 ID / 不同 update_url），稳定版发得再对
+   * 也碰不到测试版用户；2026-11-26 就出过一次（2.0.19 跑 --channel stable 没带 --promote，
+   * 线上 update-beta.xml 停在 2.0.18.3，装测试版的人永远收不到这一版）。
+   * 通过条件：release/latest-beta.json 的 version 与本次 manifest 版本一致（--promote 的 1b 步会写）。
+   * 补救：node scripts/release-beta.js --skip-gates → publish-gh.js --beta-only → gh-release.js。 */
+  (function requireBetaSameVersion() {
+    const betaPath = path.join(REL, 'latest-beta.json');
+    let bv = '';
+    try { bv = String(JSON.parse(fs.readFileSync(betaPath, 'utf8')).version || ''); } catch (e) { bv = ''; }
+    if (bv !== String(VERSION)) {
+      die('稳定版 ' + VERSION + ' 没有同步测试通道（release/latest-beta.json = ' + (bv || '缺失') + '）✗\n' +
+          '  两条通道是两个扩展：测试版用户读 update-beta.xml，不同版本就永远收不到这一版。\n' +
+          '  正确做法：node scripts/release.js --promote（1b 步会自动出同版本 beta 包）。\n' +
+          '  已经发了稳定版才发现的：node scripts/release-beta.js --skip-gates → publish-gh.js --beta-only → gh-release.js');
+    }
+    log('    ✓ 测试通道已同版本（' + VERSION + '）');
+  })();
+
   step(2, '打包 zip 并生成发布清单');
   execFileSync(process.execPath, [path.join(ROOT, 'scripts/package.js')], { cwd: ROOT, stdio: 'inherit' });
   const zipPath = path.join(ROOT, 'dist', ZIP_NAME);
