@@ -273,6 +273,8 @@ const specs = [
    './specs/perf-2020.test.js',
   /* 2.0.19.29 · 用户 m14364：比对基准要取自动抓取进表的值。见 specs/cmp-baseline-fallback.test.js 头部 */
   './specs/cmp-baseline-fallback.test.js',
+  /* 2.0.21 · 用户 m16325：「全部字段」的词必须对每个字段生效（并集），不再被该字段的专属词吞掉 */
+  './specs/scope-union.test.js',
   /* 2.0.19.25 用户 m12696 五项：隐私弱正文不判红 / 登记号字母段与位数 / 期限归属 / 锚点方向。见 specs/m12696.test.js 头部 */
   './specs/m12696.test.js'
 ];

@@ -885,8 +885,14 @@
             return n;
           };
           const refreshScopeBoxes = (cur) => {
-            scopeAll.checked = !(cur && cur.length);
-            for (const b of scopeBoxes) b.cb.checked = !!(cur && cur.indexOf(b.name) >= 0);
+            const all = !(cur && cur.length);
+            scopeAll.checked = all;
+            /* 【2.0.21 · 用户 m16325】「全部字段」= 每个字段都生效，所以各字段显示为**已勾选**；
+             * 勾选框同时置灰（配置里没有「除了某个字段」这种表达），要挑字段就先取消「全部字段」。 */
+            for (const b of scopeBoxes) {
+              b.cb.checked = all ? true : (cur.indexOf(b.name) >= 0);
+              b.cb.disabled = all;
+            }
           };
           const openScope = (target) => {
             scopeMode = target === 'bulk' ? 'bulk' : 'single';
@@ -915,11 +921,18 @@
             const cb = h('input', { type: 'checkbox' });
             const lab = h('label', { class: 'kh-scope-opt' }, [cb, h('span', { text: k })]);
             cb.addEventListener('change', () => {
-              if (cb.checked) scopeAll.checked = false;
+              const picked = scopeChecked().length;
+              const allPicked = scopeBoxes.length > 0 && picked === scopeBoxes.length;
+              if (!picked || allPicked) {
+                /* 【2.0.21】一个都不勾 / 全都勾上 ⇒ 都回到「全部字段」（不限定），
+                 * 这样以后新增的抓取字段也自动生效。 */
+                scopeAll.checked = true;
+                refreshScopeBoxes([]);
+              } else {
+                scopeAll.checked = false;
+                for (const b of scopeBoxes) b.cb.disabled = false;
+              }
               if (scopeMode === 'single' && scopeTarget) scopeApply([scopeTarget], 'replace');
-              /* 最后一个字段也取消勾选 ⇒ 语义回到「全部字段」：把复选框同步成勾上，
-               * 否则行摘要写「全部字段」、面板却一个勾都没有，看着像坏了。 */
-              if (!scopeChecked().length) scopeAll.checked = true;
             });
             scopeBoxes.push({ cb: cb, name: k, el: lab });
             scopeListEl.appendChild(lab);
@@ -929,11 +942,12 @@
           }
           scopeAll.addEventListener('change', () => {
             if (!scopeAll.checked) {
-              /* 取消「全部字段」但一个字段都没选 ⇒ 视为仍不限定，避免落到"永远不命中"的怪状态 */
-              scopeAll.checked = true;
+              /* 【2.0.21】取消「全部字段」⇒ 进入挑字段状态：各字段先保持勾上（当前语义就是全都生效），
+               * 用户再取消不想要的；此时不写盘，免得点一下取消就变成显式全字段列表。 */
+              for (const b of scopeBoxes) { b.cb.disabled = false; b.cb.checked = true; }
               return;
             }
-            for (const b of scopeBoxes) b.cb.checked = false;
+            refreshScopeBoxes([]);
             if (scopeMode === 'single' && scopeTarget) scopeApply([scopeTarget], 'replace');
           });
           scopeSearch.addEventListener('input', paintScopeList);

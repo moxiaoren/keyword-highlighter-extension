@@ -529,8 +529,9 @@
     const parts = chips.map((c) => splitScope(c, known));
     const key = String(field == null ? '' : field).trim();
     const mine = key ? parts.filter((p) => p.scopes.some((sc) => sameField(sc, key))) : [];
-    if (mine.length) return mine.map((p) => p.text).join('|');
-    return parts.filter((p) => !p.scopes.length).map((p) => p.text).join('|');
+    /* 【2.0.21 · 用户 m16325】并集：未限定的词对**每个**字段都生效（不再被该字段的专属词吞掉）。 */
+    const use = parts.filter((p) => !p.scopes.length || mine.indexOf(p) >= 0);
+    return use.map((p) => p.text).join('|');
   }
   /** 【用户口径 m05666】只取「参与命中判定」的词：带 `#比` 的那些**只用来比**，
    *  绝不能让图片变红/变绿。作用域规则与 `scopedRaw` 完全一致，唯一差别是剔掉 cmp 词。 */
@@ -540,8 +541,9 @@
     const parts = chips.map((c) => splitScope(c, known));
     const key = String(field == null ? '' : field).trim();
     const mine = key ? parts.filter((p) => !p.cmp && p.scopes.some((sc) => sameField(sc, key))) : [];
-    if (mine.length) return mine.map((p) => p.text).join('|');
-    return parts.filter((p) => !p.cmp && !p.scopes.length).map((p) => p.text).join('|');
+    /* 【2.0.21】同上：命中判定也取并集（`#比` 仍不进命中）。 */
+    const use = parts.filter((p) => !p.cmp && (!p.scopes.length || mine.indexOf(p) >= 0));
+    return use.map((p) => p.text).join('|');
   }
 
   /* ---------------- 【#116 需求】指向诊断：写错的 `@字段名` 不再静默 ----------------
@@ -1269,7 +1271,8 @@
     const key = String(field == null ? '' : field).trim();
     const mine = key ? parts.filter((p) => p.scopes.some((sc) => sameField(sc, key))) : [];
     /* 覆盖式：这个字段有 `@字段名` 词 ⇒ 只用它们；否则用全部无作用域的（旧行为） */
-    const pickAll = mine.length ? mine : parts.filter((p) => !p.scopes.length);
+    /* 【2.0.21 · 用户 m16325】动态词同口径取并集。 */
+    const pickAll = parts.filter((p) => !p.scopes.length || mine.indexOf(p) >= 0);
     /* 【用户口径 m05666】`#比` 项**只用来比**：不进动态判据、不决定图片红/绿框。
      * 只有比对取值自己（`cmpFieldValues`）才带着它们进来。 */
     const pick = withCmp ? pickAll : pickAll.filter((p) => !p.cmp);
@@ -2645,7 +2648,7 @@
      *  【2.0.7.1 需求②】`field` = 这张图所属的抓取字段（`@字段名` 作用域靠它选词；省略=全局）。 */
     judgeInfo: judgeInfo, needInfo: needInfo,
     /** 【2.0.7.1 需求②】作用域诊断用：`scopeKnown(rule)` = 合法字段名；`scopedRaw(raw,field,known)` = 该字段实际生效的词 */
-    scopeKnown: scopeKnown, scopedRaw: scopedRaw, literalPatternOf: literalPatternOf,
+    scopeKnown: scopeKnown, scopedRaw: scopedRaw, scopedHitRaw: scopedHitRaw, literalPatternOf: literalPatternOf,
     /** 【2.0.7.2 需求①】`splitScope(chip, known)` → `{text, scopes[, scope]}`：词尾可连写多个 `@字段名` */
     splitScope: splitScope,
     /** 【#116】`scopeIssues(raw,known)` → 写错的 `@指向` 清单（只看不改判定）；

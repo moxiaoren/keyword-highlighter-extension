@@ -280,10 +280,10 @@ module.exports = async function run() {
     eq(O.matchedInText(rule, '通用', '名称').length, 1, '名称字段：没被限定的词照旧全局生效');
   });
 
-  await test('★ 某字段一旦配了限定词就**只用**限定词（覆盖式，不再叠全局词）', () => {
+  await test('★ 【2.0.21 · 用户 m16325】未限定的词对每个字段都生效（并集，不再覆盖）', () => {
     const rule = scopeRule('一对一@截图|通用');
-    eq(O.matchedInText(rule, '通用', '截图').length, 0,
-      '★ 截图字段只认「一对一」——否则"单独配置"就变成了"再多加一条"，用户没法只让某字段生效');
+    eq(O.matchedInText(rule, '通用', '截图').length, 1,
+      '★ 「全部字段」的词必须到处生效：截图字段同时认专属词「一对一」与未限定的「通用」');
   });
 
   await test('★ 没写 `@` 的神秘词（不是已知字段）⇒ 按普通词处理（向后兼容）', () => {
@@ -294,7 +294,7 @@ module.exports = async function run() {
   await test('★ scopedRaw：作用域选取规则可单独验（界面/笔记共用同一份）', () => {
     const known = O.scopeKnown(scopeRule(''));
     eq(JSON.stringify(known), JSON.stringify(['名称', '截图']));
-    eq(O.scopedRaw('一对一@截图|通用', '截图', known), '一对一', '限定字段只拼限定词');
+    eq(O.scopedRaw('一对一@截图|通用', '截图', known), '一对一|通用', '并集：专属词 + 未限定词，按原文顺序');
     eq(O.scopedRaw('一对一@截图|通用', '名称', known), '通用', '其它字段只剩未限定词');
   });
 
