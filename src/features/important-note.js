@@ -157,6 +157,13 @@
     .khin-chat-row.is-bot .khin-chat-bubble { border-bottom-left-radius: 3px; }
     .khin-chat-row.is-err .khin-chat-bubble { background: #fffbeb; border-color: #fde68a; color: #92400e; }
     .khin-chat-row.is-err .khin-chat-av { background: #f59e0b; }
+    /* 【2.0.20.2 · 用户 m16306】对话窗内联图片：用户发的图与回包里的图片地址都直接显示出来 */
+    .khin-chat-imgs { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; }
+    .khin-chat-img {
+      width: 92px; height: 92px; object-fit: cover; border-radius: 6px;
+      border: 1px solid #e2e8f2; background: #fff; display: block;
+    }
+    .khin-chat-row.is-me .khin-chat-img { border-color: #cddff8; }
     .khin-chat-caret {
       display: inline-block; width: 2px; height: 11px; margin-left: 1px; vertical-align: -1px;
       background: #2f6fb5; animation: khin-caret 1s steps(1) infinite;
@@ -2337,6 +2344,22 @@
   }
 
   /* =================== 取数与聚合 =================== */
+
+  /* 【2.0.20.2 · 用户 m16306】AI 回包里的图片地址：Markdown 图片 / 裸图片 URL / data:image。
+   * 只认明显是图片的地址，最多 4 张 —— 模型偶尔会贴一堆链接，全渲染会把对话撑爆。 */
+  function imgUrlsOf(text) {
+    const s = String(text == null ? '' : text);
+    const out = [];
+    const push = (u) => { if (u && out.indexOf(u) < 0 && out.length < 4) out.push(u); };
+    let m;
+    const md = /!\[[^\]]*\]\(([^)\s]+)\)/g;
+    while ((m = md.exec(s))) push(m[1]);
+    const data = /data:image\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=]+/gi;
+    while ((m = data.exec(s))) push(m[0]);
+    const bare = /https?:\/\/[^\s"'<>()]+\.(?:png|jpe?g|gif|webp|bmp)(?:\?[^\s"'<>()]*)?/gi;
+    while ((m = bare.exec(s))) push(m[0]);
+    return out;
+  }
 
   function escText(s) {
     const d = document.createElement('div');
@@ -5097,6 +5120,22 @@
       /* 模型回包是**外来文本**，一律 textContent 落地，绝不按 HTML/Markdown 解析。 */
       textEl.textContent = String(m.text == null ? '' : m.text);
       bubble.appendChild(textEl);
+      /* 【2.0.20.2 · 用户 m16306】把图片直接显示在气泡里：用户发的图按原样缩略，
+       * 助手回包里认得出的图片地址也渲染出来（文字仍是纯文本，不解析 HTML）。 */
+      const pics = isMe ? (Array.isArray(m.imgs) ? m.imgs : []) : imgUrlsOf(m.text);
+      if (pics.length) {
+        const strip = doc.createElement('div');
+        strip.className = 'khin-chat-imgs';
+        for (let pi = 0; pi < pics.length; pi++) {
+          const im = doc.createElement('img');
+          im.className = 'khin-chat-img';
+          im.setAttribute('alt', '');
+          im.setAttribute('referrerpolicy', 'no-referrer');
+          im.src = String(pics[pi] || '');
+          strip.appendChild(im);
+        }
+        bubble.appendChild(strip);
+      }
       if (m.streaming) {
         const caret = doc.createElement('span');
         caret.className = 'khin-chat-caret';
@@ -5261,7 +5300,7 @@
        * 联网一开就搜回一堆图片托管页，模型只能先描述图再反问「你要我做什么」。这里给模型
        * 一句真正的指令；气泡仍只显示图片名，故用 send 字段单独存「发给模型的那句话」。 */
       const askText = text || (ready.length ? V.aiImageAsk : '');
-      this.aiMsgs.push({ role: 'user', text: text + (ready.length ? (text ? '\n' : '') + '［图片］' + shotNames : ''), send: askText });
+      this.aiMsgs.push({ role: 'user', text: text + (ready.length ? (text ? '\n' : '') + '［图片］' + shotNames : ''), send: askText, imgs: ready.map(f => f.data) });
       this.aiMsgs.push({ role: 'assistant', text: '', streaming: true });
       this.aiBusy = true;
       this.renderAiList();

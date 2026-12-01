@@ -264,7 +264,10 @@ const specs = [
   './specs/risk-routing.test.js',
   /* 深查新字段：包名入参 / 上架市场 / 开发者风险 / 低质灰产 / 可点击信源。见 specs/risk-fields.test.js 头部 */
   './specs/risk-fields.test.js',
-  /* 2.0.19.30 · 用户 m14593：深查 v4（包名判断违规网站 / 固定 10 市场 / detail）。见 specs/risk-v4.test.js 头部 */
+    /* 【2.0.20.2 · 用户 m16306】对话窗内联图片 + 分享码只装非默认字段 */
+  './specs/ai-chat-img.test.js',
+  './specs/share-short.test.js',
+/* 2.0.19.30 · 用户 m14593：深查 v4（包名判断违规网站 / 固定 10 市场 / detail）。见 specs/risk-v4.test.js 头部 */
   './specs/risk-v4.test.js',
   /* 2.0.19.27 · 用户 m13230：PDF 读取链路整体回退到 2.0.19.21（方案 A 之前），失败原因与重试保留。见 specs/pdf-retry.test.js 头部 */
   './specs/pdf-retry.test.js',

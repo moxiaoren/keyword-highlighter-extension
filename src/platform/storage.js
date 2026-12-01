@@ -852,9 +852,66 @@
     },
 
     /** 生成分享码（永远回执对象，UI 不用 try/catch） */
+    /* 【2.0.20.2 · 用户 m16306】分享码太长（一长串发不出去、只能转文件）：在**不改格式**的前提下
+     * 只装「跟默认值不同」的字段。导入端 `sanitizeKeyword` / `Config.normalize` 会把默认值补回来，
+     * 所以收件方拿到的配置完全一样，老版本也能照常导入（多出来的默认值本来就是它要补的）。 */
+    _sameJSON(a, b) {
+      try { return JSON.stringify(a) === JSON.stringify(b); } catch (e) { return false; }
+    },
+
+    /** 递归丢掉与默认值相同的键（数组整体比较，不拆） */
+    _dropDefault(val, def) {
+      if (val === null || typeof val !== 'object' || Array.isArray(val)) return val;
+      const out = {};
+      for (const k of Object.keys(val)) {
+        const v = val[k];
+        if (v === undefined) continue;
+        const d = (def && typeof def === 'object' && !Array.isArray(def)) ? def[k] : undefined;
+        if (d !== undefined && this._sameJSON(v, d)) continue;
+        out[k] = (v && typeof v === 'object' && !Array.isArray(v)) ? this._dropDefault(v, d || {}) : v;
+      }
+      return out;
+    },
+
+    /** 分享码的精简载荷（与 sharePayload 同源，只是把默认值删掉） */
+    sharePayloadCompact(config) {
+      const data = JSON.parse(this.sharePayload(config));
+      const D = (KH.Config && KH.Config.defaults) || {};
+      if (data.styles && typeof data.styles === 'object' && !Array.isArray(data.styles)) {
+        const st = {};
+        for (const k of Object.keys(data.styles)) {
+          const v = data.styles[k];
+          /* 图片识别的两个档位只有 2 个短键，留着最省事（也让老版本能读到） */
+          if (k === 'imgOcr') { st.imgOcr = v; continue; }
+          const d = D[k];
+          if (d !== undefined && this._sameJSON(v, d)) continue;
+          st[k] = (v && typeof v === 'object' && !Array.isArray(v)) ? this._dropDefault(v, (d && typeof d === 'object') ? d : {}) : v;
+        }
+        data.styles = st;
+      }
+      if (Array.isArray(data.keywords)) {
+        const cfg = config || {};
+        data.keywords = data.keywords.map((k) => {
+          if (!k || typeof k !== 'object') return k;
+          const base = sanitizeKeyword({ text: k.text, id: k.id }, cfg);
+          const out = {};
+          for (const kk of Object.keys(k)) {
+            /* id / text 是身份，时间戳留给收件方按导入时刻重排 */
+            if (kk === 'id' || kk === 'text' || kk === 'createdAt' || kk === 'updatedAt') { out[kk] = k[kk]; continue; }
+            const bv = base[kk];
+            if (bv !== undefined && this._sameJSON(k[kk], bv)) continue;
+            out[kk] = k[kk];
+          }
+          return out;
+        });
+      }
+      if (data.meta) data.meta = { app: data.meta.app, schemaVersion: data.meta.schemaVersion, share: true };
+      return JSON.stringify(data);
+    },
+
     async exportShare(config) {
       try {
-        const text = this.sharePayload(config);
+        const text = this.sharePayloadCompact(config);
         const bytes = await this._gzip(text);
         return { ok: true, code: this.SHARE_PREFIX + this._b64u(bytes), bytes: bytes.length, jsonBytes: text.length };
       } catch (e) {
