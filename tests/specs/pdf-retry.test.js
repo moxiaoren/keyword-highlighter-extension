@@ -1,24 +1,22 @@
-/* tests/specs/pdf-retry.test.js — 2.0.19.26 · PDF「读不出文字（retry-later）」修复
+/* tests/specs/pdf-retry.test.js — 2.0.19.27 · PDF 读取链路回退 + 失败原因与重试
  * ----------------------------------------------------------------------------
- * 用户 m13012：「pdf还是存在问题：这份 PDF读不出文字（retry-later）」。
- * 根因（两条都不是猜的）：
- *   ① `retry-later` 是「10 分钟内失败过、本轮不再重排」的标记，被当成了失败原因上屏；
- *      真实错误（403 / 超时 / pdf.js 没加载）在条目重建时丢了；
- *   ② pdf.js 逐页解析**全程不发进度**，后台「有进度后 60s 静默即判死」会杀掉正在正常解析的
- *      PDF；且「取 20s + 内置 30s + pdf.js 30s = 80s」> 外层 PDF_JOB_MS(75s)，三段之和超顶。
- * 本组用例守：原因留得住、能手动重试、解析有逐页心跳、各段时限自洽。
+ * 用户 m13230：「还是长时间读取，然后说超时。要不这个小模块先回退到方案a之前的版本。
+ * 之前版本只是部分读不出。然后再排查原因。」
+ * 回退口径（2.0.19.21 = 方案 A 之前）：匿名取文件、只跑内置抽取器、不校验 %PDF 头、
+ * 不做分段与整份兜底、不发阶段进度、不加载 pdf.js。
+ * 保留：2.0.19.26 的「失败原因单独成表 + 卡片/灯箱可重试」——它只显示结果，不改读取方式。
  */
 'use strict';
 
 const fs = require('fs');
 const path = require('path');
 const H = require('../harness');
-const { suite, test, eq, truthy } = H;
+const { suite, test, eq, truthy, falsy } = H;
 
 const root = path.join(__dirname, '..', '..');
 const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
 module.exports = async function run() {
-suite('PDF 失败原因与重试（2.0.19.26）');
+suite('PDF 失败原因与重试（2.0.19.27）');
 
 await test('★ 失败原因单独成表：noteFail 管时刻、noteFailWhy 管原因，且都有上限', () => {
   const src = read('src/features/img-ocr.js');
@@ -61,25 +59,19 @@ await test('★ 文案键齐全（UI 里不许写死中文）', () => {
   truthy(read('src/features/important-note.js').indexOf('KH.OcrCopy.VIEW.lbRetry') >= 0, '灯箱按钮文案必须取真源');
 });
 
-await test('★ pdf.js 逐页心跳：解析期间后台看门狗必须看得到进度', () => {
-  const src = read('offscreen/ocr.js');
-  truthy(src.indexOf('async function pdfjsExtract(buf, onPage) {') >= 0, '解析函数要能回报页进度');
-  truthy(src.indexOf("if (typeof onPage === 'function') onPage(i, upto);") >= 0, '每页回调一次');
-  truthy(src.indexOf("withTimeout(pdfjsExtract(buf, beat), PDF_PARSE_MS, 'pdfjs-timeout')") >= 0, '调用处必须把心跳传进去');
-  truthy(src.indexOf("phase: 'parse', engine: 'pdfjs', page: i, pages: total") >= 0, '心跳要带页码（能看出在推进）');
-  truthy(src.indexOf('if (i !== total && now - lastBeat < 1000) return;') >= 0, '最多每秒一条，别把消息通道刷爆');
-  truthy(src.indexOf('heartbeat: 1') >= 0, '内置抽取器同步跑的时候也要补心跳');
-  truthy(src.indexOf('}, 5000);') >= 0, '心跳间隔 5s（后台 60s 才判死，留足余量）');
-});
-
-await test('★ 时限自洽：三段之和 < 外层兜底 < 内容脚本等待上限', () => {
-  const src = read('offscreen/ocr.js');
-  truthy(src.indexOf('const PDF_FETCH_MS = 30000;') >= 0, '取文件 30s');
-  truthy(src.indexOf('const PDF_PARSE_MS = 60000;') >= 0, '单段解析 60s');
-  truthy(src.indexOf('const PDF_JOB_MS = 180000;') >= 0, '外层兜底 180s');
-  const m = read('src/features/img-ocr.js').match(/const PDF_STALE_MS = (\d+);/);
-  eq(m && m[1], '210000', '内容脚本等待上限 210s');
-  truthy(30000 + 60000 * 2 <= 180000, '取 + 内置 + pdf.js 三段之和必须装进外层兜底');
-  truthy(180000 < 210000, '外层兜底必须先于内容脚本判死');
+await test('★ 读取链路已回退到 2.0.19.21（方案 A 之前）：不加载 pdf.js、不校验 %PDF、无分段/整份兜底', () => {
+  const ocr = read('offscreen/ocr.js');
+  truthy(ocr.indexOf('const PDF_FETCH_MS = 20000;') >= 0, '取文件回到 20s 一处超时');
+  eq(ocr.indexOf("self.pdfjsLib"), -1, '不再有 pdf.js 引擎加载');
+  eq(ocr.indexOf('pdfjsExtract'), -1, 'pdf.js 兜底已移除');
+  eq(ocr.indexOf('PDF_JOB_MS'), -1, '整份兜底已移除');
+  eq(ocr.indexOf('PDF_PARSE_MS'), -1, '解析段护栏已移除');
+  eq(ocr.indexOf('withTimeout'), -1, 'withTimeout 已移除');
+  eq(ocr.indexOf("%PDF"), -1, '%PDF 头校验已移除');
+  eq(ocr.indexOf("credentials: 'include'"), -1, '取 PDF 不再一上来带凭据');
+  truthy(read('offscreen/ocr.html').indexOf('pdf.min.js') < 0, 'offscreen 不再加载 pdf.js');
+  eq(read('src/features/img-ocr.js').indexOf('PDF_STALE_MS'), -1, '前端不再给 PDF 单独设等待上限');
+  truthy(read('scripts/package.js').indexOf('const SIZE_TOTAL_MAX = 22 * 1024 * 1024;') >= 0, '体积预算回到 22 MB');
+  eq(fs.existsSync(path.join(root, 'vendor/pdfjs')), false, 'vendor/pdfjs 已随回退删除');
 });
 };

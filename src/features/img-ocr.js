@@ -160,7 +160,7 @@
    * 现在 offscreen 自己的总兜底是 180s（`PDF_JOB_MS`），这里留 30s 余量只兜真实死掉的 job。
    * 仍比图片的 330s 短：PDF 不该让用户等五分钟。
    */
-  const PDF_STALE_MS = 210000;
+  /* 2.0.19.27 · 用户口径：PDF 读取链路整体回退到 2.0.19.21（方案 A 之前），PDF 不再单独设等待上限。 */
   /** 收口定时器（只在有在途请求时武装；`unref` 是不拖住 node 单测进程） */
   let sweepTimer = null;
   /** 订阅者（面板） */
@@ -1585,7 +1585,7 @@
     const t = typeof now === 'number' ? now : Date.now();
     let n = 0;
     for (const [token, rec] of Array.from(held.entries())) {
-      const staleMs = (rec.kind === 'pdf') ? PDF_STALE_MS : JOB_STALE_MS;
+      const staleMs = JOB_STALE_MS;
       if (t - rec.at < staleMs) continue;
       if (rec.reqId) pending.delete(rec.reqId);
       if (rec.src) inflight.delete(rec.src);
@@ -1662,11 +1662,10 @@
     }
     tokenSeq += 1;
     const token = 't' + tokenSeq;
-    held.set(token, { key: entry.key, src: cls.src, reqId: null, at: Date.now(), kind: isPdf ? 'pdf' : '' });
+    held.set(token, { key: entry.key, src: cls.src, reqId: null, at: Date.now() });
     awaitingId += 1;
     if (cls.src) inflight.add(cls.src);
     entry.state = 'pending';
-    entry.phase = '';            /* 阶段进度（PDF：fetch / parse），回来一条刷一次 */
     try {
       chrome.runtime.sendMessage(Object.assign({
         type: isPdf ? MSG.OCR_PDF : MSG.OCR_IMAGE,
@@ -1944,7 +1943,6 @@
         if (it.kind === 'pdf') {
           it.pages = msg.pages | 0;
           it.emptyReason = msg.reason || '';
-          it.stats = msg.stats || null;
           it.warnings = Array.isArray(msg.warnings) ? msg.warnings : [];
         }
         /* 引擎**如实告知**的"结果不完整/不可靠"（不变量 1/2，D-14.5）：
@@ -2442,18 +2440,6 @@
       /* 受理即回执（右键那一刻）：先把行建出来，面板立刻有东西可画 */
       if (msg.type === MSG.OCR_QUEUED) {
         adoptContextMenu({ src: msg.src, requestId: msg.requestId, accepted: true });
-        return false;
-      }
-      /* 【2.0.19.23 · 用户 m12038】PDF 的阶段进度：面板据此把「正在读」换成「取文件中 / 解析中」。
-       * 只更新还在等结果的那条，别把已经落定的状态改回去。 */
-      if (msg.type === MSG.OCR_PROGRESS) {
-        const token = pending.get(msg.requestId);
-        const rec = token ? held.get(token) : null;
-        const it = rec ? items.get(rec.key) : null;
-        if (it && it.state === 'pending') {
-          it.phase = String(msg.phase || '');
-          notify();
-        }
         return false;
       }
       if (msg.type !== MSG.OCR_RESULT) return false;

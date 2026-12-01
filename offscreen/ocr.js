@@ -2613,100 +2613,7 @@
    * PDF 一起 inflate 把文档线程卡死。 */
   const PDF_MAX_BYTES = 40 * 1024 * 1024;     // 再大就内存与超时都扛不住（回可读错误，不硬撑）
   const PDF_MAX_CHARS = 200000;               // 回执要塞进消息通道和面板，太长会拖垮两边
-  const PDF_FETCH_MS = 30000;                 // 2.0.19.26：20s→30s（跨源大文件实测常在 20s 边缘）
-  /* 解析护栏：一份畸形 PDF 不许把串行链（以及排在后面的所有 PDF）永远堵住 */
-  const PDF_PARSE_MS = 60000;                 // 2.0.19.26：30s→60s；内置解析与 pdf.js 各占一次
-  /* 【2.0.19.24 · 用户 m12373 方案 B】PDF 解析改由 pdf.js 兜底。
-   * 隐私口径（用户明确要求「解析是本地，不要出现信息泄露」）：
-   *   · 库与字库都随扩展发布（vendor/pdfjs/），**不引任何 CDN**；
-   *   · worker 用 chrome.runtime.getURL 指扩展内文件，cmaps 指扩展内目录；
-   *   · 解析全程在本机 offscreen 文档里跑，PDF 字节不外发、不上传；
-   *   · 关掉 isEvalSupported，避免用 eval 拼函数。
-   * 内置抽取器仍先跑：它更快，也不占 pdf.js worker 的启动开销。 */
-  const PDFJS_DIR = 'vendor/pdfjs/';
-  /* 2.0.19.26 · 用户 m13012：75s→180s。旧值比「取 30s + 内置 60s + pdf.js 60s」还小，
-   * 三段之和必然超过外层顶 ⇒ 慢一点但完全正常的 PDF 会被外层判死，报「长时间没有回应」。
-   * 内容脚本侧的 `PDF_STALE_MS`（210s）与后台绝对上限（600s）都在这之上，层级仍然自洽。 */
-  const PDF_JOB_MS = 180000;                 // 整份 PDF 的兜死时间（取 + 解析），到点一定会回执
-  function withTimeout(p, ms, code) {
-    let t = null;
-    return Promise.race([
-      Promise.resolve(p),
-      new Promise((_, rej) => {
-        t = setTimeout(() => rej(pdfErr(code || 'timeout', '超时')), ms);
-        if (t && typeof t.unref === 'function') t.unref();
-      })
-    ]).finally(() => { if (t) clearTimeout(t); });
-  }
-  function pdfjsLib() {
-    const lib = self.pdfjsLib;
-    if (!lib || typeof lib.getDocument !== 'function') return null;
-    if (!lib.__khWorkerSet) {
-      try {
-        lib.GlobalWorkerOptions.workerSrc = chrome.runtime.getURL(PDFJS_DIR + 'pdf.worker.min.js');
-        lib.__khWorkerSet = true;
-      } catch (e) { return null; }
-    }
-    return lib;
-  }
-  async function pdfjsExtract(buf, onPage) {
-    const lib = pdfjsLib();
-    if (!lib) throw pdfErr('pdfjs-missing', '内置 PDF 引擎没加载（扩展需要重新加载）');
-    const task = lib.getDocument({
-      data: new Uint8Array(buf),
-      cMapUrl: chrome.runtime.getURL(PDFJS_DIR + 'cmaps/'),
-      cMapPacked: true,
-      isEvalSupported: false,
-      disableFontFace: true,
-      useSystemFonts: false,
-      disableRange: true,
-      disableStream: true,
-      useWorkerFetch: false
-    });
-    const doc = await task.promise;
-    const numPages = doc.numPages | 0;
-    const parts = [];
-    const upto = Math.min(numPages, 400);
-    for (let i = 1; i <= upto; i += 1) {
-      const page = await doc.getPage(i);
-      const tc = await page.getTextContent();
-      let line = '';
-      for (const it of (tc.items || [])) {
-        if (typeof it.str === 'string') line += it.str;
-        if (it.hasEOL) { parts.push(line); line = ''; }
-      }
-      if (line) parts.push(line);
-      try { page.cleanup(); } catch (e) { /* ignore */ }
-      /* 【2.0.19.26】逐页回报进度：旧实现整份解析完才更新一次，中途没有任何心跳，
-       * 后台「收到过进度后 60s 静默即判死」会把正在正常解析的大 PDF 杀掉。 */
-      if (typeof onPage === 'function') onPage(i, upto);
-    }
-    try { doc.destroy(); } catch (e) { /* ignore */ }
-    const lines = parts.map(cleanPdfjsLine).filter((s) => s && hasReadableText(s));
-    return { lines: lines, text: lines.join('\n'), pages: numPages };
-  }
-  /* pdf.js 读不出 ToUnicode 的 CID 字体时会把 2 字节码原样吐出来（\u0000…），
-   * 必须过一遍清洗：控制字符丢掉，一行里没有任何文字/数字/汉字就整行丢掉。
-   * 否则会把乱码当成功结果上屏 —— 那是比「没抽到字」更坏的错。 */
-  function cleanPdfjsLine(s) {
-    let out = '';
-    for (const ch of String(s)) {
-      const c = ch.codePointAt(0);
-      if (c === 9) { out += ' '; continue; }
-      if (c < 0x20) continue;
-      if (c >= 0x7f && c < 0xa0) continue;
-      if (c === 0xfffd) continue;
-      out += ch;
-    }
-    return out.trim();
-  }
-  function hasReadableText(s) {
-    return /[0-9A-Za-z\u00C0-\u024F\u3000-\u9fff\uac00-\ud7af]/.test(String(s || ''));
-  }
-  function needPdfJs(text, reason) {
-    if (!String(text || '').trim()) return true;
-    return reason === 'unmapped' || reason === 'partial' || reason === 'encrypted';
-  }
+  const PDF_FETCH_MS = 20000;                 // 一份 PDF 取不回来就别让用户等超时看门狗（120s）
   let pdfChain = Promise.resolve();
 
   function pdfErr(code, message) {
@@ -2726,44 +2633,10 @@
     const ctl = (typeof AbortController === 'function') ? new AbortController() : null;
     const timer = ctl ? setTimeout(() => { try { ctl.abort(); } catch (e) { /* ignore */ } }, PDF_FETCH_MS) : null;
     let buf = null;
-    let credUsed = false;
-    const grab = async (withCred) => {
-      const opts = { signal: ctl ? ctl.signal : undefined };
-      if (withCred) opts.credentials = 'include';
-      const r = await fetch(src, opts);
-      if (!r || !r.ok) {
-        const e = pdfErr('pdf-fetch-failed', '取不到这份 PDF（HTTP ' + String(r && r.status) + '）');
-        e.httpStatus = r ? r.status : 0;
-        throw e;
-      }
-      return await r.arrayBuffer();
-    };
-    const hasPdfHead = (b) => {
-      if (!b) return false;
-      const n = Math.min(b.byteLength, 1024);
-      let head = '';
-      for (let i = 0; i < n; i += 1) head += String.fromCharCode(b[i]);
-      return head.indexOf('%PDF') >= 0;
-    };
     try {
-      emitProgress({ job: 'pdf', requestId: msg.requestId, phase: 'fetch' });
-      /* 【2.0.19.23 · 用户 m12038】先按**匿名**口径取（2.0.19.21 及以前的行为，原本能取到的继续能取到）：
-       * 2.0.19.22 一上来就 credentials:'include'，个别站点会因此被拒或被跳走，
-       * 表现正是「以前能读到、现在读不出来」。只有被 401/403 拒掉时才带登录态重试一次。 */
-      try {
-        buf = await grab(false);
-      } catch (e) {
-        if (!e || (e.httpStatus !== 401 && e.httpStatus !== 403)) throw e;
-        credUsed = true;
-        buf = await grab(true);
-      }
-      /* 匿名拿到的是登录页 / 跳转页（没有文件头）⇒ 带凭据再取一次 */
-      if (!hasPdfHead(buf)) {
-        try {
-          const again = await grab(true);
-          if (hasPdfHead(again)) { buf = again; credUsed = true; }
-        } catch (e2) { /* 带凭据也取不到：就用匿名那份，交给下面的头校验给出结论 */ }
-      }
+      const r = await fetch(src, ctl ? { signal: ctl.signal } : undefined);
+      if (!r || !r.ok) throw pdfErr('pdf-fetch-failed', '取不到这份 PDF（HTTP ' + String(r && r.status) + '）');
+      buf = await r.arrayBuffer();
     } catch (e) {
       if (e && e.code) throw e;
       throw pdfErr('pdf-fetch-failed', '取不到这份 PDF：' + String((e && e.message) || e));
@@ -2775,26 +2648,7 @@
       throw pdfErr('pdf-too-large', '这份 PDF 太大（' + Math.round(buf.byteLength / 1048576) + 'MB），暂不解析');
     }
 
-    /* 拿回来的可能是登录页/重定向的 HTML：先认文件头，别让解析器对着 HTML 硬解 */
-    if (!hasPdfHead(buf)) throw pdfErr('pdf-not-pdf', '取到的不是 PDF（多半需要登录或地址跳转了）');
-    emitProgress({ job: 'pdf', requestId: msg.requestId, phase: 'parse', bytes: buf.byteLength });
-    let parseTimer = null;
-    /* 【2.0.19.26】内置抽取器同样是同步重活，跑起来期间发不出进度 ⇒ 每 5s 补一条心跳，
-     * 让后台看门狗知道 job 还活着（解析结束/超时都会清掉）。 */
-    let parseBeat = setInterval(() => {
-      emitProgress({ job: 'pdf', requestId: msg.requestId, phase: 'parse', heartbeat: 1 });
-    }, 5000);
-    if (parseBeat && typeof parseBeat.unref === 'function') parseBeat.unref();
-    const out = (await Promise.race([
-      Promise.resolve(P.extractText(new Uint8Array(buf))),
-      new Promise((_, rej) => {
-        parseTimer = setTimeout(() => rej(pdfErr('pdf-parse-timeout', '这份 PDF 解析超时（' + Math.round(PDF_PARSE_MS / 1000) + 's），已放弃')), PDF_PARSE_MS);
-        if (parseTimer && typeof parseTimer.unref === 'function') parseTimer.unref();
-      })
-    ]).finally(() => {
-      if (parseTimer) { clearTimeout(parseTimer); parseTimer = null; }
-      if (parseBeat) { clearInterval(parseBeat); parseBeat = null; }
-    })) || {};
+    const out = (await P.extractText(new Uint8Array(buf))) || {};
     const warnings = Array.isArray(out.warnings) ? out.warnings.slice() : [];
     let lines = (Array.isArray(out.lines) ? out.lines : []).map((s) => String(s)).filter(Boolean);
     let text = lines.join('\n');
@@ -2805,46 +2659,12 @@
     }
     /* `lines` 与 `text` 必须同源：内容脚本按「行号 ↔ lineList 下标」取值（重要笔记表格靠它）。 */
     lines = text ? text.split('\n') : [];
-    /* 【2.0.19.24 · 方案 B】内置抽取器没出字（或只出乱码）时，改由 pdf.js 在本地再解一次 */
-    let viaOut = 'pdf';
-    let pagesOut = out.pages | 0;
-    let reasonOut = out.reason || '';
-    if (needPdfJs(text, reasonOut)) {
-      try {
-        emitProgress({ job: 'pdf', requestId: msg.requestId, phase: 'parse', engine: 'pdfjs' });
-        /* 按页心跳（最多每秒一条，最后一页一定发）：pdf.js 逐页解析，整份跑完才回来 */
-        let lastBeat = 0;
-        const beat = (i, total) => {
-          const now = Date.now();
-          if (i !== total && now - lastBeat < 1000) return;
-          lastBeat = now;
-          emitProgress({ job: 'pdf', requestId: msg.requestId, phase: 'parse', engine: 'pdfjs', page: i, pages: total });
-        };
-        const js = await withTimeout(pdfjsExtract(buf, beat), PDF_PARSE_MS, 'pdfjs-timeout');
-        if (js && js.text) {
-          text = js.text.length > PDF_MAX_CHARS ? js.text.slice(0, PDF_MAX_CHARS) : js.text;
-          if (js.text.length > PDF_MAX_CHARS) warnings.push('文字太长，只取了前 ' + PDF_MAX_CHARS + ' 字');
-          lines = text.split('\n');
-          viaOut = 'pdfjs';
-          pagesOut = js.pages | 0;
-          reasonOut = '';
-          warnings.push('内置抽取器没读出文字，已用 pdf.js 在本地重解（' + pagesOut + ' 页）');
-        } else if (js && !reasonOut) {
-          reasonOut = 'image-only';
-          pagesOut = js.pages | 0;
-        }
-      } catch (e) {
-        warnings.push('pdf.js 也没读出来（' + String((e && e.message) || e) + '）');
-      }
-    }
     return {
-      via: viaOut, src, lines, text,
-      pages: pagesOut, fonts: out.fonts | 0, mapped: out.mapped | 0,
+      via: 'pdf', src, lines, text,
+      pages: out.pages | 0, fonts: out.fonts | 0, mapped: out.mapped | 0,
       /* 抽不到字时给原因（encrypted / image-only / unmapped / partial），面板据此换提示语 */
-      reason: reasonOut, chars: text.length, credUsed: !!credUsed,
-      warnings: warnings, conf: 0,
-      /* 诊断：文字指令/图片/字体映射计数，面板据此说清「为什么没抽到」 */
-      stats: out.stats || null
+      reason: out.reason || '', chars: out.chars | 0,
+      warnings: warnings, conf: 0
     };
   }
 
@@ -2919,7 +2739,7 @@
     }
     if (msg.type === MSG.OCR_PDF) {
       /* 串行：解析是纯 CPU 活，并发只会互相拖慢（也不占 OCR 队列的额度） */
-      const job = withTimeout(pdfChain.then(() => extractPdf(msg)), PDF_JOB_MS, 'pdf-timeout');
+      const job = pdfChain.then(() => extractPdf(msg));
       pdfChain = job.then(() => {}, () => {});
       return settle(job);
     }

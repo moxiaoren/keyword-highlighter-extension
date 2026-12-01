@@ -3034,15 +3034,8 @@
               const st = String(one.state || '');
               const why = String(one.emptyReason || '');
               if (st === 'fail' || st === 'blocked') pRetry = true;
-              if (st === 'fail' || st === 'blocked') pHint = (String(one.errorCode || '') === 'pdf-not-pdf') ? (V.lbPdfLogin || V.lbPdfTextFail) : V.lbPdfTextFail;
-              else if (st && st !== 'done') {
-                /* 【2.0.19.23 · 用户 m12038】有阶段进度就照实说（取文件 / 解析），
-                 * 否则用户只看到一句「正在读」，分不清是在下文件还是卡住了。 */
-                const ph = String(one.phase || '');
-                pHint = (ph === 'fetch') ? (V.lbPdfFetching || V.lbPdfReading)
-                  : (ph === 'parse') ? (V.lbPdfParsing || V.lbPdfReading)
-                    : V.lbPdfReading;
-              }
+              if (st === 'fail' || st === 'blocked') pHint = V.lbPdfTextFail;
+              else if (st && st !== 'done') pHint = V.lbPdfReading;
               else if (why === 'image-only') pHint = V.lbPdfScan;
               else if (why === 'encrypted') pHint = V.lbPdfEncrypted;
               else if (why === 'unmapped' || why === 'partial') pHint = V.lbPdfUnmapped;
