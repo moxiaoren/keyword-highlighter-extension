@@ -214,6 +214,12 @@
     riskWhyMk: '上架市场',
     riskWhyDev: '开发者',
     riskWhySrc: '信源',
+  riskWhyJudge: '判断',
+  riskWhyDetail: '细节',
+  riskWhyPkg: '包名',
+  riskPkgNone: '未关联违规网站',
+  riskPkgSuspect: '包名可疑',
+  riskPkgRisky: '包名指向违规网站',
     /* 【2.0.19.20 · 用户 m11366】缓存命中默认不重跑，卡片上给一个显式的重查入口。 */
     riskRecheck: '重查',
     riskRecheckTip: '重新核验这一张（会重新消耗额度）',

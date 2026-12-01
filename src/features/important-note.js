@@ -3600,10 +3600,15 @@
               row.appendChild(doc.createTextNode(s));
               why2.appendChild(row);
             };
-            addRow(String(V.riskWhy || '依据'), cached.why || rawWhy.slice(0, 400));
+            /* 【2.0.19.30 · 用户 m14593】正文只放一句话（why）；点开「依据」再展开细节（detail）、
+             * 包名是否指向违规网站（pkgRisk）、上架市场、开发者与信源。 */
+            addRow(String(V.riskWhyJudge || '判断'), cached.why || rawWhy.slice(0, 400));
+            addRow(String(V.riskWhyDetail || '细节'), cached.detail);
             addRow(String(V.riskWhyMk || '上架市场'), cached.markets);
             const devMap = { none: V.riskDevNone, watch: V.riskDevWatch, risky: V.riskDevRisky };
             addRow(String(V.riskWhyDev || '开发者'), devMap[String(cached.devRisk || '')] || '');
+            const pkgMap = { none: V.riskPkgNone, suspect: V.riskPkgSuspect, risky: V.riskPkgRisky };
+            addRow(String(V.riskWhyPkg || '包名'), pkgMap[String(cached.pkgRisk || '')] || '');
             const srcs = (cached.srcs instanceof Array) ? cached.srcs : [];
             const links = doc.createElement('div');
             links.className = 'khin-ai-why-row';
