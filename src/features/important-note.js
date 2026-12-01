@@ -2185,18 +2185,14 @@
           }, 1200);
         });
       });
-      /* 图片手势（2.0.19.17 · 用户 m10005）：
-       *   · 左键点击图片左半边 = 上一张、右半边 = 下一张（延后 220ms 判定，免得把双击复位拆成两次翻页）；
-       *   · 右键单击 = 出浏览器自己的菜单，不翻页（2.0.19.19 · 用户 m10650 改回）；
-       *   · 左键长按或拖动超过 6px = 平移；拖过就不算单击。
-       * 【2.0.19.21 · 用户 m11600】左键单击图片任意位置 = 下一张（延后 220ms，双击复位优先）；
-       * 上一张只走底栏 ‹ 与键盘 ←。点在图片外不翻。
-       * 右键不拦 contextmenu，交给浏览器默认菜单。 */
+      /* 图片手势（2.0.19.28 · 用户 m14124 定稿）：
+       *   · 左键单击图片**不再翻页**（原先要等 220ms 判双击，用户要求取消这个等待）；
+       *   · 右键单击 = 浏览器默认菜单（2.0.19.19 · 用户 m10650）；
+       *   · 左键长按或拖动超过 6px = 平移；拖过就不算单击；
+       *   · 翻页只走：底栏 ‹ ›、键盘 ←/→、**空格 = 下一张**。 */
       const PRESS_LONG_MS = 350;
       const PRESS_SLOP = 6;
       let drag = null;
-      let pendingNext = 0;                                  /* 单击待翻页（220ms 内被双击取消） */
-      /* 单击图片 = 下一张（2.0.19.21 · 用户 m11600）。 */
       img.addEventListener('pointerdown', (e) => {
         /* 右键不在这里处理：交给浏览器默认菜单（2.0.19.19）。 */
         if (e.button != null && e.button !== 0) return;
@@ -2223,30 +2219,19 @@
       const endDrag = () => {
         if (!drag) return;
         clearTimeout(drag.timer);
-        const tap = !drag.moved && !drag.long;              /* 单击 = 没拖过、也没长按 */
         drag = null;
         img.classList.remove('kh-lb-dragging');
-        /* 【2.0.19.21 · 用户 m11600】左键单击图片任意位置 = 下一张。
-         * 延后 220ms 再翻：双击（复位）会先清掉 pending，避免“双击顺带翻一张”。
-         * 上一张不从这里走 —— 只认底栏 ‹ 与键盘 ←。 */
-        if (tap) {
-          clearTimeout(pendingNext);
-          pendingNext = setTimeout(() => { pendingNext = 0; step(1); }, 220);
-        }
+        /* 【2.0.19.28 · 用户 m14124】单击不再翻页：翻页交给底栏、方向键与空格。 */
       };
       img.addEventListener('pointerup', endDrag);
       img.addEventListener('pointercancel', () => {
         if (drag) { clearTimeout(drag.timer); drag = null; }
-        clearTimeout(pendingNext); pendingNext = 0;          /* 手势被系统收走：不翻页 */
+
         img.classList.remove('kh-lb-dragging');
       });
       img.addEventListener('lostpointercapture', endDrag);
       /* 2.0.19.19 · 用户 m10650：右键交给浏览器默认菜单，不再拦、不再翻页。 */
-      img.addEventListener('dblclick', (e) => {
-        e.preventDefault();
-        clearTimeout(pendingNext); pendingNext = 0;          /* 双击复位优先，吞掉单击的下一张 */
-        resetView();
-      });
+      /* 【2.0.19.28 · 用户 m14124】左键双击复位已删除：要复位用底栏 ⟳。 */
 
       /* 关闭口径见下一条注释（2.0.19.5 起只认 document 上的左键双击）。 */
       /* 【2.0.19.5 · 用户 m04179】退出只认「左键双击空白区」，单击一律不关：
@@ -2280,6 +2265,16 @@
         if (e.key === 'Escape') { e.stopPropagation(); close(); return; }
         if (e.key === 'ArrowLeft') { e.stopPropagation(); step(-1); return; }
         if (e.key === 'ArrowRight') { e.stopPropagation(); step(1); return; }
+        /* 【2.0.19.28 · 用户 m14124】空格 = 下一张（替代已删掉的左键单击翻页）。
+         * 焦点在底栏按钮上时不抢：按钮本来就用空格/回车激活。 */
+        if (e.key === ' ' || e.key === 'Spacebar' || e.code === 'Space') {
+          const tag = (e.target && e.target.tagName) ? String(e.target.tagName).toLowerCase() : '';
+          if (tag === 'button' || tag === 'input' || tag === 'textarea' || tag === 'select') return;
+          e.preventDefault();
+          e.stopPropagation();
+          step(1);
+          return;
+        }
         if (e.key === '+' || e.key === '=') { e.stopPropagation(); zoom(LIGHTBOX_ZOOM_STEP); return; }
         if (e.key === '-' || e.key === '_') { e.stopPropagation(); zoom(1 / LIGHTBOX_ZOOM_STEP); return; }
         if (e.key === 'r' || e.key === 'R') { e.stopPropagation(); rotate(); return; }

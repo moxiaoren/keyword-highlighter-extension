@@ -36,6 +36,9 @@
   const NO_PROGRESS_MS = 60000;       // 收到过进度之后，静默多久算死
   const HARD_CAP_MS = 120000;         // 一次进度都没收到时，最多等多久
   const JOB_ABS_MAX_MS = 600000;      // 绝对上限：进度也救不回来的僵尸 job
+  /* 【2.0.19.28 · 用户 m14106】PDF 串行排队时，排队本身不算「没响应」；这份预算只覆盖「还没轮到」。
+   * 开始解析后由 offscreen 的 start/心跳接管（NO_PROGRESS_MS 判死）。 */
+  const PDF_QUEUE_MS = 240000;
 
   /* 识别引擎（S2 / #12）：`auto` 主引擎 + 会话内回落、`ppocr` 只用主引擎、`tesseract` 只用兼容引擎 */
   const ENGINE_MODES = ['auto', 'ppocr', 'tesseract'];
@@ -157,6 +160,14 @@
    * · 两者都与绝对上限取 min。
    */
   function deadlineOf(job) {
+    /* 【2.0.19.28 · 用户 m14106】PDF 是一条串行链（offscreen 一次只解一份）。
+     * 旧实现按 `job.at`（提交时刻）算 120s 硬顶 ⇒ 页面里第 2 份之后往往还没轮到就被杀，
+     * 用户看到「第一份读到了，后面的全是未抽取到」。现在：排队阶段给 PDF_QUEUE_MS 预算，
+     * 收到 start/心跳（sawProgress）后才按静默 NO_PROGRESS_MS 判死。 */
+    if (job && job.kind === 'pdf') {
+      if (!job.sawProgress) return Math.min(job.at + PDF_QUEUE_MS, job.at + JOB_ABS_MAX_MS);
+      return Math.min((job.lastProgressAt || job.at) + NO_PROGRESS_MS, job.at + JOB_ABS_MAX_MS);
+    }
     const basis = job.sawProgress ? (job.lastProgressAt || job.at) : job.at;
     const window = job.sawProgress ? NO_PROGRESS_MS : HARD_CAP_MS;
     return Math.min(basis + window, job.at + JOB_ABS_MAX_MS);
@@ -368,7 +379,11 @@
      * 所以只能给所有在飞的 job 续命 —— 否则"正在下 20MB 语言包"会被硬顶误杀。 */
     if (msg.type === MSG.OCR_PROGRESS) {
       const now = Date.now();
-      for (const job of imageJobs.values()) {
+      /* 【2.0.19.28】带 requestId 的进度只给**它自己**那条 job 续命（PDF 的 start/心跳走这里）；
+       * 不带 requestId 的是全局进度（语言包下载），才需要把所有在飞的 job 一起续。 */
+      const one = msg.requestId ? imageJobs.get(msg.requestId) : null;
+      const touched = one ? [one] : Array.from(imageJobs.values());
+      for (const job of touched) {
         job.sawProgress = true;
         job.lastProgressAt = now;
         armWatchdog(job);

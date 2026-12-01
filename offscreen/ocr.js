@@ -2614,7 +2614,13 @@
   const PDF_MAX_BYTES = 40 * 1024 * 1024;     // 再大就内存与超时都扛不住（回可读错误，不硬撑）
   const PDF_MAX_CHARS = 200000;               // 回执要塞进消息通道和面板，太长会拖垮两边
   const PDF_FETCH_MS = 20000;                 // 一份 PDF 取不回来就别让用户等超时看门狗（120s）
+  /* 【2.0.19.28 · 用户 m14106】解析挪进 worker 之后主线程不再被同步解析占住：
+   * · PDF_PARSE_MS = 单份解析上限，到点 terminate()，队列继续处理下一份（一份畸形 PDF 不再拖死后面）；
+   * · PDF_BEAT_MS = 解析期间心跳，后台据此续命 —— 排队时间不再被算成超时。 */
+  const PDF_PARSE_MS = 90000;
+  const PDF_BEAT_MS = 5000;
   let pdfChain = Promise.resolve();
+  let pdfWorkerSeq = 0;
 
   function pdfErr(code, message) {
     const e = new Error(message);
@@ -2622,9 +2628,69 @@
     return e;
   }
 
+  /**
+   * 【2.0.19.28】把同步解析放进 worker，并给它一个硬上限。
+   * 到点无论 worker 卡在哪个对象上都直接 terminate —— 主线程与 `pdfChain` 照常往下走，
+   * 后面的 PDF 不会因为前面一份畸形文件而永远「未抽取到」。
+   * @param {ArrayBuffer} buf 已经取回来的字节
+   * @param {string} [requestId] 只用于发进度（后台按它续命）
+   */
+  function pdfParseInWorker(buf, requestId) {
+    return new Promise(function (resolve, reject) {
+      let w = null;
+      let timer = null;
+      let beat = null;
+      let settled = false;
+      const rid = requestId || '';
+      const done = function (fn, arg) {
+        if (settled) return;
+        settled = true;
+        if (timer) { clearTimeout(timer); timer = null; }
+        if (beat) { clearInterval(beat); beat = null; }
+        const dead = w;
+        w = null;
+        if (dead) { try { dead.terminate(); } catch (e) { /* ignore */ } }
+        fn(arg);
+      };
+      try {
+        w = new Worker(chrome.runtime.getURL('offscreen/pdf.worker.js'));
+      } catch (e) {
+        done(reject, pdfErr('pdf-worker-missing', 'PDF 解析线程起不来：' + String((e && e.message) || e)));
+        return;
+      }
+      pdfWorkerSeq += 1;
+      const id = pdfWorkerSeq;
+      w.onmessage = function (ev) {
+        const d = (ev && ev.data) || {};
+        if (d.id !== id) return;
+        if (d.ok) done(resolve, d.out || {});
+        else done(reject, pdfErr(d.code || 'pdf-extract-failed', d.error || 'PDF 解析失败'));
+      };
+      w.onerror = function (ev) {
+        done(reject, pdfErr('pdf-worker-error', 'PDF 解析线程出错：' + String((ev && ev.message) || 'worker error')));
+      };
+      /* 开始解析＝后台的计时起点：排队不算超时 */
+      emitProgress({ job: 'pdf', requestId: rid, phase: 'start' });
+      beat = setInterval(function () {
+        emitProgress({ job: 'pdf', requestId: rid, phase: 'parse', heartbeat: 1 });
+      }, PDF_BEAT_MS);
+      if (beat && typeof beat.unref === 'function') beat.unref();
+      timer = setTimeout(function () {
+        done(reject, pdfErr('pdf-parse-timeout', '这份 PDF 解析超时（' + Math.round(PDF_PARSE_MS / 1000) + 's），已跳过'));
+      }, PDF_PARSE_MS);
+      try {
+        const copy = new Uint8Array(buf);
+        w.postMessage({ type: 'extract', id: id, buf: copy.buffer }, [copy.buffer]);
+      } catch (e) {
+        done(reject, pdfErr('pdf-worker-post-failed', '把 PDF 交给解析线程失败：' + String((e && e.message) || e)));
+      }
+    });
+  }
+
   async function extractPdf(msg) {
     const P = self.KHPdfText;
-    if (!P || typeof P.extractText !== 'function') {
+    const useWorker = (typeof Worker === 'function');
+    if (!useWorker && (!P || typeof P.extractText !== 'function')) {
       throw pdfErr('pdf-engine-missing', 'PDF 解析模块未加载（扩展需要重新加载）');
     }
     const src = String((msg && msg.src) || '');
@@ -2648,7 +2714,10 @@
       throw pdfErr('pdf-too-large', '这份 PDF 太大（' + Math.round(buf.byteLength / 1048576) + 'MB），暂不解析');
     }
 
-    const out = (await P.extractText(new Uint8Array(buf))) || {};
+    /* 【2.0.19.28】优先在 worker 里解：同步解析卡死也能 terminate()，队列不会一起堵。 */
+    const out = (useWorker
+      ? await pdfParseInWorker(buf, msg && msg.requestId)
+      : (await P.extractText(new Uint8Array(buf)))) || {};
     const warnings = Array.isArray(out.warnings) ? out.warnings.slice() : [];
     let lines = (Array.isArray(out.lines) ? out.lines : []).map((s) => String(s)).filter(Boolean);
     let text = lines.join('\n');

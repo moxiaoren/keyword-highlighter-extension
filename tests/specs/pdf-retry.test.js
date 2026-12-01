@@ -59,18 +59,18 @@ await test('★ 文案键齐全（UI 里不许写死中文）', () => {
   truthy(read('src/features/important-note.js').indexOf('KH.OcrCopy.VIEW.lbRetry') >= 0, '灯箱按钮文案必须取真源');
 });
 
-await test('★ 读取链路已回退到 2.0.19.21（方案 A 之前）：不加载 pdf.js、不校验 %PDF、无分段/整份兜底', () => {
+await test('★ 读取内核仍是 2.0.19.21（不加载 pdf.js、不校验 %PDF），2.0.19.28 只加了 worker 与计时', () => {
   const ocr = read('offscreen/ocr.js');
   truthy(ocr.indexOf('const PDF_FETCH_MS = 20000;') >= 0, '取文件回到 20s 一处超时');
   eq(ocr.indexOf("self.pdfjsLib"), -1, '不再有 pdf.js 引擎加载');
   eq(ocr.indexOf('pdfjsExtract'), -1, 'pdf.js 兜底已移除');
   eq(ocr.indexOf('PDF_JOB_MS'), -1, '整份兜底已移除');
-  eq(ocr.indexOf('PDF_PARSE_MS'), -1, '解析段护栏已移除');
+  truthy(ocr.indexOf('const PDF_PARSE_MS = 90000;') >= 0, '2.0.19.28：解析上限挪进 worker 那一层');
   eq(ocr.indexOf('withTimeout'), -1, 'withTimeout 已移除');
   eq(ocr.indexOf("%PDF"), -1, '%PDF 头校验已移除');
   eq(ocr.indexOf("credentials: 'include'"), -1, '取 PDF 不再一上来带凭据');
   truthy(read('offscreen/ocr.html').indexOf('pdf.min.js') < 0, 'offscreen 不再加载 pdf.js');
-  eq(read('src/features/img-ocr.js').indexOf('PDF_STALE_MS'), -1, '前端不再给 PDF 单独设等待上限');
+  truthy(read('src/features/img-ocr.js').indexOf('const PDF_STALE_MS = 400000;') >= 0, '2.0.19.28：PDF 前端上限对齐排队+解析');
   truthy(read('scripts/package.js').indexOf('const SIZE_TOTAL_MAX = 22 * 1024 * 1024;') >= 0, '体积预算回到 22 MB');
   eq(fs.existsSync(path.join(root, 'vendor/pdfjs')), false, 'vendor/pdfjs 已随回退删除');
 });

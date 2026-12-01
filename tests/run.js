@@ -266,6 +266,8 @@ const specs = [
   './specs/risk-fields.test.js',
   /* 2.0.19.27 · 用户 m13230：PDF 读取链路整体回退到 2.0.19.21（方案 A 之前），失败原因与重试保留。见 specs/pdf-retry.test.js 头部 */
   './specs/pdf-retry.test.js',
+  /* 2.0.19.28 · 用户 m14106：PDF 串行队列的排队时间不再算超时；解析进 worker。见 specs/pdf-queue.test.js 头部 */
+  './specs/pdf-queue.test.js',
   /* 2.0.19.25 用户 m12696 五项：隐私弱正文不判红 / 登记号字母段与位数 / 期限归属 / 锚点方向。见 specs/m12696.test.js 头部 */
   './specs/m12696.test.js'
 ];

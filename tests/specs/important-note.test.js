@@ -1771,7 +1771,7 @@ module.exports = async function run() {
     falsy(/\.khin-item-note img\.khin-imghit/.test(src), '★ 旧写法（img.khin-imghit）已撤');
   });
 
-  await test('★ 2.0.19.21 大图手势：单击图片=下一张，两侧热区已删，上一张只走底栏与键盘', async () => {
+  await test('★ 2.0.19.28 大图手势：单击不翻页、双击不复位，空格=下一张，两侧热区已删', async () => {
     const src = read('src/features/important-note.js');
     truthy(src.indexOf('const PRESS_LONG_MS = 350;') >= 0, '长按阈值要显式定义');
     truthy(src.indexOf('const PRESS_SLOP = 6;') >= 0, '移动阈值要显式定义');
@@ -1779,12 +1779,14 @@ module.exports = async function run() {
     falsy(src.indexOf('kh-lb-edge') >= 0, '两侧热区（DOM/CSS/绑定）要删干净');
     falsy(src.indexOf('placeEdges') >= 0, '按矩形摆热区的函数要删干净');
     falsy(src.indexOf('_lbEdgeOnResize') >= 0, '热区的 resize 监听要删干净');
-    /* 左键单击图片任意位置 = 下一张：延后 220ms，给双击复位让路。 */
-    truthy(src.indexOf('let pendingNext = 0;') >= 0, '要有单击待翻页的定时器');
-    truthy(src.indexOf('const tap = !drag.moved && !drag.long;') >= 0, '单击 = 没拖过也没长按');
-    truthy(/pendingNext = setTimeout\(\(\) => \{ pendingNext = 0; step\(1\); \}, 220\)/.test(src), '单击延后 220ms 翻下一张');
-    truthy(/dblclick[\s\S]{0,200}clearTimeout\(pendingNext\)/.test(src), '双击要先取消待翻页');
-    truthy(/dblclick[\s\S]{0,240}resetView\(\);/.test(src), '双击仍复位缩放');
+    /* 【2.0.19.28 · 用户 m14124】单击翻页（含 220ms 等待）与双击复位整套删除，改由空格翻下一张。 */
+    falsy(src.indexOf('pendingNext') >= 0, '单击待翻页的定时器要删干净');
+    falsy(src.indexOf('const tap = !drag.moved && !drag.long;') >= 0, '不再需要单击判定');
+    falsy(/img\.addEventListener\('dblclick'/.test(src), '图片上的双击复位要删掉');
+    falsy(/dblclick[\s\S]{0,240}resetView\(\);/.test(src), '双击不再复位缩放');
+    truthy(src.indexOf("e.key === ' ' || e.key === 'Spacebar' || e.code === 'Space'") >= 0, '空格要能翻下一张');
+    truthy(src.indexOf('if (tag === \'button\' || tag === \'input\'') >= 0, '焦点在按钮上时不抢空格');
+    truthy(src.indexOf('on(sr.querySelector(\'.kh-lb-reset\'), resetView);') >= 0, '复位仍可从底栏 ⟳ 走');
     /* 上一张不从图片点击走：底栏按钮 + 键盘 ←。 */
     truthy(src.indexOf('on(prev, () => step(-1));') >= 0, '底栏要能上一张');
     truthy(src.indexOf("if (e.key === 'ArrowLeft') { e.stopPropagation(); step(-1); return; }") >= 0, '键盘 ← 上一张');

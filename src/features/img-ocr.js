@@ -153,14 +153,9 @@
    * 真死的 job 由后台的 `NO_PROGRESS_MS`(60s) 先判，这一层轮不到。
    */
   const JOB_STALE_MS = 330000;
-  /*
-   * 【2.0.19.26 · 用户 m13012】PDF 等待上限 90s → 210s。旧值是按「取文件 20s + 内置解析 30s」
-   * 估的，2.0.19.24 起多了一条本地 pdf.js 兜底（最长 60s），三段之和会超过 90s ⇒ 大一点的
-   * 扫描件在 pdf.js 正解析到一半时就被这一层判死，报「识别引擎长时间没有回应（已超时）」。
-   * 现在 offscreen 自己的总兜底是 180s（`PDF_JOB_MS`），这里留 30s 余量只兜真实死掉的 job。
-   * 仍比图片的 330s 短：PDF 不该让用户等五分钟。
-   */
-  /* 2.0.19.27 · 用户口径：PDF 读取链路整体回退到 2.0.19.21（方案 A 之前），PDF 不再单独设等待上限。 */
+  /* 【2.0.19.28 · 用户 m14106】PDF 是串行队列：后台给排队 240s + 解析 90s，
+   * 这一层必须比它长，否则排队靠后的 PDF 会被前端先判死。仍只兜「后台彻底没回执」。 */
+  const PDF_STALE_MS = 400000;
   /** 收口定时器（只在有在途请求时武装；`unref` 是不拖住 node 单测进程） */
   let sweepTimer = null;
   /** 订阅者（面板） */
@@ -1585,7 +1580,7 @@
     const t = typeof now === 'number' ? now : Date.now();
     let n = 0;
     for (const [token, rec] of Array.from(held.entries())) {
-      const staleMs = JOB_STALE_MS;
+      const staleMs = (rec.kind === 'pdf') ? PDF_STALE_MS : JOB_STALE_MS;
       if (t - rec.at < staleMs) continue;
       if (rec.reqId) pending.delete(rec.reqId);
       if (rec.src) inflight.delete(rec.src);
@@ -1662,7 +1657,7 @@
     }
     tokenSeq += 1;
     const token = 't' + tokenSeq;
-    held.set(token, { key: entry.key, src: cls.src, reqId: null, at: Date.now() });
+    held.set(token, { key: entry.key, src: cls.src, kind: isPdf ? 'pdf' : '', reqId: null, at: Date.now() });
     awaitingId += 1;
     if (cls.src) inflight.add(cls.src);
     entry.state = 'pending';
