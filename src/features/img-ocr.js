@@ -1022,7 +1022,7 @@
    * 这里补一层：从锚点往上找到**这张卡**（第一个含 `table.kh-table-fetch` 的祖先），
    * 按 `td.kh-table-label` 匹配字段名，取同一行第二格；**跳过锚点自己所在的行**
    * （拿授权书自身的值去比就是假通过，与 m07238 口径一致）。图片与 PDF 授权书都走这一层。 */
-  function cardFetchedValues(anchor, wantName) {
+  function cardFetchedValuesByAnchor(anchor, wantName) {
     try {
       if (!anchor || typeof anchor.getRootNode !== 'function') return [];
       const TN = KH.TextNorm;
@@ -1060,6 +1060,52 @@
     } catch (e) { return []; }
   }
 
+  /** 【2.0.19.29 · 用户】同一页的**抓取表值**当比对基准：锚点为空、或锚点那张卡里没有这个字段时，
+   *  退到同一个 root（shadowRoot/document）下所有 `table.kh-table-fetch` 里按字段名取值，
+   *  **唯一值才采用**（两个不同值不猜，维持原判）。用户现场：授权书卡片里登记号/著作权人
+   *  明明是自动抓取进表的，`#比` 却报「没取到值」——老路径只从锚点往上找卡片，锚点一空就全丢。 */
+  function cardFetchedValues(anchor, wantName) {
+    let got = [];
+    try { got = cardFetchedValuesByAnchor(anchor, wantName) || []; } catch (e) { got = []; }
+    if (got.length) return got;
+    try {
+      const TN = KH.TextNorm;
+      const norm = (s) => (TN && typeof TN.keyOf === 'function'
+        ? TN.keyOf(s) : String(s == null ? '' : s).replace(WHITE_ALL, '').toLowerCase());
+      const want = norm(wantName);
+      if (!want) return [];
+      let root = null;
+      try { root = (anchor && typeof anchor.getRootNode === 'function') ? anchor.getRootNode() : null; } catch (e) { root = null; }
+      if (!root && typeof document !== 'undefined') root = document;
+      if (!root || typeof root.querySelectorAll !== 'function') return [];
+      const S = KH.Compare && KH.Compare.Sources;
+      const tables = root.querySelectorAll('table.kh-table-fetch');
+      const all = [];
+      for (let i = 0; i < tables.length; i += 1) {
+        const trs = tables[i].querySelectorAll('tr');
+        for (let j = 0; j < trs.length; j += 1) {
+          const tr = trs[j];
+          if (anchor && tr.contains && tr.contains(anchor)) continue;
+          if (tr.getAttribute && tr.getAttribute('data-kh-ghost')) continue;
+          const tds = tr.querySelectorAll('td');
+          if (tds.length < 2) continue;
+          const labels = (S && typeof S.labelsOf === 'function') ? S.labelsOf(tds[0]) : [String(tds[0].textContent || '')];
+          let hit = false;
+          for (let k = 0; k < labels.length; k += 1) {
+            const lk = norm(labels[k]);
+            if (!lk) continue;
+            if (lk === want || (want.length >= 2 && lk.indexOf(want) === 0)) { hit = true; break; }
+          }
+          if (!hit) continue;
+          const v = String(((S && typeof S.cellValue === 'function') ? S.cellValue(tds[1]) : (tds[1].textContent || '')) || '').trim();
+          if (!v || v.length < NEED_MIN_LEN || v.indexOf('\u0001') >= 0) continue;
+          if (all.indexOf(v) < 0) all.push(v);
+        }
+      }
+      if (all.length === 1) return all;
+    } catch (e) { /* 兜底失败就维持空 */ }
+    return [];
+  }
   /** 一个字段在**当前格**上的取值 ∪ **证书图进表的值**（用户 m07238 口径）。
    * 前一半沿用 `needInfo`（`Fetch.extractFor` + `!`/`^`/`%` 修饰 + 进表行）；
    * 后一半读同一份 `OcrAuto.rowsFor`，不依赖「面板这一轮是否已经算好」（避免时序空值）。 */

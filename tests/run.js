@@ -268,6 +268,8 @@ const specs = [
   './specs/pdf-retry.test.js',
   /* 2.0.19.28 · 用户 m14106：PDF 串行队列的排队时间不再算超时；解析进 worker。见 specs/pdf-queue.test.js 头部 */
   './specs/pdf-queue.test.js',
+  /* 2.0.19.29 · 用户 m14364：比对基准要取自动抓取进表的值。见 specs/cmp-baseline-fallback.test.js 头部 */
+  './specs/cmp-baseline-fallback.test.js',
   /* 2.0.19.25 用户 m12696 五项：隐私弱正文不判红 / 登记号字母段与位数 / 期限归属 / 锚点方向。见 specs/m12696.test.js 头部 */
   './specs/m12696.test.js'
 ];
