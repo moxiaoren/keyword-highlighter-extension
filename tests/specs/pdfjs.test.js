@@ -95,15 +95,15 @@ module.exports = async function run() {
       truthy(src.indexOf("reasonOut = 'image-only';") >= 0, 'pdf.js 也读不出、且没有 reason ⇒ 说明整页是图');
     });
 
-    await test('★ 一定有回执：整份 PDF 兜死 75s，解析 30s，超时不挂在前端', () => {
+    await test('★ 一定有回执：整份 PDF 兜死 180s，解析 60s，超时不挂在前端', () => {
       const src = read('offscreen/ocr.js');
-      truthy(src.indexOf('const PDF_JOB_MS = 75000;') >= 0, '整份 PDF 要有总时限');
+      truthy(src.indexOf('const PDF_JOB_MS = 180000;') >= 0, '整份 PDF 要有总时限（2.0.19.26：75s 小于三段之和，已抬到 180s）');
       truthy(src.indexOf("withTimeout(pdfChain.then(() => extractPdf(msg)), PDF_JOB_MS, 'pdf-timeout')") >= 0,
         '取 + 解析必须被总时限包住（此前卡住就一直「正在读」）');
-      truthy(src.indexOf("withTimeout(pdfjsExtract(buf), PDF_PARSE_MS, 'pdfjs-timeout')") >= 0, 'pdf.js 单独也限时');
+      truthy(src.indexOf("withTimeout(pdfjsExtract(buf, beat), PDF_PARSE_MS, 'pdfjs-timeout')") >= 0, 'pdf.js 单独也限时（2.0.19.26：同时传逐页心跳）');
       truthy(src.indexOf('.finally(() => { if (t) clearTimeout(t); })') >= 0, '成功路径要清掉定时器，别把文档钉住');
       const ocr = read('src/features/img-ocr.js');
-      truthy(ocr.indexOf('const PDF_STALE_MS = 90000;') >= 0, '前端 PDF 等待上限要比图片短');
+      truthy(ocr.indexOf('const PDF_STALE_MS = 210000;') >= 0, '前端 PDF 等待上限要比图片短（2.0.19.26：90s→210s，给 pdf.js 兜底留余量）');
       truthy(ocr.indexOf("const staleMs = (rec.kind === 'pdf') ? PDF_STALE_MS : JOB_STALE_MS;") >= 0, '按条目类型选上限');
       truthy(ocr.indexOf("kind: isPdf ? 'pdf' : ''") >= 0, '在途记录要记住这是 PDF');
     });

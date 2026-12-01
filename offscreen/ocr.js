@@ -2613,9 +2613,9 @@
    * PDF 一起 inflate 把文档线程卡死。 */
   const PDF_MAX_BYTES = 40 * 1024 * 1024;     // 再大就内存与超时都扛不住（回可读错误，不硬撑）
   const PDF_MAX_CHARS = 200000;               // 回执要塞进消息通道和面板，太长会拖垮两边
-  const PDF_FETCH_MS = 20000;                 // 一份 PDF 取不回来就别让用户等超时看门狗（120s）
+  const PDF_FETCH_MS = 30000;                 // 2.0.19.26：20s→30s（跨源大文件实测常在 20s 边缘）
   /* 解析护栏：一份畸形 PDF 不许把串行链（以及排在后面的所有 PDF）永远堵住 */
-  const PDF_PARSE_MS = 30000;
+  const PDF_PARSE_MS = 60000;                 // 2.0.19.26：30s→60s；内置解析与 pdf.js 各占一次
   /* 【2.0.19.24 · 用户 m12373 方案 B】PDF 解析改由 pdf.js 兜底。
    * 隐私口径（用户明确要求「解析是本地，不要出现信息泄露」）：
    *   · 库与字库都随扩展发布（vendor/pdfjs/），**不引任何 CDN**；
@@ -2624,7 +2624,10 @@
    *   · 关掉 isEvalSupported，避免用 eval 拼函数。
    * 内置抽取器仍先跑：它更快，也不占 pdf.js worker 的启动开销。 */
   const PDFJS_DIR = 'vendor/pdfjs/';
-  const PDF_JOB_MS = 75000;                  // 整份 PDF 的兜死时间（取 + 解析），到点一定会回执
+  /* 2.0.19.26 · 用户 m13012：75s→180s。旧值比「取 30s + 内置 60s + pdf.js 60s」还小，
+   * 三段之和必然超过外层顶 ⇒ 慢一点但完全正常的 PDF 会被外层判死，报「长时间没有回应」。
+   * 内容脚本侧的 `PDF_STALE_MS`（210s）与后台绝对上限（600s）都在这之上，层级仍然自洽。 */
+  const PDF_JOB_MS = 180000;                 // 整份 PDF 的兜死时间（取 + 解析），到点一定会回执
   function withTimeout(p, ms, code) {
     let t = null;
     return Promise.race([
@@ -2646,7 +2649,7 @@
     }
     return lib;
   }
-  async function pdfjsExtract(buf) {
+  async function pdfjsExtract(buf, onPage) {
     const lib = pdfjsLib();
     if (!lib) throw pdfErr('pdfjs-missing', '内置 PDF 引擎没加载（扩展需要重新加载）');
     const task = lib.getDocument({
@@ -2674,6 +2677,9 @@
       }
       if (line) parts.push(line);
       try { page.cleanup(); } catch (e) { /* ignore */ }
+      /* 【2.0.19.26】逐页回报进度：旧实现整份解析完才更新一次，中途没有任何心跳，
+       * 后台「收到过进度后 60s 静默即判死」会把正在正常解析的大 PDF 杀掉。 */
+      if (typeof onPage === 'function') onPage(i, upto);
     }
     try { doc.destroy(); } catch (e) { /* ignore */ }
     const lines = parts.map(cleanPdfjsLine).filter((s) => s && hasReadableText(s));
@@ -2773,13 +2779,22 @@
     if (!hasPdfHead(buf)) throw pdfErr('pdf-not-pdf', '取到的不是 PDF（多半需要登录或地址跳转了）');
     emitProgress({ job: 'pdf', requestId: msg.requestId, phase: 'parse', bytes: buf.byteLength });
     let parseTimer = null;
+    /* 【2.0.19.26】内置抽取器同样是同步重活，跑起来期间发不出进度 ⇒ 每 5s 补一条心跳，
+     * 让后台看门狗知道 job 还活着（解析结束/超时都会清掉）。 */
+    let parseBeat = setInterval(() => {
+      emitProgress({ job: 'pdf', requestId: msg.requestId, phase: 'parse', heartbeat: 1 });
+    }, 5000);
+    if (parseBeat && typeof parseBeat.unref === 'function') parseBeat.unref();
     const out = (await Promise.race([
       Promise.resolve(P.extractText(new Uint8Array(buf))),
       new Promise((_, rej) => {
         parseTimer = setTimeout(() => rej(pdfErr('pdf-parse-timeout', '这份 PDF 解析超时（' + Math.round(PDF_PARSE_MS / 1000) + 's），已放弃')), PDF_PARSE_MS);
         if (parseTimer && typeof parseTimer.unref === 'function') parseTimer.unref();
       })
-    ]).finally(() => { if (parseTimer) { clearTimeout(parseTimer); parseTimer = null; } })) || {};
+    ]).finally(() => {
+      if (parseTimer) { clearTimeout(parseTimer); parseTimer = null; }
+      if (parseBeat) { clearInterval(parseBeat); parseBeat = null; }
+    })) || {};
     const warnings = Array.isArray(out.warnings) ? out.warnings.slice() : [];
     let lines = (Array.isArray(out.lines) ? out.lines : []).map((s) => String(s)).filter(Boolean);
     let text = lines.join('\n');
@@ -2797,7 +2812,15 @@
     if (needPdfJs(text, reasonOut)) {
       try {
         emitProgress({ job: 'pdf', requestId: msg.requestId, phase: 'parse', engine: 'pdfjs' });
-        const js = await withTimeout(pdfjsExtract(buf), PDF_PARSE_MS, 'pdfjs-timeout');
+        /* 按页心跳（最多每秒一条，最后一页一定发）：pdf.js 逐页解析，整份跑完才回来 */
+        let lastBeat = 0;
+        const beat = (i, total) => {
+          const now = Date.now();
+          if (i !== total && now - lastBeat < 1000) return;
+          lastBeat = now;
+          emitProgress({ job: 'pdf', requestId: msg.requestId, phase: 'parse', engine: 'pdfjs', page: i, pages: total });
+        };
+        const js = await withTimeout(pdfjsExtract(buf, beat), PDF_PARSE_MS, 'pdfjs-timeout');
         if (js && js.text) {
           text = js.text.length > PDF_MAX_CHARS ? js.text.slice(0, PDF_MAX_CHARS) : js.text;
           if (js.text.length > PDF_MAX_CHARS) warnings.push('文字太长，只取了前 ' + PDF_MAX_CHARS + ' 字');

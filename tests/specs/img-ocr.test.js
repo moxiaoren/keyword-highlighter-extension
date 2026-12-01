@@ -890,4 +890,47 @@ module.exports = async function run() {
     truthy(src.indexOf("querySelector('[data-khfull]')") >= 0, '★ 基准要优先读 data-khfull');
     truthy(src.indexOf("fullEl.getAttribute('data-khfull')") >= 0);
   });
+
+  /* 【2.0.19.26 · 用户 m13012】「这份 PDF 读不出文字（retry-later）」——
+   * `retry-later` 只是「10 分钟内失败过、本轮不再自动重排」的标记，不是失败原因。
+   * 这里锁住两件事：真实原因必须留得住（failOf），用户也必须能手动重试（retry）。 */
+  suite('失败原因与手动重试（2.0.19.26）');
+
+  await test('★ 失败原因留在 failOf() 里，而不是只剩一个 retry-later', () => {
+    KH.features.get('img-ocr').clear(null, { reason: 'destroy' });
+    const src = 'data:image/png;base64,whyMemo';
+    const before = (global.__OCR_SENT__ || []).length;
+    O.build({}, {}, [hitOf(anchorWith([srcImg(src)]))]);
+    driveOcrResults(() => ({ ok: false, error: '取图 403', code: 'fetch-403' }), before);
+    eq(O.items()[0].state, 'fail');
+    eq(O.items()[0].error, '取图 403', '失败回执当场就带着原因');
+    /* 页面一变动条目表就被重造 —— 这是「原因丢失」真正发生的地方 */
+    O.build({}, {}, [hitOf(anchorWith([srcImg(src)]))]);
+    eq(O.items()[0].state, 'fail', '重建后仍是被拦住的失败态');
+    eq(O.items()[0].why, 'retry-later', '重建被拦时会写成 retry-later');
+    eq(O.items()[0].error || '', '', '★ 重建后的条目本身没有原因（这就是旧版只剩 retry-later 的原因）');
+    const fo = O.failOf(src);
+    truthy(fo, '失败原因表要有这一条');
+    eq(fo.error, '取图 403', '★ 真实错误必须留得住（旧实现只剩 retry-later，用户没法判断该做什么）');
+    eq(fo.code, 'fetch-403');
+    eq(fo.retryLater, true, '10 分钟内为 true，卡片据此提示可以重试');
+    eq(O.failOf('data:image/png;base64,nope'), null, '没失败过的 src 返回 null');
+    KH.features.get('img-ocr').clear(null, { reason: 'destroy' });
+  });
+
+  await test('★ 手动重试：清掉失败备忘、条目退回排队态并真的重新发出（不必等 10 分钟）', () => {
+    KH.features.get('img-ocr').clear(null, { reason: 'destroy' });
+    const src = 'data:image/png;base64,retryMe';
+    const before = (global.__OCR_SENT__ || []).length;
+    O.build({}, {}, [hitOf(anchorWith([srcImg(src)]))]);
+    driveOcrResults(() => ({ ok: false, error: '超时', code: 'timeout' }), before);
+    eq(O.items()[0].state, 'fail');
+    const sentAtFail = (global.__OCR_SENT__ || []).length;
+    eq(O.retry(src), 1, '找到并重置了这一条');
+    eq(O.items()[0].state, 'pending', '条目回到在途态');
+    truthy((global.__OCR_SENT__ || []).length > sentAtFail, '★ 重试必须真的重新提交一次');
+    truthy(!O.failOf(src), '失败备忘已清（否则重建时又会被判 10 分钟内失败过）');
+    eq(O.retry('data:image/png;base64,none'), 0, '没有条目的 src 返回 0');
+    KH.features.get('img-ocr').clear(null, { reason: 'destroy' });
+  });
 };

@@ -51,7 +51,7 @@ module.exports = async function run() {
       const iCred = src.indexOf('buf = await grab(true);');
       truthy(iAnon >= 0 && iCred >= 0 && iAnon < iCred, '先匿名取，401/403 或非 PDF 才带凭据重试');
       truthy(src.indexOf('const hasPdfHead = (b) =>') >= 0, '文件头判定要收成一个函数（两处都用）');
-      truthy(src.indexOf('const PDF_PARSE_MS = 30000;') >= 0, '解析要有 30s 护栏');
+      truthy(src.indexOf('const PDF_PARSE_MS = 60000;') >= 0, '解析要有护栏（2.0.19.26：30s→60s，内置与 pdf.js 各占一次）');
       truthy(src.indexOf("'pdf-parse-timeout'") >= 0, '超时要给可读错误码');
       truthy(src.indexOf("emitProgress({ job: 'pdf', requestId: msg.requestId, phase: 'fetch' })") >= 0, '取文件阶段要发进度');
       truthy(src.indexOf("emitProgress({ job: 'pdf', requestId: msg.requestId, phase: 'parse'") >= 0, '解析阶段要发进度');

@@ -264,6 +264,8 @@ const specs = [
   './specs/risk-routing.test.js',
   /* 深查新字段：包名入参 / 上架市场 / 开发者风险 / 低质灰产 / 可点击信源。见 specs/risk-fields.test.js 头部 */
   './specs/risk-fields.test.js',
+  /* 2.0.19.26 · 用户 m13012：PDF「读不出文字（retry-later）」—— 失败原因留得住 + 手动重试 + 逐页心跳。见 specs/pdf-retry.test.js 头部 */
+  './specs/pdf-retry.test.js',
   /* 2.0.19.22：PDF 取字节链路与诊断（凭据对齐 / 非 PDF 单独报错 / stats 与 warnings 上屏）。见 specs/pdf-fetch.test.js 头部 */
   './specs/pdf-fetch.test.js',
   /* 2.0.19.24 方案 B：pdf.js 本地解析（vendor 落地 / 全程本地 / 清洗乱码 / 75s 必回执 / 体积预算）。见 specs/pdfjs.test.js 头部 */

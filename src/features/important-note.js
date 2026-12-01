@@ -846,6 +846,20 @@
   }
 
   /** 图片：三态该挂哪一个 / 悬停说什么（`it` 为空 ⇒ null = 只清状态） */
+  /**
+   * 【2.0.19.26 · 用户 m13012】一条失败条目到底为什么失败。
+   * 条目进入 `retry-later`（10 分钟内失败过、本轮不再重排）时**没有** `error`，只有这个标记；
+   * 真实原因（HTTP 403 / 超时 / pdf.js 没加载）留在 `ImgOcr.failOf(src)` 里。
+   * 不查这一下，用户看到的就是「读不出文字（retry-later）」这种没法行动的提示。
+   */
+  function failWhyOf(it) {
+    const raw = String((it && (it.error || it.why)) || '').trim();
+    if (raw && raw !== 'retry-later') return raw;
+    const F = KH.ImgOcr;
+    const fo = (F && typeof F.failOf === 'function' && it && it.src) ? F.failOf(it.src) : null;
+    return (fo && fo.error) ? String(fo.error) : raw;
+  }
+
   function stateOfImg(it, V) {
     if (!it) return null;
     const st = String(it.state || '');
@@ -863,8 +877,9 @@
     }
     /* 【2.0.16.2 · 用户 m18606】失败与「已识别未命中」必须分开：绿框只表示「读到了字、词不在图上」。 */
     if (st === 'fail') {
-      const why = String(it.error || it.why || '').trim();
-      return { cls: 'khin-imgfail', tip: (V.imgFailTip || '') + (why ? '（' + why + '）' : '') };
+      const why = failWhyOf(it);
+      const rt = (String(it.why || '') === 'retry-later' && V.retryTip) ? '\n' + String(V.retryTip) : '';
+      return { cls: 'khin-imgfail', tip: (V.imgFailTip || '') + (why ? '（' + why + '）' : '') + rt };
     }
     if (st === 'done') {
       if (cmpSame) return { cls: 'khin-imgmiss', tip: cmpTipOf(it) || (V.imgMissTip || '') };
@@ -897,8 +912,9 @@
     }
     /* 【2.0.16.2 · 用户 m18606】PDF 读失败/取不到字节也不许借用绿框（绿框=读完了没命中）。 */
     if (st === 'fail' || st === 'blocked') {
-      const why = String(it.error || it.why || '').trim();
-      return { cls: 'khin-pdffail', tip: (V.pdfFailTip || '') + (why ? '（' + why + '）' : '') + ((it.warnings && it.warnings.length) ? '\n' + String(it.warnings[0]) : '') };
+      const why = failWhyOf(it);
+      const rt = (String(it.why || '') === 'retry-later' && V.retryTip) ? '\n' + String(V.retryTip) : '';
+      return { cls: 'khin-pdffail', tip: (V.pdfFailTip || '') + (why ? '（' + why + '）' : '') + ((it.warnings && it.warnings.length) ? '\n' + String(it.warnings[0]) : '') + rt };
     }
     return { cls: 'khin-pdfbusy', tip: V.pdfBusyTip || '' };
   }
@@ -1438,6 +1454,8 @@
       color: #e8eef7; font-size: 12px; line-height: 1.5;
     }
     .kh-lb-side[hidden] { display: none !important; }
+  /* 2.0.19.26：侧栏「重试」按钮靠 hidden 属性显隐（.kh-lb-side-abtn 是 flex 布局，会把 hidden 覆盖掉） */
+  .kh-lb-side-abtn[hidden] { display: none !important; }
     /* 【2.0.16.9 · 用户 m22479】右下角抓手：宽高都由用户自己拖，默认位固定不再跟着图走。 */
     .kh-lb-side-rs { position: absolute; right: 0; bottom: 0; z-index: 4; width: 16px; height: 16px;
       cursor: nwse-resize; touch-action: none; }
@@ -1674,6 +1692,7 @@
         '<span class="kh-lb-side-h"></span>' +
         '<span class="kh-lb-side-n"></span>' +
         '<button class="kh-lb-side-abtn kh-lb-copy" type="button"></button>' +
+        '<button class="kh-lb-side-abtn" type="button" data-kh-lb-retry="1" hidden></button>' +
         '<button class="kh-lb-side-abtn kh-lb-side-x kh-lb-sidehide" type="button">×</button>' +
         '</div>' +
         '<div class="kh-lb-side-t" data-kh-lb-text="1"></div>' +
@@ -1723,6 +1742,18 @@
       const sideLines = sr.querySelector('.kh-lb-side-n');
       const sideCopy = sr.querySelector('.kh-lb-copy');
       const sideClose = sr.querySelector('.kh-lb-sidehide');
+      /* 【2.0.19.26 · 用户 m13012】PDF 上次失败时，侧栏给一个「重试」——不必等 10 分钟自动放行 */
+      const sideRetry = sr.querySelector('[data-kh-lb-retry]');
+      if (sideRetry) {
+        sideRetry.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const rs = String((cur && cur.retrySrc) || '');
+          if (!rs) return;
+          const F = KH.ImgOcr;
+          if (F && typeof F.retry === 'function') F.retry(rs);
+          close();
+        });
+      }
       const sideGrip = sr.querySelector('.kh-lb-side-rs');
       const sideBtn = sr.querySelector('.kh-lb-sidebtn');
       sr.querySelector('.kh-lb-side-h').textContent = KH.OcrCopy.VIEW.textPane;
@@ -1893,6 +1924,12 @@
          * （文案来自条目自己算好的 `hint`，见 img-ocr 的 pdf 分支）。 */
         const pdfTip = (isPdf && !full) ? String((cur && cur.hint) || '') : '';
         side.hidden = (!full && !pdfTip) || sideHidden;
+        /* 侧栏「重试」只在「这份 PDF 上次失败」时出现（有全文或已成功时不摆它） */
+        if (sideRetry) {
+          sideRetry.hidden = !(isPdf && !full && cur && cur.retrySrc);
+          sideRetry.textContent = KH.OcrCopy.VIEW.lbRetry;
+          sideRetry.title = KH.OcrCopy.VIEW.lbRetryTip;
+        }
         /* 默认停靠（需求 4）只对"还没被拖过"的这一档生效：拖动过之后位置由 host._sidePos 说了算。
          * apply() 也会被翻页/缩放/换图回调触发，不能每次都把用户摆好的位置推回默认位。 */
         if (!side.hidden && !host._sideMoved) dockSide();
@@ -2989,12 +3026,14 @@
           /* 【2.0.19.21 · 用户 m11600】占位牌按条目的真实状态说话，不再一律「还没识别出文字」：
            * 正在读 / 读失败 / 扫描件 / 字体缺映射 / 加密，五种情况用户该看到的下一步完全不同。 */
           let pHint = V.lbPdfNoText;
+          let pRetry = false;   // 上次是失败态 ⇒ 侧栏给「重试」
           try {
             const all = (KH.ImgOcr && typeof KH.ImgOcr.items === 'function') ? KH.ImgOcr.items() : [];
             for (const one of all) {
               if (!one || absSrc(one.src) !== ps) continue;
               const st = String(one.state || '');
               const why = String(one.emptyReason || '');
+              if (st === 'fail' || st === 'blocked') pRetry = true;
               if (st === 'fail' || st === 'blocked') pHint = (String(one.errorCode || '') === 'pdf-not-pdf') ? (V.lbPdfLogin || V.lbPdfTextFail) : V.lbPdfTextFail;
               else if (st && st !== 'done') {
                 /* 【2.0.19.23 · 用户 m12038】有阶段进度就照实说（取文件 / 解析），
@@ -3013,7 +3052,7 @@
             }
           } catch (e) { /* 取不到命中就只显示原文 */ }
           const entry = {
-            pdf: true, src: ps, alt: pAlt, text: pText, hits: pHits,
+            pdf: true, src: ps, alt: pAlt, text: pText, hits: pHits, retrySrc: pRetry ? ps : '',
             hint: pText ? '' : pHint
           };
           openLightbox(ps, pAlt, [entry], 0);

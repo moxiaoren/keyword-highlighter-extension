@@ -101,6 +101,32 @@
    * 丢掉的代价只是"再失败一次"，不会影响正确性。
    */
   const FAIL_MAX = 300;
+  /**
+   * 【2.0.19.26 · 用户 m13012】失败**原因**表：src → `{ at, code, error }`。
+   * `failSrc` 只记「什么时候失败的」，而面板重建条目时只拿得到这个时刻 ⇒ 只能说
+   * 「10 分钟内失败过」（`retry-later`），真实的 HTTP 403 / 超时 / pdf.js 没加载全被吞掉。
+   * 用户报的「这份 PDF 读不出文字（retry-later）」就是没有这张表导致的。
+   * 上限与 `failSrc` 同口径（`FAIL_MAX`），超了按插入顺序丢最旧的 —— 代价只是少一句原因。
+   */
+  const failWhy = new Map();
+  /** 记一次失败的**原因**（与 `noteFail` 配套；失败时刻仍由 `noteFail` 管） */
+  function noteFailWhy(src, code, error) {
+    if (!src) return;
+    failWhy.set(src, { at: Date.now(), code: String(code || ''), error: String(error || '') });
+    while (failWhy.size > FAIL_MAX) {
+      const first = failWhy.keys().next();
+      if (first.done) break;
+      failWhy.delete(first.value);
+    }
+  }
+
+  /** 重试前把备忘整条清掉（失败时刻 + 原因一起），否则重建时又会被判「10 分钟内失败过」 */
+  function forgetFail(src) {
+    if (!src) return;
+    failSrc.delete(src);
+    failWhy.delete(src);
+  }
+
   function noteFail(src, at) {
     if (!src) return;
     failSrc.set(src, at || Date.now());
@@ -127,8 +153,14 @@
    * 真死的 job 由后台的 `NO_PROGRESS_MS`(60s) 先判，这一层轮不到。
    */
   const JOB_STALE_MS = 330000;
-  /* PDF 走 pdf.js，最慢也应当在 75s 内回执；比图片的 330s 短得多，别让用户干等 */
-  const PDF_STALE_MS = 90000;
+  /*
+   * 【2.0.19.26 · 用户 m13012】PDF 等待上限 90s → 210s。旧值是按「取文件 20s + 内置解析 30s」
+   * 估的，2.0.19.24 起多了一条本地 pdf.js 兜底（最长 60s），三段之和会超过 90s ⇒ 大一点的
+   * 扫描件在 pdf.js 正解析到一半时就被这一层判死，报「识别引擎长时间没有回应（已超时）」。
+   * 现在 offscreen 自己的总兜底是 180s（`PDF_JOB_MS`），这里留 30s 余量只兜真实死掉的 job。
+   * 仍比图片的 330s 短：PDF 不该让用户等五分钟。
+   */
+  const PDF_STALE_MS = 210000;
   /** 收口定时器（只在有在途请求时武装；`unref` 是不拖住 node 单测进程） */
   let sweepTimer = null;
   /** 订阅者（面板） */
@@ -1567,6 +1599,7 @@
       }
       failTwin(rec.src, rec.key, '识别引擎长时间没有回应（已超时）', 'timeout');   // T55
       if (rec.src) noteFail(rec.src, t);               // 需求⑨：超时也别下一轮又排一遍（2.0.10 起走带上限的 noteFail）
+      if (rec.src) noteFailWhy(rec.src, 'timeout', '识别引擎长时间没有回应（已超时）');   // 2.0.19.26：把原因也记下来
     }
     if (n) notify();
     if (n) pump();                                   // 超时收口也归还了额度 ⇒ 补发队里的图
@@ -1936,6 +1969,8 @@
         /* 需求⑨：失败的图记一笔，别让下一轮扫描再排一次（右键手动那种条目不记）。
          * 【2.0.12.10】被取消不算失败：页面走了才取消，冻 10 分钟会让"后退回来"的同一张图不再识别。 */
         if (it.src && msg.code !== 'cancelled' && !/^ctxmenu\|/.test(it.key)) noteFail(it.src);
+        /* 2.0.19.26：失败回执的 `error`/`code` 也留一份 —— 卡片要能把「为什么」说出来 */
+        if (it.src && msg.code !== 'cancelled') noteFailWhy(it.src, it.errorCode, it.error);
       }
     }
     if (targets.length) notify();
@@ -2492,6 +2527,47 @@
     inflightCount: () => quotaUsed(),
     onChange: onChange,
     notify: notify,
+    /**
+     * 【2.0.19.26 · 用户 m13012】这张图/这份 PDF **上一次失败的真实原因**（没有就是 null）。
+     * 面板在条目处于 `retry-later` 时调用：重建出来的条目只剩「失败过」这一个事实，
+     * 具体是 403、超时还是 pdf.js 没加载得从这里取，否则用户永远只看到一句 `retry-later`。
+     */
+    failOf(src) {
+      const s = absOf(src) || String(src || '');
+      if (!s) return null;
+      const why = failWhy.get(s) || failWhy.get(String(src)) || null;
+      const at = failSrc.get(s) || failSrc.get(String(src)) || 0;
+      if (!why && !at) return null;
+      return {
+        at: at, code: (why && why.code) || '', error: (why && why.error) || '',
+        retryLater: !!at && (Date.now() - at) < FAIL_MEMO_MS
+      };
+    },
+    /**
+     * 【2.0.19.26 · 用户 m13012】手动重试一张图/一份 PDF：清掉失败备忘、条目退回 `idle` 再排队。
+     * 与「10 分钟后自动放行一次」不同，这是用户**主动点名**的那一次（同右键手动识别的口径），
+     * 必须真的再跑一次；引擎再失败也没有关系，原因会重新写进 `failWhy`。
+     * @returns {number} 重新排队的条目数（0 = 没有可重试的条目）
+     */
+    retry(src) {
+      const s = absOf(src) || String(src || '');
+      if (!s) return 0;
+      forgetFail(s);
+      forgetFail(String(src));
+      let n = 0;
+      for (const it of items.values()) {
+        if (!it || !it.src) continue;
+        if (it.src !== s && it.src !== String(src)) continue;
+        if (it.state !== 'fail' && it.state !== 'blocked') continue;
+        it.state = 'idle';
+        it.why = '';
+        it.error = '';
+        it.errorCode = '';
+        n += 1;
+      }
+      if (n) { notify(); pump(); }
+      return n;
+    },
     /** 诊断/回归用 */
     _debug: () => {
       /* 「没识别成功」的**原因分布**（K62）：用户现场是「条目=0」，但"条目=0"与
