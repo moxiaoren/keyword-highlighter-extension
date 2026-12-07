@@ -349,6 +349,10 @@
       /^(图标|应用图标|app图标|icon|logo)$/.test(t);
   }
 
+  /* 【2.0.20.3 · m16794 ④】二维码识别（src/features/qr-scan.js）复用同一判据：
+   * 「图标」这一行的字段名规则只在这一个地方定，别处不许再抄一份。 */
+  Risk.isIconLabel = isIconLabel;
+
   function isTitleLabel(label) {
     const k = keyOf(label);
     for (let i = 0; i < Risk.TITLE_ALIASES.length; i++) if (keyOf(Risk.TITLE_ALIASES[i]) === k) return true;

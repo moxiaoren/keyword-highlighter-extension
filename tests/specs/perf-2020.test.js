@@ -56,7 +56,9 @@ module.exports = async function run() {
     truthy(note.indexOf("box.addEventListener('wheel'") < 0, '旧的裸监听必须消失');
     truthy(note.indexOf('while (lbCleanup.length) { const off = lbCleanup.pop();') >= 0, 'close 要真的逐个摘掉');
     truthy(note.indexOf('cancelAnimationFrame(wheelRAF)') >= 0, 'close 要取消在飞的缩放帧');
-    truthy(note.indexOf('wheelQueued += Math.max(-2, Math.min(2, e.deltaY / 100));') >= 0, '滚轮量要累积再合帧');
+    truthy(note.indexOf('wheelQueued += Math.max(-2, Math.min(2, d));') >= 0, '滚轮量要累积再合帧');
+    truthy(note.indexOf('if (e.deltaMode === 1) dy *= 16;') >= 0, '行模式滚动要按行高换算，否则一格只有 0.01 档');
+    truthy(note.indexOf('Math.min(2, e.deltaY / 100)') < 0, '旧的高精度下几乎不动，必须消失');
     truthy(note.indexOf('wheelRAF = requestAnimationFrame(') >= 0, '一帧只缩放一次');
   });
 

@@ -485,6 +485,33 @@
     }
     .kh-table-fetch tr.kh-merge-row.kh-merge-hidden { display: none; }
     .khin-item.is-merge-open .kh-table-fetch tr.kh-merge-hidden { display: table-row; }
+    /* 【2.0.20.3 · 用户 m16794 ④】「图标」格里的二维码徽标与就地浮层（用户选 A）。
+     * 徽标绝对定位在值格右上角：不占正文版面，也不进 textContent（复制/导出拿到的还是干净的值）。 */
+    .kh-table-fetch td.kh-qr-host { position: relative; }
+    .kh-qr-badge {
+      position: absolute; right: 2px; top: 2px; z-index: 2;
+      padding: 1px 4px; border: 1px solid #bfdbfe; border-radius: 4px;
+      background: #eff6ff; color: #1d4ed8; font: inherit; font-size: 9px; line-height: 13px;
+      cursor: pointer; opacity: .92;
+    }
+    .kh-qr-badge:hover { background: #dbeafe; opacity: 1; }
+    .kh-qr-pop {
+      position: absolute; right: 0; top: 100%; z-index: 9; margin-top: 2px;
+      min-width: 120px; max-width: 240px; padding: 6px 8px;
+      background: #fff; border: 1px solid #cbd5e1; border-radius: 6px;
+      box-shadow: 0 6px 18px rgba(15, 23, 42, .16); text-align: left;
+    }
+    .kh-qr-text {
+      font-size: 11px; line-height: 15px; color: #1f2937;
+      word-break: break-all; max-height: 96px; overflow: auto; user-select: text;
+    }
+    .kh-qr-actions { display: flex; gap: 6px; margin-top: 4px; }
+    .kh-qr-btn {
+      padding: 1px 6px; border: 1px solid #dbe2ec; border-radius: 4px; background: #f8fafc;
+      color: #334155; font: inherit; font-size: 10px; line-height: 15px; cursor: pointer;
+    }
+    .kh-qr-btn:hover { background: #eef2f7; }
+    .kh-qr-close { color: #64748b; }
     .kh-merge-more {
       margin: 2px 0 0; padding: 0 2px; border: 0; background: none; cursor: pointer;
       font: inherit; font-size: 10px; line-height: 16px; color: #2f6fb5;
@@ -2130,7 +2157,17 @@
       track(box, 'wheel', (e) => {
         if (side.contains(e.target)) return;
         e.preventDefault();
-        wheelQueued += Math.max(-2, Math.min(2, e.deltaY / 100));
+        /* 【2.0.20.3 · 用户 m16794 ③】旧实现直接 deltaY / 100：行模式滚一格只有 1~3
+         * （高精度触控板更小），折成 0.01~0.03 档 ⇒ Math.pow(1.25, -0.02) 约等于 1，
+         * 视觉上「滚了没反应」；只有一次给到大 deltaY 的设备才正常 —— 正是「极少数情况正常」。
+         * 现在按 deltaMode 归一，不足一档的按一档走，单帧仍夹在 ±2 档。 */
+        let dy = Number(e.deltaY) || 0;
+        if (e.deltaMode === 1) dy *= 16;
+        else if (e.deltaMode === 2) dy *= 100;
+        let d = dy / 100;
+        if (d > 0 && d < 1) d = 1;
+        else if (d < 0 && d > -1) d = -1;
+        wheelQueued += Math.max(-2, Math.min(2, d));
         if (wheelRAF) return;
         wheelRAF = requestAnimationFrame(() => {
           wheelRAF = 0;
@@ -3408,6 +3445,7 @@
       this.decorateMerge(el, item);
       this.decorateChecks(el, item);
       this.decorateRisk(el);
+      this.decorateQr(el);
       return el;
     },
 
@@ -3419,6 +3457,18 @@
      *      （用户口径：「都失败标未查明，不改底色」）。
      * 两处都按字段值做签名，同样的内容不重画（否则每次刷新都会闪一下）。
      */
+    /**
+     * 【2.0.20.3 · 用户 m16794 ④ / m16973 口径】图标二维码：只认抓取字段「图标」这一行抓到的图，
+     * 认出是二维码就在值格右上角挂徽标，点开就地浮层看内容并可复制（用户选 A）。
+     * 识别、缓存与浮层全在 src/features/qr-scan.js；这里只负责卡片建好后调一次 ——
+     * 跨域拿不到像素 / 不是二维码一律静默，绝不打扰卡片本身。
+     */
+    decorateQr(el) {
+      const Q = (typeof KH !== 'undefined' && KH && KH.QrScan) || null;
+      if (!Q || !el || typeof Q.decorate !== 'function') return;
+      try { Q.decorate(el); } catch (e) { /* 附加能力，失败不影响卡片 */ }
+    },
+
     decorateChecks(el, item) {
       const C = (typeof KH !== 'undefined' && KH && KH.Compare) || null;
       const S = C && C.Sources;
@@ -3459,7 +3509,16 @@
       const auto = !(this.cfg && this.cfg.importantNote && this.cfg.importantNote.riskAuto === false);
       /* 缓存过期 / 失败（1 小时后重试）都要重新排队；排队中不重复排。 */
       const retry = !cached || aiSt.stale || (cached.error && (Date.now() - (cached.at || 0) > 3600 * 1000));
-      const waiting = !!(auto && key && retry);
+      /* 【2.0.20.3 · 用户 m16794 ①】深查必须拿到「主标题 / 包名 / 图标 / 开发者」四件套再发：
+       * 缺一样模型只能猜，同名不同主体还会共用或漂移缓存键 —— 用户看到的就是「反复发送」。
+       * 副标题不算必需（它只拼进名称）。缺项既阻止入队，也让徽标停在「待补」而不是「…」。 */
+      const missNeed = [];
+      if (!String(cardName || '').trim()) missNeed.push(String(V.riskNeedTitle || '主标题'));
+      if (!String((res && res.pkg) || '').trim()) missNeed.push(String(V.riskNeedPkg || '包名'));
+      if (!String((res && res.icon) || '').trim()) missNeed.push(String(V.riskNeedIcon || '图标'));
+      if (!String((res && res.dev) || '').trim()) missNeed.push(String(V.riskNeedDev || '开发者'));
+      const ready = !missNeed.length;
+      const waiting = !!(auto && key && retry && ready);
 
       /* 行状态：paintPolicy / paintEntity / paintAuto 已把结论记在 tr[data-kh-verdict]。 */
       const vOf = (tr) => ((tr && tr.getAttribute && tr.getAttribute('data-kh-verdict')) || '');
@@ -3513,6 +3572,7 @@
       if (String(flag.textContent || '') !== flagTxt) flag.textContent = flagTxt;
       flag.title = String(V.riskTipPrefix || '') + '「' + cardName + '」'
         + (badCount > 0 ? String(V.riskTipCount || '').replace('{n}', String(badCount)) : String(V.riskTipClean || ''));
+      if (!ready) flag.title += '；' + String(V.riskNeedMore || '深查还需补：{names}').replace('{names}', missNeed.join('、'));
 
       /* ② 体检条：标题 / 法人 / 隐私，一类一格，顺序固定；缺类不占位。 */
       const SYM = { ok: '✓', warn: '?', bad: '!', unknown: '—' };
@@ -3718,7 +3778,7 @@
         }
       }
       /* ④ 自动深查排队：本地结论已渲染，AI 结果后到再补 —— 不阻塞看清卡片。 */
-      if (auto && key && retry && !checking) this.riskEnqueue(key, cardName, res.icon, res.dev, res.pkg);
+      if (auto && key && retry && !checking && ready) this.riskEnqueue(key, cardName, res.icon, res.dev, res.pkg);
     },
 
     /* ---------- 自动深查：缓存 / 串行队列 / 回填（2.0.17.3 · 用户 m25410） ---------- */

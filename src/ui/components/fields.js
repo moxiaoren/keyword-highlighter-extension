@@ -2675,7 +2675,14 @@
     if (it.term) s += '#期' + ((it.termLabels && it.termLabels.length) ? ('=' + it.termLabels.join(',')) : '');
     if (it.offset) s += '@' + it.offset;
     if (it.stripSpace) s += '!';
-    if (it.anchor) s += '^' + it.anchor;
+    /* 【2.0.20.3 · 用户 m16794 ②】方向必须一起写回去：只写 ^anchor，等于把「取它之后」
+     * 与「取两者之间」静默改回「取它之前」—— 解析端 parseLabelSpec 认 >x 与 ^x>y，
+     * 与 suffixTextOf 的一一对应关系由单测钉住（两处必须同步，改一处就会复发）。 */
+    if (it.anchor) {
+      if (it.anchorMode === 'after') s += '>' + it.anchor;
+      else if (it.anchorMode === 'between' && it.anchorTo) s += '^' + it.anchor + '>' + it.anchorTo;
+      else s += '^' + it.anchor;
+    }
     if (it.sliceSpec) s += '%' + it.sliceSpec;
     if (it.clip) s += it.clipChars ? ('~' + it.clipChars) : '~';
     if (it.link) s += '*' + (it.linkTpl || '');

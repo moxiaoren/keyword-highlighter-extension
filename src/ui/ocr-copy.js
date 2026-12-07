@@ -215,6 +215,18 @@
     riskWhyDev: '开发者',
     riskWhySrc: '信源',
   riskWhyJudge: '判断',
+  /* 【2.0.20.3 · 用户 m16794 ①】深查四件套缺项提示（副标题不需要）。 */
+  riskNeedTitle: '主标题',
+  riskNeedPkg: '包名',
+  riskNeedIcon: '图标',
+  riskNeedDev: '开发者',
+  riskNeedMore: '深查还需补：{names}',
+  /* 【2.0.20.3 · 用户 m16794 ④】图标二维码：徽标文字 / 悬停说明 / 浮层按钮。 */
+  qrBadge: '二维码',
+  qrTip: '识别这个图标里的二维码',
+  qrCopy: '复制',
+  qrCopied: '已复制',
+  qrClose: '关闭',
   riskWhyTip: '展开判断细节与信源',
   riskWhyDetail: '细节',
   riskWhyPkg: '包名',

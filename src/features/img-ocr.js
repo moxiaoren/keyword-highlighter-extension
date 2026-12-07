@@ -1076,12 +1076,28 @@
         ? TN.keyOf(s) : String(s == null ? '' : s).replace(WHITE_ALL, '').toLowerCase());
       const want = norm(wantName);
       if (!want) return [];
-      let root = null;
-      try { root = (anchor && typeof anchor.getRootNode === 'function') ? anchor.getRootNode() : null; } catch (e) { root = null; }
-      if (!root && typeof document !== 'undefined') root = document;
-      if (!root || typeof root.querySelectorAll !== 'function') return [];
+      /* 【2.0.20.3 · 用户 m16794 ⑤】面板与卡片都在 shadow root 里：只扫 anchor 的 root
+       * （多数时候是 document）穿不透 shadow 边界，授权书的著作权人 / 登记号永远取不到。
+       * 这里把「锚点的 root」与「面板自己的根」一起当候选：谁有值都能用，最后仍要求唯一值。 */
+      const roots = [];
+      const pushRoot = (r0) => {
+        if (r0 && typeof r0.querySelectorAll === 'function' && roots.indexOf(r0) < 0) roots.push(r0);
+      };
+      try { pushRoot((anchor && typeof anchor.getRootNode === 'function') ? anchor.getRootNode() : null); } catch (e) { /* 拿不到就换下一个 */ }
+      try {
+        const pn = (typeof KH !== 'undefined' && KH.ImportantNote && KH.ImportantNote.panel) || null;
+        pushRoot(pn && (pn.root || pn.bodyEl));
+      } catch (e) { /* 面板还没建好就只扫锚点那边 */ }
+      if (typeof document !== 'undefined') pushRoot(document);
+      if (!roots.length) return [];
       const S = KH.Compare && KH.Compare.Sources;
-      const tables = root.querySelectorAll('table.kh-table-fetch');
+      const tables = [];
+      for (let ri = 0; ri < roots.length; ri += 1) {
+        const list = roots[ri].querySelectorAll('table.kh-table-fetch');
+        for (let li = 0; li < list.length; li += 1) {
+          if (tables.indexOf(list[li]) < 0) tables.push(list[li]);
+        }
+      }
       const all = [];
       for (let i = 0; i < tables.length; i += 1) {
         const trs = tables[i].querySelectorAll('tr');

@@ -69,7 +69,8 @@ module.exports = async function run() {
   test('★ 契约：老路径保留、兜底只认唯一值', () => {
     truthy(src.indexOf('function cardFetchedValuesByAnchor(anchor, wantName)') > 0);
     truthy(src.indexOf('function cardFetchedValues(anchor, wantName)') > 0);
-    truthy(src.indexOf("root.querySelectorAll('table.kh-table-fetch')") > 0);
+    truthy(src.indexOf('const pushRoot = (r0) => {') > 0, '锚点 root 与面板根一起当候选');
+    truthy(src.indexOf('roots[ri].querySelectorAll(\'table.kh-table-fetch\')') > 0, '多 root 逐个收集表格');
     truthy(src.indexOf("tr.getAttribute('data-kh-ghost')") > 0);
     truthy(src.indexOf('if (all.length === 1) return all;') > 0);
   });

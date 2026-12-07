@@ -1,0 +1,158 @@
+/* tests/specs/req-2020203-qr.test.js — 【2.0.20.3 · 用户 m16794 ④ / m16973 口径】图标二维码
+ * ----------------------------------------------------------------------------
+ * 用户口径两条：①展示方案 A（图标格右上角徽标，点开就地浮层看内容并可复制）；
+ * ②**只认抓取字段「图标」抓取到的图片结果** —— 不扫大图、不扫 OCR 截图。
+ * 这条用例锁三件事：真解码（jsQR 吃真像素）、徽标只挂在图标行、浮层能出文本。
+ */
+'use strict';
+const H = require('../harness');
+const { suite, test, eq, truthy, falsy } = H;
+const fs = require('fs');
+const path = require('path');
+
+module.exports = async function run() {
+  const { KH } = require('../bootstrap');
+  const Q = KH.QrScan;
+  truthy(Q && typeof Q.decorate === 'function', 'KH.QrScan 必须注册（manifest 装载顺序）');
+
+  const tick = (ms) => new Promise((r) => setTimeout(r, ms || 80));
+
+  /** 矩阵 → RGBA：quiet=4 模块静区，scale 像素/模块，白底黑块（二维码的常规形态） */
+  const raster = (rows, scale, quiet) => {
+    const n = rows.length;
+    const s = scale || 6;
+    const q = (quiet == null ? 4 : quiet);
+    const px = n * s + q * 2 * s;
+    const w = px;
+    const h = px;
+    const data = new Uint8ClampedArray(w * h * 4);
+    for (let i = 0; i < data.length; i += 4) { data[i] = 255; data[i + 1] = 255; data[i + 2] = 255; data[i + 3] = 255; }
+    for (let r = 0; r < n; r++) {
+      for (let c = 0; c < n; c++) {
+        if (rows[r].charAt(c) !== '1') continue;
+        const x0 = (c + q) * s;
+        const y0 = (r + q) * s;
+        for (let y = y0; y < y0 + s; y++) {
+          for (let x = x0; x < x0 + s; x++) {
+            const i = (y * w + x) * 4;
+            data[i] = 0; data[i + 1] = 0; data[i + 2] = 0; data[i + 3] = 255;
+          }
+        }
+      }
+    }
+    return { data: data, w: w, h: h };
+  };
+
+  const mountIcon = (labelText, setSrc) => {
+    const box = H.el('div', {}, []);
+    const table = document.createElement('table');
+    table.className = 'kh-table kh-table-fetch';
+    const tr = document.createElement('tr');
+    const th = document.createElement('td');
+    th.className = 'kh-table-label';
+    th.textContent = labelText;
+    const td = document.createElement('td');
+    const img = document.createElement('img');
+    img.setAttribute('src', setSrc || 'https://cdn.example.com/icon.png');
+    td.appendChild(img);
+    tr.appendChild(th);
+    tr.appendChild(td);
+    table.appendChild(tr);
+    box.appendChild(table);
+    document.body.appendChild(box);
+    return box;
+  };
+  const drop = (el) => { if (el && el.parentNode) el.parentNode.removeChild(el); };
+
+  const restore = () => { Q.setReader(null); Q.setDecoder(null); Q.clearCache(); };
+
+  suite('图标二维码 · 识别与展示（2.0.20.3 · m16794 ④）');
+
+  test('★ 真解码：矩阵稿补静区后喂 jsQR，能解出原文', () => {
+    const lib = require('../../vendor/jsqr.js');
+    truthy(typeof lib === 'function', 'vendor/jsqr.js 必须是可调用的解码器');
+    global.jsQR = lib;
+    try {
+      const fx = JSON.parse(fs.readFileSync(path.join(__dirname, '../fixtures/qr-matrix.json'), 'utf8'));
+      const px = raster(fx.rows, 6, 4);
+      eq(Q.decodePixels(px.data, px.w, px.h), fx.text);
+    } finally { global.jsQR = undefined; }
+  });
+
+  await test('★ 图标行认出二维码：徽标显示、点开浮层出文本', async () => {
+    Q.clearCache();
+    Q.setReader(() => ({ data: new Uint8ClampedArray(4), w: 1, h: 1 }));
+    Q.setDecoder(() => 'https://example.com/kh-qr');
+    const box = mountIcon('图标');
+    try {
+      eq(Q.decorate(box), 1, '图标行应该挂一枚徽标');
+      const badge = box.querySelector('.kh-qr-badge');
+      truthy(badge, '徽标要挂在值格里');
+      await tick();
+      eq(badge.style.display, '', '认出二维码后徽标必须显示出来');
+      badge.dispatchEvent({ type: 'click' });
+      const pop = box.querySelector('.kh-qr-pop');
+      truthy(pop, '点击徽标要就地弹出浮层');
+      eq(pop.querySelector('.kh-qr-text').textContent, 'https://example.com/kh-qr');
+      badge.dispatchEvent({ type: 'click' });
+      falsy(box.querySelector('.kh-qr-pop'), '再点一次收起');
+    } finally { drop(box); restore(); }
+  });
+
+  test('非图标行不挂徽标（用户口径：只认「图标」字段那张图）', () => {
+    Q.clearCache();
+    Q.setReader(() => ({ data: new Uint8ClampedArray(4), w: 1, h: 1 }));
+    Q.setDecoder(() => 'should-not-be-used');
+    const box = mountIcon('开发者');
+    try {
+      eq(Q.decorate(box), 0);
+      falsy(box.querySelector('.kh-qr-badge'));
+    } finally { drop(box); restore(); }
+  });
+
+  await test('不是二维码：徽标保持隐藏（不打扰卡片）', async () => {
+    Q.clearCache();
+    Q.setReader(() => ({ data: new Uint8ClampedArray(4), w: 1, h: 1 }));
+    Q.setDecoder(() => '');
+    const box = mountIcon('应用图标');
+    try {
+      eq(Q.decorate(box), 1);
+      await tick();
+      const badge = box.querySelector('.kh-qr-badge');
+      eq(badge.style.display, 'none', '认不出二维码时徽标必须藏起来');
+    } finally { drop(box); restore(); }
+  });
+
+  test('同一张值格只装饰一次（卡片重建/DOM 复用时幂等）', () => {
+    Q.clearCache();
+    Q.setReader(() => ({ data: new Uint8ClampedArray(4), w: 1, h: 1 }));
+    Q.setDecoder(() => 'x');
+    const box = mountIcon('icon');
+    try {
+      eq(Q.decorate(box), 1);
+      eq(Q.decorate(box), 0, '第二次不许重复挂');
+      eq(box.querySelectorAll('.kh-qr-badge').length, 1);
+    } finally { drop(box); restore(); }
+  });
+
+  test('文案单源：徽标与按钮文字来自 KH.OcrCopy.VIEW', () => {
+    const V = KH.OcrCopy && KH.OcrCopy.VIEW;
+    truthy(V && V.qrBadge === '二维码', 'qrBadge 文案要在 ocr-copy 里');
+    truthy(V.qrCopy && V.qrClose && V.qrTip, '复制/关闭/说明文案都要在 ocr-copy 里');
+  });
+
+  test('装载契约：vendor/jsqr.js 与 qr-scan.js 必须在 important-note.js 之前', () => {
+    const man = JSON.parse(fs.readFileSync(path.join(__dirname, '../../manifest.json'), 'utf8'));
+    const js = ((man.content_scripts || [])[0] || {}).js || [];
+    const iLib = js.indexOf('vendor/jsqr.js');
+    const iQr = js.indexOf('src/features/qr-scan.js');
+    const iNote = js.indexOf('src/features/important-note.js');
+    truthy(iLib >= 0 && iQr >= 0, '两个文件都要进 content_scripts');
+    truthy(iLib < iQr && iQr < iNote, '顺序：解码器 → 识别模块 → 卡片');
+    const noteSrc = fs.readFileSync(path.join(__dirname, '../../src/features/important-note.js'), 'utf8');
+    truthy(noteSrc.indexOf('this.decorateQr(el);') >= 0, 'buildCardEl 里要接上 decorateQr');
+    const qrSrc = fs.readFileSync(path.join(__dirname, '../../src/features/qr-scan.js'), 'utf8');
+    truthy(qrSrc.indexOf('kh-table-fetch') >= 0, '只从抓取表里找图标');
+    falsy(/img-full|lightbox/i.test(qrSrc), '不许扫大图/灯箱');
+  });
+};
