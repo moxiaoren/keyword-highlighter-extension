@@ -514,7 +514,13 @@ module.exports = async function runContent(ctx) {
       truthy(/^inline/.test(s.disp),
         '标题盒必须是 inline 档（inline-block）：块级会让 innerText 多一个换行，实际 ' + s.disp);
       eq(s.ovf, 'hidden', '溢出的部分要藏起来（裁到一行，不是把字吞掉），实际 ' + s.ovf);
-      truthy(/em|px/.test(s.mw) && parseFloat(s.mw) > 0, '标题要有封顶宽度，实际 ' + s.mw);
+      /* 【2.0.20.4 · 用户 m17402】装得下就不封顶（标题宽按表格可用宽度自适应）：
+         封顶时照旧判封顶值；不封顶时必须证明「真实标题确实完整显示」，不许把永久截断当成了自适应。 */
+      const capped = /em|px/.test(s.mw) && parseFloat(s.mw) > 0;
+      if (!capped) {
+        truthy(s.short.s <= s.short.c + 1,
+          '不封顶时真实标题必须完整显示（不许等于永久长截断），实际 scrollWidth ' + s.short.s + ' > clientWidth ' + s.short.c);
+      }
       truthy(/em|px/.test(s.mh) && parseFloat(s.mh) > 0, '标题要限高到一行（max-height），实际 ' + s.mh);
       eq(s.title, s.text, '全文必须挂在 title 上（视觉截断、悬停可读回，信息不许真丢）');
       /* 三倍长文本下：盒子不长高（确实被裁在一行），也不横向溢出（裁的是文字不是撑宽）。
@@ -522,7 +528,7 @@ module.exports = async function runContent(ctx) {
          判据是「长文本的盒子高 == 短文本的盒子高」。 */
       truthy(s.long.ch <= s.short.ch + 1,
         '长标题必须被裁在一行内（盒子不许因长文本长高），实际 长' + JSON.stringify(s.long) + ' 短' + JSON.stringify(s.short));
-      truthy(s.long.c <= parseFloat(s.mw) + 1, '长标题的盒子不得超出封顶宽度，实际 ' + s.long.c + ' > ' + s.mw);
+      if (capped) truthy(s.long.c <= parseFloat(s.mw) + 1, '长标题的盒子不得超出封顶宽度，实际 ' + s.long.c + ' > ' + s.mw);
       /* 短标题也**允许**被裁：这张表值格要占满容器（真机 值列 143 / 表 178），留给标题的只有 ~32px。
          所以不判「短标题不许被裁」，只判它仍然是一行 + 全文在 title 里（信息可读回，见上一条）。
          真正不许发生的是「把表格顶出容器」（下一条）与「值格被裁」（全表那两条）。 */
