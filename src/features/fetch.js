@@ -1415,17 +1415,10 @@
       const comb = new RegExp(IMG_RE.source + '|' + PDF_RE.source, 'g');
       const merged = [];
       let hit;
-      let n = 0;
-      while ((hit = comb.exec(s))) {
-        const m = hit[0];
-        if (m.indexOf('\u0001KHIMG\u0001') === 0) {
-          n++;
-          const keepImg = pick ? (pick.indexOf(n) >= 0) : (!limit || n <= limit);
-          if (keepImg) merged.push(m);
-        } else {
-          merged.push(m);
-        }
-      }
+      /* 【2.0.20.4 · 用户 m17486】到这一步，图**已经**按 imgPick / imgLimit 过滤过一遍（上面那次 replace）。
+       * 这里若再数一次（原先的 n++ / pick.indexOf），「第 3 张」会被重新编号成第 2 张而丢掉 ——
+       * 用户实测「配了 1 和 3，只显示第一张」。所以这一趟只做"去文字、留图与 PDF"，不再判一次。 */
+      while ((hit = comb.exec(s))) merged.push(hit[0]);
       return merged.length ? merged.join(' ') : '';
     }
     return s;

@@ -140,4 +140,34 @@ module.exports = async function run() {
     truthy(src.indexOf('syncValCopy(el, need);') >= 0, '量完就同步按钮可见性');
     truthy(src.indexOf("el.getAttribute('data-khfull')") >= 0, '复制取完整值，不取可见文本');
   });
+
+  /* 【2.0.20.4 · 用户 m17486】「配了 1 和 3，只显示了第一张」：
+   * 根因是「仅图片」分支在已经过滤过的文本上又数了一遍，第 3 张被重新编号成第 2 张而丢掉。
+   * 这里必须走**真渲染**（rowsToTableHtml），只测 applyImgPolicy 抓不到这条 —— 二次过滤在它内部。 */
+  const img = (i) => '\u0001KHIMG\u0001' + encodeURIComponent('图' + i) + '|' + encodeURIComponent('https://x/' + i + '.png') + '\u0001ENDIMG\u0001';
+  const srcs = (html) => (String(html).match(/https:\/\/x\/\d+\.png/g) || []);
+
+  await test('选张：仅图片 #图1,3 三个图同格时留第 1、3 张', async () => {
+    const html = KH.Fetch.rowsToTableHtml(
+      [{ label: '截图', rows: [[{ t: [img(1), img(2), img(3)].join('\n'), rs: 1, cs: 1 }]], opt: { imgPick: [1, 3], imgOnly: true } }], {});
+    eq(srcs(html).join(','), 'https://x/1.png,https://x/3.png', '不能只剩第一张');
+  });
+
+  await test('选张：跨单元格累计，第 1、3 张分别在两格也都在', async () => {
+    const html = KH.Fetch.rowsToTableHtml(
+      [{ label: '截图', rows: [[{ t: img(1), rs: 1, cs: 1 }], [{ t: img(2), rs: 1, cs: 1 }], [{ t: img(3), rs: 1, cs: 1 }]], opt: { imgPick: [1, 3], imgOnly: true } }], {});
+    eq(srcs(html).join(','), 'https://x/1.png,https://x/3.png', '序号跨格累计');
+  });
+
+  await test('选张：文字与图 #1,3 也不重复过滤', async () => {
+    const html = KH.Fetch.rowsToTableHtml(
+      [{ label: '截图', rows: [[{ t: '版本' + img(1) + '；旧版' + img(2) + '；首版' + img(3), rs: 1, cs: 1 }]], opt: { imgPick: [1, 3] } }], {});
+    eq(srcs(html).join(','), 'https://x/1.png,https://x/3.png', '文字分支同样只留点名的两张');
+  });
+
+  await test('契约：仅图片分支不再二次编号', async () => {
+    const src = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'features', 'fetch.js'), 'utf8');
+    truthy(src.indexOf('while ((hit = comb.exec(s))) merged.push(hit[0]);') >= 0, '这一趟只搬不筛');
+    truthy(src.indexOf('const keepImg = pick ? (pick.indexOf(n) >= 0)') === -1, '不许再数第二遍');
+  });
 };
