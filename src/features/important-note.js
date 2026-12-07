@@ -220,6 +220,9 @@
       cursor: pointer; display: flex; align-items: center; justify-content: center;
     }
     .khin-chat-send[disabled] { background: #e2e8f0; border-color: #e2e8f0; color: #94a3b8; cursor: default; }
+    /* 【2.0.21.1】生成中同一颗按钮变「停止」：用琥珀色把它和「发送」区分开，不新增控件。 */
+    .khin-chat-send.is-stop { background: #b45309; border-color: #b45309; }
+    .khin-chat-btn.is-armed { color: #b91c1c; border-color: #fca5a5; background: #fef2f2; }
     .khin-chat-btn {
       border: 1px solid #dbe2ec; background: #fff; color: #475569; font: inherit; font-size: 10px;
       line-height: 15px; padding: 2px 7px; border-radius: 6px; cursor: pointer;
@@ -227,6 +230,13 @@
     .khin-chat-btn:hover { border-color: #b9cff0; }
     @keyframes khin-pulse { 0%,100% { opacity: 1 } 50% { opacity: .35 } }
     @keyframes khin-caret { 0%,49% { opacity: 1 } 50%,100% { opacity: 0 } }
+    /* 面板活在 Shadow DOM 里，文档层的 prefers-reduced-motion 管不到这里；
+     * 全局规则已在 components.css 的 prefers-reduced-motion 块，这一份是它进不来的那一半。 */
+    @media (prefers-reduced-motion: reduce) {
+      .khin-panel.khin-enter { animation: none; }
+      .khin-chat-dot.is-busy { animation: none; }
+      .khin-chat-caret { animation: none; }
+    }
     .khin-chat-btn.is-primary { background: #2f6fb5; border-color: #2f6fb5; color: #fff; }
     .khin-chat-btn:hover { border-color: #b9cff0; }
     .khin-chat-btn.is-primary:hover { background: #2f6bb0; }
@@ -237,12 +247,27 @@
       box-shadow: 0 8px 28px rgba(0,0,0,.18);
       overflow: hidden; display: flex; flex-direction: column;
       resize: both;
+      /* 【2.0.21.1】面板自己当容器：下面按"实际宽度"而不是配置里的初始宽度做窄屏重排。
+         用户把面板拖窄后 --khin-panel-w 还是旧值，单靠变量判断会一直以为它够宽。 */
+      container-type: inline-size;
     }
     /* 【2.0.8.14 需求②】入场动画**只在造壳那一下**播（见 playEnter）：
      * 旧写法把 animation: khin-in 挂在 .khin-panel 本身上，元素只要经历一次
      * display:none → 显示（空结果 hide 再 show、贴边开合、浮窗↔贴边换形态）就重播
      * 一遍「opacity 0 + 下移 6px」，用户看到的就是无端闪一下。 */
     .khin-panel.khin-enter { animation: khin-in .16s ease-out; }
+    /* 【2.0.21.1 · 320px 体检】面板窄到 360 以下时：
+       · 关键词/改向标签的 max-width 还按旧变量算会顶出卡片 → 改成占满自身行；
+       · 抓取表左右两列在 320 面板里只剩 ~36px 给字段名，「驳回原因」被挤成竖排 →
+         整行改成上下两行：字段名一行、值一行。表格语义不动，只改布局。 */
+    @container (max-width: 280px) {
+      .khin-item-kw, .khin-item-adj { max-width: 100%; }
+      .khin-item-tags { gap: 3px; }
+      .kh-table tr { display: grid; grid-template-columns: minmax(0, 1fr); }
+      .kh-table td { border-top: 0; }
+      .kh-table td.kh-table-label { border-top: 1px solid #d3dae3; }
+    }
+    :host([data-kh-theme="dark"]) .kh-table td.kh-table-label { border-top-color: #2a333f; }
 
     /* ======================= 2.0.8.13 需求④ · 深色主题 =======================
      * 只覆盖"主要面"（面板底、标题栏、卡、行、表格、次要字、链接）。
@@ -286,6 +311,74 @@
     :host([data-kh-theme="dark"]) .kh-table .kh-val-link { color: #8ec2f2; }
     :host([data-kh-theme="dark"]) .khin-empty,
     :host([data-kh-theme="dark"]) .khin-hint { color: #9aa7b6; }
+    /* ---- AI 分页：原来只覆盖了笔记区，切到「AI 助手」是一整块近白 ----
+     * 这里按"面/字/边/状态"四层落值；不改浅色规则，避免两套漂移。 */
+    :host([data-kh-theme="dark"]) .khin-ai { background: #161c25; }
+    :host([data-kh-theme="dark"]) .khin-tab {
+      background: #1f2734; border-color: #2a333f; color: #9aa7b6;
+    }
+    :host([data-kh-theme="dark"]) .khin-tab.is-on {
+      background: #1d2c40; border-color: #3b82f6; color: #9ecdf6;
+    }
+    :host([data-kh-theme="dark"]) .khin-chat-head,
+    :host([data-kh-theme="dark"]) .khin-chat-form { border-color: #2a333f; }
+    :host([data-kh-theme="dark"]) .khin-chat-mode,
+    :host([data-kh-theme="dark"]) .khin-chat-barlbl,
+    :host([data-kh-theme="dark"]) .khin-chat-empty { color: #8592a2; }
+    :host([data-kh-theme="dark"]) .khin-chat-empty b,
+    :host([data-kh-theme="dark"]) .khin-chat-empty-h { color: #c2cbd7; }
+    :host([data-kh-theme="dark"]) .khin-chat-quick button {
+      background: #1f2734; border-color: #364150; color: #c2cbd7;
+    }
+    :host([data-kh-theme="dark"]) .khin-chat-quick button:hover {
+      background: #1d2c40; border-color: #5b9be0; color: #9ecdf6;
+    }
+    :host([data-kh-theme="dark"]) .khin-chat-av { background: #4b5563; color: #e6ebf2; }
+    :host([data-kh-theme="dark"]) .khin-chat-row.is-me .khin-chat-av {
+      background: #5b9be0; color: #0d1117;
+    }
+    :host([data-kh-theme="dark"]) .khin-chat-bubble {
+      background: #1f2734; border-color: #2a333f; color: #e6ebf2;
+    }
+    :host([data-kh-theme="dark"]) .khin-chat-row.is-me .khin-chat-bubble {
+      background: #1d2c40; border-color: #2a4a6e;
+    }
+    :host([data-kh-theme="dark"]) .khin-chat-row.is-err .khin-chat-bubble {
+      background: #3a2a14; border-color: #6b4a12; color: #ffd9a8;
+    }
+    :host([data-kh-theme="dark"]) .khin-chat-img {
+      background: #1a212b; border-color: #2a333f;
+    }
+    :host([data-kh-theme="dark"]) .khin-chat-row.is-me .khin-chat-img { border-color: #2a4a6e; }
+    :host([data-kh-theme="dark"]) .khin-chat-caret { background: #7db4ec; }
+    :host([data-kh-theme="dark"]) .khin-chat-link,
+    :host([data-kh-theme="dark"]) .khin-chat-chip-x { color: #8ec2f2; }
+    :host([data-kh-theme="dark"]) .khin-chat-chip {
+      background: #1d2c40; border-color: #2a4a6e; color: #9ecdf6;
+    }
+    :host([data-kh-theme="dark"]) .khin-chat-chip-x:hover { background: #24405e; }
+    :host([data-kh-theme="dark"]) .khin-chat-model,
+    :host([data-kh-theme="dark"]) .khin-chat-in,
+    :host([data-kh-theme="dark"]) .khin-chat-btn {
+      background: #10151c; border-color: #364150; color: #c2cbd7;
+    }
+    :host([data-kh-theme="dark"]) .khin-chat-in { color: #e6ebf2; }
+    :host([data-kh-theme="dark"]) .khin-chat-in::placeholder { color: #6b7889; }
+    :host([data-kh-theme="dark"]) .khin-chat-model:focus-visible,
+    :host([data-kh-theme="dark"]) .khin-chat-in:focus-visible { border-color: #5b9be0; }
+    :host([data-kh-theme="dark"]) .khin-chat-send {
+      background: #5b9be0; border-color: #5b9be0; color: #0d1117;
+    }
+    :host([data-kh-theme="dark"]) .khin-chat-send[disabled] {
+      background: #2a333f; border-color: #2a333f; color: #6b7889;
+    }
+    :host([data-kh-theme="dark"]) .khin-chat-send.is-stop { background: #c27718; border-color: #c27718; color: #0d1117; }
+    :host([data-kh-theme="dark"]) .khin-chat-btn.is-armed { color: #ffb4b4; border-color: #7f3b3b; background: #3a1d1f; }
+    :host([data-kh-theme="dark"]) .khin-chat-btn:hover { border-color: #5b9be0; }
+    :host([data-kh-theme="dark"]) .khin-chat-btn.is-primary {
+      background: #5b9be0; border-color: #5b9be0; color: #0d1117;
+    }
+    :host([data-kh-theme="dark"]) .khin-chat-btn.is-primary:hover { background: #7db4ec; }
     .khin-wrap[hidden] { display: none !important; }
     @keyframes khin-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: translateY(0); } }
     .khin-header {
@@ -558,7 +651,7 @@
      * 变量由 panel.render() 从 config.importantNote.fontSize 写到 host 上（同 --kh-img-size 手法）。 */
     .khin-item-note {
       font-size: var(--kh-note-fs, 11px); line-height: 1.45; color: #333;
-      white-space: pre-line; word-break: break-word; overflow-wrap: break-word;
+      white-space: pre-line; word-break: break-word; overflow-wrap: anywhere;
     }
     .khin-item-note a { color: #1a73e8; text-decoration: none; }
     .khin-item-note a:hover { text-decoration: underline; }
@@ -645,6 +738,10 @@
        绝不能按"首行当表头"着色 —— 那会把「基本信息 / 驳回字段：X / 32位包:」也标成行标题。 */
     .kh-table .kh-table-label {
       background: var(--kh-brand-soft, #eaf1fb); font-weight: 600; color: var(--kh-text, #1f2937);
+      /* 【2.0.21.1】320px 默认宽下，自动布局会把 4 字字段名压成每行 1 字；
+         字段名按整词不折行（keep-all，不是 nowrap —— 单元格仍须允许换行），
+         把压缩让给右侧值列（值列本来就可换行）。 */
+      word-break: keep-all; width: 6.5em;
     }
     /* 【2.0.8.8 需求②】隐私政策行的小徽标：「名」=主标题、「开」=开发者，看它们在不在这段
      * 隐私政策正文里（用户原话：「在标题单元格插入“名”，“开”的小图标」）。
@@ -4842,6 +4939,23 @@
             '<div class="khin-ai" hidden></div>' +
           '</div>';
         this.panelEl = this.root.querySelector('.khin-panel');
+        /* 【2.0.21.1】拖拽改变的是内联 width，--khin-panel-w 仍停在配置值；
+           标签上限等规则还按旧变量算就会溢出。这里把实测宽度回写变量，单一真源跟着面板走。 */
+        this.resizeObs?.disconnect();
+        if (typeof ResizeObserver !== 'undefined') {
+          this.resizeObs = new ResizeObserver((entries) => {
+            /* 必须读 border-box：contentRect 已扣掉 padding/border，写回 width 会一格比一格窄，
+               实测会把 320px 一路缩到 min-width 200px。 */
+            const e = entries[0];
+            const box = (e && e.borderBoxSize && (e.borderBoxSize[0] || e.borderBoxSize)) || null;
+            const w = Math.round((box && box.inlineSize) || this.panelEl.getBoundingClientRect().width || 0);
+            if (w > 0 && Math.abs(w - this._lastPanelW) > 1) {
+              this._lastPanelW = w;
+              this.root.style.setProperty('--khin-panel-w', w + 'px');
+            }
+          });
+          this.resizeObs.observe(this.panelEl);
+        }
         playEnter(this.panelEl);   // 【2.0.8.14 需求②】入场动画只播这一次
         this.bodyEl = this.root.querySelector('.khin-body');
         this.countEl = this.root.querySelector('.khin-header-count');
@@ -4884,6 +4998,11 @@
           collapseBtn.setAttribute('aria-label', KH.OcrCopy.VIEW.collapseBtn);
           collapseBtn.addEventListener('click', (e) => {
             e.stopPropagation();
+            /* 收起前把对话草稿与滚动位置捡起来（见 renderAiBox 里的回填）。 */
+            const aiInput = this.aiEl && this.aiEl.querySelector('.khin-chat-in');
+            if (aiInput) this.aiDraftText = aiInput.value;
+            const aiList = this.aiEl && this.aiEl.querySelector('.khin-chat-list');
+            if (aiList) this.aiScrollTop = aiList.scrollTop;
             this.minimized = true;
             this.renderContent();
             this.applyPosition();
@@ -5066,6 +5185,7 @@
       }
       if (m.type === 'done') {
         this.aiBusy = false;
+        this.aiStopRequested = false;
         if (last && last.role === 'assistant') {
           last.text = String(m.text || last.text || '');
           last.streaming = false;
@@ -5087,6 +5207,16 @@
       }
       if (m.type === 'error') {
         this.aiBusy = false;
+        this.aiStopRequested = false;
+        /* 【2.0.21.1】用户主动停止不是故障：保留已生成的那半段文本，只把光标收掉。 */
+        if (m.stopped) {
+          if (last && last.role === 'assistant') {
+            last.streaming = false;
+            if (!String(last.text || '').trim()) last.text = '（已停止）';
+          }
+          this.renderAiList();
+          return;
+        }
         if (last && last.role === 'assistant' && last.streaming) this.aiMsgs.pop();
         this.aiMsgs.push({ role: 'error', text: String(m.error || '请求失败'), needLogin: !!m.needLogin });
         this.renderAiList();
@@ -5133,12 +5263,31 @@
           input.style.height = 'auto';
           input.style.height = Math.min(96, Math.max(34, input.scrollHeight)) + 'px';
         });
-        box.querySelector('[data-act="ai-send"]').addEventListener('click', (e) => { e.stopPropagation(); this.sendAi(); });
+        box.querySelector('[data-act="ai-send"]').addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (this.aiBusy) this.stopAi(); else this.sendAi();
+        });
         const clear = box.querySelector('[data-act="ai-clear"]');
         clear.textContent = V.aiClear;
         clear.title = V.aiClearTip || '';
         clear.addEventListener('click', (e) => {
           e.stopPropagation();
+          /* 【2.0.21.1】清空不可撤销：第一下只改成「再点一次清空」，3 秒内再点才真清。 */
+          if (!this.aiClearArmed) {
+            this.aiClearArmed = true;
+            clear.textContent = V.aiClearConfirm || '再点一次清空';
+            clear.classList.add('is-armed');
+            this.aiClearTimer = setTimeout(() => {
+              this.aiClearArmed = false;
+              clear.textContent = V.aiClear;
+              clear.classList.remove('is-armed');
+            }, 3000);
+            return;
+          }
+          this.aiClearArmed = false;
+          if (this.aiClearTimer) { clearTimeout(this.aiClearTimer); this.aiClearTimer = null; }
+          clear.textContent = V.aiClear;
+          clear.classList.remove('is-armed');
           this.aiMsgs = [];
           this.renderAiList();
           /* 【2.0.18.3 · m28516】后台按标签页复用站点会话，所以「清理」只要通知后台清掉本页那条。 */
@@ -5224,8 +5373,22 @@
         this.loadAiModels();
         this.syncAiAtt();
       }
+      /* 【2.0.21.1】收起会把整块面板换掉：输入框文字只活在 DOM 里，
+         重建后要把它和附件区一起接回来，否则用户打了一半的话直接没了。 */
+      const draftInput = box.querySelector('.khin-chat-in');
+      if (draftInput && this.aiDraftText != null) {
+        draftInput.value = this.aiDraftText;
+        this.aiDraftText = null;
+        draftInput.style.height = 'auto';
+        draftInput.style.height = Math.min(96, Math.max(34, draftInput.scrollHeight)) + 'px';
+      }
       this.syncAiHead();
       this.renderAiList();
+      const chatList = box.querySelector('.khin-chat-list');
+      if (chatList && this.aiScrollTop != null) {
+        chatList.scrollTop = this.aiScrollTop;
+        this.aiScrollTop = null;
+      }
     },
 
     /** 顶部状态带：模式名 + 忙/闲小圆点（忙时呼吸）。 */
@@ -5247,7 +5410,16 @@
         dot.classList.toggle('is-off', !ready);
       }
       const send = box.querySelector('[data-act="ai-send"]');
-      if (send) send.disabled = !ready;
+      if (send) {
+        /* 【2.0.21.1】同一个位置两态：空闲发「↑」；生成中变「■」，点它就是停止。
+           原来忙时 send.disabled=true —— 用户唯一的出路是等，长回复只能干瞪眼。 */
+        const busy = !!this.aiBusy;
+        send.disabled = !ready && !busy;
+        send.classList.toggle('is-stop', busy);
+        send.textContent = busy ? (this.aiStopRequested ? '…' : '■') : '↑';
+        send.setAttribute('aria-label', busy ? (this.aiStopRequested ? '正在停止' : '停止生成') : '发送');
+        send.title = busy ? '停止生成' : '发送';
+      }
     },
 
     /* ---------------- 面板内换模型 / 联网搜索 / 发图（2.0.18 · m24086/m24077/m24105） ---------------- */
@@ -5416,7 +5588,18 @@
         copy.className = 'khin-chat-link';
         copy.type = 'button';
         copy.textContent = V.aiCopy;
-        copy.addEventListener('click', (e) => { e.stopPropagation(); this.copyAiText(String(m.text || '')); });
+        copy.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const ok = this.copyAiText(String(m.text || ''));
+          /* 【2.0.21.1】复制是"看不见的动作"：给按钮自己一个短暂回执，避免用户连点。 */
+          copy.textContent = ok ? (V.aiCopied || '已复制') : (V.aiCopyFail || '复制失败');
+          copy.disabled = true;
+          setTimeout(() => {
+            if (!copy.isConnected) return;
+            copy.textContent = V.aiCopy;
+            copy.disabled = false;
+          }, 1200);
+        });
         tools.appendChild(copy);
         wrap.appendChild(tools);
       }
@@ -5519,9 +5702,10 @@
         ta.style.opacity = '0';
         document.body.appendChild(ta);
         ta.select();
-        document.execCommand('copy');
+        const ok = document.execCommand('copy');
         ta.remove();
-      } catch (e) { /* 复制失败不打断对话 */ }
+        return ok !== false;
+      } catch (e) { return false; }
     },
 
     /** 打开设置页（内容脚本不能稳定地直接开，统一交给后台）。 */
@@ -5531,6 +5715,26 @@
         if (!type || !chrome || !chrome.runtime || !chrome.runtime.sendMessage) return;
         chrome.runtime.sendMessage({ type: type }, () => { void (chrome.runtime && chrome.runtime.lastError); });
       } catch (e) { /* 老内核 / 扩展上下文已失效：静默 */ }
+    },
+
+    /** 【2.0.21.1】停止本轮生成：通知后台 abort 当前 fetch；等后台回 stopped 再收光标。 */
+    stopAi() {
+      if (!this.aiBusy) return;
+      this.aiStopRequested = true;
+      this.syncAiHead();
+      try { if (this.aiPort) this.aiPort.postMessage({ action: 'stop' }); } catch (e) { /* 连接已断，走下面兜底 */ }
+      /* 后台可能已被回收，stop 消息没人接：4 秒后自己收尾，别让按钮永远停在「停止中」。 */
+      setTimeout(() => {
+        if (!this.aiStopRequested || !this.aiBusy) return;
+        this.aiBusy = false;
+        this.aiStopRequested = false;
+        const last = this.aiMsgs[this.aiMsgs.length - 1];
+        if (last && last.role === 'assistant' && last.streaming) {
+          last.streaming = false;
+          if (!String(last.text || '').trim()) last.text = '（已停止）';
+        }
+        this.renderAiList();
+      }, 4000);
     },
 
     /** 发一条：请求交给后台（长连接 → KhAi.chat → 太极AI 站点）。 */
@@ -6179,6 +6383,9 @@
       if (this.host && this.host.parentNode) this.host.parentNode.removeChild(this.host);
       this.host = null;
       this.root = null;
+      this.resizeObs?.disconnect();
+      this.resizeObs = null;
+      this._lastPanelW = 0;
       this.panelEl = null;
       this.bodyEl = null;
       this.countEl = null;

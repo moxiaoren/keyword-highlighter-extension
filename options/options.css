@@ -32,7 +32,7 @@ body {
   border-bottom: 1px solid var(--border);
 }
 .kh-head-left { display: flex; align-items: baseline; gap: 10px; }
-.kh-page-head h1 { font-size: var(--fs-lg); font-weight: 600; }
+.kh-page-head h1 { font-size: var(--fs-lg2); font-weight: 700; letter-spacing: .2px; }
 .kh-version { color: var(--text-4); font-size: var(--fs-sm); }
 .kh-head-right { display: flex; align-items: center; gap: 8px; }
 .kh-head-state { color: var(--text-3); font-size: var(--fs-sm); }
@@ -350,6 +350,7 @@ body {
   transition: all .18s;
 }
 .kh-htab:hover { border-color: var(--brand); color: var(--brand); }
+.kh-htab:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 .kh-htab.active {
   background: linear-gradient(135deg, var(--btn-solid-bg), var(--btn-solid-bg-hover));
   border-color: transparent;
@@ -531,7 +532,6 @@ body {
  * 2.0.8.11 美化 · P1 设置页（只追加覆盖：不改 DOM、不改类名、不重排既有规则）
  * 观测依据：docs/ui-v3/audit/2026-11-08/MEASURE.md
  * ========================================================================= */
-.kh-page-head h1 { font-size: var(--fs-lg2); font-weight: 700; letter-spacing: .2px; }
 .kh-version { color: var(--text-3); }
 .kh-tab.is-active {
   color: var(--brand-on-soft);
@@ -813,6 +813,29 @@ body {
 @media (max-width: 760px) {
   .kh-ent-row { grid-template-columns: minmax(0, 1fr) auto; }
   .kh-ent-desc, .kh-ent-cost { grid-column: 1 / -1; }
+}
+
+/* 窄屏（≤720）：侧栏固定 216px 会把主区压到 104px（320 视口），导航改成顶部横向条。
+   只重排，不改 DOM：sticky 取消、导航横向滚动、页脚让位给主内容。 */
+@media (max-width: 720px) {
+  body { flex-wrap: wrap; }
+  .kh-sidebar {
+    position: static; flex: 0 0 100%; width: 100%; height: auto;
+    border-right: 0; border-bottom: 1px solid var(--border); overflow: visible;
+  }
+  .kh-sidebar-brand { padding: 10px 14px; border-bottom: 0; }
+  .kh-tabs {
+    flex-direction: row; overflow-x: auto; overflow-y: hidden;
+    padding: 0 8px 8px; gap: 4px;
+  }
+  .kh-tab {
+    flex: 0 0 auto; border-left: 0; border-bottom: 2px solid transparent;
+    border-radius: var(--r-sm) var(--r-sm) 0 0; padding: 6px 10px; white-space: nowrap;
+  }
+  .kh-tab.is-active { border-left-color: transparent; border-bottom-color: var(--brand); }
+  .kh-sidebar-foot { display: none; }
+  .kh-main { flex: 1 0 100%; }
+  .kh-page-body { padding: 12px 14px 40px; }
 }
 
 

@@ -41,9 +41,13 @@
   --success: #1a7f54;
   --success-strong: #15803d;
   --success-soft: #e9f7ef;
+  /* soft 底上的正文色；与 --success-strong 分开：后者还要当 toast 底色压白字 */
+  --success-ink: #15803d;
   --danger: #dc2626;
   --danger-strong: #c22b25;
   --danger-soft: #fdeceb;
+  /* soft 底上的正文色；--danger-strong 同时是 danger 按钮 hover 底色，不能混用 */
+  --danger-ink: #c22b25;
   --warning: #b45309;
   --warning-soft: #fef5e7;
   /* 警告文案落在 --warning-soft 底上的墨色：6.38 */
@@ -165,9 +169,20 @@
   --btn-solid-bg-hover: #7db4ec;
   --btn-solid-ink: #0d1117;
   --success: #4ec38a;
+  --success-strong: #15803d;
+  --success-soft: #143226;
+  --success-ink: #7ee2b0;
   --danger: #f27c7c;
+  --danger-strong: #c22b25;
+  --danger-soft: #3a1d1f;
+  --danger-ink: #ffb4b4;
   --warning: #f0b463;
+  --warning-soft: #382914;
+  --warn-ink: #ffd9a8;
   --info: #7cb6f0;
+  --info-soft: #15293f;
+  --purple: #c9a3e8;
+  --purple-soft: #2c1d38;
   --sh-sm: 0 1px 2px rgba(0, 0, 0, .4);
   --sh-md: 0 4px 14px rgba(0, 0, 0, .45);
   --sh-lg: 0 10px 30px rgba(0, 0, 0, .5);

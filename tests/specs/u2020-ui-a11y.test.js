@@ -29,6 +29,7 @@ module.exports = async function run() {
   const table = read('src/ui/components/data-table.js');
   const optionsHtml = read('options/options.html');
   const optionsJs = read('options/options.js');
+  const popupCss = read('popup/popup.css');
 
   /* ================= 批次 A · 深色主按钮对比 ================= */
 
@@ -92,5 +93,56 @@ module.exports = async function run() {
       truthy(re.test(optionsHtml), id + ' 应带 aria-label="' + label + '"');
     }
     truthy(table.includes("'aria-label': '全选本页'"), '表头全选复选框应带 aria-label');
+  });
+
+  /* ================= 2.0.21.1 · 本轮 UI 体检防回退 ================= */
+
+  suite('2.0.21.1 · UI 体检：关窗守卫 / 深色语义 / 面板重排 / AI 反馈');
+
+  await test('P0：编辑弹窗 ×/取消/遮罩/Esc 都走 onBeforeClose 单一守卫', () => {
+    const editor = read('src/ui/components/keyword-editor.js');
+    truthy(/const initialForm = JSON\.stringify\(readForm\(\)\)/.test(editor), '关窗前必须比一次表单快照');
+    truthy(/onBeforeClose/.test(editor), '编辑弹窗必须提供 onBeforeClose');
+    truthy(/requestClose/.test(editor), '×/取消/遮罩/Esc 必须汇到 requestClose');
+    truthy(/kh-confirm-body|ui\.Modal\.open/.test(editor), '有未保存改动时要弹二次确认');
+  });
+
+  await test('深色语义令牌：danger / success 都有静态 ink，深色另给亮色', () => {
+    const dark = tokens.slice(tokens.indexOf('data-kh-theme="dark"'));
+    truthy(/--danger-ink:\s*#[0-9a-f]{6}/i.test(tokens), '缺浅色 --danger-ink');
+    truthy(/--success-ink:\s*#[0-9a-f]{6}/i.test(tokens), '缺浅色 --success-ink');
+    truthy(/--danger-ink:\s*#[0-9a-f]{6}/i.test(dark), '深色缺 --danger-ink');
+    truthy(/--success-ink:\s*#[0-9a-f]{6}/i.test(dark), '深色缺 --success-ink');
+    truthy(/color:\s*var\(--danger-ink\)/.test(components), '错误文案要用 ink 令牌，不能拿 --danger 当字色');
+    truthy(/color:\s*var\(--success-ink\)/.test(popupCss), '站点徽标要用 --success-ink');
+  });
+
+  await test('面板重排：RO 读 border-box（不许拿 contentRect 回写，否则会越缩越窄）', () => {
+    const note = read('src/features/important-note.js');
+    truthy(/borderBoxSize/.test(note), 'ResizeObserver 必须读 borderBoxSize');
+    falsy(/contentRect[^;]*setProperty/.test(note), '不许把 contentRect 写回 --khin-panel-w');
+    truthy(/@container \(max-width: 280px\)/.test(note), '窄容器堆叠阈值应为 280（默认 320 不触发）');
+    truthy(/word-break:\s*keep-all/.test(note), '字段名按整词不折行，避免 320px 下竖排');
+  });
+
+  await test('AI：生成中可停止、清空二段确认、复制有回执', () => {
+    const note = read('src/features/important-note.js');
+    truthy(/aiStopRequested/.test(note), '缺停止态');
+    truthy(/stopAi\(\)/.test(note), '缺 stopAi');
+    truthy(/is-stop/.test(note), '发送键缺停止态样式');
+    truthy(/aiClearArmed/.test(note), '清空必须二段确认');
+    truthy(/aiCopied/.test(note), '复制成功要有文案回执');
+    const sw = read('background/service-worker.js');
+    truthy(/chatCtrl\.abort\(\)/.test(sw), '后台收到 stop 要 abort 当前请求');
+  });
+
+  await test('可访问名称：全局开关 / 弹窗标题 / 帮助页签角色', () => {
+    truthy(/id="chk-global"[^>]*aria-label="全局高亮"/.test(read('popup/popup.html')), '全局开关缺 aria-label');
+    const modal = read('src/ui/components/modal.js');
+    truthy(/aria-labelledby/.test(modal), '弹窗要用标题做可访问名称');
+    truthy(/aria-label':\s*'关闭'/.test(modal), '关闭按钮缺可访问名称');
+    const js = read('options/options.js');
+    truthy(/role',\s*'tablist'/.test(js) && /role',\s*'tab'/.test(js), '帮助页签缺 tablist/tab 角色');
+    truthy(/aria-selected/.test(js), '帮助页签缺 aria-selected');
   });
 };

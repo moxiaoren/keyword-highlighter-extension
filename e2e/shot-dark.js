@@ -13,7 +13,7 @@ const path = require('path');
 const harness = require('./harness');
 const server = require('./server');
 
-const OUT = path.join(__dirname, '..', '..', '..', 'docs', 'ui-v3', 'audit', '2026-11-08', 'dark');
+const OUT = process.env.KH_AUDIT_DIR || path.join(__dirname, '..', '..', '..', 'docs', 'ui-v3', 'audit', '2026-11-08', 'dark');
 
 async function shot(page, name) {
   fs.mkdirSync(OUT, { recursive: true });

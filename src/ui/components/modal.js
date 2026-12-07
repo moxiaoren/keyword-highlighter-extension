@@ -138,19 +138,22 @@
     }
 
     const headEl = h('div', { class: 'kh-modal-head' }, [
-      h('div', { class: 'kh-modal-title', text: o.title == null ? '' : String(o.title) }),
-      h('button', { class: 'kh-modal-x', type: 'button', title: '关闭', text: '×', on: { click: requestClose } })
+      h('div', { class: 'kh-modal-title', id: o.titleId || ('kh-modal-title-' + D().uid()), text: o.title == null ? '' : String(o.title) }),
+      h('button', { class: 'kh-modal-x', type: 'button', title: '关闭', 'aria-label': '关闭', text: '×', on: { click: requestClose } })
     ]);
+    const titleEl = headEl.querySelector('.kh-modal-title');
 
     /* `bare: true` = **只留内容**：去掉遮罩底色与弹窗自己的标题行。
      * 用在"独立编辑窗口"（popup/editor.html）里 —— 那个场景已经有系统标题栏显示标题，
      * 再叠一层深色遮罩 + 一层标题行就是三层框，观感很丑（用户实测："外面这一圈有点难看，
      * 不能去掉只留里面的内容么"）。Esc 关闭与底部按钮都照常可用。 */
     const bare = !!o.bare;
-    const dialog = h('div', {
-      class: 'kh-modal kh-modal-' + (o.size || 'md') + (bare ? ' is-bare' : ''),
-      role: 'dialog', 'aria-modal': 'true'
-    }, bare ? [bodyEl, footerEl] : [headEl, bodyEl, footerEl]);
+    /* 读屏打开弹窗时要能报出「这是哪个框」：非 bare 用标题节点 id 关联，
+     * bare（独立窗口）没有标题行，退化成 aria-label。 */
+    const dialogAttrs = { class: 'kh-modal kh-modal-' + (o.size || 'md') + (bare ? ' is-bare' : ''), role: 'dialog', 'aria-modal': 'true' };
+    if (bare) dialogAttrs['aria-label'] = o.title == null ? '对话框' : String(o.title);
+    else dialogAttrs['aria-labelledby'] = titleEl.id;
+    const dialog = h('div', dialogAttrs, bare ? [bodyEl, footerEl] : [headEl, bodyEl, footerEl]);
 
     const mask = h('div', { class: 'kh-modal-mask' + (bare ? ' is-bare' : ''), 'data-kh-ext-ui': '1' }, [dialog]);
     if (o.maskClose !== false) {

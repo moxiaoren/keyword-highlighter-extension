@@ -122,9 +122,9 @@ body {
   font-size: var(--fs-xs);
   font-weight: 600;
   background: var(--success-soft);
-  color: var(--success-strong);
+  color: var(--success-ink);
 }
-.kh-site-badge.is-disabled { background: var(--danger-soft); color: var(--danger); }
+.kh-site-badge.is-disabled { background: var(--danger-soft); color: var(--danger-ink); }
 .kh-site-badge.is-unknown { background: var(--bg-2); color: var(--text-3); }
 
 /* ------------------------------------------ ②b 信息行右侧：关键词数卡 */
@@ -164,7 +164,7 @@ body {
 .kh-pop-action.is-site-disabled {
   background: var(--success-soft);
   border-color: var(--success-strong);
-  color: var(--success-strong);
+  color: var(--success-ink);
 }
 .kh-pop-action.is-site-disabled:hover {
   background: var(--success-strong);

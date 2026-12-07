@@ -215,6 +215,13 @@
     const base = await resolveBase(o.forceBase);
     const url = base + path;
     const ctrl = new AbortController();
+    /* 【2.0.21.1】外部中止（面板「停止」）：直接掐掉这次 fetch；超时定时器仍然独立兜底。 */
+    const ext = o.signal || null;
+    const onAbort = () => { try { ctrl.abort(); } catch (e) { /* ignore */ } };
+    if (ext) {
+      if (ext.aborted) onAbort();
+      else if (ext.addEventListener) ext.addEventListener('abort', onAbort, { once: true });
+    }
     const idle = Number(o.idleMs) > 0 ? Number(o.idleMs) : IDLE_MS;
     const timer = setTimeout(() => { try { ctrl.abort(); } catch (e) { /* ignore */ } }, idle);
     const headers = { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' };
@@ -230,6 +237,12 @@
       });
     } catch (err) {
       clearTimeout(timer);
+      /* 用户主动停止要和「站点超时」分开报：面板据此显示「已停止」，而不是一句像故障的超时。 */
+      if (ext && ext.aborted) {
+        const stop = new Error('已停止');
+        stop.name = 'AbortError';
+        throw stop;
+      }
       const aborted = err && (err.name === 'AbortError' || /abort/i.test(String(err.message || '')));
       throw new Error(aborted ? ('站点 ' + Math.round(idle / 1000) + ' 秒没响应') : ('站点请求没发出去：' + errText(err)));
     }
@@ -693,6 +706,7 @@
         return api('/api/chat/completions', {
           method: 'POST',
           body: body,
+          signal: payload.signal || null,
           idleMs: Number(payload.timeoutMs) > 0 ? Number(payload.timeoutMs) : IDLE_MS
         }).then(readStream);
       };
@@ -717,10 +731,11 @@
       return { ok: true, text: got.text.slice(0, MAX_REPLY), usage: got.usage };
     } catch (err) {
       /* 这里不清会话缓存：网络/超时之类的失败不该让用户丢掉整段对话（会话过期由上面的重试兜住）。 */
+      const stopped = !!(err && err.name === 'AbortError');
       const needLogin = !!(err && err.needLogin);
       const extra = needLogin ? '（会话失效，请到设置页重新登录）' : '';
       /* needLogin 要回给面板：它据此把「去登录」按钮改成指向设置页。 */
-      return { ok: false, needLogin: needLogin, error: errText(err) + extra };
+      return { ok: false, stopped: stopped, needLogin: needLogin, error: stopped ? '已停止' : (errText(err) + extra) };
     }
   };
 

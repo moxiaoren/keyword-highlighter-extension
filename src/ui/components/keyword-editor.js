@@ -407,6 +407,35 @@
       return false;
     }
 
+    /* 【2.0.21.1 · UI 体检 P0】关窗前先比一次表单快照。
+     * 之前 × / 取消 / 遮罩 / Esc 都直连 close()，三列表单填到一半按 Esc 就全丢，
+     * 而同一产品的列表弹窗（`Fields` 列表弹窗）早有守卫 —— 唯独最长的这个表单没有。
+     * 用快照而不是 input 监听：颜色芯片、富文本、程序化回填都能被覆盖；
+     * 用户改了又改回去时快照相等，不会误弹。 */
+    const initialForm = JSON.stringify(readForm());
+    let asking = false;
+    const requestClose = () => {
+      if (asking) return;
+      asking = true;
+      let confirmInst = null;
+      const keepBtn = h('button', {
+        class: 'kh-btn', type: 'button', text: '继续编辑',
+        on: { click: () => { asking = false; if (confirmInst) confirmInst.close(); } }
+      });
+      const dropBtn = h('button', {
+        class: 'kh-btn kh-btn-danger', type: 'button', text: '放弃修改',
+        on: { click: () => { asking = false; if (confirmInst) confirmInst.close(); modal.close(); } }
+      });
+      confirmInst = ui.Modal.open({
+        title: '有未保存的修改',
+        body: h('div', { class: 'kh-confirm-body', text: '关键词还没保存，直接关掉这次修改就丢了。' }),
+        size: 'sm',
+        mount: o.mount || null,
+        footer: [keepBtn, dropBtn],
+        onClose: () => { asking = false; }
+      });
+    };
+
     const modal = ui.Modal.open({
       title: editing ? '编辑关键词' : '添加关键词',
       body: wrap,
@@ -418,6 +447,13 @@
       /* 挂载点：页面模式传 ShadowRoot，样式与 DOM 都活在 shadow 里，不污染页面 */
       mount: o.mount || null,
       bare: !!o.bare,          // 独立窗口里只留内容（去掉遮罩与标题行）
+      /* 任何「想关窗」的入口（× / 取消 / 遮罩 / Esc）都先过这里；程序化 close() 不过闸，
+       * 「放弃修改」才关得掉。 */
+      onBeforeClose: () => {
+        if (JSON.stringify(readForm()) === initialForm) return true;
+        requestClose();
+        return false;
+      },
       /* 关闭回调：独立编辑窗口（popup/editor.html）靠它在自己关掉后收起窗口 */
       onClose: o.onClose || null,
       saveLabel: editing ? '保存' : '添加',

@@ -830,9 +830,11 @@ chrome.runtime.onConnect.addListener((port) => {
   } catch (e) { /* 拿不到 sender 就按原来的路走 */ }
   if (!port || port.name !== ((MSG && MSG.AI_PORT) || 'kh:ai')) return;
   let busy = false;
+  /* 【2.0.21.1】面板「停止」：持有本轮对话的 AbortController，stop 到达时真的掐断 fetch。 */
+  let chatCtrl = null;
   /* 【2.0.18 · m24795】「AI 深查」单独占一条（和对话互不影响，但同一条连接上不许并发）。 */
   let riskBusy = false;
-  port.onDisconnect.addListener(() => { busy = false; riskBusy = false; });
+  port.onDisconnect.addListener(() => { busy = false; riskBusy = false; chatCtrl = null; });
 
   port.onMessage.addListener((msg) => {
     const m = msg || {};
@@ -843,7 +845,13 @@ chrome.runtime.onConnect.addListener((port) => {
       try { if (self.KhTaiji && self.KhTaiji.resetSession) self.KhTaiji.resetSession(tabChatOf(port.sender)); } catch (e) { /* 没加载 */ }
       try { port.postMessage({ type: 'newChat', ok: true }); } catch (e) { /* 面板已关 */ }
       return;
-    }    /* 【2.0.18 · m24086】面板里直接换模型：写 ai.taiji.model（和设置页同一个键），
+    }
+    /* 【2.0.21.1】停止本轮生成：只 abort 当前对话，不影响深查与下一条消息。 */
+    if (m.action === 'stop') {
+      try { if (chatCtrl) chatCtrl.abort(); } catch (e) { /* 已经结束 */ }
+      return;
+    }
+    /* 【2.0.18 · m24086】面板里直接换模型：写 ai.taiji.model（和设置页同一个键），
      * 之后所有走 AI.chat 的请求读到的都是新模型，不必再去设置页。 */
     if (m.action === 'setModel') {
       const want = String(m.model || '').trim();
@@ -885,6 +893,8 @@ chrome.runtime.onConnect.addListener((port) => {
     if (m.action !== 'ask') return;
     if (busy) { try { port.postMessage({ type: 'error', error: '上一条还在回，等它说完' }); } catch (e) {} return; }
     busy = true;
+    chatCtrl = new AbortController();
+    const thisCtrl = chatCtrl;
     const post = (obj) => { try { port.postMessage(obj); } catch (e) { /* 页面关了 */ } };
     /* 【2.0.16.4】只剩太极AI：一律走 AI.chat（内部转 KhTaiji），不开任何标签页。
      * 【2.0.20.1 · 用户 m09119】对话固定走太极，不再按通道分流到九问 / 自定义网页 AI。 */
@@ -900,17 +910,23 @@ chrome.runtime.onConnect.addListener((port) => {
           /* 【2.0.18.3 · m28516】按标签页复用站点会话：悬窗重建也不会每句一个新对话窗。 */
           chatId: tabChatOf(port.sender),
           files: Array.isArray(m.files) ? m.files : [],
-          nativeTools: Array.isArray(m.nativeTools) ? m.nativeTools : []
+          nativeTools: Array.isArray(m.nativeTools) ? m.nativeTools : [],
+          signal: thisCtrl.signal
         });
       })
-      .then((r) => (r && r.ok ? { ok: true, text: r.text } : { ok: false, error: (r && r.error) || '请求失败', needLogin: !!(r && r.needLogin) }));
+      .then((r) => (r && r.ok ? { ok: true, text: r.text } : { ok: false, stopped: !!(r && r.stopped), error: (r && r.error) || '请求失败', needLogin: !!(r && r.needLogin) }));
     Promise.resolve(run)
       .then((r) => {
         busy = false;
+        if (chatCtrl === thisCtrl) chatCtrl = null;
         if (r && r.ok) post({ type: 'done', text: String(r.text || '') });
-        else post({ type: 'error', error: String((r && r.error) || '请求失败'), needLogin: !!(r && r.needLogin) });
+        else post({ type: 'error', stopped: !!(r && r.stopped), error: String((r && r.error) || '请求失败'), needLogin: !!(r && r.needLogin) });
       })
-      .catch((err) => { busy = false; post({ type: 'error', error: String((err && err.message) || err) }); });
+      .catch((err) => {
+        busy = false;
+        if (chatCtrl === thisCtrl) chatCtrl = null;
+        post({ type: 'error', error: String((err && err.message) || err) });
+      });
   });
 });
 

@@ -2907,7 +2907,12 @@
       for (const p of sec.querySelectorAll('.kh-hpanel')) p.classList.toggle('active', p.getAttribute('data-hpan') === pan);
     }
     if (helpTabs) {
-      for (const b of helpTabs.querySelectorAll('.kh-htab')) b.classList.toggle('active', b.getAttribute('data-hpan') === pan);
+      for (const b of helpTabs.querySelectorAll('.kh-htab')) {
+        const on = b.getAttribute('data-hpan') === pan;
+        b.classList.toggle('active', on);
+        b.setAttribute('aria-selected', on ? 'true' : 'false');
+        b.tabIndex = on ? 0 : -1;
+      }
     }
     return sec ? sec.querySelector('[data-hpan="' + pan + '"]') : null;
   }
@@ -2942,6 +2947,45 @@
     });
   }
 
+  /** 帮助区二级 Tab 的语义：容器 tablist、按钮 tab、面板 tabpanel。
+   *  这些节点是静态 HTML，但 2026-12-07 体检前只有 class 没有 role；
+   *  统一在这里补一次，切页时只改 aria-selected / tabIndex，避免两处手写漂移。 */
+  function initHelpTabsA11y(helpTabs) {
+    if (!helpTabs || helpTabs.dataset.khA11y === '1') return;
+    helpTabs.dataset.khA11y = '1';
+    helpTabs.setAttribute('role', 'tablist');
+    for (const b of helpTabs.querySelectorAll('.kh-htab')) {
+      const pan = b.getAttribute('data-hpan');
+      const panel = document.querySelector('.kh-hpanel[data-hpan="' + pan + '"]');
+      b.id = 'kh-htab-' + pan;
+      b.setAttribute('role', 'tab');
+      const on = b.classList.contains('active');
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+      b.tabIndex = on ? 0 : -1;
+      if (panel) {
+        panel.id = 'kh-hpanel-' + pan;
+        panel.setAttribute('role', 'tabpanel');
+        panel.setAttribute('aria-labelledby', b.id);
+        b.setAttribute('aria-controls', panel.id);
+      }
+    }
+    helpTabs.addEventListener('keydown', (e) => {
+      const keys = ['ArrowLeft', 'ArrowRight', 'Home', 'End'];
+      if (keys.indexOf(e.key) < 0) return;
+      const list = Array.prototype.slice.call(helpTabs.querySelectorAll('.kh-htab'));
+      const cur = list.indexOf(document.activeElement);
+      if (cur < 0) return;
+      let next = cur;
+      if (e.key === 'ArrowLeft') next = (cur - 1 + list.length) % list.length;
+      if (e.key === 'ArrowRight') next = (cur + 1) % list.length;
+      if (e.key === 'Home') next = 0;
+      if (e.key === 'End') next = list.length - 1;
+      e.preventDefault();
+      list[next].focus();
+      list[next].click();
+    });
+  }
+
   function renderTabs() {
     const tabs = Array.prototype.slice.call(document.querySelectorAll('.kh-tab'));
     for (const a of tabs) {
@@ -2954,6 +2998,7 @@
     // 帮助与隐私：内部二级 Tab 分页（一屏一类，逻辑独立、不干扰外层分区切换）
     const helpTabs = document.getElementById('help-tabs');
     if (helpTabs) {
+      initHelpTabsA11y(helpTabs);
       helpTabs.addEventListener('click', (e) => {
         const b = e.target.closest('.kh-htab');
         if (!b) return;

@@ -41,7 +41,7 @@ body {
 .kh-hero-text { min-width: 0; }
 .kh-hero-name {
   display: flex; align-items: center; gap: 9px;
-  font-size: 25px; font-weight: 650; letter-spacing: .2px; line-height: 1.25;
+  font-size: 25px; font-weight: 600; letter-spacing: .2px; line-height: 1.25;
 }
 .kh-ver {
   padding: 2px 9px; border-radius: var(--r-pill);
@@ -137,7 +137,7 @@ body {
   padding: 16px 18px 17px; margin-top: 12px;
 }
 .kh-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
-.kh-card-head h2 { font-size: var(--fs-md); font-weight: 650; }
+.kh-card-head h2 { font-size: var(--fs-md); font-weight: 600; }
 .kh-card-head .kh-hint { color: var(--text-4); font-size: var(--fs-sm); }
 
 /* ---------------------------------------------------------------- 快捷键 */
