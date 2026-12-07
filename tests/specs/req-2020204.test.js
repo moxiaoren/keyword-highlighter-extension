@@ -123,8 +123,9 @@ module.exports = async function run() {
         eq(copied, '深圳市万象租科技有限公司', '复制的是 data-khfull 的完整值');
         eq(btn.getAttribute('data-kh-done'), '1', '点完给一个已复制回执');
       }
+      /* 【2.0.20.6 · m17994】勾了「只展示一行」就一律有按钮，不再看有没有被省略。 */
       KH.ImportantNote._syncValCopy(box, false);
-      eq(btn.hidden, true, '没被裁的格子不显示按钮');
+      eq(btn.hidden, false, '值盒存在（勾了单行展示）就一直显示按钮');
     } finally {
       try { global.navigator = realNav; } catch (e) { /* 保留桩也不影响后续用例 */ }
     }

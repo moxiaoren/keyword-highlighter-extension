@@ -1688,14 +1688,13 @@
   }
 
   function syncValCopy(el, need) {
-    /* 【2.0.20.5 · 用户 m17806】配了「最多展示 N 字」（`~N`）时，值在抓取侧就已经被截成
-     * 「前 N 字 + …」，往往**不满一行** ⇒ 下面量不出溢出、need=false，按钮便不挂。
-     * 截断标记由 fetch.js 写在值盒上：真截过就要有复制入口，跟是否溢出到一行无关。 */
-    if (!need && el && el.getAttribute && el.getAttribute('data-khtrunc') === '1') need = true;
+    /* 【2.0.20.6 · 用户 m17994】口径就一条：值盒（`.kh-val-box`）只在「只展示一行」时才生成，
+     * 所以走到这里的值**一律**挂复制按钮 —— 值很短、一个字都没省略也要有复制入口。
+     * need 形参保留只为兼容旧调用，不再参与判定。 */
+    need = true;
     const td = (el && el.closest && el.closest('td')) || (el && el.parentElement);
     if (!td || typeof td.appendChild !== 'function') return;
     let btn = td.querySelector ? td.querySelector('.kh-val-copy') : null;
-    if (!need) { if (btn) btn.hidden = true; return; }
     const vv = (KH.OcrCopy && KH.OcrCopy.VIEW) || {};
     if (!btn) {
       btn = document.createElement('button');

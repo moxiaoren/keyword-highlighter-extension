@@ -63,7 +63,7 @@ module.exports = async function run() {
     truthy(tip.length > 0, '按钮带悬停说明');
   });
 
-  await test('没有截断标记且不溢出 ⇒ 按钮保持隐藏', async () => {
+  await test('没有截断标记也有按钮（勾了单行展示就有）', async () => {
     const doc = global.document;
     const table = doc.createElement('table');
     table.className = 'kh-table';
@@ -77,8 +77,8 @@ module.exports = async function run() {
     table.appendChild(tr);
     KH.ImportantNote._syncValCopy(box, false);
     const btn = td.querySelector('.kh-val-copy');
-    if (btn) eq(btn.hidden, true, '没截断就不该露按钮');
-    else truthy(true, '没有按钮也算对');
+    truthy(btn, '值盒存在就该有按钮');
+    eq(btn.hidden, false, '值很短、没省略，也要露出按钮');
   });
 
   await test('契约：渲染侧写标记、卡片侧认标记', async () => {
@@ -86,6 +86,6 @@ module.exports = async function run() {
     const noteSrc = fs.readFileSync(path.join(SRC, 'features/important-note.js'), 'utf8');
     truthy(fetchSrc.indexOf('let cut = false;') >= 0, 'fetch 侧要有裁切标记变量');
     truthy(fetchSrc.indexOf('cut ? \' data-khtrunc="1"\' : \'\'') >= 0, '截断标记要写进值盒');
-    truthy(noteSrc.indexOf("el.getAttribute('data-khtrunc') === '1'") >= 0, 'syncValCopy 要认截断标记');
+    truthy(noteSrc.indexOf('need = true;') >= 0, 'syncValCopy 一律挂按钮（不看有没有省略）');
   });
 };
