@@ -815,6 +815,29 @@ body {
   .kh-ent-desc, .kh-ent-cost { grid-column: 1 / -1; }
 }
 
+/* 中窄屏（721–900）：侧栏收成 64px 图标栏，把主区宽度还给表格。
+   721 以上不能直接套 720 的顶部横条（横条在 900px 仍会把表格挤成多行），
+   所以这里只收窄侧栏；图标保留、文字标签隐藏，靠 aria-label / title 兜底。 */
+@media (max-width: 900px) {
+  .kh-sidebar { flex: 0 0 64px; }
+  .kh-sidebar-brand { padding: 14px 0 12px; justify-content: center; }
+  .kh-sidebar-name { display: none; }
+  .kh-nav-group-title { display: none; }
+  .kh-tabs { padding: 8px 6px; gap: 4px; }
+  .kh-tab {
+    justify-content: center; padding: 10px 0; gap: 0;
+    border-left-width: 0; border-radius: var(--r-md);
+  }
+  .kh-nav-label { display: none; }
+  .kh-nav-icon { width: auto; font-size: 16px; }
+  .kh-tab.is-active { border-left-color: transparent; box-shadow: inset 3px 0 0 var(--brand); }
+  .kh-sidebar-foot { padding: 10px 4px; text-align: center; }
+  .kh-sidebar-version { display: block; font-size: 10px; }
+  .kh-sidebar-link { display: none; }
+  /* 11 列表格在 900px 内不再硬压成 8px 一列：给表格一个可读下限，让 .kh-table-scroll 横向滚。 */
+  .kh-table-grid { min-width: 880px; }
+}
+
 /* 窄屏（≤720）：侧栏固定 216px 会把主区压到 104px（320 视口），导航改成顶部横向条。
    只重排，不改 DOM：sticky 取消、导航横向滚动、页脚让位给主内容。 */
 @media (max-width: 720px) {
@@ -823,7 +846,8 @@ body {
     position: static; flex: 0 0 100%; width: 100%; height: auto;
     border-right: 0; border-bottom: 1px solid var(--border); overflow: visible;
   }
-  .kh-sidebar-brand { padding: 10px 14px; border-bottom: 0; }
+  .kh-sidebar-brand { padding: 10px 14px; border-bottom: 0; justify-content: flex-start; }
+  .kh-sidebar-name { display: inline; }
   .kh-tabs {
     flex-direction: row; overflow-x: auto; overflow-y: hidden;
     padding: 0 8px 8px; gap: 4px;
@@ -831,8 +855,11 @@ body {
   .kh-tab {
     flex: 0 0 auto; border-left: 0; border-bottom: 2px solid transparent;
     border-radius: var(--r-sm) var(--r-sm) 0 0; padding: 6px 10px; white-space: nowrap;
+    justify-content: flex-start; gap: 8px; box-shadow: none;
   }
-  .kh-tab.is-active { border-left-color: transparent; border-bottom-color: var(--brand); }
+  .kh-nav-label { display: inline; }
+  .kh-tab.is-active { border-left-color: transparent; border-bottom-color: var(--brand); box-shadow: none; }
+  .kh-sidebar-version { font-size: var(--fs-xs); }
   .kh-sidebar-foot { display: none; }
   .kh-main { flex: 1 0 100%; }
   .kh-page-body { padding: 12px 14px 40px; }

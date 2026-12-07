@@ -3666,13 +3666,13 @@ module.exports = async function runUi(ctx) {
     truthy(wide.l >= 0 && wide.right <= wide.vw + 1, '宽视口下弹窗不许出血：' + JSON.stringify(wide));
     eq(wide.rows, 1, '宽视口三列并排');
 
-    await opt.setViewportSize({ width: 900, height: 700 });
+    await opt.setViewportSize({ width: 720, height: 700 });
     await opt.waitForTimeout(450);
     const narrow = await geom();
-    console.log('        900 视口: ' + JSON.stringify(narrow));
+    console.log('        720 视口: ' + JSON.stringify(narrow));
     truthy(narrow.l >= 0 && narrow.right <= narrow.vw + 1, '窄视口下弹窗左右都不许出血：' + JSON.stringify(narrow));
     eq(narrow.overflowX, 0, '整页不许横向溢出');
-    truthy(narrow.rows >= 2, '900 宽放不下三列 ⇒ 必须折行，实测行数 ' + narrow.rows);
+    truthy(narrow.rows >= 2, '720 宽放不下三列 ⇒ 必须折行，实测行数 ' + narrow.rows);
     truthy(narrow.colW >= 300, '折行后列不该被压窄（≥300px），实测 ' + narrow.colW);
 
     await opt.setViewportSize({ width: 1280, height: 900 });
@@ -3680,6 +3680,50 @@ module.exports = async function runUi(ctx) {
     const restored = await geom();
     eq(restored.rows, 1, '恢复宽视口后回到三列');
     await closeEditor();
+  });
+
+  await test('★ 中窄屏 721–900：侧栏收成 64px 图标栏，可读名称不丢；≤720 回到顶部横条', async () => {
+    await opt.setViewportSize({ width: 840, height: 700 });
+    await opt.waitForTimeout(450);
+    const rail = await opt.evaluate(() => {
+      const s = document.querySelector('.kh-sidebar');
+      const tab = document.querySelector('.kh-tab[data-tab="keywords"]');
+      const label = tab.querySelector('.kh-nav-label');
+      const icon = tab.querySelector('.kh-nav-icon');
+      return {
+        side: Math.round(s.getBoundingClientRect().width),
+        labelDisplay: getComputedStyle(label).display,
+        aria: tab.getAttribute('aria-label'),
+        iconW: Math.round(icon.getBoundingClientRect().width),
+        overflowX: Math.max(0, document.documentElement.scrollWidth - window.innerWidth)
+      };
+    });
+    console.log('        840 视口侧栏: ' + JSON.stringify(rail));
+    eq(rail.side, 64, '840 视口侧栏应为 64px 图标栏');
+    eq(rail.labelDisplay, 'none', '图标栏里文字标签隐藏');
+    eq(rail.aria, '关键词管理', '隐藏文字后仍有 aria-label 可读名称');
+    truthy(rail.iconW > 0, '图标仍可见');
+    eq(rail.overflowX, 0, '图标栏下整页不许横向溢出');
+
+    await opt.setViewportSize({ width: 720, height: 700 });
+    await opt.waitForTimeout(450);
+    const top = await opt.evaluate(() => {
+      const s = document.querySelector('.kh-sidebar');
+      const tab = document.querySelector('.kh-tab[data-tab="keywords"]');
+      return {
+        side: Math.round(s.getBoundingClientRect().width),
+        vw: document.documentElement.clientWidth,
+        labelDisplay: getComputedStyle(tab.querySelector('.kh-nav-label')).display,
+        nameDisplay: getComputedStyle(document.querySelector('.kh-sidebar-name')).display
+      };
+    });
+    console.log('        720 视口侧栏: ' + JSON.stringify(top));
+    truthy(Math.abs(top.side - top.vw) <= 1, '≤720 侧栏改为整宽顶部横条，实测 ' + JSON.stringify(top));
+    truthy(top.labelDisplay !== 'none', '顶部横条恢复文字标签');
+    truthy(top.nameDisplay !== 'none', '顶部横条恢复品牌名');
+
+    await opt.setViewportSize({ width: 1280, height: 900 });
+    await opt.waitForTimeout(450);
   });
 
   group('11. options · 分组 / 站点 / 导入导出', { aspects: ['ui'] });
