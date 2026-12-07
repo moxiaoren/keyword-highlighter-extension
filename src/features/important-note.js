@@ -732,6 +732,17 @@
       display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1;
       overflow: hidden; text-overflow: ellipsis;
     }
+    /* 【2.0.20.4 · 用户 m17402 ①】值格被收成一行时给一个复制按钮：抄的是 data-khfull 里的**完整值**
+       （屏幕上那一行带省略号，直接选中复制会丢后半段）。只在真的收成一行时出现，没裁的格子不占版面。 */
+    .kh-table td.kh-val-copy-host { position: relative; }
+    .kh-table .kh-val-copy {
+      position: absolute; right: 3px; bottom: 2px; z-index: 4;
+      padding: 0 4px; border-radius: 3px; border: 1px solid var(--kh-brand-soft, #eaf1fb);
+      background: var(--kh-bg, #fff); color: var(--kh-brand, #2563eb);
+      font-size: 10px; line-height: 13px; cursor: pointer; opacity: .92;
+    }
+    .kh-table .kh-val-copy:hover { opacity: 1; }
+    .kh-table .kh-val-copy[data-kh-done="1"] { color: #2e7d32; border-color: #cfe8d3; }
     /* 【2.0.8.12 需求①】抓取字段做成链接时的样式：跟正文同字号，只加下划线暗示可点。 */
     .kh-table .kh-val-link { color: #1a73e8; text-decoration: underline; text-underline-offset: 2px; }
     .kh-table .kh-val-link:hover { color: #0b57d0; }
@@ -1668,6 +1679,44 @@
     return h > lh * 1.35;
   }
 
+  /** 【2.0.20.4 · 用户 m17402 ①】复制按钮取的是**完整值**：优先 data-khfull（抓取时写进去的全文），
+   *  没有才退回可见文字。绝不能直接读 textContent —— 那只是被裁到一行的那半句。 */
+  function valFullTextOf(el) {
+    const full = el && el.getAttribute ? el.getAttribute('data-khfull') : '';
+    if (full != null && full !== '') return String(full);
+    return String((el && el.textContent) || '');
+  }
+
+  function syncValCopy(el, need) {
+    const td = (el && el.closest && el.closest('td')) || (el && el.parentElement);
+    if (!td || typeof td.appendChild !== 'function') return;
+    let btn = td.querySelector ? td.querySelector('.kh-val-copy') : null;
+    if (!need) { if (btn) btn.hidden = true; return; }
+    const vv = (KH.OcrCopy && KH.OcrCopy.VIEW) || {};
+    if (!btn) {
+      btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'kh-val-copy';
+      btn.addEventListener('click', (ev) => {
+        if (ev && ev.stopPropagation) ev.stopPropagation();
+        copyToClipboard(valFullTextOf(el), btn).then((ok) => {
+          if (!ok) return;
+          btn.textContent = vv.valCopied || '已复制';
+          btn.setAttribute('data-kh-done', '1');
+          setTimeout(() => {
+            btn.textContent = vv.valCopy || '复制';
+            btn.removeAttribute('data-kh-done');
+          }, 1200);
+        });
+      });
+      td.appendChild(btn);
+      if (td.classList) td.classList.add('kh-val-copy-host');
+    }
+    btn.hidden = false;
+    if (!btn.getAttribute || btn.getAttribute('data-kh-done') !== '1') btn.textContent = vv.valCopy || '复制';
+    btn.title = vv.valCopyTip || '';
+  }
+
   function clipValueBoxes(root) {
     if (!root || !root.querySelectorAll) return;
     const boxes = root.querySelectorAll('.kh-table .kh-val-box');
@@ -1689,6 +1738,7 @@
       /* 同一段文字 + 同一个宽度 ⇒ 结果不会变：只做幂等校准，一次量都不做。 */
       if (el.__khClipTxt === txt && el.__khClipW === w && typeof el.__khClipNeed === 'boolean') {
         if (el.__khClipNeed !== tight) el.classList.toggle('kh-val-tight', el.__khClipNeed);
+        syncValCopy(el, el.__khClipNeed);
         continue;
       }
       const need = clipOverflow(el, w);
@@ -1696,9 +1746,40 @@
       el.__khClipW = w;
       el.__khClipNeed = need;
       if (need !== tight) el.classList.toggle('kh-val-tight', need);
+      syncValCopy(el, need);
     }
   }
   /** 下一帧再量（卡片刚插进 DOM，样式与换行还没落定；双 rAF 是稳妥写法）。 */
+  /** 【2.0.20.4 · 用户 m17402 ②】标题格的 `max-width: 8em` 是**无条件封顶**，不是「挤了才封」：
+   *  表格本身比容器窄得多时，长标题照样被切 —— 用户报的「宽度够的时候也缩略展示」。
+   *  逐表实测：先松掉封顶量自然宽度，装得下就保持松开（完整显示），装不下再恢复封顶。
+   *  整表共用一个变量，所以改的是表格节点而不是每个标题格。 */
+  function fitLabelCaps(root) {
+    if (!root || !root.querySelectorAll) return;
+    const tables = root.querySelectorAll('table.kh-table');
+    for (let i = 0; i < tables.length; i += 1) {
+      const tb = tables[i];
+      if (!tb || !tb.style || typeof tb.style.setProperty !== 'function') continue;
+      const box = tb.parentElement;
+      const avail = box && typeof box.clientWidth === 'number' ? box.clientWidth : 0;
+      if (!avail) continue;                        // 未挂载/量不出宽度：一个像素都不改
+      const had = tb.style.getPropertyValue ? tb.style.getPropertyValue('--kh-lbt-maxw') : '';
+      tb.style.setProperty('--kh-lbt-maxw', 'none');
+      let need = 0;
+      try { need = tb.getBoundingClientRect().width; } catch (e) { need = 0; }
+      if (need && need <= avail + 0.5) continue;   // 放开封顶也装得下 ⇒ 保持完整
+      if (had) tb.style.setProperty('--kh-lbt-maxw', had);
+      else if (tb.style.removeProperty) tb.style.removeProperty('--kh-lbt-maxw');
+    }
+  }
+
+  function scheduleFit(root) {
+    if (!root) return;
+    const run = () => fitLabelCaps(root);
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run);
+    else setTimeout(run, 16);
+  }
+
   function scheduleClip(root) {
     if (!root) return;
     const run = () => clipValueBoxes(root);
@@ -1819,11 +1900,12 @@
       let sideHidden = false;
       /* 【2.0.20 · 体检 ⑥】灯箱的 load / resize / wheel 挂在长期存活的节点上：不摘就每开一次再叠一份。
        * close 统一摘；wheel 再加一层合帧（一轮滚动里 n 个事件只算一次缩放）。 */
-      const lbCleanup = [];
-      const track = (el, type, fn, opt) => {
-        el.addEventListener(type, fn, opt);
-        lbCleanup.push(() => el.removeEventListener(type, fn, opt));
-      };
+      /* 【2.0.20.4 · 用户 m17300】这三个监听**建宿主时只挂一次、close 不再摘**：
+       * 它们都在下面 `if (!host)` 的建宿主分支里注册，宿主是长期缓存的那一个 ——
+       * 2.0.20 体检把它们记进 lbCleanup、close 时 removeEventListener，结果从**第二次打开大图**起
+       * 滚轮 / load 重摆 / resize 全都不再挂上（用户：「滚动完全不生效，有时候正常」＝页面里首次打开那一次）。
+       * 现在改为宿主生命周期内常驻；close 只作废在途的 wheel RAF。 */
+      const track = (el, type, fn, opt) => { el.addEventListener(type, fn, opt); };
       let wheelRAF = 0;
       let wheelQueued = 0;
       const close = () => {
@@ -1843,7 +1925,6 @@
         }
         if (wheelRAF) { cancelAnimationFrame(wheelRAF); wheelRAF = 0; }
         wheelQueued = 0;
-        while (lbCleanup.length) { const off = lbCleanup.pop(); try { off(); } catch (e) { /* 摘不掉也不影响关闭 */ } }
         sideHidden = false;
       };
       /** 平移夹紧：图可以摆到**整屏任意位置**，只保证「至少 LIGHTBOX_PAN_KEEP 像素仍在视口内」，
@@ -5820,7 +5901,10 @@
        * 绘一到两帧、半拍后再收成一行，看起来就是内容先铺开又缩回去的一闪。同步量完再补一帧
        * 等字体/换行落定（函数内按「文字 + 可用宽度」缓存，没变化就什么都不做）。 */
       const clipRoot = this.root || null;
+      /* 先定标题格能开多宽，再量值格要不要收行 —— 顺序反了会按错误宽度裁一次。 */
+      fitLabelCaps(clipRoot);
       clipValueBoxes(clipRoot);
+      scheduleFit(clipRoot);
       scheduleClip(clipRoot);
     },
 
@@ -6653,6 +6737,10 @@
     _trimValue: kvTrimValue,
     /* 【2.0.16.6】噪声嫌疑判据（纯函数）：单测钉住"只提示不改值"这条口径。 */
     _looksGarbled: kvLooksGarbled,
+    _fitLabelCaps: fitLabelCaps,
+    _syncValCopy: syncValCopy,
+    /* 【2.0.20.4】灯箱入口导出给单测：钉住「关掉再开，滚轮/load/resize 仍在」这条回归。 */
+    openLightbox,
 
   };
 })();

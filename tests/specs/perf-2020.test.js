@@ -49,12 +49,15 @@ module.exports = async function run() {
 
   await test('灯箱监听可摘 + 滚轮合帧：开 N 次不会叠 N 份回调', () => {
     const note = read('src/features/important-note.js');
-    truthy(note.indexOf('const lbCleanup = [];') >= 0, '要有可摘清单');
+    /* 【2.0.20.4 · 用户 m17300】原先要求「可摘清单 + close 逐个摘」——那正是把滚轮挂死的原因：
+     * 监听只在建宿主分支里注册一次，close 摘掉后第二次打开就再也挂不回来。
+     * 现在的不变量是：**只挂一次、常驻到宿主生命周期结束**（close 只作废在途 wheel RAF）。 */
+    truthy(note.indexOf('const lbCleanup') < 0, '不许再有可摘清单（摘掉就挂不回来）');
+    truthy(note.indexOf('while (lbCleanup.length)') < 0, 'close 不许逐个摘灯箱监听');
+    truthy(note.indexOf('const track = (el, type, fn, opt) => { el.addEventListener(type, fn, opt); };') >= 0, 'track 只挂不摘');
     truthy(note.indexOf("track(img, 'load',") >= 0, 'img load 走 track');
     truthy(note.indexOf("track(window, 'resize',") >= 0, 'resize 走 track');
     truthy(note.indexOf("track(box, 'wheel',") >= 0, 'wheel 走 track');
-    truthy(note.indexOf("box.addEventListener('wheel'") < 0, '旧的裸监听必须消失');
-    truthy(note.indexOf('while (lbCleanup.length) { const off = lbCleanup.pop();') >= 0, 'close 要真的逐个摘掉');
     truthy(note.indexOf('cancelAnimationFrame(wheelRAF)') >= 0, 'close 要取消在飞的缩放帧');
     truthy(note.indexOf('wheelQueued += Math.max(-2, Math.min(2, d));') >= 0, '滚轮量要累积再合帧');
     truthy(note.indexOf('if (e.deltaMode === 1) dy *= 16;') >= 0, '行模式滚动要按行高换算，否则一格只有 0.01 档');
