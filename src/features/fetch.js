@@ -2402,9 +2402,10 @@
       /* 展示字数：先把图片占位符压成空白再数字数（占位符是内部标记，不该算进"字数"）。
        * 超了才换成"前 N 字 + …"，并且**丢掉链接/图片**（截断后的残句点开也没用）。 */
       let html = escHtml(raw);
+      let cut = false;
       if (lim > 0) {
         const plain = stripImgPlaceholders(String(raw == null ? '' : raw)).replace(/\s+/g, ' ').trim();
-        if (plain.length > lim) html = escHtml(plain.slice(0, lim)) + '…';
+        if (plain.length > lim) { html = escHtml(plain.slice(0, lim)) + '…'; cut = true; }
       }
       /* 【2.0.19.3 · m03229 ②】`#占` = **这个字段**里的图换成小占位牌（带文件名），点开仍看大图。
        * 只认 escHtml → restoreImgs 产出的固定形状，页面内容不进这条正则。 */
@@ -2418,7 +2419,9 @@
        * 值格以后会被 readFields / 比对基准 / 隐私政策链接读取，若它们拿 textContent，
        * 读到的就是「前 N 字 + …」⇒ 政策正文只剩 11 字、链接变成半截 URL 发不出去。
        * 所以把完整值同时写进 data-khfull，读取方优先用它。 */
-      return '<div class="kh-val-box" data-khfull="' + escHtml(full) + '" title="' + escHtml(full) + '">' + body + '</div>';
+      /* 【2.0.20.5 · 用户 m17806】真按字数裁过才写 `data-khtrunc="1"`：复制按钮靠它
+       * 判断「看得见的不等于全文」，否则「前 N 字 + …」常常不满一行，卡片侧量不出溢出就不挂按钮。 */
+      return '<div class="kh-val-box"' + (cut ? ' data-khtrunc="1"' : '') + ' data-khfull="' + escHtml(full) + '" title="' + escHtml(full) + '">' + body + '</div>';
     };
     const valCell = (it, attrs, raw) =>
       '<td' + (attrs || '') + (clipOn(it) ? ' class="kh-val-clip"' : '') + '>' + valInner(it, raw) + '</td>';
