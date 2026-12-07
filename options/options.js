@@ -2222,6 +2222,18 @@
         saveNested({ importantNote: { riskAuto: ra.checked === true } });
       });
     }
+    /* 【2.0.20.7 · 用户 m18187】深查记忆只在本机：给一个随时能删的入口（不改其它设置）。 */
+    const rclr = $('btn-risk-clear');
+    if (rclr) {
+      rclr.addEventListener('click', () => {
+        try {
+          chrome.storage.local.remove('khRiskAuditV1', () => {
+            void (chrome.runtime && chrome.runtime.lastError);
+            D.toast('深查记忆已清空（只删本机缓存，下次需要时重新核验）');
+          });
+        } catch (e) { D.toast('清空失败：' + String((e && e.message) || e)); }
+      });
+    }
   }
 
   /* ---- 【2.0.8.6 需求①】图文合并 ----

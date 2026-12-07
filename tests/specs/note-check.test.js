@@ -396,6 +396,37 @@ module.exports = async function run() {
     eq(Entity.parseCard('', '甲公司'), '');
     eq(Entity.parseCard('<div>甲公司 法定代表人：张三</div>', ''), '', '没有查询名就不猜');
   });
+  /* ---- 【2.0.20.7 · 用户 m18262】同名公司「旧公司已注销、又注册了同名新公司」----
+   * 搜狗结果页会把旧公司排在前面；旧实现取第一个匹配，于是把已注销公司的法人安到新公司头上。
+   * 口径：跳过注销/吊销卡 → 优先存续卡 → 多张取成立时间最新的；全是注销态时仍给第一条。 */
+
+  await test('同名两卡：注销的旧公司在前，也要选存续的新公司', () => {
+    const html = '<div>甲科技有限公司 注销 法定代表人： 张三 成立时间： 2010-05-06</div>'
+      + '<div>甲科技有限公司 存续 法定代表人： 李四 成立时间： 2023-08-09</div>';
+    eq(Entity.parseCard(html, '甲科技有限公司'), '李四');
+    const list = Entity.parseCards(html, '甲科技有限公司');
+    eq(list.length, 2, '两张同名企业卡都要收上来');
+    eq(list[0].status, 'dead');
+    eq(list[1].status, 'live');
+    eq(list[1].est, 20230809);
+  });
+
+  await test('只有一张且写着注销 ⇒ 仍返回它的法人（比未查明多一个线索，不编造）', () => {
+    const html = '<div>乙科技有限公司 吊销 法定代表人： 王五</div>';
+    eq(Entity.parseCard(html, '乙科技有限公司'), '王五');
+  });
+
+  await test('两张都没写经营状态时，取成立时间最新的那张', () => {
+    const html = '<div>丙科技有限公司 法定代表人： 赵六 成立时间： 2012-03-04</div>'
+      + '<div>丙科技有限公司 法定代表人： 孙七 成立时间： 2021-11-12</div>';
+    eq(Entity.parseCard(html, '丙科技有限公司'), '孙七');
+  });
+
+  await test('写「存续」的卡优先于没有任何状态词的卡（哪怕它排后面）', () => {
+    const html = '<div>丁科技有限公司 法定代表人： 周八 成立时间： 2009-01-02</div>'
+      + '<div>丁科技有限公司 在业 法定代表人： 吴九 成立时间： 2019-01-02</div>';
+    eq(Entity.parseCard(html, '丁科技有限公司'), '吴九');
+  });
 
   await test('搜狗返回拦截页（5 KB / 200）⇒ 报「拦截页」，不当成「这家公司查不到」', async () => {
     const E = loadEntity({ fetch: async () => ({ ok: true, text: async () => '<html><body>IP：1.2.3.4 访问时间：2026.11.23</body></html>' }) });

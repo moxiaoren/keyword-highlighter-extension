@@ -25,7 +25,8 @@
 
 (function () {
   const Entity = {};
-  const CACHE_KEY = 'khEntityCache';
+  /* 【2.0.20.7 · 用户 m18262】缓存键升版：旧缓存里可能存着「已注销公司的法人」，不能继续命中。 */
+  const CACHE_KEY = 'khEntityCacheV2';
   /* 【2.0.15 · P6】7 天 → 24 小时：企业信息是「法人在不在」的瞬时判断，
    * 留一天够用；留一周只是让企业名与法人名长期躺在本地。 */
   const TTL_MS = 24 * 3600 * 1000;
@@ -285,13 +286,44 @@
    * @param {string} queryName 查询的公司名
    * @returns {string} 人名；抠不到返回空串
    */
-  Entity.parseCard = function (html, queryName) {
+  /* 【2.0.20.7 · 用户 m18262】同名公司可能「旧公司已注销、后来又注册了同名的新公司」，
+   * 搜索页常把旧公司排在前面：旧实现取「第一个匹配」就把已注销公司的法人安到新公司头上。
+   * 现在把页面上所有「查询名紧贴法定代表人」的候选都收上来，再按这个顺序挑：
+   *   ① 有别的候选时，跳过写着 注销 / 吊销 / 清算 / 撤销 的卡；
+   *   ② 优先写明 存续 / 在业 / 在营 / 开业 的卡；
+   *   ③ 仍有多张时取「成立时间」最新的那张（重新注册的那家必然更晚）。
+   * 全是注销态时仍返回第一条（总比「未查明」多一个线索），但绝不把别家公司的法人交上去。 */
+  const DEAD_RE = /注销|吊销|清算|撤销|停业|经营异常/;
+  const LIVE_RE = /存续|在业|在营|开业|正常经营|登记成立/;
+
+  /** 这张卡（从公司名到法定代表人之后一小段）里写的经营状态。 */
+  function cardStatus(text, at, rep) {
+    const seg = String(text || '').slice(at, Math.min(String(text || '').length, rep + 120));
+    if (DEAD_RE.test(seg)) return 'dead';
+    if (LIVE_RE.test(seg)) return 'live';
+    return '';
+  }
+
+  /** 卡片上的「成立时间 / 成立日期」，折成 yyyymmdd 便于比大小；没有就 0。 */
+  function cardEst(text, at, rep) {
+    const seg = String(text || '').slice(at, Math.min(String(text || '').length, rep + 260));
+    const m = seg.match(/成立(?:时间|日期)[：:]?\s*(\d{4})\s*[-年./]\s*(\d{1,2})\s*[-月./]\s*(\d{1,2})/);
+    if (!m) return 0;
+    return Number(m[1]) * 10000 + Number(m[2]) * 100 + Number(m[3]);
+  }
+
+  /**
+   * 把搜索结果页里所有「这家公司」的企业卡候选收上来（同名旧公司/新公司各一条）。
+   * @returns {{rep:string, status:string, est:number, at:number}[]}
+   */
+  Entity.parseCards = function (html, queryName) {
     const selfName = String(queryName || '').trim();
     const want = normName(selfName);
-    if (!want) return '';
+    const out = [];
+    if (!want) return out;
     const text = textOf(html);
     let from = 0;
-    for (let guard = 0; guard < 8; guard += 1) {
+    for (let guard = 0; guard < 12; guard += 1) {
       const at = text.indexOf(selfName, from);
       if (at < 0) break;
       from = at + selfName.length;
@@ -307,9 +339,33 @@
       }
       if (other) continue;
       const person = repFromText(text, rep, selfName);
-      if (person) return person;
+      if (!person) continue;
+      out.push({ rep: person, status: cardStatus(text, at, rep), est: cardEst(text, at, rep), at: at });
     }
-    return '';
+    return out;
+  };
+
+  /**
+   * 从**搜索结果页**里抠企业卡上的法定代表人（搜狗移动版 / 360 企业卡通用）。
+   * 与 parseRep 的区别：允许名字与「法定代表人」之间有卡片标签，但要求这段里不出现别家全名；
+   * 同名多张卡时优先没注销、写明存续、成立时间最新的那张（见 parseCards）。
+   * @param {string} html
+   * @param {string} queryName 查询的公司名
+   * @returns {string} 人名；抠不到返回空串
+   */
+  Entity.parseCard = function (html, queryName) {
+    const list = Entity.parseCards(html, queryName);
+    if (!list.length) return '';
+    const alive = list.filter((c) => c.status !== 'dead');
+    const pool = alive.length ? alive : list;
+    const marked = pool.filter((c) => c.status === 'live');
+    const base = marked.length ? marked : pool;
+    const dated = base.filter((c) => c.est > 0);
+    if (dated.length > 1) {
+      dated.sort((a, b) => b.est - a.est);
+      return dated[0].rep;
+    }
+    return base[0].rep;
   };
 
   async function fromSogouM(name) {

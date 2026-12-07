@@ -1720,6 +1720,71 @@
     btn.title = vv.valCopyTip || '';
   }
 
+  /* 【2.0.20.7 · 用户 m18169 ①】自动抓取进表的「登记号」默认带复制按钮（其他字段不加）：
+   * 与「只展示一行」的复制按钮共用样式与文案，但判定只看行名 —— 没勾单行展示也要有。
+   * 复制内容取 Sources.cellValue：它会剥掉判定小标/证据行，并优先 data-khfull 的全文。 */
+  const FIELD_COPY_LABELS = ['登记号'];
+
+  function fieldCopyText(td) {
+    const S = (typeof KH !== 'undefined' && KH && KH.Compare && KH.Compare.Sources) || null;
+    if (S && typeof S.cellValue === 'function') {
+      try {
+        const v = String(S.cellValue(td) || '').trim();
+        if (v) return v;
+      } catch (e) { /* 取不到就退回可见文字 */ }
+    }
+    return String((td && td.textContent) || '').trim();
+  }
+
+  function ensureCopyBtn(td, getText) {
+    if (!td || typeof td.appendChild !== 'function') return null;
+    const vv = (KH.OcrCopy && KH.OcrCopy.VIEW) || {};
+    let btn = td.querySelector ? td.querySelector('.kh-val-copy') : null;
+    if (!btn) {
+      btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'kh-val-copy';
+      btn.addEventListener('click', (ev) => {
+        if (ev && ev.stopPropagation) ev.stopPropagation();
+        copyToClipboard(String(getText() || ''), btn).then((ok) => {
+          if (!ok) return;
+          btn.textContent = vv.valCopied || '已复制';
+          btn.setAttribute('data-kh-done', '1');
+          setTimeout(() => {
+            btn.textContent = vv.valCopy || '复制';
+            btn.removeAttribute('data-kh-done');
+          }, 1200);
+        });
+      });
+      td.appendChild(btn);
+      if (td.classList) td.classList.add('kh-val-copy-host');
+    }
+    btn.hidden = false;
+    if (!btn.getAttribute || btn.getAttribute('data-kh-done') !== '1') btn.textContent = vv.valCopy || '复制';
+    btn.title = vv.valCopyTip || '';
+    return btn;
+  }
+
+  function decorateCopyFields(root) {
+    if (!root || !root.querySelectorAll) return;
+    const S = (typeof KH !== 'undefined' && KH && KH.Compare && KH.Compare.Sources) || null;
+    const tables = root.querySelectorAll('table.kh-table-fetch');
+    for (let i = 0; i < tables.length; i += 1) {
+      const rows = tables[i].querySelectorAll ? tables[i].querySelectorAll('tr') : [];
+      for (let j = 0; j < rows.length; j += 1) {
+        const tds = rows[j].querySelectorAll ? rows[j].querySelectorAll('td') : [];
+        if (!tds || tds.length < 2) continue;
+        let label = '';
+        if (S && typeof S.labelText === 'function') {
+          try { label = String(S.labelText(tds[0]) || '').trim(); } catch (e) { label = ''; }
+        }
+        if (!label) label = String((tds[0] && tds[0].textContent) || '').trim();
+        if (FIELD_COPY_LABELS.indexOf(label) < 0) continue;
+        ensureCopyBtn(tds[1], () => fieldCopyText(tds[1]));
+      }
+    }
+  }
+
   function clipValueBoxes(root) {
     if (!root || !root.querySelectorAll) return;
     const boxes = root.querySelectorAll('.kh-table .kh-val-box');
@@ -3528,6 +3593,7 @@
       el.style.background = /^#[0-9a-fA-F]{3,8}$/.test(item.bg || '') ? item.bg : '';
       this.decorateMerge(el, item);
       this.decorateChecks(el, item);
+      decorateCopyFields(el);
       this.decorateRisk(el);
       this.decorateQr(el);
       return el;
@@ -3602,7 +3668,10 @@
       if (!String((res && res.icon) || '').trim()) missNeed.push(String(V.riskNeedIcon || '图标'));
       if (!String((res && res.dev) || '').trim()) missNeed.push(String(V.riskNeedDev || '开发者'));
       const ready = !missNeed.length;
-      const waiting = !!(auto && key && retry && ready);
+      /* 【2.0.20.7 · 用户 m18169 ③】缓存是异步读的：还没读回来时 _riskMap 是空的，
+       * 这时算出来的 retry 恒为真 ⇒ 明明查过也会再发一次。等读完（loadRiskCache 的 done
+       * 会 refresh 重画）再决定入队，命中缓存就一个请求都不发。 */
+      const waiting = !!(auto && key && retry && ready && !this._riskLoading);
 
       /* 行状态：paintPolicy / paintEntity / paintAuto 已把结论记在 tr[data-kh-verdict]。 */
       const vOf = (tr) => ((tr && tr.getAttribute && tr.getAttribute('data-kh-verdict')) || '');
@@ -4248,6 +4317,18 @@
       setVerdictMark(tr, weakBody ? 'unknown' : (v.ok ? 'ok' : null), weakBody ? tip : (v.ok ? tip : ''));
     },
 
+    /** 失败后自动再试几轮（页面打开后后台就能读到正文）；同一张卡最多 6 次。 */
+    schedulePolicyRetry(url, table, fields, NC) {
+      const tries = this._policyRetry || (this._policyRetry = new Map());
+      const n = (tries.get(url) || 0) + 1;
+      if (n > 6) return;
+      tries.set(url, n);
+      setTimeout(() => {
+        if (!table || !table.isConnected) return;
+        this.requestPolicyText(url, table, fields, NC);
+      }, 8000);
+    },
+
     /**
      * 【2.0.8.15】把隐私政策链接的正文抓回来（发给 background，CORS 只有后台发得出去）。
      * 回来后就地重画这一行；同 URL 失败也只抓一次（会话内缓存失败原因，不反复打站点）。
@@ -4275,6 +4356,14 @@
           ? { ok: true, text: String(res.text || ''), len: res.len || String(res.text || '').replace(/\s+/g, '').length, reason: '', cached: !!res.cached, at: Date.now() }
           : { ok: false, text: '', len: 0, reason: String((res && res.reason) || '后台没有回执'), at: Date.now() };
         cache.set(url, r);
+        /* 【2.0.20.7 · 用户 m18169②】证书拦截这类失败，照提示手动打开一次就好了：
+         * 页面打开后后台能读到那一页，所以这里自己再试几轮（8 秒一次、最多 6 次），
+         * 用户不用回来点「重试」。成功一次就把计数清掉。 */
+        if (r.ok) {
+          if (this._policyRetry) this._policyRetry.delete(url);
+        } else {
+          this.schedulePolicyRetry(url, table, fields, NC);
+        }
         if (!table || !table.isConnected) return;
         try { this.paintPolicy(table, fields, NC); } catch (e) { /* 下一轮重算 */ }
       };
@@ -5864,6 +5953,7 @@
          * 用户报的「只有贴边模式有这个小标」正是它：贴边展开每次都是新卡，浮窗是复用卡。
          * 内部按字段值签名早退，内容没变不会重画，也不会闪。 */
         this.decorateChecks(el, item);
+        decorateCopyFields(el);
         this.decorateRisk(el);
         els.push(el);
         notes.push(note);
@@ -6741,6 +6831,7 @@
     /* 【2.0.16.6】噪声嫌疑判据（纯函数）：单测钉住"只提示不改值"这条口径。 */
     _looksGarbled: kvLooksGarbled,
     _fitLabelCaps: fitLabelCaps,
+  _decorateCopyFields: decorateCopyFields,
     _syncValCopy: syncValCopy,
     /* 【2.0.20.4】灯箱入口导出给单测：钉住「关掉再开，滚轮/load/resize 仍在」这条回归。 */
     openLightbox,

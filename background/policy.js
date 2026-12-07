@@ -1035,6 +1035,13 @@
     } else if (flatLen() < MIN_TEXT) {
       const bits = [];
       if (directErr) bits.push(directErr);
+      /* 【2.0.20.7 · 用户 m18169②】https 站点在扩展侧连打两次都「Failed to fetch」，最常见的
+       * 原因是**证书不被信任**（证书域名不匹配 / 自签 / 过期）：扩展的 fetch 不能像浏览器那样
+       * 点「继续前往」，也不该去绕过证书校验。这里只把可能性说清、不冒充诊断结论；
+       * 用户照提示手动打开一次，卡片那边会自动重试读取。 */
+      if (directErr && /Failed to fetch|net::ERR_/i.test(directErr) && /^https:\/\//i.test(u)) {
+        bits.push('这类失败多半是证书问题（证书域名不匹配 / 自签 / 过期）：扩展的请求会被浏览器直接拒绝，也不能替你点「继续前往」。在浏览器里打开这个链接、点「继续前往」，本页会自动重试读取');
+      }
       bits.push('页面里没读到正文（可能需要登录或脚本渲染）');
       bits.push(tabNote || ('要读脚本渲染后的正文，请手动打开这个链接一次再点重试：' + (tried[0] || u)));
       if (tried.length > 1) bits.push('试过的地址：' + tried.join('、'));

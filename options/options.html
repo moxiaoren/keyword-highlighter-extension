@@ -442,6 +442,10 @@
       <div class="kh-sub-card">
         <h3 class="kh-sub">风险词库（重要笔记卡片初筛）</h3>
         <label class="kh-check"><input type="checkbox" id="pf-riskAuto"> 主标题 / 图标自动 AI 深查（联网，每张卡一次，结果缓存 30 天）</label>
+        <!-- 【2.0.20.7 · 用户 m18187】结论只存本机 chrome.storage.local（不同步、不上传），
+             给一个随时能删的入口；删掉只是下次重新核验，不影响其它设置。 -->
+        <button class="kh-mini-btn" id="btn-risk-clear" type="button">清空深查记忆</button>
+        <p class="kh-muted">深查结论只保存在本机浏览器（不随账号同步、不上传服务器）。清空后下一张卡会重新核验一次。</p>
         <p class="kh-muted">打开后，卡片一进来就自动核验「名称与图标是否仿冒知名品牌」，以及资金盘 / 赌博 / 诈骗 / 色情低俗 / 违规贷款等风险；结论回填到卡片底部的深查行。模型固定 <strong>DeepSeek-V4.1-flash-1017</strong>。关掉后只保留下面本地词库的结论，不发任何请求。</p>
 
         <div class="kh-ent-head">
