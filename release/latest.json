@@ -1,9 +1,9 @@
 {
-  "version": "2.0.20",
-  "zip": "https://moxiaoren.github.io/keyword-highlighter-extension/keyword-highlighter-v2.0.20.zip",
+  "version": "2.0.20.8",
+  "zip": "https://moxiaoren.github.io/keyword-highlighter-extension/keyword-highlighter-v2.0.20.8.zip",
   "crx": "https://moxiaoren.github.io/keyword-highlighter-extension/keyword-highlighter.crx",
-  "sha256": "E5D5F38CB325318DE4F5B71531229E533A03F30AE5B3B7431438DAD6CB7737D7",
-  "notes": "【回归】单测 **1558** 条 · 机械红线 **74** 项（本次打包实测，未跑到的项不列）\n\n「依据」有了自己的容器：白底、描边、圆角、内边距，不再直接铺在卡片底部\n\n依据字号 9.5 → 10.5px、文字加深：实机测正文对比度 8.09:1、信源链接 6.59:1\n\n依据可收起：再点一次收好（按钮带展开/收起状态）",
-  "publishedAt": "2026-12-01",
+  "sha256": "748DE289B27BA98C3BC81133E4BB7670D8593136517E9C1F9EC4111E6366F382",
+  "notes": "【回归】单测 **1612** 条 · 机械红线 **74** 项 · 真浏览器回归 **内容层 93 + UI 层 170**（本次打包实测，未跑到的项不列）\n\n修「登记号复制后粘贴多出『复制』两字」：取值时从右端剥判定小标的那份清单里没有这颗按钮，按钮文案被一起拼进了值；现在剥掉它，并按按钮当前文案兜底再剥一次（点完变成「已复制」的中间态也不会混进粘贴内容）\n\n复制按钮改为悬停显示：默认隐身，鼠标移到值格上（或键盘聚焦、刚点过）才出现，不再压住值\n\n图标二维码改成常显：不再先判断「是不是二维码」，图标格上始终挂「二维码」小标，点开就出结果——扫到就展示内容并可复制，扫不到就写「未扫到」（跨域读不到像素也是这句，不报错打扰）",
+  "publishedAt": "2026-12-07",
   "htmlUrl": "https://github.com/moxiaoren/keyword-highlighter-extension/releases"
 }
