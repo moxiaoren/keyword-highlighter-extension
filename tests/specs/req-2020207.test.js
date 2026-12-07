@@ -91,11 +91,13 @@ module.exports = async function run() {
     truthy(pol.indexOf('net::ERR_') >= 0, '要认浏览器网络级错误');
   });
 
-  await test('② 失败后自动再试：8 秒一次、最多 6 次，成功后清计数', () => {
+  await test('② 失败后自动再试：8s→16s→32s 退避、最多 6 次且整页 12 次预算，成功后清计数', () => {
     truthy(copySrc.indexOf('this.schedulePolicyRetry(url, table, fields, NC);') >= 0, '失败要点亮自动重试');
     truthy(copySrc.indexOf('if (this._policyRetry) this._policyRetry.delete(url);') >= 0, '成功要清计数');
     truthy(copySrc.indexOf('if (n > 6) return;') >= 0, '最多 6 次');
-    truthy(copySrc.indexOf('}, 8000);') >= 0, '间隔 8 秒');
+    truthy(copySrc.indexOf('const wait = Math.min(32000, 8000 * Math.pow(2, n - 1));') >= 0, '指数退避');
+    truthy(copySrc.indexOf('this._policyRetryBudget = 12') >= 0, '整页总预算');
+    truthy(copySrc.indexOf('}, wait);') >= 0, '按退避间隔重试');
   });
 
   await test('③ 清空深查记忆：只删本机 khRiskAuditV1，不碰其它设置', () => {
@@ -105,5 +107,26 @@ module.exports = async function run() {
     truthy(html.indexOf('不随账号同步、不上传服务器') >= 0, '要写明只存本机');
     truthy(opt.indexOf("chrome.storage.local.remove('khRiskAuditV1'") >= 0, '只删这一条缓存');
     truthy(opt.indexOf('chrome.storage.sync') < 0, '绝不能用同步存储');
+  });
+
+  suite('2.0.20.8 · 复制不带按钮文字（用户 m18954）');
+
+  await test('点登记号的复制，粘贴出来只有值、不带「复制」', async () => {
+    const tb = makeTable([['登记号', '2026SR1068812']]);
+    N._decorateCopyFields(tb);
+    const tdV = tb.querySelectorAll('tr')[0].querySelectorAll('td')[1];
+    const btn = tdV.querySelector('.kh-val-copy');
+    truthy(btn, '要先有按钮');
+    let copied = '';
+    Object.defineProperty(globalThis, 'navigator', { value: { clipboard: { writeText: (t) => { copied = String(t); return Promise.resolve(); } } }, configurable: true });
+    btn.dispatchEvent({ type: 'click', stopPropagation() {} });
+    await new Promise((r) => setTimeout(r, 0));
+    eq(copied, '2026SR1068812', '值里不许混进按钮文字');
+    Object.defineProperty(globalThis, 'navigator', { value: undefined, configurable: true });
+  });
+
+  await test('契约：cellValue 的剥离清单包含复制按钮', () => {
+    const src = fs.readFileSync(path.join(__dirname, '../../src/features/compare/sources.js'), 'utf8');
+    truthy(src.indexOf('.kh-table-more, .kh-val-copy') >= 0, '复制按钮要在剥离清单里');
   });
 };

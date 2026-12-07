@@ -843,9 +843,32 @@
    * @param {{hints?: string[]}} [opts] 这次要比对的词（主标题 / 开发者）；用来决定「抓到多深」
    * @returns {Promise<{ok:boolean, text?:string, len?:number, reason?:string, cached?:boolean, url:string, via:string}>}
    */
+  /* 【2.0.20.8 · 安全体检】这个 URL 来自页面（隐私政策链接）：本机/内网地址一律不抓，
+   * 免得被当成内网探测的跳板（扩展的后台 fetch 不受页面同源限制）。 */
+  function isPrivateHost(host) {
+    const h = String(host || '').toLowerCase();
+    if (!h) return true;
+    if (h === 'localhost' || h === '::1' || h === '[::1]') return true;
+    if (/\.local$|\.internal$|\.localhost$/.test(h)) return true;
+    const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
+    if (!m) return false;
+    const a = Number(m[1]);
+    const b = Number(m[2]);
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    return false;
+  }
+
   Policy.fetchText = async function (url, opts) {
     const u = String(url || '').trim();
     if (!/^https?:\/\//i.test(u)) return { ok: false, url: u, reason: '不是 http(s) 链接', via: 'fetch' };
+    try {
+      const host = new URL(u).hostname;
+      if (isPrivateHost(host)) return { ok: false, url: u, reason: '这个地址是本机 / 内网，不抓取', via: 'fetch' };
+    } catch (e) { /* 解析不了就交给后面的请求报错 */ }
     const hints = ((opts && opts.hints) || []).map((x) => String(x || '').trim()).filter(Boolean).slice(0, 4);
 
     const cache = await loadCache();

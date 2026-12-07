@@ -223,8 +223,22 @@
     }
     const naturalKnown = natW > 0 || natH > 0;
     const naturalEnough = natW >= MIN_EDGE && natH >= MIN_EDGE;
-    /* ① 原图像素够 → 识别（**容器压得再小都不算"不可见"** —— 我们识别的是原图） */
-    if (naturalEnough) return 'ok';
+    /* ① 原图像素够 → 识别（**容器压得再小都不算"不可见"** —— 我们识别的是原图）；
+     * 【2.0.20.8 · 性能体检】但"像素够"≠"用户看得见"：长结果表第 300 行、收起区的图只要原图够大
+     * 就会进队列，把 MAX_INFLIGHT=4 占满，可见图反而排队（用户说的"打开半天不出 OCR"）。
+     * 已布局且整块落在视口外（上下各留 200 px 缓冲）就报 invisible —— 滚回附近时采集会再扫到它。 */
+    if (naturalEnough) {
+      if (rw > 0 && rh > 0) {
+        try {
+          const vh = window.innerHeight || (document.documentElement && document.documentElement.clientHeight) || 0;
+          if (vh > 0) {
+            const r = img.getBoundingClientRect();
+            if (r.bottom < -200 || r.top > vh + 200) return 'invisible';
+          }
+        } catch (e) { /* 量不到就按可见处理 */ }
+      }
+      return 'ok';
+    }
     /* ② 完全没有布局盒（0×0）= 真的没渲染 → 报"不可见"（对用户可操作：展开/滚动出来） */
     if (!(rw > 0 && rh > 0)) return 'invisible';
     /* ③ 渲染着但原图尺寸未知（还没加载完 / SVG 无内在尺寸）→ 用显示尺寸兜底判断 */

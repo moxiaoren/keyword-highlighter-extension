@@ -96,15 +96,39 @@
     return String((e && e.message) || e || '').slice(0, ERR_MAX);
   }
 
+  /* 【2.0.20.8 · 稳定性体检】每次深查都 get(null) 会把整库（深查缓存 100–250KB、政策正文、笔记）
+   * 反序列化一遍。与 ai.js 同一条纪律：10 秒缓存 + 配置键一变立即失效。 */
+  const AI_CFG_TTL = 10000;
+  let aiCfg = null;
+  let aiCfgAt = 0;
+  try {
+    if (chrome.storage && chrome.storage.onChanged && chrome.storage.onChanged.addListener) {
+      chrome.storage.onChanged.addListener((changes, area) => {
+        try {
+          if (area !== 'local') return;
+          const C = self.KH && self.KH.Config;
+          const keys = (C && typeof C.storageKeys === 'function') ? C.storageKeys() : null;
+          if (!keys || !keys.length) { aiCfg = null; return; }
+          for (let i = 0; i < keys.length; i += 1) { if (changes && changes[keys[i]]) { aiCfg = null; return; } }
+        } catch (e) { /* 只靠 TTL */ }
+      });
+    }
+  } catch (e) { /* 没有变更事件就只靠 TTL */ }
+
   /** 读配置（与 ai.js 同一条归一：Config.merge → normalize；这里只要 ai 那一段）。 */
   async function readAi() {
+    const now = Date.now();
+    if (aiCfg && (now - aiCfgAt) < AI_CFG_TTL) return aiCfg;
     let all = {};
     try { all = await chrome.storage.local.get(null); } catch (e) { all = {}; }
     const C = (self.KH && self.KH.Config) || {};
     if (!C || typeof C.merge !== 'function') return {};
     const merged = C.merge(all || {});
     const normalized = (typeof C.normalize === 'function') ? C.normalize(merged).config : merged;
-    return (normalized && normalized.ai) || {};
+    const ai = (normalized && normalized.ai) || {};
+    aiCfg = ai;
+    aiCfgAt = now;
+    return ai;
   }
 
   /* ---------------- 站点地址 ---------------- */

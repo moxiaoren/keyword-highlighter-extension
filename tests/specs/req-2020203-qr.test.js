@@ -141,14 +141,18 @@ module.exports = async function run() {
     truthy(V.qrCopy && V.qrClose && V.qrTip, '复制/关闭/说明文案都要在 ocr-copy 里');
   });
 
-  test('装载契约：vendor/jsqr.js 与 qr-scan.js 必须在 important-note.js 之前', () => {
+  test('装载契约：qr-scan 在卡片之前，jsQR 只在顶层帧单独注入（2.0.20.8）', () => {
     const man = JSON.parse(fs.readFileSync(path.join(__dirname, '../../manifest.json'), 'utf8'));
-    const js = ((man.content_scripts || [])[0] || {}).js || [];
-    const iLib = js.indexOf('vendor/jsqr.js');
+    const entries = man.content_scripts || [];
+    const js = (entries[0] || {}).js || [];
     const iQr = js.indexOf('src/features/qr-scan.js');
     const iNote = js.indexOf('src/features/important-note.js');
-    truthy(iLib >= 0 && iQr >= 0, '两个文件都要进 content_scripts');
-    truthy(iLib < iQr && iQr < iNote, '顺序：解码器 → 识别模块 → 卡片');
+    truthy(iQr >= 0 && iNote >= 0, '识别模块与卡片都要进主 content_scripts');
+    truthy(iQr < iNote, '顺序：识别模块 → 卡片');
+    truthy(js.indexOf('vendor/jsqr.js') < 0, '256 KB 解码器不许再进每个 frame 的主列表');
+    const libEntry = entries.filter((e) => ((e.js || []).indexOf('vendor/jsqr.js') >= 0))[0] || null;
+    truthy(libEntry, '解码器要有自己的 content_scripts 条目');
+    truthy(libEntry.all_frames !== true, '解码器只在顶层帧注入（每 frame 各解析一份是纯浪费）');
     const noteSrc = fs.readFileSync(path.join(__dirname, '../../src/features/important-note.js'), 'utf8');
     truthy(noteSrc.indexOf('this.decorateQr(el);') >= 0, 'buildCardEl 里要接上 decorateQr');
     const qrSrc = fs.readFileSync(path.join(__dirname, '../../src/features/qr-scan.js'), 'utf8');

@@ -739,8 +739,15 @@
       position: absolute; right: 3px; bottom: 2px; z-index: 4;
       padding: 0 4px; border-radius: 3px; border: 1px solid var(--kh-brand-soft, #eaf1fb);
       background: var(--kh-bg, #fff); color: var(--kh-brand, #2563eb);
-      font-size: 10px; line-height: 13px; cursor: pointer; opacity: .92;
+      font-size: 10px; line-height: 13px; cursor: pointer;
+      /* 【2.0.20.8 · 用户 m18375】默认隐身，鼠标移到这一格（或键盘 Tab 进这一格）才出现 —— 免得挡住值。
+       * 只是显示时机变了：复制到的内容、按钮文字、data-kh-done 反馈都不变。 */
+      opacity: 0; pointer-events: none; transition: opacity .12s ease;
     }
+    .kh-table td.kh-val-copy-host:hover .kh-val-copy,
+    .kh-table td.kh-val-copy-host:focus-within .kh-val-copy,
+    .kh-table .kh-val-copy:focus-visible,
+    .kh-table .kh-val-copy[data-kh-done="1"] { opacity: .92; pointer-events: auto; }
     .kh-table .kh-val-copy:hover { opacity: 1; }
     .kh-table .kh-val-copy[data-kh-done="1"] { color: #2e7d32; border-color: #cfe8d3; }
     /* 【2.0.8.12 需求①】抓取字段做成链接时的样式：跟正文同字号，只加下划线暗示可点。 */
@@ -1726,6 +1733,8 @@
   const FIELD_COPY_LABELS = ['登记号'];
 
   function fieldCopyText(td) {
+    /* 【2.0.20.8 · 用户 m18954】值格里有我们自己挂的复制按钮，它的文字不能进值：
+     * cellValue 已按类名剥一遍，这里再按按钮当前文案兜一次（防「已复制」这类中间态）。 */
     const S = (typeof KH !== 'undefined' && KH && KH.Compare && KH.Compare.Sources) || null;
     if (S && typeof S.cellValue === 'function') {
       try {
@@ -1733,7 +1742,13 @@
         if (v) return v;
       } catch (e) { /* 取不到就退回可见文字 */ }
     }
-    return String((td && td.textContent) || '').trim();
+    let v = String((td && td.textContent) || '').trim();
+    const btn = td && td.querySelector ? td.querySelector('.kh-val-copy') : null;
+    if (btn) {
+      const t = String(btn.textContent || '');
+      if (t && v.slice(-t.length) === t) v = v.slice(0, -t.length).trim();
+    }
+    return v;
   }
 
   function ensureCopyBtn(td, getText) {
@@ -1825,6 +1840,7 @@
   function fitLabelCaps(root) {
     if (!root || !root.querySelectorAll) return;
     const tables = root.querySelectorAll('table.kh-table');
+    const jobs = [];
     for (let i = 0; i < tables.length; i += 1) {
       const tb = tables[i];
       if (!tb || !tb.style || typeof tb.style.setProperty !== 'function') continue;
@@ -1832,12 +1848,20 @@
       const avail = box && typeof box.clientWidth === 'number' ? box.clientWidth : 0;
       if (!avail) continue;                        // 未挂载/量不出宽度：一个像素都不改
       const had = tb.style.getPropertyValue ? tb.style.getPropertyValue('--kh-lbt-maxw') : '';
-      tb.style.setProperty('--kh-lbt-maxw', 'none');
-      let need = 0;
-      try { need = tb.getBoundingClientRect().width; } catch (e) { need = 0; }
-      if (need && need <= avail + 0.5) continue;   // 放开封顶也装得下 ⇒ 保持完整
-      if (had) tb.style.setProperty('--kh-lbt-maxw', had);
-      else if (tb.style.removeProperty) tb.style.removeProperty('--kh-lbt-maxw');
+      jobs.push({ tb: tb, avail: avail, had: had });
+    }
+    if (!jobs.length) return;
+    /* 【2.0.20.8 · 性能体检】批处理：先把所有表松封顶（纯写），再统一读宽度，最后统一写回。
+     * 逐表「写样式 → 同步读布局」会让浏览器每张表强制重排一次（layout thrash）。 */
+    for (let i = 0; i < jobs.length; i += 1) jobs[i].tb.style.setProperty('--kh-lbt-maxw', 'none');
+    for (let i = 0; i < jobs.length; i += 1) {
+      try { jobs[i].need = jobs[i].tb.getBoundingClientRect().width; } catch (e) { jobs[i].need = 0; }
+    }
+    for (let i = 0; i < jobs.length; i += 1) {
+      const j = jobs[i];
+      if (j.need && j.need <= j.avail + 0.5) continue;   // 放开封顶也装得下 ⇒ 保持完整
+      if (j.had) j.tb.style.setProperty('--kh-lbt-maxw', j.had);
+      else if (j.tb.style.removeProperty) j.tb.style.removeProperty('--kh-lbt-maxw');
     }
   }
 
@@ -4322,11 +4346,18 @@
       const tries = this._policyRetry || (this._policyRetry = new Map());
       const n = (tries.get(url) || 0) + 1;
       if (n > 6) return;
+      /* 【2.0.20.8 · 稳定性体检】指数退避 + 整页总预算：证书拦截的站点上，原来 N 张卡 × 6 轮会
+       * 把后台「串行开标签页」的队列占满（用户侧看到反复开后台页、CPU 与网络都被占）。
+       * 现在 8s → 16s → 32s，整页最多 12 次。 */
+      if (this._policyRetryBudget == null) this._policyRetryBudget = 12;
+      if ((Number(this._policyRetryUsed) || 0) >= this._policyRetryBudget) return;
+      this._policyRetryUsed = (Number(this._policyRetryUsed) || 0) + 1;
       tries.set(url, n);
+      const wait = Math.min(32000, 8000 * Math.pow(2, n - 1));
       setTimeout(() => {
         if (!table || !table.isConnected) return;
         this.requestPolicyText(url, table, fields, NC);
-      }, 8000);
+      }, wait);
     },
 
     /**
@@ -4356,6 +4387,9 @@
           ? { ok: true, text: String(res.text || ''), len: res.len || String(res.text || '').replace(/\s+/g, '').length, reason: '', cached: !!res.cached, at: Date.now() }
           : { ok: false, text: '', len: 0, reason: String((res && res.reason) || '后台没有回执'), at: Date.now() };
         cache.set(url, r);
+        /* 【2.0.20.8 · 稳定性体检】正文最长 40000 字/条，Map 原来无上限 ⇒ 几十张卡的页面常驻几 MB。
+         * 只留最近 20 条（Map 迭代顺序就是插入顺序，超了删最早的那条）。 */
+        while (cache.size > 20) { const oldest = cache.keys().next().value; cache.delete(oldest); }
         /* 【2.0.20.7 · 用户 m18169②】证书拦截这类失败，照提示手动打开一次就好了：
          * 页面打开后后台能读到那一页，所以这里自己再试几轮（8 秒一次、最多 6 次），
          * 用户不用回来点「重试」。成功一次就把计数清掉。 */
@@ -6161,6 +6195,12 @@
       this._riskQueue = [];
       this._riskPending = {};
       this._riskRunning = false;
+      if (this._riskSaveTimer) { clearTimeout(this._riskSaveTimer); this._riskSaveTimer = 0; }
+      /* 【2.0.20.8 · 稳定性体检】政策正文缓存/重试表随面板一起清：原来只有整页刷新才释放。 */
+      this._policyCache = new Map();
+      this._policyRetry = null;
+      this._policyPending = null;
+      this._policyRetryUsed = 0;
       this.tab = 'note';
       /* 【2.0.8.5】长连接也要断：不断的话后台会在端口上继续推 chunk，面板对象却已经没了。 */
       if (this.aiPort) {

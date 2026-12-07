@@ -596,13 +596,42 @@ function b64OfBytes(u8) {
   }
   return btoa(out);
 }
-async function pdfBytes(msg) {
+/* 【2.0.20.8 · 安全体检】这条专线是页面侧取 PDF 字节的唯一通道（页面自己 fetch 跨域拿不到），不能删；
+ * 就地加固：① 只允许抓「发消息的页面」同源的 PDF；② 跨源时一律不带凭据（credentials:'omit'）；
+ * ③ 本机 / 内网地址一律拒绝 —— 免得它变成借用户身份读任意站点、或探测内网的入口。 */
+function bytesPrivateHost(host) {
+  const h = String(host || '').toLowerCase();
+  if (!h) return true;
+  if (h === 'localhost' || h === '::1' || h === '[::1]') return true;
+  if (/\.local$|\.internal$|\.localhost$/.test(h)) return true;
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
+  if (!m) return false;
+  const a = Number(m[1]);
+  const b = Number(m[2]);
+  if (a === 0 || a === 10 || a === 127) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true;
+  return false;
+}
+
+async function pdfBytes(msg, sender) {
   const url = String((msg && msg.url) || '');
   if (!/^https?:/i.test(url)) return { ok: false, error: '地址不可用' };
+  let target = null;
+  try { target = new URL(url); } catch (e) { return { ok: false, error: '地址不可用' }; }
+  if (bytesPrivateHost(target.hostname)) return { ok: false, error: '这个地址是本机 / 内网，不抓取' };
+  let sameOrigin = false;
+  try {
+    const from = (sender && (sender.url || (sender.tab && sender.tab.url))) || '';
+    if (from) sameOrigin = new URL(from).origin === target.origin;
+  } catch (e) { sameOrigin = false; }
+  const creds = sameOrigin ? 'include' : 'omit';
   const ctl = (typeof AbortController === 'function') ? new AbortController() : null;
   const timer = ctl ? setTimeout(() => { try { ctl.abort(); } catch (e) { /* ignore */ } }, PDF_INLINE_MS) : null;
   try {
-    const r = await fetch(url, ctl ? { signal: ctl.signal, credentials: 'include' } : { credentials: 'include' });
+    const r = await fetch(url, ctl ? { signal: ctl.signal, credentials: creds } : { credentials: creds });
     if (!r || !r.ok) return { ok: false, error: '取不到这份 PDF（HTTP ' + String(r && r.status) + '）' };
     const buf = await r.arrayBuffer();
     if (!buf || !buf.byteLength) return { ok: false, error: '这份 PDF 是空的' };
@@ -730,9 +759,9 @@ const HANDLERS = {
   [MSG.PDF_GRAB_DONE]: (msg) => pdfGrabDone(msg),
   [MSG.PDF_STASH_QUERY]: (msg) => pdfStashQuery(msg),
   [MSG.PDF_OPEN]: (msg) => pdfOpen(msg),
-  [MSG.PDF_BYTES]: (msg) => pdfBytes(msg),
 
   /* ---- ocr：内容脚本/设置页 → background → offscreen 文档（引擎在那里跑） ---- */
+  [MSG.PDF_BYTES]: (msg, sender) => pdfBytes(msg, sender),
   [MSG.OCR_IMAGE]: (msg, sender) => self.OcrHost.submitImage(msg, sender),
   /* PDF 抽文字：与图片共用一套路由与看门狗，只是 offscreen 那边不跑引擎 */
   [MSG.OCR_PDF]: (msg, sender) => self.OcrHost.submitPdf(msg, sender),
