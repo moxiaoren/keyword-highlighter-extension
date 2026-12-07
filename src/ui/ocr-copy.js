@@ -226,6 +226,7 @@
   qrTip: '识别这个图标里的二维码',
   qrCopy: '复制',
   qrCopied: '已复制',
+  qrNone: '未扫到',
   valCopy: '复制',
   valCopied: '已复制',
   valCopyTip: '复制完整内容（当前只展示一行）',

@@ -110,7 +110,7 @@ module.exports = async function run() {
     } finally { drop(box); restore(); }
   });
 
-  await test('不是二维码：徽标保持隐藏（不打扰卡片）', async () => {
+  await test('不是二维码：徽标照常显示，点开写「未扫到」且没有复制键（用户 m18532）', async () => {
     Q.clearCache();
     Q.setReader(() => ({ data: new Uint8ClampedArray(4), w: 1, h: 1 }));
     Q.setDecoder(() => '');
@@ -119,7 +119,13 @@ module.exports = async function run() {
       eq(Q.decorate(box), 1);
       await tick();
       const badge = box.querySelector('.kh-qr-badge');
-      eq(badge.style.display, 'none', '认不出二维码时徽标必须藏起来');
+      truthy(badge, '识别结果常显：认不出也要挂徽标');
+      eq(badge.style.display, '', '徽标不许再藏起来');
+      badge.dispatchEvent({ type: 'click' });
+      const pop = box.querySelector('.kh-qr-pop');
+      truthy(pop, '点开要有浮层');
+      eq(pop.querySelector('.kh-qr-text').textContent, '未扫到', '没扫出就返回「未扫到」');
+      eq(pop.querySelectorAll('.kh-qr-btn').length, 1, '没扫到只剩「关闭」，不给复制键');
     } finally { drop(box); restore(); }
   });
 
@@ -139,6 +145,7 @@ module.exports = async function run() {
     const V = KH.OcrCopy && KH.OcrCopy.VIEW;
     truthy(V && V.qrBadge === '二维码', 'qrBadge 文案要在 ocr-copy 里');
     truthy(V.qrCopy && V.qrClose && V.qrTip, '复制/关闭/说明文案都要在 ocr-copy 里');
+    truthy(V.qrNone === '未扫到', '没扫出的文案（qrNone）要在 ocr-copy 里');
   });
 
   test('装载契约：qr-scan 在卡片之前，jsQR 只在顶层帧单独注入（2.0.20.8）', () => {
@@ -158,5 +165,7 @@ module.exports = async function run() {
     const qrSrc = fs.readFileSync(path.join(__dirname, '../../src/features/qr-scan.js'), 'utf8');
     truthy(qrSrc.indexOf('kh-table-fetch') >= 0, '只从抓取表里找图标');
     falsy(/img-full|lightbox/i.test(qrSrc), '不许扫大图/灯箱');
+    falsy(qrSrc.indexOf("badge.style.display = 'none'") >= 0, '徽标必须常显，不许再默认藏起来');
+    truthy(qrSrc.indexOf("body.textContent = text || label('qrNone', '未扫到')") >= 0, '空结果要回落到「未扫到」');
   });
 };

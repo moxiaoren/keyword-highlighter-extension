@@ -131,12 +131,13 @@
     const open = cell.querySelector && cell.querySelector('.kh-qr-pop');
     if (open) { closePop(open); return; }
     const text = String(cache.get(src) || '');
-    if (!text) return;
+    /* 【2.0.20.9 · 用户 m18532】结果常显：不再「认出才挂徽标」，没扫出也照样能点开，写明「未扫到」。 */
     const pop = doc.createElement('div');
     pop.className = 'kh-qr-pop';
     const body = doc.createElement('div');
     body.className = 'kh-qr-text';
-    body.textContent = text;
+    body.textContent = text || label('qrNone', '未扫到');
+    if (!text && body.classList) body.classList.add('kh-qr-none');
     const row = doc.createElement('div');
     row.className = 'kh-qr-actions';
     const cp = doc.createElement('button');
@@ -153,7 +154,7 @@
     cl.className = 'kh-qr-btn kh-qr-close';
     cl.textContent = label('qrClose', '关闭');
     cl.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); closePop(pop); });
-    row.appendChild(cp);
+    if (text) row.appendChild(cp);       // 没扫到就没有可复制的内容
     row.appendChild(cl);
     pop.appendChild(body);
     pop.appendChild(row);
@@ -175,15 +176,15 @@
 
   function decodeInto(img, src, badge) {
     const px = readPixels(img);
-    if (!px) return;
+    if (!px) return;                       // 跨域读不到像素：徽标仍在，点开显示「未扫到」
     const text = decodePixels(px.data, px.w, px.h);
     remember(src, text);
-    if (text && badge && badge.parentNode) showBadge(badge);
+    if (badge && badge.parentNode) showBadge(badge);
   }
 
   function schedule(img, src, cell, badge) {
     const hit = cache.get(src);
-    if (hit !== undefined) { if (hit) showBadge(badge); return; }
+    if (hit !== undefined) { showBadge(badge); return; }   // 认过（含「不是二维码」）也常显
     const idle = (typeof window.requestIdleCallback === 'function')
       ? (fn) => window.requestIdleCallback(fn)
       : (fn) => setTimeout(fn, 32);
@@ -237,7 +238,6 @@
       badge.className = 'kh-qr-badge';
       badge.textContent = label('qrBadge', '二维码');
       badge.title = label('qrTip', '识别这个图标里的二维码');
-      badge.style.display = 'none';
       badge.addEventListener('click', (e) => {
         e.preventDefault();
         e.stopPropagation();
