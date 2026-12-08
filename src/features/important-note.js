@@ -6200,6 +6200,9 @@
         this.decorateChecks(el, item);
         decorateCopyFields(el);
         this.decorateRisk(el);
+        /* 【2.0.21.5 · 用户现场】二维码徽标必须跟着卡片走：真实面板卡由 renderItems 建，
+         * 不走 buildCardEl（那条是死路径），漏了这一行 ⇒ 图标格永远不挂徽标。 */
+        this.decorateQr(el);
         els.push(el);
         notes.push(note);
         /* 落位：同一位置已经是对的元素就跳过，避免无谓的 DOM 移动（移动即重排）。
