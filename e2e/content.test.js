@@ -1288,6 +1288,33 @@ module.exports = async function runContent(ctx) {
     includes(back.arrow, '收起', '展开后箭头要写「收起」');
   });
 
+  /* 【2.0.21.5 · 用户现场】徽标必须由**真实面板卡**（renderItems）挂上，而不是只测 decorate()。
+   * 事故：renderItems 自建卡片时漏调 decorateQr，buildCardEl 是死路径 ⇒ 单测全绿、用户一张卡都没有。 */
+  await test('★ 面板抓取表：图标行必须挂「二维码」徽标（renderItems 真实路径）', async () => {
+    const base = Object.assign({}, CONFIG.keywords[0], {
+      id: 'qr-panel', text: '', note: '', important: true, importantNote: '', imgSize: '',
+      cellVerifyEnabled: true, cellVerify: '应用名称', comboAxis: 'lr', fetchLabels: '应用图标'
+    });
+    await api.setConfig(Object.assign({}, CONFIG, { keywords: [base] }));
+    await fresh('audit-detail.html');
+    const rows = await page.evaluate(() => {
+      const host = document.getElementById('kh-important-note-host');
+      const sr = host && host.shadowRoot;
+      if (!sr) return { host: false };
+      return {
+        host: true,
+        rows: Array.from(sr.querySelectorAll('table.kh-table-fetch tr')).map((tr) => {
+          const td = tr.querySelectorAll('td');
+          return { label: String((td[0] && td[0].textContent) || '').trim(), badge: !!(td[1] && td[1].querySelector('.kh-qr-badge')) };
+        })
+      };
+    });
+    truthy(rows.host, '面板宿主应存在');
+    truthy(rows.rows.some((r) => r.label === '应用图标' && r.badge),
+      '「应用图标」行必须挂 .kh-qr-badge，实际：' + JSON.stringify(rows.rows));
+    await api.setConfig(CONFIG);
+  });
+
   group('6. 备注卡片与悬停 tooltip', { aspects: ['interact'] });
 
   /* 面板默认贴左上角（v1.52.0 口径），会盖住装置页第一行命中词 —— 那些位置点到的是
