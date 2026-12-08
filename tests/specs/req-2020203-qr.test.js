@@ -227,4 +227,17 @@ module.exports = async function run() {
     truthy(qr.indexOf('fetchPixels(src)') >= 0, '读不到像素时要走 fetchPixels 兜底');
     truthy(qr.indexOf('qrNoAccess') >= 0, '取不到要写「读不到」而不是「未扫到」');
   });
+
+  test('装载契约：zxing-wasm 兜底资源可被内容脚本取到（2.0.21.8）', () => {
+    const man = JSON.parse(fs.readFileSync(path.join(__dirname, '../../manifest.json'), 'utf8'));
+    const war = (man.web_accessible_resources || []).reduce((a, x) => a.concat(x.resources || []), []);
+    ['src/vendor/zxing/es/reader/index.js', 'src/vendor/zxing/es/share.js', 'src/vendor/zxing/zxing_reader.wasm'].forEach((f) => {
+      truthy(war.indexOf(f) >= 0, 'WAR 必须暴露 ' + f);
+      truthy(fs.existsSync(path.join(__dirname, '../../' + f)), '文件必须存在：' + f);
+    });
+    truthy(/wasm-unsafe-eval/.test(((man.content_security_policy || {}).extension_pages || '')), 'CSP 必须允许 wasm');
+    const qr = fs.readFileSync(path.join(__dirname, '../../src/features/qr-scan.js'), 'utf8');
+    truthy(qr.indexOf('readBarcodes') >= 0, 'qr-scan 要调用 zxing readBarcodes');
+    truthy(qr.indexOf('returnErrors: true') >= 0, '要接收校验和失败但仍有文字的结果');
+  });
 };

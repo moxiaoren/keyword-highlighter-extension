@@ -41,6 +41,43 @@
     } catch (e) { return ''; }
   }
 
+  /* 【2.0.21.8 · 用户 m04080】jsQR 遇到中心大 logo 会整枚放弃；zxing-cpp 即使校验和失败也能
+   * 把数据段文字解出来（实测这张蓝框图 = `www.barcode1.am.uk` + ChecksumError）。
+   * wasm 按需加载（919 KB），只在 jsQR 失败后才付这份代价；模块与 wasm 都走扩展自身资源，
+   * 不依赖 CDN。 */
+  let zxingPromise = null;
+  function loadZXing() {
+    if (zxingPromise) return zxingPromise;
+    try {
+      zxingPromise = import(chrome.runtime.getURL('src/vendor/zxing/es/reader/index.js')).then((m) => {
+        m.prepareZXingModule({
+          overrides: { locateFile: () => chrome.runtime.getURL('src/vendor/zxing/zxing_reader.wasm') }
+        });
+        return m;
+      }).catch(() => null);
+    } catch (e) { zxingPromise = Promise.resolve(null); }
+    return zxingPromise;
+  }
+  async function zxingDecode(px) {
+    const m = await loadZXing();
+    if (!m || typeof m.readBarcodes !== 'function') return '';
+    try {
+      const list = await m.readBarcodes({ data: px.data, width: px.w, height: px.h }, {
+        formats: ['QRCode'],
+        tryHarder: true,
+        tryRotate: true,
+        tryInvert: true,
+        tryDenoise: true,
+        returnErrors: true
+      });
+      for (let i = 0; i < list.length; i++) {
+        const t = list[i] && list[i].text;
+        if (t) return String(t);        // 校验和失败但有文字：按手机扫码的结果采信
+      }
+    } catch (e) { /* wasm 不可用就当没有第二解码器 */ }
+    return '';
+  }
+
   /**
    * 一帧 RGBA 像素 → 二维码里的文本（认不出返回 ''）。
    * @param {Uint8ClampedArray|Uint8Array} data RGBA，长度 = w*h*4
@@ -233,10 +270,12 @@
     }
   }
 
-  /** 像素已拿到：解码、记结果、更新徽标/浮层。 */
-  function finishDecode(px, src, badge) {
+  /** 像素已拿到：jsQR → zxing 兜底；解码、记结果、更新徽标/浮层。 */
+  async function finishDecode(px, src, badge) {
     if (badge && badge.isConnected === false) return;
-    const text = decodePixels(px.data, px.w, px.h);
+    let text = decodePixels(px.data, px.w, px.h);
+    /* 单测注入了解码器就只测那一条；生产里 jsQR 失败才加载 wasm。 */
+    if (!text && !decoder && !reader) text = await zxingDecode(px);
     if (text) remember(src, text, '');
     else remember(src, '', label('qrNone', '未扫到'));
     if (badge && badge.parentNode) { showBadge(badge); applyBadgeState(badge, text, false, text ? '' : label('qrNone', '未扫到')); }
@@ -244,14 +283,14 @@
 
   function decodeInto(img, src, badge) {
     const px = readPixels(img);
-    if (px) { finishDecode(px, src, badge); return; }
+    if (px) { return finishDecode(px, src, badge); }
     /* 【2.0.21.6 · 用户 m03376】canvas 读不到像素（跨域污染）不等于「不是二维码」：
      * 先让后台取字节再解码；仍取不到才写「图片读不到」，不再笼统说「未扫到」。 */
     applyBadgeState(badge, '', true, label('qrReading', '读取图片…'));
-    fetchPixels(src).then((px2) => {
+    return fetchPixels(src).then((px2) => {
       if (badge && badge.isConnected === false) return;
       if (!px2) { notes.set(src, label('qrNoAccess', '图片读不到（跨域）')); applyBadgeState(badge, '', false, label('qrNoAccess', '图片读不到（跨域）')); return; }
-      finishDecode(px2, src, badge);
+      return finishDecode(px2, src, badge);
     });
   }
 
@@ -265,7 +304,8 @@
       if (img && img.isConnected === false) return;    // 卡片已经重建，这枚徽标作废
       notes.delete(src);
       applyBadgeState(badge, '', true);
-      try { decodeInto(img, src, badge); } catch (e) { applyBadgeState(badge, '', false); }
+      try { Promise.resolve(decodeInto(img, src, badge)).catch(() => applyBadgeState(badge, '', false)); }
+      catch (e) { applyBadgeState(badge, '', false); }
     };
     if (img && img.complete === false && typeof img.addEventListener === 'function') {
       img.addEventListener('load', () => idle(run), { once: true });
@@ -328,6 +368,8 @@
   KH.QrScan = {
     decorate: decorate,
     decodePixels: decodePixels,
+    zxingDecode: zxingDecode,
+    loadZXing: loadZXing,
     readPixels: readPixels,
     isIconLabel: iconLabelOf,
     clearCache() { cache.clear(); notes.clear(); },
