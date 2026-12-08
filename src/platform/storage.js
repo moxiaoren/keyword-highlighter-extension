@@ -774,7 +774,7 @@
     SHARE_DROP: ['siteDisabledMap'],
 
     /** 分享码里装的那份 JSON（与导出文件同源，只删本机即时状态） */
-    sharePayload(config) {
+    sharePayload(config, opts) {
       const full = { keywords: true, siteRules: true, siteDisabled: true, styles: true };
       const data = JSON.parse(this.exportJSON(full, config));
       for (const k of this.SHARE_DROP) delete data[k];
@@ -785,10 +785,28 @@
       const ic = (config && config.imgOcr) || {};
       data.styles = data.styles || {};
       data.styles.imgOcr = { defaultMax: ic.defaultMax, engine: ic.engine };
+      if (opts && opts.keyword) {
+        /* 【2.0.21.7 · 用户 m03390】分享码要具体到某个词：只留这个词，站点规则/分组/样式
+         * 都不带 —— 那些是整份配置的东西，混进单关键词分享会把别人已有的设置盖掉。 */
+        const kw = opts.keyword;
+        const id = String(kw.id || '');
+        const text = String(kw.text || '');
+        data.keywords = (data.keywords || []).filter((k) => {
+          if (!k || typeof k !== 'object') return false;
+          if (id && String(k.id || '') === id) return true;
+          return !!text && String(k.text || '') === text;
+        });
+        delete data.siteRules;
+        delete data.siteDisabledMap;
+        delete data.styles;
+        delete data.groups;
+        if (!data.keywords.length) throw new Error('这个关键词已经不在配置里了，刷新后再试');
+      }
       if (data.meta) {
         delete data.meta.exportedAt;   // 时间戳每次不同，删掉后同一份配置的分享码逐字相同
         delete data.meta.version;      // 插件版本号与本机相关，别让接收方误以为要同版本
         data.meta.share = true;
+        if (opts && opts.keyword) data.meta.scope = 'keyword';
       }
       return JSON.stringify(data);
     },
@@ -874,8 +892,8 @@
     },
 
     /** 分享码的精简载荷（与 sharePayload 同源，只是把默认值删掉） */
-    sharePayloadCompact(config) {
-      const data = JSON.parse(this.sharePayload(config));
+    sharePayloadCompact(config, opts) {
+      const data = JSON.parse(this.sharePayload(config, opts));
       const D = (KH.Config && KH.Config.defaults) || {};
       if (data.styles && typeof data.styles === 'object' && !Array.isArray(data.styles)) {
         const st = {};
@@ -905,13 +923,17 @@
           return out;
         });
       }
-      if (data.meta) data.meta = { app: data.meta.app, schemaVersion: data.meta.schemaVersion, share: true };
+      if (data.meta) {
+        const meta = { app: data.meta.app, schemaVersion: data.meta.schemaVersion, share: true };
+        if (data.meta.scope) meta.scope = data.meta.scope;
+        data.meta = meta;
+      }
       return JSON.stringify(data);
     },
 
-    async exportShare(config) {
+    async exportShare(config, opts) {
       try {
-        const text = this.sharePayloadCompact(config);
+        const text = this.sharePayloadCompact(config, opts);
         const bytes = await this._gzip(text);
         return { ok: true, code: this.SHARE_PREFIX + this._b64u(bytes), bytes: bytes.length, jsonBytes: text.length };
       } catch (e) {

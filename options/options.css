@@ -781,6 +781,7 @@ body {
 .kh-lex-tag { font-size: 10px; color: var(--text-3); }
 
 /* 分享码文本框（2.0.16.8 · m21072）：长 base64 必须能整段看见、可全选复制 */
+.kh-share-scope { min-width: 220px; max-width: 340px; }
 .kh-share-code {
   width: 100%; box-sizing: border-box; margin-top: 8px; min-height: 64px;
   padding: 8px 10px;

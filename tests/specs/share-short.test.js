@@ -47,6 +47,36 @@ module.exports = async function run() {
     eq(k.caseSensitive, false, '默认不区分大小写要补回来');
   });
 
+  await test('★ 单关键词分享：只带这个词，不带整份配置（2.0.21.7 · m03390）', async () => {
+    const cfg = {
+      keywords: [
+        { id: 'k1', text: '交友', fetchLabels: '应用截图@2#图', bgColor: '#ff0' },
+        { id: 'k2', text: '贷款', fetchLabels: '截图' }
+      ],
+      groups: [{ id: 'g1', name: '金融' }],
+      siteRules: [{ id: 's1', pattern: 'a.com' }],
+      siteDisabledMap: { 'b.com': true },
+      imgOcr: { defaultMax: 6, engine: 'tesseract' }
+    };
+    const res = await S.exportShare(cfg, { keyword: cfg.keywords[0] });
+    truthy(res.ok, res.error);
+    const dec = await S.decodeShare(res.code);
+    eq((dec.data.keywords || []).length, 1, '只应带一个词');
+    eq(dec.data.keywords[0].text, '交友');
+    eq(dec.data.keywords[0].fetchLabels, '应用截图@2#图', '这个词自己的细配置要完整带走');
+    eq(dec.data.siteRules, undefined, '站点规则是整份配置的东西，不跟单关键词走');
+    eq(dec.data.groups, undefined, '分组不跟单关键词走');
+    eq(dec.data.styles, undefined, '样式不跟单关键词走');
+    eq((dec.data.meta || {}).scope, 'keyword');
+  });
+
+  await test('单关键词已不存在：返回人话错误，不生成空码', async () => {
+    const cfg = { keywords: [{ id: 'k1', text: '交友' }] };
+    const res = await S.exportShare(cfg, { keyword: { id: 'gone', text: '已删除' } });
+    falsy(res.ok, '找不到就不该生成分享码');
+    truthy(/不在配置/.test(res.error), '错误要说人话：' + res.error);
+  });
+
   await test('★ 图片识别的两个档位仍随分享码走（不能因为精简被丢掉）', async () => {
     const res = await S.exportShare({ keywords: [], groups: [], siteRules: [], siteDisabledMap: {}, imgOcr: { defaultMax: 6, engine: 'tesseract' } });
     truthy(res.ok, res.error);

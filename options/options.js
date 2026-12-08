@@ -1531,12 +1531,35 @@
   $('btn-import-json').addEventListener('click', () => { $('file-json').value = ''; $('file-json').click(); });
   $('btn-import-csv').addEventListener('click', () => { $('file-csv').value = ''; $('file-csv').click(); });
 
+  /** 分享范围：默认整份配置；选中某个词时只分享这个词（2.0.21.7 · 用户 m03390） */
+  function renderShareScope() {
+    const sel = $('share-scope');
+    if (!sel) return;
+    const prev = sel.value;
+    const rows = [{ value: '', text: '全部配置（关键词 + 样式 + 站点规则）' }];
+    (cfg.keywords || []).forEach((k) => {
+      if (!k || !k.text) return;
+      rows.push({ value: String(k.id || k.text), text: (k.group ? k.group + ' · ' : '') + k.text });
+    });
+    sel.innerHTML = '';
+    rows.forEach((r) => {
+      const o = document.createElement('option');
+      o.value = r.value;
+      o.textContent = r.text;
+      sel.appendChild(o);
+    });
+    sel.value = rows.some((r) => r.value === prev) ? prev : '';
+  }
+
   /* ---------------- 分享码（2.0.16.8 · m21072） ----------------
    * 把「关键词 + 图片识别 + 进表后缀 + 指向」打包成一段文本，粘给别人就能收到。
    * 与导出 JSON 同源（KH.Store.exportShare → sharePayload → exportJSON），所以不会出现
    * 「分享码里有、导出文件里没有」这种两套白名单的漂移。导入复用 importJSON 的合并口径。 */
   $('btn-share-copy').addEventListener('click', async () => {
-    const res = await KH.Store.exportShare(cfg);
+    const scopeEl = $('share-scope');
+    const scope = scopeEl ? String(scopeEl.value || '') : '';
+    const kw = scope ? ((cfg.keywords || []).find((k) => String(k.id || k.text) === scope) || null) : null;
+    const res = await KH.Store.exportShare(cfg, kw ? { keyword: kw } : null);
     if (!res.ok) { D.toast('生成分享码失败：' + res.error, 'error'); return; }
     const ta = $('share-code-text');
     if (ta) ta.value = res.code;
@@ -1544,7 +1567,8 @@
     try { await navigator.clipboard.writeText(res.code); copied = true; } catch (e) { /* 没有剪贴板权限就退化成手抄 */ }
     const hint = $('share-code-hint');
     if (hint) {
-      hint.textContent = res.code.length + ' 个字符（' + Math.max(1, Math.round(res.jsonBytes / 1024)) + ' KB 配置压到 '
+      hint.textContent = (kw ? '只分享「' + kw.text + '」：' : '') + res.code.length + ' 个字符（'
+        + Math.max(1, Math.round(res.jsonBytes / 1024)) + ' KB 配置压到 '
         + Math.max(1, Math.round(res.bytes / 1024)) + ' KB）' + (copied ? '，已复制到剪贴板' : '；下面文本框里已填好，可手动复制');
     }
     D.toast(copied ? '分享码已复制' : '分享码已生成，请从下面的文本框复制', copied ? 'ok' : 'error');
@@ -3050,6 +3074,7 @@
     syncTheme();
     renderHeader();
     renderKeywordTable();
+    renderShareScope();
     renderGroups();
     renderHighlightStyle();
     renderNoteCardStyle();
