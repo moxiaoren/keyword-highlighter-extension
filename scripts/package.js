@@ -46,12 +46,12 @@ const FORCE_FULL = ARGV.indexOf('--full') >= 0;         // 不信影响面结论
  * 为什么要有：2.0.8 的解压包 20.6 MB，其中 `vendor/` 占 18 MB、ORT wasm 单文件 14.2 MB（占 69%）。
  * 体积是一次性涨上去的——上一次加模型时没人拦，下一次再加就还是没人拦，直到某天装不上/慢到离谱。
  * 这里在**暂存之前**按真实文件大小算，超了就拒绝出包（不是警告）：
- *   ① 解压总量 ≤ 22 MB（当前 20.6 MB，留约 1.4 MB 余量）
+ *   ① 解压总量 ≤ 23 MB（2.0.21.8 加入 zxing wasm 0.9 MB，实测 22.17 MB，留约 0.8 MB 余量）
  *   ② 单文件 ≤ 15 MB（当前 14.24 MB，是那个 wasm；换更大模型必须显式改这里 + 在 RELEASE.md 记一笔）
  * 应急：`KH_SKIP_SIZE_BUDGET=1`（只跳过这两条，其它门禁照常）。 */
 /* 【2.0.19.24】内置 pdf.js（vendor/pdfjs：库 + worker + cmaps 共约 3.1 MB）后解压体积约 23.9 MB，
  * 预算从 22 MB 抬到 26 MB —— 只为这一件事，别拿它装别的。 */
-const SIZE_TOTAL_MAX = 26 * 1024 * 1024;
+const SIZE_TOTAL_MAX = 23 * 1024 * 1024;
 const SIZE_FILE_MAX = 15 * 1024 * 1024;
 const SKIP_SIZE = process.env.KH_SKIP_SIZE_BUDGET === '1';
 

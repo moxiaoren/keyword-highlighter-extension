@@ -71,7 +71,7 @@ await test('★ 读取内核仍是 2.0.19.21（不加载 pdf.js、不校验 %PDF
   eq(ocr.indexOf("credentials: 'include'"), -1, '取 PDF 不再一上来带凭据');
   truthy(read('offscreen/ocr.html').indexOf('pdf.min.js') < 0, 'offscreen 不再加载 pdf.js');
   truthy(read('src/features/img-ocr.js').indexOf('const PDF_STALE_MS = 400000;') >= 0, '2.0.19.28：PDF 前端上限对齐排队+解析');
-  truthy(read('scripts/package.js').indexOf('const SIZE_TOTAL_MAX = 22 * 1024 * 1024;') >= 0, '体积预算回到 22 MB');
+  truthy(read('scripts/package.js').indexOf('const SIZE_TOTAL_MAX = 23 * 1024 * 1024;') >= 0, '体积预算 23 MB（含 zxing wasm）');
   eq(fs.existsSync(path.join(root, 'vendor/pdfjs')), false, 'vendor/pdfjs 已随回退删除');
 });
 };
