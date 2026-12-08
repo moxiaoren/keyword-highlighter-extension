@@ -225,7 +225,7 @@
           '<div class="kh-note-head">' +
             '<span class="kh-note-kw"></span>' +
             '<div class="kh-note-actions">' +
-              '<button class="kh-note-copy" title="复制备注">📋</button>' +
+              '<button class="kh-note-copy" title="复制备注">' + (KH.Icons ? KH.Icons.svg('copy', { size: 14 }) : '') + '</button>' +
               '<button class="kh-note-close" title="关闭">×</button>' +
             '</div>' +
           '</div>' +
@@ -282,7 +282,7 @@
       this.bodyEl.textContent = '';
       this.bodyEl.appendChild(KH.Markdown.toFragment((hit && hit.meta && hit.meta.note) || '', document));
       this._noteText = (this.bodyEl.textContent || '').trim();
-      if (this.copyEl) this.copyEl.textContent = '📋';
+      if (this.copyEl) this.copyEl.innerHTML = KH.Icons ? KH.Icons.svg('copy', { size: 14 }) : '';
       this.box.hidden = false;
 
       // 优先锚在命中词上；拿不到矩形才退回点击点（旧版是按命中矩形摆的）
@@ -316,8 +316,8 @@
         }
       }
       if (!this.copyEl) return;
-      this.copyEl.textContent = ok ? '✅' : '📋';
-      if (ok) setTimeout(() => { if (this.copyEl) this.copyEl.textContent = '📋'; }, 1500);
+      this.copyEl.innerHTML = KH.Icons ? KH.Icons.svg(ok ? 'check' : 'alert', { size: 14 }) : '';
+      if (ok) setTimeout(() => { if (this.copyEl) this.copyEl.innerHTML = KH.Icons ? KH.Icons.svg('copy', { size: 14 }) : ''; }, 1500);
     },
 
     hide() {

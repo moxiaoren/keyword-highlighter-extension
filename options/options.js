@@ -208,10 +208,9 @@
         if (!effectiveImportant(kw)) return h('span', { class: 'kh-dim', text: '—' });
         const g = groupOf(kw.groupId);
         const fromGroup = !kw.important && g && g.important;
-        return h('span', {
-          class: 'imp-badge', text: '📌 重要',
-          title: fromGroup ? ('由分组「' + (g.name || '') + '」标记为重要') : '该关键词标记为重要'
-        });
+        const el = impBadge();
+        el.title = fromGroup ? ('由分组「' + (g.name || '') + '」标记为重要') : '该关键词标记为重要';
+        return el;
       }
     },
     {
@@ -475,7 +474,7 @@
     const old = host.querySelector('.kh-empty-guide');
     if (!empty) { if (old) old.remove(); return; }
     if (old) return;
-    host.appendChild(emptyGuide('📝', '还没有关键词', [
+    host.appendChild(emptyGuide('keywords', '还没有关键词', [
       '点筛选栏右侧「＋ 添加」，填一个词（例如「审核不通过」）。',
       '同一个词在表格里可以改：匹配方式、颜色、分组、备注，都是逐条生效。',
       '想一次加很多：把表格粘进「从在线表格导入」，或到「导入导出」批量导入 JSON/CSV。'
@@ -1106,14 +1105,36 @@
   /** 空态三步引导（2.0.8.12）：图标 + 一句标题 + 三条「从这里开始」。
    *  为什么不用 innerHTML：步骤文案里有 `＋ 添加` 这类会被当成标签的字符，
    *  走元素拼装才不会把界面写坏；同类空态共用这一处，措辞只维护一份。 */
-  function emptyGuide(icon, title, steps) {
+  function emptyGuide(iconName, title, steps) {
     const box = h('div', { class: 'kh-empty-guide' });
-    box.appendChild(h('span', { class: 'kh-empty-guide-icon', text: icon, 'aria-hidden': 'true' }));
+    const art = h('span', { class: 'kh-empty-guide-icon', 'aria-hidden': 'true', 'data-kh-icon': iconName, 'data-kh-size': '32' });
+    box.appendChild(art);
     box.appendChild(h('span', { class: 'kh-empty-guide-title', text: title }));
     const ol = h('ol', { class: 'kh-empty-guide-steps' });
     for (const step of steps) ol.appendChild(h('li', { text: step }));
     box.appendChild(ol);
+    if (KH.Icons) KH.Icons.hydrate(box);
     return box;
+  }
+
+  /** 「📌 重要」徽标：2.0.21.3 起改成 SVG 图标 + 文字，尺寸/颜色仍由 .imp-badge 管。 */
+  function impBadge() {
+    const el = h('span', { class: 'imp-badge' }, [
+      h('span', { class: 'imp-badge-ico', 'aria-hidden': 'true', 'data-kh-icon': 'note', 'data-kh-size': '12' }),
+      h('span', { text: '重要' }),
+    ]);
+    if (KH.Icons) KH.Icons.hydrate(el);
+    return el;
+  }
+
+  /** 站点规则类型徽标：白/黑名单用同一套图标，不再用 ✅ / 🚫 两个 emoji。 */
+  function siteTag(isWhite) {
+    const el = h('span', { class: 'kh-tag ' + (isWhite ? 'kh-tag-ok' : 'kh-tag-no') }, [
+      h('span', { class: 'kh-tag-ico', 'aria-hidden': 'true', 'data-kh-icon': isWhite ? 'enable' : 'disable', 'data-kh-size': '13' }),
+      h('span', { text: isWhite ? '白名单' : '黑名单' }),
+    ]);
+    if (KH.Icons) KH.Icons.hydrate(el);
+    return el;
   }
 
   function renderGroups() {
@@ -1121,7 +1142,7 @@
     clear(box);
     const groups = cfg.groups || [];
     if (!groups.length) {
-      box.appendChild(emptyGuide('📁', '还没有分组', [
+      box.appendChild(emptyGuide('groups', '还没有分组', [
         '点下面的「＋ 添加分组」，给它起个名字（例如「客户」「合同条款」）。',
         '选一个底色：同一分组的关键词会用这个颜色高亮。',
         '需要整组提醒时勾上「重要」，被高亮的词会自动生成重要笔记卡片。'
@@ -1133,7 +1154,7 @@
       const row = h('div', { class: 'kh-group-row' }, [
         h('span', { class: 'kh-color-dot', style: 'background:' + (g.bgColor || cfg.highlightStyle.defaultBgColor), title: g.bgColor || '未设色（跟随全局默认）' }),
         h('span', { class: 'kh-group-name', text: g.name || '(未命名)' }),
-        g.important ? h('span', { class: 'imp-badge', text: '📌 重要' }) : null,
+        g.important ? impBadge() : null,
         g.impNoteUseHlColor ? h('span', { class: 'kh-tag-mini', text: '复用底色' }) : null,
         h('span', { class: 'kh-group-count', text: count + ' 条关键词' })
       ]);
@@ -1393,7 +1414,7 @@
     clear(box);
     const rules = cfg.siteRules || [];
     if (!rules.length) {
-      box.appendChild(emptyGuide('🌐', '还没有站点规则：默认所有网站都会高亮', [
+      box.appendChild(emptyGuide('sites', '还没有站点规则：默认所有网站都会高亮', [
         '只想在某几个站生效 → 加一条「白名单」，写上域名。',
         '某个站太吵想关掉 → 加一条「黑名单」，写上域名。',
         '规则按域名匹配；不确定时就先留空，默认全站生效。'
@@ -1402,7 +1423,7 @@
       for (const r of rules) {
         const isWhite = r.type === 'whitelist';
         const row = h('div', { class: 'kh-site-row' }, [
-          h('span', { class: 'kh-tag ' + (isWhite ? 'kh-tag-ok' : 'kh-tag-no'), text: isWhite ? '✅ 白名单' : '🚫 黑名单' }),
+          siteTag(isWhite),
           h('span', { class: 'kh-site-pattern', text: r.pattern }),
           h('span', { class: 'kh-site-meta', text: (SCOPE_TEXT[r.scope] || '域名') + ' · ' + (MATCH_TEXT[r.matchType] || '精确') })
         ]);

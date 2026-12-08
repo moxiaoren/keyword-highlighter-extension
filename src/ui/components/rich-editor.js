@@ -207,6 +207,12 @@
       b.addEventListener('click', () => { fn(b); sync(); });
       return b;
     };
+    /** 图标按钮（2.0.21.3）：文字按钮仍用 btn；这里只给纯图标按钮用统一 SVG。 */
+    const ibtn = (name, title, fn, extraCls) => {
+      const b = btn('', title, fn, extraCls);
+      b.innerHTML = KH.Icons ? KH.Icons.svg(name, { size: 14 }) : '';
+      return b;
+    };
 
     /** 找光标所在单元格（表格行列操作的靶心） */
     function curCell() {
@@ -262,7 +268,7 @@
     tools.push(btn('I', '斜体（先选中文字再点）', () => { ed.focus(); ensureSelection(ed); exec('italic'); }, 'is-i'));
     tools.push(h('span', { class: 'kh-rt-sep' }));
     /* 插入 */
-    tools.push(btn('🔗', '插入超链接（先选中文字则直接作为链接文字）', () => {
+    tools.push(ibtn('link', '插入超链接（先选中文字则直接作为链接文字）', () => {
       ed.focus();
       const sel = ensureSelection(ed);
       let text = '';
@@ -301,7 +307,7 @@
         r.insertNode(a);
       }
     }));
-    tools.push(btn('🖼', '插入图片（http(s) 或 data: 图片地址）', () => {
+    tools.push(ibtn('image', '插入图片（http(s) 或 data: 图片地址）', () => {
       const url = (window.prompt('输入图片地址（https:// 或 data: 图片）：') || '').trim();
       if (!url) return;
       if (!KH.Markdown.IMG_OK.test(url)) { D.toast('仅支持 http(s) 或 data: 图片地址', 'error'); return; }
@@ -414,7 +420,7 @@
     });
     /* 破坏性操作靠右独立放（`margin-left:auto`），与编辑动作隔开、避免误点。
      * 用 🗑 而不是 ✕ —— ✕ 在工具栏右端容易被读成"关闭这一节"。 */
-    const clearBtn = btn('🗑', '清空笔记（会二次确认）', () => {
+    const clearBtn = ibtn('delete', '清空笔记（会二次确认）', () => {
       if (!window.confirm('清空当前笔记全部内容？')) return;
       ed.textContent = '';
     }, 'kh-rt-clear');

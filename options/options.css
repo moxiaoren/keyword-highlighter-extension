@@ -187,7 +187,8 @@ body {
 .kh-cell-label { color: var(--purple); }
 .kh-group-tag { display: inline-block; padding: 0 6px; border-radius: var(--r-pill); background: var(--brand-soft); color: var(--brand-deep); font-size: var(--fs-xs); }
 .kh-tag-mini { padding: 0 5px; border: 1px solid var(--border-2); border-radius: var(--r-sm); color: var(--text-3); font-size: var(--fs-xs); }
-.imp-badge { display: inline-block; padding: 0 6px; border-radius: var(--r-pill); background: var(--warning-soft); color: var(--warning); font-size: var(--fs-xs); white-space: nowrap; }
+.imp-badge { display: inline-flex; align-items: center; gap: 3px; padding: 0 6px; border-radius: var(--r-pill); background: var(--warning-soft); color: var(--warning); font-size: var(--fs-xs); white-space: nowrap; }
+.imp-badge-ico, .kh-tag-ico { display: inline-flex; flex: 0 0 auto; }
 
 /* 高亮颜色列改成两个颜色胶囊后，`.kh-color-cellwrap` / `.kh-color-code` 成了死码，已删；
  * `.kh-color-dot` 保留 —— 分组管理行左侧那个色点还在用。 */
@@ -285,7 +286,7 @@ body {
 }
 .kh-reco-row.is-dup { opacity: .55; cursor: default; }
 .kh-reco-name { flex: 0 1 auto; color: var(--text); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.kh-reco-meta { flex: 1 1 auto; color: var(--text-4); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kh-reco-meta { flex: 1 1 auto; color: var(--text-4); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kh-checks { display: flex; flex-wrap: wrap; gap: 10px 20px; margin: 6px 0; }
 .kh-checks-col { flex-direction: column; gap: 6px; }
 .kh-checks-col.is-disabled { opacity: .5; }
@@ -323,7 +324,7 @@ body {
 .kh-site-pattern { font-family: var(--font-mono); }
 .kh-site-meta { color: var(--text-4); font-size: var(--fs-xs); }
 .kh-site-row .kh-row-ops { margin-left: auto; }
-.kh-tag { padding: 0 8px; border-radius: var(--r-pill); font-size: var(--fs-xs); white-space: nowrap; }
+.kh-tag { display: inline-flex; align-items: center; gap: 3px; padding: 0 8px; border-radius: var(--r-pill); font-size: var(--fs-xs); white-space: nowrap; }
 .kh-tag-ok { background: var(--success-soft); color: var(--success); }
 .kh-tag-no { background: var(--danger-soft); color: var(--danger); }
 .kh-disabled-list { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -579,10 +580,15 @@ body {
 }
 
 .kh-empty-guide-icon {
-  display: block;
-  font-size: 22px;
-  line-height: 1.2;
-  margin-bottom: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  margin-bottom: 10px;
+  border-radius: 16px;
+  background: var(--brand-softer);
+  color: var(--brand-deep);
 }
 
 .kh-empty-guide-title {
@@ -762,15 +768,15 @@ body {
 .kh-lex-list { max-height: 260px; overflow: auto; border: 1px solid var(--border); border-radius: var(--r-sm); padding: 6px 10px; background: var(--card-2); }
 .kh-lex-grp { padding: 6px 0; border-top: 1px dashed var(--border); }
 .kh-lex-grp:first-child { border-top: none; padding-top: 0; }
-.kh-lex-grp-hd { display: flex; align-items: center; gap: 8px; font-size: 11px; font-weight: 600; color: var(--text-2); margin-bottom: 4px; }
+.kh-lex-grp-hd { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; color: var(--text-2); margin-bottom: 4px; }
 .kh-lex-words { display: flex; flex-wrap: wrap; gap: 4px 12px; }
-.kh-lex-w { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: var(--text); white-space: nowrap; }
+.kh-lex-w { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--text); white-space: nowrap; }
 .kh-lex-w input { margin: 0; }
 /* 自定义词：词 + 备注输入一行，备注在 label 外面，点输入框不会切换勾选。 */
 .kh-lex-item { display: inline-flex; align-items: center; gap: 4px; }
 .kh-lex-note { width: 112px; height: 24px; font-size: 10px; padding: 0 6px; }
 .kh-lex-w.is-off { color: var(--text-3); text-decoration: line-through; }
-.kh-lex-del { border: none; background: none; color: var(--text-3); cursor: pointer; font-size: 11px; padding: 0 2px; line-height: 1; }
+.kh-lex-del { border: none; background: none; color: var(--text-3); cursor: pointer; font-size: 12px; padding: 0 2px; line-height: 1; }
 .kh-lex-del:hover { color: var(--danger); }
 .kh-lex-tag { font-size: 10px; color: var(--text-3); }
 

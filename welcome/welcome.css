@@ -144,7 +144,7 @@ body {
 .kh-keys { display: flex; flex-wrap: wrap; gap: 12px 26px; }
 .kh-key { display: flex; align-items: center; gap: 8px; color: var(--text-2); font-size: var(--fs-base); }
 kbd {
-  font-family: var(--font-mono); font-size: 11px; line-height: 1; color: var(--text-2);
+  font-family: var(--font-mono); font-size: 12px; line-height: 1; color: var(--text-2);
   padding: 4px 7px; border-radius: var(--r-sm);
   border: 1px solid var(--border-2); border-bottom-width: 2px;
   background: linear-gradient(var(--card), var(--card-2));

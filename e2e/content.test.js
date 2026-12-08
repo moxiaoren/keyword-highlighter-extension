@@ -613,12 +613,12 @@ module.exports = async function runContent(ctx) {
     truthy(n >= 2, '应有至少 2 张卡（内容不一致绝不进同一卡），实际 ' + n);
   });
 
-  await test('组合词标签形态：🔖 标题 → 关键词', async () => {
+  await test('组合词标签形态：图标 + 标题 → 关键词', async () => {
     const host = page.locator('#kh-important-note-host');
-    const tags = await host.evaluate((h) => Array.from(h.shadowRoot.querySelectorAll('.khin-item-tags')).map(x => x.textContent));
+    const tags = await host.evaluate((h) => Array.from(h.shadowRoot.querySelectorAll('.khin-item-tags')).map(x => ({ text: x.textContent, icon: !!x.querySelector('.khin-item-kw svg') })));
     console.log('        标签: ' + JSON.stringify(tags));
-    truthy(tags.some(t => /🔖/.test(t)), '应使用 🔖 前缀');
-    truthy(tags.some(t => /资质类型/.test(t) && /→/.test(t) && /资质A1/.test(t)),
+    truthy(tags.some(t => t.icon), '标签前应有统一 SVG 图标（2.0.21.3 起不再用 🔖 emoji）');
+    truthy(tags.some(t => /资质类型/.test(t.text) && /→/.test(t.text) && /资质A1/.test(t.text)),
       '组合词标签应为「🔖 资质类型 → 资质A1」形态，实际 ' + JSON.stringify(tags));
   });
 
@@ -958,7 +958,7 @@ module.exports = async function runContent(ctx) {
         const kwEl = t && t.querySelector('.khin-item-kw');
         const adjEl = t && t.querySelector('.khin-item-adj');
         const src = adjEl || kwEl;
-        const kw = src ? (src.textContent || '').trim().replace(/^(🔖|→)\s*/, '') : '';
+        const kw = src ? (src.textContent || '').trim().replace(/^[\s🔖→]+/, '') : '';
         return { full: full, kw: kw };
       });
     });

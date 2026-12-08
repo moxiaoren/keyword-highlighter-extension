@@ -254,7 +254,7 @@
       const ic = document.createElement('div');
       ic.className = 'kh-feat-i';
       ic.setAttribute('aria-hidden', 'true');
-      ic.textContent = it.icon || '';
+      ic.innerHTML = KH.Icons ? KH.Icons.svg(it.icon || 'info', { size: 20 }) : '';
       const tt = document.createElement('div');
       tt.className = 'kh-feat-t';
       tt.textContent = it.title || '';

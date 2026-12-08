@@ -45,42 +45,42 @@ const KH_ABILITIES = {
   basics: [
     {
       id: 'highlight',
-      icon: '🔍',
+      icon: 'search',
       title: '关键词高亮',
       desc: '普通词 / 正则 / 全词 / 区分大小写，一条关键词一种匹配方式。命中处只是视觉上色，网页内容一个字都不改。',
       anchor: 'kwManage'
     },
     {
       id: 'combo',
-      icon: '▦',
+      icon: 'grid',
       title: '单元格组合',
       desc: '「左格标题 ＋ 右格核心」或「表头列 ＋ 数据行」：两格都命中才生效，避免只对上半个词就误标。',
       anchor: 'kwManage'
     },
     {
       id: 'fetch-note',
-      icon: '📌',
+      icon: 'note',
       title: '抓取同行 ＋ 重要笔记',
       desc: '命中后能把同一张表里的其它字段一并抓走，聚合在页面上的「重要笔记」面板里；每个词还能单独写备注，点高亮词就能看。',
       anchor: 'panel'
     },
     {
       id: 'img-ocr',
-      icon: '🖼',
+      icon: 'ocr',
       title: '图片文字识别',
       desc: '「截图当值」的格子也能被命中：抓取字段值格里的图识别一次就进面板。网页上的图右键即识别，点开大图后工具条上也能一键 OCR。',
       anchor: 'imgOcr'
     },
     {
       id: 'doc-fill',
-      icon: '🧾',
+      icon: 'remark',
       title: '文书自动补行并比对',
       desc: '营业执照、软著证书、备案函、承诺函、合作协议贴进图片，自动补出企业名称 / 登记号 / 承诺对象等行；补出的企业名称与抓到的「开发者」比对，同一家铺浅绿，不一致铺浅黄提示人工确认。',
       anchor: 'imgOcr'
     },
     {
       id: 'group-color',
-      icon: '🎨',
+      icon: 'style',
       title: '分组与配色',
       desc: '每个词可单独设底色与文字色，分组设一次组内共用。优先级：分组色 > 词色 > 全局默认。',
       anchor: 'groups'
@@ -91,7 +91,7 @@ const KH_ABILITIES = {
   selling: [
     {
       id: 'no-touch',
-      icon: '✨',
+      icon: 'ai',
       title: '只上色，不改动网页',
       chip: '仅上色 · 不改动网页',
       desc: '高亮走浏览器自带的 CSS 高亮接口，页面里不插任何节点 —— 网页的脚本、表格、复制粘贴都不会被我们动到。',
@@ -99,7 +99,7 @@ const KH_ABILITIES = {
     },
     {
       id: 'local-ocr',
-      icon: '🔒',
+      icon: 'lock',
       title: '识别全在本机',
       chip: '识别全在本机',
       desc: '图片不上传。OCR 在本地跑，唯一的联网动作是首次下载语言包；也可以手动导入语言包，做到完全离线识别。',
@@ -107,7 +107,7 @@ const KH_ABILITIES = {
     },
     {
       id: 'local-data',
-      icon: '💾',
+      icon: 'database',
       title: '数据只存本机',
       chip: '数据只存本机',
       desc: '关键词、抓取内容、备注都只写进浏览器本地存储（chrome.storage.local），不埋点、不上传、不联网同步。',
@@ -115,14 +115,14 @@ const KH_ABILITIES = {
     },
     {
       id: 'rules-not-coords',
-      icon: '🔁',
+      icon: 'refresh',
       title: '只存规则，不存坐标',
       desc: '库里没有「这段文字在第几行第几列」这类位置数据，每次打开页面按规则重新命中 —— 表格翻页、懒加载、站点改版之后，只要文字还在，高亮自动跟上，也不会留下「锚点已失效」的垃圾数据。',
       anchor: 'paint'
     },
     {
       id: 'portable',
-      icon: '📦',
+      icon: 'data',
       title: '一份配置能整包搬走',
       desc: '关键词、分组、配色、样式与站点规则可以一起导出成 JSON，换电脑或交给同事直接导入，不用一条条重配。',
       anchor: 'io'

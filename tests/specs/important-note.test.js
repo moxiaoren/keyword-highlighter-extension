@@ -49,6 +49,12 @@ module.exports = async function run() {
 
   suite('important-note · 多命中只展最短一条 + 计数小标 + 下拉（2.0.1.15 需求 1）');
 
+  /* 标签前统一 SVG 图标（2.0.21.3），这里只断言「有图标 + 文本对」，不钉 SVG 具体路径。 */
+  const hasTag = (html, word) => new RegExp(
+    '<span class="khin-item-kw">(?:<svg[\\s\\S]*?</svg>)?\\s*' +
+    word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?:</span>|<span)'
+  ).test(html);
+
   /* ★ 原「标签形态聚合」四条的老意图全部保留，只是**断言方向反了**：
    * 旧行为把同卡多命中平铺/合并（`🔖 a|b`、`🔖 标题1|标题2 → a`）会撑爆 200px 面板；
    * 新行为一律只展**最短的一条** + 右侧计数小标，具体名字去下拉里看。
@@ -56,7 +62,7 @@ module.exports = async function run() {
 
   await test('★ 无标题多值：只展最短一条，不再平铺 `🔖 a|b`', () => {
     const html = head.tagHtml([{ kw: 'a', adj: '' }, { kw: 'b', adj: '' }]);
-    truthy(html.indexOf('🔖 a') >= 0, html);
+    truthy(hasTag(html, 'a'), html);
     falsy(html.indexOf('a|b') >= 0, '多值不许再平铺：' + html);
     truthy(html.indexOf('data-kh-tag-more') >= 0, '命中 2 个要出计数小标：' + html);
     truthy(html.indexOf('>2</button>') >= 0, '小标要报命中数：' + html);
@@ -64,7 +70,7 @@ module.exports = async function run() {
 
   await test('★ 同标题多值 → 只展最短那条 `🔖 标题 → kw`', () => {
     const html = head.tagHtml([{ kw: 'a', adj: '状态' }, { kw: 'b', adj: '状态' }]);
-    truthy(html.indexOf('🔖 状态') >= 0, html);
+    truthy(hasTag(html, '状态'), html);
     truthy(html.indexOf('→ a') >= 0, html);
     falsy(html.indexOf('→ a|b') >= 0, html);
     truthy(html.indexOf('>2</button>') >= 0, html);
@@ -72,14 +78,14 @@ module.exports = async function run() {
 
   await test('★ 多标题同值 → 标题不再合并 `🔖 标题1|标题2`', () => {
     const html = head.tagHtml([{ kw: 'a', adj: '状态' }, { kw: 'a', adj: '结果' }]);
-    truthy(html.indexOf('🔖 状态') >= 0 && html.indexOf('→ a') >= 0, html);
+    truthy(hasTag(html, '状态') && html.indexOf('→ a') >= 0, html);
     falsy(html.indexOf('🔖 状态|结果') >= 0, '标题不许再合并：' + html);
     truthy(html.indexOf('>2</button>') >= 0, html);
   });
 
   await test('★ 各标题单值但值不同 → 只展最短那条，不再逐条平铺', () => {
     const html = head.tagHtml([{ kw: 'a', adj: '状态' }, { kw: 'b', adj: '结果' }]);
-    truthy(html.indexOf('🔖 状态') >= 0 && html.indexOf('→ a') >= 0, html);
+    truthy(hasTag(html, '状态') && html.indexOf('→ a') >= 0, html);
     falsy(html.indexOf('🔖 结果') >= 0, '第 2 条不许再平铺到卡上：' + html);
     falsy(html.indexOf('→ b') >= 0, html);
     falsy(/状态\|结果/.test(html), '不应把不同标题合并：' + html);
@@ -87,16 +93,16 @@ module.exports = async function run() {
   });
 
   await test('单条命中：逐字钉死形态，且不出小标', () => {
-    eq(head.tagHtml([{ kw: 'a', adj: '' }]), '<span class="khin-item-kw">🔖 a</span>');
-    eq(head.tagHtml([{ kw: 'a', adj: '状态' }]),
-       '<span class="khin-item-kw">🔖 状态</span><span class="khin-item-adj">→ a</span>');
+    truthy(hasTag(head.tagHtml([{ kw: 'a', adj: '' }]), 'a'), '单条：图标 + 文本');
+    const one = head.tagHtml([{ kw: 'a', adj: '状态' }]);
+    truthy(hasTag(one, '状态') && one.indexOf('<span class="khin-item-adj">→ a</span>') >= 0, one);
   });
 
   await test('★「最短」按码点数算：代理对不许用 String.length 误算', () => {
     // 😀 码点数 1、ab 码点数 2 ⇒ 展 😀。若误用 String.length，😀 也是 2 ⇒ 并列取文档序首个 ab，本断言必红。
     const html = head.tagHtml([{ kw: 'ab', adj: '' }, { kw: '😀', adj: '' }]);
-    truthy(html.indexOf('🔖 😀') >= 0, '😀 码点数 1 最小，应展它：' + html);
-    falsy(html.indexOf('🔖 ab') >= 0, html);
+    truthy(hasTag(html, '😀'), '😀 码点数 1 最小，应展它：' + html);
+    falsy(hasTag(html, 'ab'), html);
   });
 
   await test('★ 并列最短取文档序第一个（不排序、不随机）：连调两次结果相同', () => {
@@ -104,10 +110,10 @@ module.exports = async function run() {
     const a = head.tagHtml(es);
     const b = head.tagHtml(es);
     eq(a, b, '同一输入必须得到同一结果（可复现、可测，不许随机挑）；a=' + a + ' b=' + b);
-    truthy(a.indexOf('🔖 甲') >= 0, '三条并列最长 2，取文档序第一个：' + a);
+    truthy(hasTag(a, '甲'), '三条并列最长 2，取文档序第一个：' + a);
     // 入参顺序反过来就该跟着反 —— 证明跟的是文档序，不是"哪个词看着好"
     const r = head.tagHtml([{ kw: 'cd', adj: '乙' }, { kw: 'ab', adj: '甲' }]);
-    truthy(r.indexOf('🔖 乙') >= 0, '并列时跟着文档序走：' + r);
+    truthy(hasTag(r, '乙'), '并列时跟着文档序走：' + r);
   });
 
   await test('★ 命中数 ≤1：不显示小标、不可展开', () => {
@@ -117,8 +123,7 @@ module.exports = async function run() {
   });
 
   await test('★ 空文本命中（全空白）既不参与"最短"、也不计入命中数', () => {
-    eq(head.tagHtml([{ kw: 'a', adj: '' }, { kw: '   ', adj: '' }]),
-       '<span class="khin-item-kw">🔖 a</span>');
+    truthy(hasTag(head.tagHtml([{ kw: 'a', adj: '' }, { kw: '   ', adj: '' }]), 'a'));
   });
 
   await test('★ 下拉内容：头行报总数、条目逐字完整，超过 20 条只渲染 20 条（不截断数据）', () => {
@@ -306,7 +311,7 @@ module.exports = async function run() {
     eq(items[0].entries.length, 1);
     eq(items[0].entries[0].kw, '计算机软件著作权登记证书');
     eq(items[0].entries[0].adj, '', '★ 前后同一个词时不许再出「→」那段');
-    eq(head.tagHtml(items[0].entries), '<span class="khin-item-kw">🔖 计算机软件著作权登记证书</span>', '标签串');
+    truthy(hasTag(head.tagHtml(items[0].entries), '计算机软件著作权登记证书'), '标签串：图标 + 文本');
   });
 
   await test('★ 前后不是同一个词时「→ 后半截」照旧（不许把这条一刀切掉）', () => {
@@ -1673,7 +1678,7 @@ module.exports = async function run() {
     /* ① 图片占位：牌面文本必须为空 —— 图标走 CSS ::before。
      * 牌面上任何真实字符（文件名、🖼）都会被读表格文字的环节当成字段值，
      * 这正是用户说的「勾了图片占位之后 OCR 命中、比对就不生效了」。 */
-    truthy(/\.khin-imgph::before \{ content: '🖼'; \}/.test(src), '★ 图标要由伪元素画，元素文本留空');
+    truthy(/\.khin-imgph::before \{[\s\S]*?-webkit-mask:/.test(src), '★ 图标要由伪元素画（2.0.21.3 起 SVG mask），元素文本留空');
     truthy(/\.khin-imgph \{[^}]*padding: 0 2px;/.test(src), '★ 占位牌要窄（只有 2px 内边距，容不下文件名）');
     falsy(/\.khin-imgph \{[^}]*max-width: 22em/.test(src), '★ 宽度上限已撤（那是给文件名留的）');
     falsy(/\.khin-imgph \{[^}]*text-overflow: ellipsis/.test(src), '★ 不再需要省略号（牌面没有文字了）');

@@ -28,6 +28,8 @@
   const MSG = KH.MSG;
   /** getElementById 语义（写 id 不带 #） */
   const $ = (id) => document.getElementById(id);
+  /** 图标 + 文案（2.0.21.3 起不再用 emoji 当图标） */
+  const ico = (name, size) => (window.KH && window.KH.Icons ? window.KH.Icons.svg(name, { size: size || 16 }) : '');
   /** 更新检测超时兜底：不让提示条永远停在「检查更新中…」 */
   const UPDATE_TIMEOUT_MS = 15000;
   /** 「＋ 快速添加」等**用户点击**路径的超时：短得多是刻意的 —— 这条路的兜底（独立编辑窗口）
@@ -377,7 +379,7 @@
       badge.classList.remove('is-disabled');
       badge.classList.add('is-unknown');
       $('btn-site').disabled = true;
-      $('btn-site-icon').textContent = '🚫';
+      $('btn-site-icon').innerHTML = ico('disable');
       $('btn-site-text').textContent = '禁用本标签页';
       paintSiteKey();
       return;
@@ -388,7 +390,7 @@
     badge.classList.toggle('is-disabled', !!disabled);
 
     $('btn-site').disabled = false;
-    $('btn-site-icon').textContent = disabled ? '✅' : '🚫';
+    $('btn-site-icon').innerHTML = ico(disabled ? 'enable' : 'disable');
     $('btn-site-text').textContent = disabled ? '恢复本标签页' : '禁用本标签页';
     $('btn-site').classList.toggle('is-site-disabled', !!disabled);
     $('btn-site').title = disabled ? '恢复本标签页的高亮（关掉这个标签页后自动恢复）'
@@ -409,7 +411,7 @@
     badge.classList.add('is-disabled');
 
     $('btn-site').disabled = false;
-    $('btn-site-icon').textContent = '🚫';
+    $('btn-site-icon').innerHTML = ico('disable');
     $('btn-site-text').textContent = '禁用本标签页';
     $('btn-site').classList.remove('is-site-disabled');
     $('btn-site').title = '临时禁用本标签页的高亮：这个标签页里打开什么网址都不高亮，关掉它就自动取消'
@@ -660,14 +662,16 @@
     clearTimeout(channelTimer);
     if (forcedBeta) {
       btn.disabled = true;
-      btn.textContent = '🔒 测试版';
+      const lockSvg = ico('lock') ||
+        '<svg class="kh-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>';
+      btn.innerHTML = lockSvg + ' 测试版';
       btn.title = '这个包本身就是测试版（manifest 里写着 beta），更新通道固定为测试版，不能切换。';
       return;
     }
     btn.disabled = false;
     const label = effective === 'beta' ? '测试版' : '稳定版';
     const target = effective === 'beta' ? '稳定版' : '测试版';
-    btn.textContent = '🔀 ' + label;
+    btn.innerHTML = ico('channel') + ' ' + label;
     btn.title = '更新通道：' + label + '（只影响你本机）；点一下准备切到' + target + '，再点一下确认；切完再点可切回。';
   }
   if ($('btn-channel')) {
@@ -679,7 +683,7 @@
       const nextLabel = next === 'beta' ? '测试版' : '稳定版';
       if (channelPending !== next) {                  // 第一次点：只准备，不落盘
         channelPending = next;
-        btn.textContent = '❓ 切到' + nextLabel + '？';
+        btn.innerHTML = ico('help') + ' 切到' + nextLabel + '？';
         btn.title = '再点一下确认切到' + nextLabel + '（' + (CHANNEL_CONFIRM_MS / 1000) + ' 秒内有效，不点自动取消）';
         clearTimeout(channelTimer);
         channelTimer = setTimeout(() => { renderChannel(); }, CHANNEL_CONFIRM_MS);

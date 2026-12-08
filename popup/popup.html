@@ -20,7 +20,7 @@
   <!-- ① 头部：logo + 标题 + 副标题（随开关实时更新）+ 全局开关 -->
   <header class="kh-pop-head">
     <div class="kh-pop-brand">
-      <div class="kh-pop-logo" aria-hidden="true">🔍</div>
+      <div class="kh-pop-logo" aria-hidden="true" data-kh-icon="logo" data-kh-size="18"></div>
       <div class="kh-pop-headtext">
         <h1 class="kh-pop-title">关键词高亮</h1>
         <!-- C7 O-4：首屏**不声称任何状态**。旧版这里硬编码「全局已开启」而下面的开关画着未勾选，
@@ -38,7 +38,7 @@
   <div class="kh-pop-info">
     <div class="kh-pop-card kh-site-card is-link" id="card-site" role="button" tabindex="0"
          title="打开设置页的「站点规则」">
-      <span class="kh-site-icon" aria-hidden="true">🌐</span>
+      <span class="kh-site-icon" aria-hidden="true" data-kh-icon="sites"></span>
       <div class="kh-site-meta">
         <span class="kh-site-label">当前站点</span>
         <span class="kh-site-name" id="site-name">加载中…</span>
@@ -47,7 +47,7 @@
     </div>
     <div class="kh-pop-card kh-stat-card is-link" id="card-keywords" role="button" tabindex="0"
          title="已配置的关键词条数（含已停用的条目）；点开设置页的「关键词管理」">
-      <span class="kh-stat-label"><span class="kh-stat-icon" aria-hidden="true">📌</span>关键词数</span>
+      <span class="kh-stat-label"><span class="kh-stat-icon" aria-hidden="true" data-kh-icon="note"></span>关键词数</span>
       <span class="kh-stat-value" id="keyword-count">0</span>
     </div>
   </div>
@@ -60,7 +60,7 @@
       <span aria-hidden="true">＋</span>快速添加
     </button>
     <button class="kh-btn kh-pop-action" id="btn-site" type="button" title="临时禁用/恢复本标签页的高亮">
-      <span id="btn-site-icon" aria-hidden="true">🚫</span><span id="btn-site-text">禁用本标签页</span>
+      <span id="btn-site-icon" aria-hidden="true"></span><span id="btn-site-text">禁用本标签页</span>
       <kbd class="kh-pop-key" id="btn-site-key" hidden></kbd>
     </button>
   </div>
@@ -69,15 +69,15 @@
        注：2026-10-05 用户口径 —— 插件入口**不再有线上更新**（检查更新 / 更新提示条 / 下载更新包全删），
        只留这一个本机通道开关。所以这里既没有更新条，也没有「检查更新」按钮。 -->
   <div class="kh-pop-tools">
-    <button type="button" class="kh-pop-link" id="btn-diag" title="完整诊断（复制到剪贴板）：含当前页面的完整网址、iframe 地址、你的关键词与页面文本片段 —— 排查用，注意别外发">🩺 诊断</button>
-    <button type="button" class="kh-pop-link" id="btn-diag-counts" title="仅计数诊断：只复制作业计数与不含任何词/网址的结论，可直接外发">🧮 仅计数</button>
-    <button type="button" class="kh-pop-link" id="btn-channel" title="更新通道：稳定版 / 测试版（点一下准备切换，再点一下确认）">🔀 稳定版</button>
+    <button type="button" class="kh-pop-link" id="btn-diag" title="完整诊断（复制到剪贴板）：含当前页面的完整网址、iframe 地址、你的关键词与页面文本片段 —— 排查用，注意别外发"><span data-kh-icon="diagnose" data-kh-size="16" aria-hidden="true"></span> 诊断</button>
+    <button type="button" class="kh-pop-link" id="btn-diag-counts" title="仅计数诊断：只复制作业计数与不含任何词/网址的结论，可直接外发"><span data-kh-icon="counter" data-kh-size="16" aria-hidden="true"></span> 仅计数</button>
+    <button type="button" class="kh-pop-link" id="btn-channel" title="更新通道：稳定版 / 测试版（点一下准备切换，再点一下确认）"><span data-kh-icon="channel" data-kh-size="16" aria-hidden="true"></span> 稳定版</button>
   </div>
 
   <!-- ⑥ 底部链接：帮助 / 完整设置 / 版本徽标（manifest 动态读） -->
   <footer class="kh-pop-foot">
-    <button class="kh-pop-link" id="btn-help" type="button">❓ 帮助</button>
-    <button class="kh-pop-link" id="btn-options" type="button">⚙️ 完整设置</button>
+    <button class="kh-pop-link" id="btn-help" type="button"><span data-kh-icon="help" data-kh-size="16" aria-hidden="true"></span> 帮助</button>
+    <button class="kh-pop-link" id="btn-options" type="button"><span data-kh-icon="settings" data-kh-size="16" aria-hidden="true"></span> 完整设置</button>
     <span class="kh-pop-ver" id="version" title="当前版本">v—</span>
   </footer>
 
@@ -90,6 +90,7 @@
   <script src="../src/ui/ocr-copy.js"></script>
   <script src="../src/ui/fieldmap.js"></script>
   <script src="../src/ui/components/dom.js"></script>
+  <script src="../src/ui/icons.js"></script>
   <script src="../src/ui/components/modal.js"></script>
   <!-- chip.js 必须在 color-field.js 之前：后者的浮层复用 ui.Popover（单例） -->
   <script src="../src/ui/components/chip.js"></script>

@@ -14,7 +14,7 @@
        `.kh-tab` 的 href 与 data-tab 成对保留，脚本只负责 hidden 切换，不再自己拼 id。 -->
   <aside class="kh-sidebar">
     <div class="kh-sidebar-brand">
-      <span class="kh-sidebar-logo" aria-hidden="true">🔍</span>
+      <span class="kh-sidebar-logo" aria-hidden="true" data-kh-icon="logo" data-kh-size="18"></span>
       <span class="kh-sidebar-name">高亮助手</span>
     </div>
     <nav class="kh-tabs" id="tabs" aria-label="设置分区">
@@ -22,24 +22,24 @@
            重要笔记、AI 助手从「样式」拆出独立成页（它们不是颜色）；组标题不参与切换，data-tab 仍只挂在 .kh-tab 上。 -->
       <div class="kh-nav-group" role="presentation">
         <span class="kh-nav-group-title">关键词</span>
-        <a class="kh-tab" href="#sec-keywords" data-tab="keywords" aria-label="关键词管理" title="关键词管理"><span class="kh-nav-icon" aria-hidden="true">📝</span><span class="kh-nav-label">关键词管理</span></a>
-        <a class="kh-tab" href="#sec-groups" data-tab="groups" aria-label="分组管理" title="分组管理"><span class="kh-nav-icon" aria-hidden="true">📁</span><span class="kh-nav-label">分组管理</span></a>
+        <a class="kh-tab" href="#sec-keywords" data-tab="keywords" aria-label="关键词管理" title="关键词管理"><span class="kh-nav-icon" aria-hidden="true" data-kh-icon="keywords" data-kh-size="18"></span><span class="kh-nav-label">关键词管理</span></a>
+        <a class="kh-tab" href="#sec-groups" data-tab="groups" aria-label="分组管理" title="分组管理"><span class="kh-nav-icon" aria-hidden="true" data-kh-icon="groups" data-kh-size="18"></span><span class="kh-nav-label">分组管理</span></a>
       </div>
       <div class="kh-nav-group" role="presentation">
         <span class="kh-nav-group-title">外观与面板</span>
-        <a class="kh-tab" href="#sec-style" data-tab="style" aria-label="样式" title="样式"><span class="kh-nav-icon" aria-hidden="true">🎨</span><span class="kh-nav-label">样式</span></a>
-        <a class="kh-tab" href="#sec-note" data-tab="note" aria-label="重要笔记" title="重要笔记"><span class="kh-nav-icon" aria-hidden="true">📌</span><span class="kh-nav-label">重要笔记</span></a>
-        <a class="kh-tab" href="#sec-ai" data-tab="ai" aria-label="AI 助手" title="AI 助手"><span class="kh-nav-icon" aria-hidden="true">🤖</span><span class="kh-nav-label">AI 助手</span></a>
+        <a class="kh-tab" href="#sec-style" data-tab="style" aria-label="样式" title="样式"><span class="kh-nav-icon" aria-hidden="true" data-kh-icon="style" data-kh-size="18"></span><span class="kh-nav-label">样式</span></a>
+        <a class="kh-tab" href="#sec-note" data-tab="note" aria-label="重要笔记" title="重要笔记"><span class="kh-nav-icon" aria-hidden="true" data-kh-icon="note" data-kh-size="18"></span><span class="kh-nav-label">重要笔记</span></a>
+        <a class="kh-tab" href="#sec-ai" data-tab="ai" aria-label="AI 助手" title="AI 助手"><span class="kh-nav-icon" aria-hidden="true" data-kh-icon="ai" data-kh-size="18"></span><span class="kh-nav-label">AI 助手</span></a>
       </div>
       <div class="kh-nav-group" role="presentation">
         <span class="kh-nav-group-title">识别与站点</span>
-        <a class="kh-tab" href="#sec-ocr" data-tab="ocr" aria-label="图片识别" title="图片识别"><span class="kh-nav-icon" aria-hidden="true">🖼</span><span class="kh-nav-label">图片识别</span></a>
-        <a class="kh-tab" href="#sec-sites" data-tab="sites" aria-label="站点规则" title="站点规则"><span class="kh-nav-icon" aria-hidden="true">🌐</span><span class="kh-nav-label">站点规则</span></a>
+        <a class="kh-tab" href="#sec-ocr" data-tab="ocr" aria-label="图片识别" title="图片识别"><span class="kh-nav-icon" aria-hidden="true" data-kh-icon="ocr" data-kh-size="18"></span><span class="kh-nav-label">图片识别</span></a>
+        <a class="kh-tab" href="#sec-sites" data-tab="sites" aria-label="站点规则" title="站点规则"><span class="kh-nav-icon" aria-hidden="true" data-kh-icon="sites" data-kh-size="18"></span><span class="kh-nav-label">站点规则</span></a>
       </div>
       <div class="kh-nav-group" role="presentation">
         <span class="kh-nav-group-title">数据与帮助</span>
-        <a class="kh-tab" href="#sec-data" data-tab="data" aria-label="导入导出" title="导入导出"><span class="kh-nav-icon" aria-hidden="true">📦</span><span class="kh-nav-label">导入导出</span></a>
-        <a class="kh-tab" href="#sec-help" data-tab="help" aria-label="帮助与隐私" title="帮助与隐私"><span class="kh-nav-icon" aria-hidden="true">❓</span><span class="kh-nav-label">帮助与隐私</span></a>
+        <a class="kh-tab" href="#sec-data" data-tab="data" aria-label="导入导出" title="导入导出"><span class="kh-nav-icon" aria-hidden="true" data-kh-icon="data" data-kh-size="18"></span><span class="kh-nav-label">导入导出</span></a>
+        <a class="kh-tab" href="#sec-help" data-tab="help" aria-label="帮助与隐私" title="帮助与隐私"><span class="kh-nav-icon" aria-hidden="true" data-kh-icon="help" data-kh-size="18"></span><span class="kh-nav-label">帮助与隐私</span></a>
       </div>
     </nav>
     <div class="kh-sidebar-foot">
@@ -102,7 +102,7 @@
         </div>
         <div class="kh-filter-row kh-filter-acts">
           <button class="kh-btn kh-btn-primary" id="btn-kw-add" type="button">＋ 添加</button>
-          <button class="kh-btn" id="btn-batch-import" type="button" title="从 CSV / JSON 文件批量导入关键词（JSON 的导入范围与「导入导出」页的勾选一致）">📥 批量导入</button>
+          <button class="kh-btn" id="btn-batch-import" type="button" title="从 CSV / JSON 文件批量导入关键词（JSON 的导入范围与「导入导出」页的勾选一致）"><span data-kh-icon="import" data-kh-size="16" aria-hidden="true"></span> 批量导入</button>
         </div>
         <!-- 批量导入用的文件选择器：与「导入导出」共用同一条导入路径（不新写一份解析逻辑） -->
         <input type="file" id="file-batch-import" accept=".csv,.json,text/csv,application/json" hidden>
@@ -113,7 +113,7 @@
            读法：公开可访问的表格链接（插件导出的 .xls 直链，或同列头的 .csv）→ 解析 → 勾选 → 只导入勾选的。
            不做"猜格式"：列数 / 首列不对就直说缺什么（列头唯一真源 = KH.Store.CSV_HEADERS）。 -->
       <details class="kh-adv" id="kw-adv-reco">
-        <summary>📥 推荐词（从在线表格导入）</summary>
+        <summary><span data-kh-icon="import" data-kh-size="16" aria-hidden="true"></span> 推荐词（从在线表格导入）</summary>
         <div class="kh-adv-body">
           <p class="kh-muted">把别人分享给你的表格链接贴进来：支持「导出 → Excel」导出的 <code>.xls</code> 直链，或同样列头的 <code>.csv</code>（腾讯文档 / 飞书 / Google 表格导出成这两种都行）。列头必须与导出的 Excel 一致 —— 不对会直接告诉你缺哪一列，不会猜。链接只是本机记录，不随导出走。</p>
           <div class="kh-form-row">
@@ -138,15 +138,15 @@
       <div class="kh-batch-bar" id="batch-bar">
         <label class="kh-check kh-batch-all"><input type="checkbox" id="batch-select-page"> 本页全选</label>
         <span class="kh-batch-info" id="batch-info">已选 0 项</span>
-        <button class="kh-mini-btn" id="batch-enable" type="button" title="启用选中的关键词">✅ 启用</button>
-        <button class="kh-mini-btn" id="batch-disable" type="button" title="停用选中的关键词">⭕ 停用</button>
-        <button class="kh-mini-btn" id="batch-group" type="button" title="移动选中的关键词到分组">📁 移动</button>
-        <button class="kh-mini-btn" id="batch-color" type="button" title="批量设置高亮颜色">🎨 颜色</button>
-        <button class="kh-mini-btn" id="batch-match" type="button" title="批量设置匹配方式（核心词 3 项 + 标题词 3 项）">⚙️ 匹配</button>
-        <button class="kh-mini-btn" id="batch-scope" type="button" title="批量改指向：把「@抓取字段名」从旧名换成新名">🎯 改指向</button>
-        <button class="kh-mini-btn" id="batch-scope-undo" type="button" title="撤销上一次批量改指向（保留 10 分钟）" hidden>↩️ 撤销改指向</button>
-        <button class="kh-mini-btn" id="batch-note" type="button" title="批量设置备注 / 重要笔记">📝 备注·笔记</button>
-        <button class="kh-mini-btn" id="batch-delete" type="button" title="删除选中的关键词">🗑️ 删除</button>
+        <button class="kh-mini-btn" id="batch-enable" type="button" title="启用选中的关键词"><span data-kh-icon="enable" data-kh-size="16" aria-hidden="true"></span> 启用</button>
+        <button class="kh-mini-btn" id="batch-disable" type="button" title="停用选中的关键词"><span data-kh-icon="disable" data-kh-size="16" aria-hidden="true"></span> 停用</button>
+        <button class="kh-mini-btn" id="batch-group" type="button" title="移动选中的关键词到分组"><span data-kh-icon="groups" data-kh-size="16" aria-hidden="true"></span> 移动</button>
+        <button class="kh-mini-btn" id="batch-color" type="button" title="批量设置高亮颜色"><span data-kh-icon="color" data-kh-size="16" aria-hidden="true"></span> 颜色</button>
+        <button class="kh-mini-btn" id="batch-match" type="button" title="批量设置匹配方式（核心词 3 项 + 标题词 3 项）"><span data-kh-icon="match" data-kh-size="16" aria-hidden="true"></span> 匹配</button>
+        <button class="kh-mini-btn" id="batch-scope" type="button" title="批量改指向：把「@抓取字段名」从旧名换成新名"><span data-kh-icon="scope" data-kh-size="16" aria-hidden="true"></span> 改指向</button>
+        <button class="kh-mini-btn" id="batch-scope-undo" type="button" title="撤销上一次批量改指向（保留 10 分钟）" hidden><span data-kh-icon="undo" data-kh-size="16" aria-hidden="true"></span> 撤销改指向</button>
+        <button class="kh-mini-btn" id="batch-note" type="button" title="批量设置备注 / 重要笔记"><span data-kh-icon="remark" data-kh-size="16" aria-hidden="true"></span> 备注·笔记</button>
+        <button class="kh-mini-btn" id="batch-delete" type="button" title="删除选中的关键词"><span data-kh-icon="delete" data-kh-size="16" aria-hidden="true"></span> 删除</button>
         <button class="kh-mini-btn" id="batch-clear" type="button" title="取消选择">取消</button>
       </div>
 
@@ -359,7 +359,7 @@
       <div class="kh-sub-card">
         <h3 class="kh-sub">面板大小与字号</h3>
       <p class="kh-sec-lead">页面左上角「<strong>重要笔记</strong>」悬浮面板的默认外观：上方是右键识别进来的「<strong>截图</strong>」表，下方是笔记正文，两边各自带滚动条，收起笔记就把空间全让给截图。<br>
-        下面四项都只是<strong>默认值</strong>：单个关键词或分组<strong>留空即继承</strong>这里。「图片尺寸」管抓取字段值格里的缩略图/识别图；「字号」管面板里的<strong>笔记正文与表格</strong>；「面板宽度」是长期值，拖面板右下角只算当前这一次 —— 两条口径的完整解释见「帮助与隐私 → ❓ 常见」Q12 / Q13。</p>
+        下面四项都只是<strong>默认值</strong>：单个关键词或分组<strong>留空即继承</strong>这里。「图片尺寸」管抓取字段值格里的缩略图/识别图；「字号」管面板里的<strong>笔记正文与表格</strong>；「面板宽度」是长期值，拖面板右下角只算当前这一次 —— 两条口径的完整解释见「帮助与隐私 → 常见」Q12 / Q13。</p>
       <div class="kh-form-row">
         <div class="kh-form-fld">
           <label class="kh-fld-label" for="pf-imgSize">重要笔记图片「尺寸」默认值</label>
@@ -487,7 +487,7 @@
 
       <div class="kh-fn-grid">
         <div class="kh-hcard kh-hcard-tight">
-          <h4>🔍 自动扫描</h4>
+          <h4><span data-kh-icon="search" data-kh-size="16" aria-hidden="true"></span> 自动扫描</h4>
           <ul>
             <li>词开「重要笔记」+ 勾「抓取后续字段」，再开「识别图片文字」+「图片命中关键词」；字段值格里的图会被读一次。</li>
             <li>图里出现关键词 ⇒ 笔记卡里那张图<strong>带红框</strong>。</li>
@@ -495,14 +495,14 @@
           </ul>
         </div>
         <div class="kh-hcard kh-hcard-tight">
-          <h4>🖱 右键单张</h4>
+          <h4><span data-kh-icon="pointer" data-kh-size="16" aria-hidden="true"></span> 右键单张</h4>
           <ul>
             <li>网页任意一张图右键 →「用高亮词识别这张图」，<strong>点下去立刻</strong>进「截图」表（标「识别中」），结果回来原地替换。</li>
             <li>只读你点的那一张，不写进白名单。</li>
           </ul>
         </div>
         <div class="kh-hcard kh-hcard-tight">
-          <h4>🖼 大图一键识别</h4>
+          <h4><span data-kh-icon="image" data-kh-size="16" aria-hidden="true"></span> 大图一键识别</h4>
           <ul>
             <li>点开大图，工具条按钮<strong>没文字时是「OCR 识别」</strong>，点一下只认当前这一张。</li>
             <li>识别成功后同一位置<strong>就地变成</strong>「隐藏全文 / 显示全文」；有缓存的图直接看全文，不重复识别。</li>
@@ -600,7 +600,7 @@
       <!-- 只读「高级信息」（票 #17 D-17.7）：10 个引擎参数一律**不给可配**，但用户可以看一眼
            "现在到底按什么参数在跑"，出问题时复制给我们。所有值都由代码常量决定（本页只展示）。 -->
       <details class="kh-adv" id="ocr-adv">
-        <summary>⚙️ 高级信息（只读）</summary>
+        <summary><span data-kh-icon="settings" data-kh-size="16" aria-hidden="true"></span> 高级信息（只读）</summary>
         <div class="kh-adv-body">
           <p class="kh-muted">这些是引擎的固定参数，<strong>不提供修改</strong>（改它们只会让识别变差且无从排查）。需要排障时把这整块复制出来。</p>
           <div id="ocr-adv-body"></div>
@@ -613,7 +613,7 @@
       <!-- 【2.0.8.6 需求①】图文合并：抓取字段的图片 + OCR 动态词命中 ⇒ 卡片里多一行「自定义标题 ｜ 值」。
            勾「默认不展示」的行先收着（卡片底部一个开关展开），不改现有图字段的展示。 -->
       <details class="kh-adv" id="ocr-adv-merge">
-        <summary>🧩 图文合并（自定义标题）</summary>
+        <summary><span data-kh-icon="grid" data-kh-size="16" aria-hidden="true"></span> 图文合并（自定义标题）</summary>
         <div class="kh-adv-body">
           <p class="kh-muted">
             一行配一个抓取字段。当这个字段的图片被识别、且它的<strong>图片动态词</strong>（「图片动态关键词」里写这个字段名的那条）命中时，
@@ -632,7 +632,7 @@
            每项标出「默认」还是「已改」。数据源是 compare/center.js 的纯函数 summary(cfg)，
            这里只负责画，不在这里重算一遍（否则又长出第二套口径）。 -->
       <details class="kh-adv" id="ocr-adv-checkcenter">
-        <summary>🧭 校验中心（现在按什么在判）</summary>
+        <summary><span data-kh-icon="compass" data-kh-size="16" aria-hidden="true"></span> 校验中心（现在按什么在判）</summary>
         <div class="kh-adv-body">
           <p class="kh-muted">一眼看清自动行到底按什么在判。这里<strong>只汇总、不给修改</strong>：要改，去行尾指的位置（比对在「添加关键词 › 抓取后续字段」里配）。</p>
           <ul class="kh-cc-list" id="check-center"></ul>
@@ -646,7 +646,7 @@
       <h2>站点规则</h2>
       <p class="kh-sec-lead">默认所有网站都生效。只想在特定网站开或关，就在这页加白名单 / 黑名单；临时开关在扩展弹窗里点一下即可。</p>
       <p class="kh-sec-lead">
-        ✅ <strong>白名单</strong>＝只有这些站点高亮；🚫 <strong>黑名单</strong>＝这些站点不高亮，其余照常。<br>
+        <span data-kh-icon="enable" aria-hidden="true"></span> <strong>白名单</strong>＝只有这些站点高亮；<span data-kh-icon="disable" aria-hidden="true"></span> <strong>黑名单</strong>＝这些站点不高亮，其余照常。<br>
         只要存在白名单，白名单以外的站点一律不高亮；没有白名单则默认全部高亮。生效与否由<strong>每条规则自身类型</strong>决定。
       </p>
       <div class="kh-card-head-ops kh-right">
@@ -723,35 +723,35 @@
     <!-- ============================================================ 帮助 -->
     <section class="kh-card" id="sec-help" hidden>
       <h2>帮助与隐私</h2>
-      <p class="kh-sec-lead">刚装好先看「<strong>📖 功能</strong>」；遇到问题看「<strong>❓ 常见</strong>」；隐私与权限在「<strong>🔒 隐私</strong>」。一句话：<strong>所有数据只在你本机</strong>，不上传、不埋点。</p>
+      <p class="kh-sec-lead">刚装好先看「<strong>功能</strong>」；遇到问题看「<strong>常见</strong>」；隐私与权限在「<strong>隐私</strong>」。一句话：<strong>所有数据只在你本机</strong>，不上传、不埋点。</p>
 
       <div class="kh-htabs" id="help-tabs">
-        <button type="button" class="kh-htab active" data-hpan="pri">🔒 隐私</button>
-        <button type="button" class="kh-htab" data-hpan="fn">📖 功能</button>
-        <button type="button" class="kh-htab" data-hpan="data">💾 数据</button>
-        <button type="button" class="kh-htab" data-hpan="faq">❓ 常见</button>
-        <button type="button" class="kh-htab" data-hpan="safe">🛡️ 安全</button>
-        <button type="button" class="kh-htab" data-hpan="perf">⚙️ 性能</button>
-        <button type="button" class="kh-htab" data-hpan="about">ℹ️ 关于</button>
+        <button type="button" class="kh-htab active" data-hpan="pri"><span data-kh-icon="lock" data-kh-size="16" aria-hidden="true"></span> 隐私</button>
+        <button type="button" class="kh-htab" data-hpan="fn"><span data-kh-icon="book" data-kh-size="16" aria-hidden="true"></span> 功能</button>
+        <button type="button" class="kh-htab" data-hpan="data"><span data-kh-icon="database" data-kh-size="16" aria-hidden="true"></span> 数据</button>
+        <button type="button" class="kh-htab" data-hpan="faq"><span data-kh-icon="help" data-kh-size="16" aria-hidden="true"></span> 常见</button>
+        <button type="button" class="kh-htab" data-hpan="safe"><span data-kh-icon="shield" data-kh-size="16" aria-hidden="true"></span> 安全</button>
+        <button type="button" class="kh-htab" data-hpan="perf"><span data-kh-icon="settings" data-kh-size="16" aria-hidden="true"></span> 性能</button>
+        <button type="button" class="kh-htab" data-hpan="about"><span data-kh-icon="info" data-kh-size="16" aria-hidden="true"></span> 关于</button>
       </div>
 
       <div class="kh-hpanel active" data-hpan="pri">
-      <h3>🔒 隐私承诺</h3>
+      <h3><span data-kh-icon="lock" data-kh-size="16" aria-hidden="true"></span> 隐私承诺</h3>
       <div class="kh-privacy">
         <p>✅ <strong>所有数据仅保存在您的本地浏览器中</strong>，不会上传到任何服务器。</p>
-        <p>✅ 插件<strong>不采集</strong>网页内容、关键词和备注。</p>
-        <p>✅ 关键词匹配、高亮、备注展示<strong>完全在本地完成</strong>。</p>
-        <p>✅ 仅浏览网页时在你的本机查找并高亮，不做任何云端存储或分析。</p>
-        <p>✅ 不记录、不上传任何浏览数据（<strong>无统计、无埋点</strong>）。</p>
-        <p>✅ 申请的权限（所有网站）仅用于在网页上查找和高亮关键词。</p>
+        <p><span data-kh-icon="enable" aria-hidden="true"></span> 插件<strong>不采集</strong>网页内容、关键词和备注。</p>
+        <p><span data-kh-icon="enable" aria-hidden="true"></span> 关键词匹配、高亮、备注展示<strong>完全在本地完成</strong>。</p>
+        <p><span data-kh-icon="enable" aria-hidden="true"></span> 仅浏览网页时在你的本机查找并高亮，不做任何云端存储或分析。</p>
+        <p><span data-kh-icon="enable" aria-hidden="true"></span> 不记录、不上传任何浏览数据（<strong>无统计、无埋点</strong>）。</p>
+        <p><span data-kh-icon="enable" aria-hidden="true"></span> 申请的权限（所有网站）仅用于在网页上查找和高亮关键词。</p>
       </div>
 
       </div>
       <div class="kh-hpanel" data-hpan="fn">
-      <h3>📖 功能说明</h3>
+      <h3><span data-kh-icon="book" data-kh-size="16" aria-hidden="true"></span> 功能说明</h3>
             <div class="kh-fn-grid">
         <div class="kh-hcard">
-          <h4>🚀 上手与匹配</h4>
+          <h4><span data-kh-icon="rocket" data-kh-size="16" aria-hidden="true"></span> 上手与匹配</h4>
           <ul>
             <li>在「关键词管理」添加关键词，打开网页即自动高亮；工具栏图标弹窗可<strong>快捷加词</strong>，不必进设置页。</li>
             <li><strong>匹配规则</strong>：区分大小写 / 全词 / 正则，可叠加；表格里点「胶囊」勾选即生效。</li>
@@ -762,7 +762,7 @@
         </div>
 
         <div class="kh-hcard">
-          <h4>🧩 单元格组合</h4>
+          <h4><span data-kh-icon="grid" data-kh-size="16" aria-hidden="true"></span> 单元格组合</h4>
           <ul>
             <li><strong>左右格</strong>：左格标题命中且右格含核心词才高亮；<strong>上下格</strong>＝表头列词 × 数据行词。</li>
             <li>支持真表格、<code>ul/li</code>、<code>grid/flex</code>「假表格」、<code>|</code>或 Tab 分隔的文字表。</li>
@@ -772,7 +772,7 @@
         </div>
 
         <div class="kh-hcard">
-          <h4>📎 抓取字段</h4>
+          <h4><span data-kh-icon="paperclip" data-kh-size="16" aria-hidden="true"></span> 抓取字段</h4>
           <ul>
             <li><code>地址|籍贯</code> 可抓多标签；支持多行 / 合并单元格，表格化展示。</li>
             <li><code>#1</code>＝只取右邻一格；三方向<strong>层级</strong>（当前层/内层/外层，下拉 8 档可多选）。</li>
@@ -783,7 +783,7 @@
         </div>
 
         <div class="kh-hcard">
-          <h4>📌 重要笔记</h4>
+          <h4><span data-kh-icon="note" data-kh-size="16" aria-hidden="true"></span> 重要笔记</h4>
           <ul>
             <li>词 / 组标重要、且有内容 → 命中后在页面<strong>左上角</strong>弹出<strong>置顶悬浮面板</strong>，多条聚合；可拖动、收起成圆钮、单条关闭（本次会话）。</li>
             <li>配合「抓取 / 仅抓取」自动拼内容；某一条<strong>取不到内容</strong>时这条不出现，不会只剩字段名。</li>
@@ -794,7 +794,7 @@
         </div>
 
         <div class="kh-hcard">
-          <h4>🌐 高亮与备注</h4>
+          <h4><span data-kh-icon="sites" data-kh-size="16" aria-hidden="true"></span> 高亮与备注</h4>
           <ul>
             <li>自动高亮 + 动态新内容自动亮；纯视觉的 Range 高亮，<strong>不改动网页结构</strong>。</li>
             <li>跨文本节点也整词命中（如 <code>审&lt;span&gt;核&lt;/span&gt;不通过</code>）。</li>
@@ -805,7 +805,7 @@
         </div>
 
         <div class="kh-hcard">
-          <h4>🗂️ 分组</h4>
+          <h4><span data-kh-icon="folder" data-kh-size="16" aria-hidden="true"></span> 分组</h4>
           <ul>
             <li>可建 / 改 / 删分组，设<strong>统一高亮颜色</strong>，组内自动跟随。</li>
             <li>分组可整组标记<strong>重要</strong> + 填统一<strong>重要笔记</strong>，也可勾选「底色」。</li>
@@ -814,7 +814,7 @@
         </div>
 
         <div class="kh-hcard">
-          <h4>🎯 站点控制</h4>
+          <h4><span data-kh-icon="scope" data-kh-size="16" aria-hidden="true"></span> 站点控制</h4>
           <ul>
             <li>默认全站生效；可加<strong>白名单</strong> / <strong>黑名单</strong>。</li>
             <li>匹配对象：<strong>域名</strong>（整站）或<strong>网址</strong>（具体分页）；匹配方式有精确 / 子域 / URL 前缀 / 正则。</li>
@@ -823,7 +823,7 @@
         </div>
 
         <div class="kh-hcard">
-          <h4>🖼 图片识别</h4>
+          <h4><span data-kh-icon="ocr" data-kh-size="16" aria-hidden="true"></span> 图片识别</h4>
           <ul>
             <li>在本机识别图片文字，结果进面板最上面那张「截图」表、<strong>不产生文字高亮</strong>；命中判据是图里出现「图片命中关键词」里的词，或（填了动态关键词时）出现抓到的值 —— 多个值是<strong>「或」</strong>；词尾加 <code>#表</code> 把「词：值」并进笔记表格，<code>@字段名</code> 只对某个字段的图生效（见 <strong>Q16 / Q17</strong>）。语言包按需下载 / 手动导入 / 自检，跨域图片按站点授权。</li>
             <li>词条多了点这两格标题行右侧的<strong>「批量」按钮</strong>：列出全部词条，可按词 / <code>@</code> / <code>#表</code> 过滤、全选反选，一次把勾中的改成通用或某个字段、加 / 去 <code>#表</code>、或删除 —— 只改勾中的，没改就不写回（见 <strong>Q22</strong>）。</li>
@@ -834,7 +834,7 @@
         </div>
 
         <div class="kh-hcard">
-          <h4>🩺 诊断排查</h4>
+          <h4><span data-kh-icon="diagnose" data-kh-size="16" aria-hidden="true"></span> 诊断排查</h4>
           <ul>
             <li>工具栏弹窗里可查看：整页重建 / 只刷面板次数、最近变更判定、命中规模、图片识别排队、组合词定位等。</li>
             <li>遇到「卡 / 不亮」先点它，再把数据提供给支持，能快速定位。</li>
@@ -843,26 +843,26 @@
         </div>
 
         <div class="kh-hcard">
-          <h4>⌨️ 快捷键更新</h4>
+          <h4><span data-kh-icon="keyboard" data-kh-size="16" aria-hidden="true"></span> 快捷键更新</h4>
           <!-- 按键由 options.js 用 chrome.commands.getAll() 的真值重画（静态文字仅兜底） -->
           <ul>
             <li><kbd data-kh-cmd="toggle-highlight">Ctrl+Shift+H</kbd>：开启 / 关闭全局高亮</li>
             <li><kbd data-kh-cmd="toggle-site">Ctrl+Shift+S</kbd>：临时禁用 / 恢复当前站（普通网页上生效；浏览器内置页 / 扩展商店 / PDF 上无效）</li>
             <li><kbd data-kh-cmd="open-settings">Ctrl+Shift+Y</kbd>：打开设置页</li>
             <li>「未分配」表示浏览器没给这条命令分按键（多半被浏览器自带快捷键占用）；可在「扩展程序 → 管理扩展 → 快捷键」里自定义。</li>
-            <li><a href="#sec-help" data-hspan="about">「ℹ️ 关于 → 版本信息」</a>里可<strong>检查更新</strong>。</li>
+            <li><a href="#sec-help" data-hspan="about">「关于 → 版本信息」</a>里可<strong>检查更新</strong>。</li>
           </ul>
         </div>
       </div>
 
       </div>
       <div class="kh-hpanel" data-hpan="data">
-      <h3>💾 数据管理</h3>
+      <h3><span data-kh-icon="database" data-kh-size="16" aria-hidden="true"></span> 数据管理</h3>
       <div class="kh-help">
         <ul>
           <li><strong>导出</strong>：全部关键词、分组、站点规则、样式配置导出为 JSON（完整备份）或 CSV（仅关键词，关键词、组合方向等 18 列）。</li>
           <li><strong>CSV 列</strong>：关键词、备注、分组、启用、核心词区分大小写 / 全词 / 正则、背景色、文字颜色、重要、重要笔记、单元格组合、标题关键词(左格)、标题词匹配方式 / 区分大小写 / 使用正则、抓取后续字段，最后第 18 列是<strong>组合方向</strong>（<code>lr</code> 左右格 / <code>tb</code> 上下格，v2 新增）。<strong>注意</strong>：CSV <strong>不含</strong>「抓取后续字段」的模块开关、图片识别三项（识别图片文字 / 图片命中关键词 / 每处最多）、尺寸、底色、取值格；要连这些一起搬走请用 <strong>JSON 导出</strong>。</li>
-          <li><strong>导入</strong>：从 JSON / CSV 恢复；可选择「合并」或「覆盖」，并逐块勾选导入范围。CSV 按<strong>列序</strong>取值，兼容旧版 17 列文件（缺的「组合方向」按左右格处理）；按<strong>分组名</strong>回建分组，缺失的分组自动创建。也可在「关键词管理」筛选栏点「📥 批量导入」直接导入 CSV / JSON。</li>
+          <li><strong>导入</strong>：从 JSON / CSV 恢复；可选择「合并」或「覆盖」，并逐块勾选导入范围。CSV 按<strong>列序</strong>取值，兼容旧版 17 列文件（缺的「组合方向」按左右格处理）；按<strong>分组名</strong>回建分组，缺失的分组自动创建。也可在「关键词管理」筛选栏点「批量导入」直接导入 CSV / JSON。</li>
           <li><strong>重置</strong>：清空所选数据并恢复默认设置。</li>
           <li>所有数据仅保存在浏览器本地 <code>chrome.storage</code>，不依赖、不上传任何服务器。</li>
         </ul>
@@ -870,7 +870,7 @@
 
       </div>
       <div class="kh-hpanel" data-hpan="faq">
-      <h3>❓ 常见问题 Q&amp;A</h3>
+      <h3><span data-kh-icon="help" aria-hidden="true"></span> 常见问题 Q&amp;A</h3>
       <div class="kh-help">
         <h4>Q1：高亮 / 备注没生效，先查什么？</h4>
         <p>按顺序排查：① 顶部的<strong>总开关</strong>是否已开；② 本站是否被白名单/黑名单或「临时禁用」排除；③ 关键词是否<strong>已启用</strong>、匹配规则是否太严（全词 / 正则 / 区分大小写）；④ 单元格组合的<strong>左格标题是否对上</strong>、或「仅抓取」把右格判成了无内容；⑤ 动态加载的内容会自动高亮，无需刷新。</p>
@@ -881,7 +881,7 @@
         <h4>Q4：重要笔记什么时候弹？</h4>
         <p>需同时满足：① 关键词或所属分组标记为<strong>重要</strong>；② 填有重要笔记，或走「抓取 / 仅抓取」产生了内容；③ 页面确实命中且元素可见。隐藏元素（菜单/模板）里的匹配不会弹。</p>
         <h4>Q5：白名单和黑名单有什么区别？</h4>
-        <p>🚫 <strong>黑名单</strong>＝这些站点不高亮，其余照常；✅ <strong>白名单</strong>＝只有这些站点高亮。生效与否由<strong>每条规则自身类型</strong>决定，没有全局「模式」开关。</p>
+        <p><span data-kh-icon="disable" aria-hidden="true"></span> <strong>黑名单</strong>＝这些站点不高亮，其余照常；<span data-kh-icon="enable" aria-hidden="true"></span> <strong>白名单</strong>＝只有这些站点高亮。生效与否由<strong>每条规则自身类型</strong>决定，没有全局「模式」开关。</p>
         <h4>Q6：匹配对象选「域名」还是「网址」？</h4>
         <p><strong>域名</strong>＝整个网站（如 <code>example.com</code>）；<strong>网址</strong>＝具体分页（如 <code>example.com/admin</code>），可让同一站的不同页面单独生效或失效。</p>
         <h4>Q7：常见场景速配</h4>
@@ -894,7 +894,7 @@
         </ul>
 
         <h4>Q8：图片识别（OCR）怎么用？</h4>
-        <p>在「🖼 图片识别」分区确保语言包可用（可下载 / 手动导入 / 自检）；开启后，图片里含「图片命中关键词」的文字会被识别，结果进页面左上角「重要笔记」面板最上面那张「<strong>截图</strong>」表，<strong>不产生文字高亮</strong>。想让「抓到的值」也必须在图上出现才算命中，就再填「<strong>图片动态关键词</strong>」（填抓取字段名，多个可用逗号或 <code>|</code> 分隔，如 <code>姓名,岗位</code>）：<strong>任一个值出现在图上就算命中</strong>（2.0.7.1 起是「或」，命中几个都展示），留空等于只看关键词。两个框都能写 <code>@字段名</code> 限定只对某个抓取字段生效（如 <code>张三@截图</code>）：某个字段配了限定词就只用限定词，没配的字段照旧用全部词。图里若是表格（键值对齐、或并排两栏），面板里的识别全文会<strong>按列排成表格</strong>，分不出列就退回纯文本。跨域图片可以两条路走：在「图片识别」里<strong>按站点授权</strong>，或者在网页图片上直接<strong>右键</strong>识别<strong>你点的那一张</strong> —— 右键即这一次同意扩展代读你点的那张，与站点白名单（长期授权）并存不冲突，口径见「🖼 图片识别 → 跨域图片」。另外，任何进了面板的图，点开大图后工具条上都有一键 OCR（没识别过就是「OCR 识别」，识别过就是隐藏/显示全文）。要注意被识别的对象是<strong>页面里真有的图</strong>：把截图贴进笔记、或从别处拖进面板的图不参与识别，也不想让它参与 —— 要在网页上那张原图上<strong>右键</strong>识别，或让抓取把那张图收进「截图」表。</p>
+        <p>在「图片识别」分区确保语言包可用（可下载 / 手动导入 / 自检）；开启后，图片里含「图片命中关键词」的文字会被识别，结果进页面左上角「重要笔记」面板最上面那张「<strong>截图</strong>」表，<strong>不产生文字高亮</strong>。想让「抓到的值」也必须在图上出现才算命中，就再填「<strong>图片动态关键词</strong>」（填抓取字段名，多个可用逗号或 <code>|</code> 分隔，如 <code>姓名,岗位</code>）：<strong>任一个值出现在图上就算命中</strong>（2.0.7.1 起是「或」，命中几个都展示），留空等于只看关键词。两个框都能写 <code>@字段名</code> 限定只对某个抓取字段生效（如 <code>张三@截图</code>）：某个字段配了限定词就只用限定词，没配的字段照旧用全部词。图里若是表格（键值对齐、或并排两栏），面板里的识别全文会<strong>按列排成表格</strong>，分不出列就退回纯文本。跨域图片可以两条路走：在「图片识别」里<strong>按站点授权</strong>，或者在网页图片上直接<strong>右键</strong>识别<strong>你点的那一张</strong> —— 右键即这一次同意扩展代读你点的那张，与站点白名单（长期授权）并存不冲突，口径见「图片识别 → 跨域图片」。另外，任何进了面板的图，点开大图后工具条上都有一键 OCR（没识别过就是「OCR 识别」，识别过就是隐藏/显示全文）。要注意被识别的对象是<strong>页面里真有的图</strong>：把截图贴进笔记、或从别处拖进面板的图不参与识别，也不想让它参与 —— 要在网页上那张原图上<strong>右键</strong>识别，或让抓取把那张图收进「截图」表。</p>
         <h4>Q9：抓取字段后面的那些<strong>后缀</strong>（<code>#1</code>、<code>#图</code>、<code>@2</code>、<code>!</code>、<code>%N</code>、<code>^锚文本</code>）都是什么？</h4>
         <p><strong>写在哪</strong>：写在「抓取后续字段」里每个<strong>字段名的末尾</strong>（如 <code>资质类型#1</code>），只影响那一个字段 —— 每个字段可以配不一样的后缀。<strong>顺序随意</strong>：修饰都从末尾逐个剥，<code>应用截图@1-3#图</code> 与 <code>应用截图#图@2</code> 等价。</p>
         <ul>
@@ -908,13 +908,13 @@
         <h4>Q10：抓取的「层级」当前层 / 内层 / 外层是什么？</h4>
         <p>页面可能表格套表格。<strong>当前层</strong>＝命中格所在的那张表；<strong>内层</strong>＝当前层里嵌着的更小表格；<strong>外层</strong>＝当前层的祖先表。可多选，新建默认「当前层」。</p>
         <h4>Q11：更新日志去哪看？</h4>
-        <p>设置页「<a href="#sec-help" data-hspan="about">ℹ️ 关于 → 版本信息</a>」，可用<strong>右侧目录</strong>按版本号跳转；完整历史在<a href="../welcome/welcome.html" target="_blank" rel="noreferrer">欢迎页</a>。</p>
+        <p>设置页「<a href="#sec-help" data-hspan="about">关于 → 版本信息</a>」，可用<strong>右侧目录</strong>按版本号跳转；完整历史在<a href="../welcome/welcome.html" target="_blank" rel="noreferrer">欢迎页</a>。</p>
         <h4>Q12：设置页改了「面板默认宽度」，为什么面板没跟着变？</h4>
         <p>「面板默认宽度」调的是<strong>默认值</strong>（以后每次打开的面板宽度，<strong>各站点共用这一份设置</strong>）；没拖过<strong>右下角</strong>的面板，这会儿正开着也会<strong>立刻</strong>跟着变。一旦拖过<strong>右下角</strong>，面板就按你拖出来的宽度显示 —— 那是<strong>临时值</strong>，只作用在页面上、不写进设置，此时再改设置页也不会顶掉它，<strong>刷新页面就回到默认值</strong>。填 200–1200 之外会自动夹到边界，填了非数字则回到 250。<strong>两处数值不一样是正常的，不是没生效</strong>：想要「以后都这么宽」就改设置页，只是这会儿嫌窄 / 嫌宽就拖右下角。</p>
-        <h4>Q13：图片条目上的「📋 一键复制」去哪了？</h4>
+        <h4>Q13：图片条目上的「一键复制」去哪了？</h4>
         <p>已移除（图片条目上不再有那个按钮），完整识别文字请到<strong>大图（灯箱）的全文栏</strong>里取：该栏默认就在<strong>大图右侧并排</strong>显示，点<strong>一键复制</strong>，或在栏里<strong>选中后 Ctrl+C</strong>；用灯箱工具条上的<strong>眼睛</strong>开关收起 / 展开，复制按钮跟着它一起显隐（按住栏的<strong>标题</strong>可拖动、<strong>双击标题</strong>回位）。面板里<strong>点命中的词块</strong>，复制的仍是它所在的<strong>整句</strong>。</p>
         <h4>Q14：重要笔记里每个词的<strong>正文字号</strong>能单独设吗？</h4>
-        <p>能（2.0.2.2 起）。<strong>全局默认</strong>在「🎨 样式 → 重要笔记 → 正文字号默认值」（6–72px，默认 11）；想只让某个词/分组不一样：打开该关键词（或分组）的编辑弹窗，在「重要笔记」区把<strong>字号</strong>填上 —— 该区要先勾选<strong>重要</strong>才会亮（关掉只是置灰，填过的内容保留）。<strong>留空＝继承全局默认</strong>。词级字号同时管住面板里的<strong>笔记正文</strong>与<strong>抓取字段表格</strong>；图片尺寸（同一区的「尺寸」）不走这条链路，它只管图片。</p>
+        <p>能（2.0.2.2 起）。<strong>全局默认</strong>在「样式 → 重要笔记 → 正文字号默认值」（6–72px，默认 11）；想只让某个词/分组不一样：打开该关键词（或分组）的编辑弹窗，在「重要笔记」区把<strong>字号</strong>填上 —— 该区要先勾选<strong>重要</strong>才会亮（关掉只是置灰，填过的内容保留）。<strong>留空＝继承全局默认</strong>。词级字号同时管住面板里的<strong>笔记正文</strong>与<strong>抓取字段表格</strong>；图片尺寸（同一区的「尺寸」）不走这条链路，它只管图片。</p>
         <h4>Q15：PDF 里的文字能命中吗？怎么用？</h4>
         <p>能（<strong>2.0.6.5</strong> 起）。前提是<strong>页面里引用了这份 PDF</strong> —— 抓到的值格里有 <code>&lt;a href="….pdf"&gt;</code> 链接，或有 <code>&lt;iframe&gt;</code> / <code>&lt;embed&gt;</code> / <code>&lt;object&gt;</code> 嵌着 PDF，扩展就会自己去取、抽文字，命中判据与图片识别<strong>完全同一套</strong>（「图片命中关键词」里照常填词即可，PDF 里的字与网页正文一样能对上）。<strong>2.0.7.1 起</strong>还认「<strong>点击才跳转</strong>」的控件：真地址藏在 <code>data-href</code> / <code>data-src</code> / <code>download</code> / <code>onclick</code> / <code>title</code> 里、或地址像下载入口且控件自己写着 PDF，一样能取到并命中。</p>
         <p>它在面板里是一枚 <strong>PDF 占位牌</strong>（<strong>不渲染 PDF 源文件</strong>，只标「这里有一份 PDF」），三色边框：<strong>蓝</strong>＝正在读、<strong>绿</strong>＝读完了<strong>没命中</strong>（或没抽到字）、<strong>红</strong>＝<strong>命中</strong>；<strong>悬停</strong>会告诉你命中/未命中的原因。<strong>点一下占位牌</strong>就能看这份 PDF 的<strong>全文与命中内容</strong>（命中词标亮，全文可选中、可复制）。</p>
@@ -946,7 +946,7 @@
 
       </div>
       <div class="kh-hpanel" data-hpan="safe">
-      <h3>🛡️ 安全说明</h3>
+      <h3><span data-kh-icon="shield" data-kh-size="16" aria-hidden="true"></span> 安全说明</h3>
       <div class="kh-help">
         <ul>
           <li><strong>本地处理</strong>：关键词匹配、高亮、备注展示全部在本地完成，不上传任何网页或关键词数据。</li>
@@ -969,7 +969,7 @@
           </div>
 
           <details class="kh-adv">
-            <summary>⚙️ 高级设置</summary>
+            <summary><span data-kh-icon="settings" data-kh-size="16" aria-hidden="true"></span> 高级设置</summary>
             <div class="kh-adv-body">
               <h4 class="kh-mini-head">新增关键词的匹配默认值</h4>
               <p class="kh-muted">只影响<strong>以后新建</strong>的关键词初值，不修改已有关键词。</p>
@@ -1018,7 +1018,7 @@
       </div>
       </div><!-- /perf -->
       <div class="kh-hpanel" data-hpan="about">
-      <h3>📦 版本信息</h3>
+      <h3><span data-kh-icon="data" data-kh-size="16" aria-hidden="true"></span> 版本信息</h3>
       <div class="kh-help">
         <p>当前版本：<strong id="ver-help">—</strong></p>
         <p class="kh-muted">构建时间：<strong id="ver-build">—</strong>（同名 zip 反复出包时，以此确认装的是不是本次包）</p>
@@ -1031,7 +1031,7 @@
         </div>
       </div>
 
-      <h3>📧 反馈与支持</h3>
+      <h3><span data-kh-icon="mail" data-kh-size="16" aria-hidden="true"></span> 反馈与支持</h3>
       <div class="kh-help">
         <p>如有问题或建议，欢迎通过插件评论区反馈。</p>
       </div>
@@ -1065,6 +1065,7 @@
   <script src="../src/ui/ocr-copy.js"></script>
   <script src="../src/ui/fieldmap.js"></script>
   <script src="../src/ui/components/dom.js"></script>
+  <script src="../src/ui/icons.js"></script>
   <script src="../src/ui/components/modal.js"></script>
   <!-- chip.js 必须在 color-field.js 之前：后者的浮层复用 ui.Popover（单例，见其文件头注释） -->
   <script src="../src/ui/components/chip.js"></script>

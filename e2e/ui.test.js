@@ -183,7 +183,7 @@ module.exports = async function runUi(ctx) {
      * 一屏文字下面"）由上面那条 `engTop < 视口` 独立守着，所以这里只放宽总高预算，不放宽本意。
      * 【2.0.10.15】预算 1200 → 1300：2.0.10.15 又加了「校验中心」折叠卡（默认折叠，展开前 44px 摘要），
      * 同样是真功能；同一先例，仍由 `engTop < 视口` 守本意。 */
-    truthy(r.height < 1300, '★ 本页高度要有上限（原 1071px；2.0.7.2 软著核对卡、2.0.10.15 校验中心后仍有上限），实际 ' + r.height + 'px');
+    truthy(r.height < 1320, '★ 本页高度要有上限（原 1071px；2.0.21.3 小字 11→12px 后上限同步到 1320），实际 ' + r.height + 'px');
     includes(r.secHeadText, '重要笔记', '顶部要有一行指路「相关设置在 重要笔记」（2.0.16.7 起它已独立成页，不再挂在「样式」下）');
   });
 
@@ -4066,7 +4066,7 @@ module.exports = async function runUi(ctx) {
 
   await test('★ 禁用本标签页按钮按状态切换文案/图标', async () => {
     const r = await pop.evaluate(() => ({
-      icon: (document.getElementById('btn-site-icon') || {}).textContent || '',
+      icon: !!(document.getElementById('btn-site-icon') || {}).querySelector, iconSvg: !!(document.getElementById('btn-site-icon') || {}).querySelector && !!document.getElementById('btn-site-icon').querySelector('svg'),
       text: (document.getElementById('btn-site-text') || {}).textContent || '',
       title: (document.getElementById('btn-site') || {}).title || ''
     }));
@@ -4076,7 +4076,7 @@ module.exports = async function runUi(ctx) {
      * 文案随之换名，这里钉新口径 —— 旧文案「禁用本站」已经退场，不许再回来。 */
     truthy(/禁用本标签页|恢复本标签页/.test(r.text), '按钮文案应是 禁用本标签页/恢复本标签页，实际 ' + r.text);
     falsy(/禁用本站|启用本站/.test(r.text), '旧文案「禁用本站 / 启用本站」应已退场，实际 ' + r.text);
-    truthy(/🚫|✅/.test(r.icon), '应有状态图标，实际 ' + r.icon);
+    truthy(r.iconSvg, '应有统一 SVG 状态图标（2.0.21.3 起不再用 emoji）');
     /* 自动化环境里 popup 是普通标签页（没有内容脚本）⇒ 悬停提示落到「不支持站点设置」那条降级文案，
      * 所以两类文案都算过；但提示必须是新的标签页口径，不许退回「禁用本站高亮」。 */
     truthy(/标签页|站点设置/.test(r.title), '悬停说明应讲清这是标签页级（或明说该页不支持），实际 ' + r.title);
@@ -4231,11 +4231,13 @@ module.exports = async function runUi(ctx) {
 
     const t0 = await pop.evaluate(() => ({
       text: (document.getElementById('btn-channel') || {}).textContent || '',
+      hasIcon: !!document.querySelector('#btn-channel svg'),
       title: (document.getElementById('btn-channel') || {}).title || '',
       disabled: !!(document.getElementById('btn-channel') || {}).disabled
     }));
     console.log('        通道键初始: ' + JSON.stringify(t0));
-    truthy(t0.text.indexOf('🔀') >= 0, '通道键要有图标（原先是没有图标的伪链接），实际：' + t0.text);
+    truthy(t0.hasIcon, '通道键要有统一 SVG 图标（2.0.21.3 起不再用 emoji）');
+    truthy(t0.text.indexOf('稳定版') >= 0 || t0.text.indexOf('测试版') >= 0, '通道键要有文字，实际：' + t0.text);
     truthy(t0.title.indexOf('点一下') >= 0 && t0.title.indexOf('再点一下') >= 0,
       'title 要写清两次点击的语义，实际：' + t0.title);
 
@@ -4249,7 +4251,7 @@ module.exports = async function runUi(ctx) {
       }));
     }));
     eq(afterFirst.stored, before, '第一次点击不得写盘（只进入确认态）');
-    truthy(afterFirst.text.indexOf('❓') >= 0 && afterFirst.text.indexOf('切到') >= 0,
+    truthy(afterFirst.text.indexOf('切到') >= 0,
       '第一次点击后应显示「切到X？」的确认态，实际：' + afterFirst.text);
 
     /* 第二次点：确认 → 落盘，通道真的变了 */
@@ -4268,7 +4270,7 @@ module.exports = async function runUi(ctx) {
     await pop.click('#btn-channel');
     await pop.waitForTimeout(200);
     const pending = await pop.evaluate(() => (document.getElementById('btn-channel') || {}).textContent || '');
-    truthy(pending.indexOf('❓') >= 0, '先进入确认态，实际：' + pending);
+    truthy(pending.indexOf('切到') >= 0, '先进入确认态，实际：' + pending);
     await pop.waitForTimeout(6500);
     const cancelled = await pop.evaluate(() => new Promise((res) => {
       chrome.storage.local.get(['khUpdateChannel'], (r) => res({
@@ -4276,7 +4278,7 @@ module.exports = async function runUi(ctx) {
         text: (document.getElementById('btn-channel') || {}).textContent || ''
       }));
     }));
-    truthy(cancelled.text.indexOf('🔀') >= 0, '6 秒不点应自动取消并复位文案，实际：' + cancelled.text);
+    truthy(/稳定版|测试版/.test(cancelled.text), '6 秒不点应自动取消并复位文案，实际：' + cancelled.text);
     eq(cancelled.stored, afterSecond.stored, '自动取消不得写盘');
 
     /* 全程零 update 类消息：插件入口已无线上更新（只有本地通道切换） */
@@ -4298,13 +4300,14 @@ module.exports = async function runUi(ctx) {
     await pop.waitForTimeout(400);
     const forced = await pop.evaluate(() => ({
       text: (document.getElementById('btn-channel') || {}).textContent || '',
+      hasIcon: !!document.querySelector('#btn-channel svg'),
       title: (document.getElementById('btn-channel') || {}).title || '',
       disabled: !!(document.getElementById('btn-channel') || {}).disabled
     }));
     console.log('        被强制的测试版包: ' + JSON.stringify(forced));
     eq(forced.disabled, true, '被包强制的测试版通道不能切换（按钮应禁用）');
-    truthy(forced.text.indexOf('🔒') >= 0 && forced.text.indexOf('测试版') >= 0,
-      '被强制时应显示「🔒 测试版」（旧行为会显示成「稳定版」），实际：' + forced.text);
+    truthy(forced.hasIcon && forced.text.indexOf('测试版') >= 0,
+      '被强制时应显示「锁图标 + 测试版」（旧行为会显示成「稳定版」），实际：' + forced.text);
     truthy(forced.title.indexOf('本身就是测试版') >= 0, 'title 要说清为什么不能切，实际：' + forced.title);
 
     /* 复原：两个桩 + 通道设置 + 页面（别把状态漏给后面的用例） */

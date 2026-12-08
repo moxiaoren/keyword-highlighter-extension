@@ -67,7 +67,7 @@
   --tr: .18s cubic-bezier(.4, 0, .2, 1);
 
   /* ---- 字号 ---- */
-  --fs-xs: 11px;
+  --fs-xs: 12px;
   --fs-sm: 12px;
   --fs-base: 13px;
   --fs-md: 14px;
@@ -950,7 +950,7 @@ input[type="radio"]:focus-visible {
 /* 标题行里的「修改」：**不许**撑高这一行（标签行只有 17px，`.kh-mini-btn` 是 24px）。
  * 撑高的后果不是好看不好看，而是同一行里「标题关键词」的盒子比「组合方向」高 8px，
  * `.kh-editor-sec-body` 又是靠底边对齐 ⇒ 两者顶边差 8px（e2e 行对齐用例量的就是这个）。 */
-.kh-fld-labelrow .kh-list-btn { position: relative; height: 16px; line-height: 14px; padding: 0 6px; font-size: 11px; border-radius: 4px; }
+.kh-fld-labelrow .kh-list-btn { position: relative; height: 16px; line-height: 14px; padding: 0 6px; font-size: 12px; border-radius: 4px; }
 /* 行高被压到 16px 是为了不撑高标签行；可点面用伪元素补到 24px，不改布局 */
 .kh-fld-labelrow .kh-list-btn::before { content: ''; position: absolute; inset: -4px -2px; }
 .kh-list-box { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
@@ -976,12 +976,12 @@ input[type="radio"]:focus-visible {
 .kh-list-kicker { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; min-width: 0; }
 .kh-list-type {
   flex: 0 0 auto; padding: 0 6px; border-radius: 999px;
-  font-size: 11px; line-height: 16px; font-weight: 600;
+  font-size: 12px; line-height: 16px; font-weight: 600;
   background: var(--brand-soft); color: var(--brand-deep);
 }
 .kh-list-type[data-rowtype="tok"] { background: var(--warning-soft); color: var(--warn-ink); }
 .kh-list-type[data-rowtype="kv"] { background: var(--success-soft); color: var(--success-ink); }
-.kh-list-kicker-t { flex: 1 1 auto; min-width: 0; font-size: 11px; line-height: 16px; color: var(--text-3); }
+.kh-list-kicker-t { flex: 1 1 auto; min-width: 0; font-size: 12px; line-height: 16px; color: var(--text-3); }
 .kh-list-ops-grp { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
 .kh-list-ops-grp.is-danger { margin-left: auto; padding-left: 8px; border-left: 1px solid var(--border); }
 .kh-list-warn {
@@ -1057,7 +1057,7 @@ input[type="radio"]:focus-visible {
  * 所以这里必须自己把状态画清楚：空心=不进表，实心绿=进表）。 */
 .kh-lrow-mark {
   display: inline-flex; align-items: center; gap: 4px; flex: 0 0 auto;
-  font-size: 11px; line-height: 16px; padding: 2px 7px 2px 5px;
+  font-size: 12px; line-height: 16px; padding: 2px 7px 2px 5px;
   border: 1px solid var(--border); border-radius: 999px;
   background: var(--card-2); color: var(--text-3); cursor: pointer;
   user-select: none;
@@ -1075,7 +1075,7 @@ input[type="radio"]:focus-visible {
  * 没选对象时标黄——但文案本身就写着「和谁比…」，不靠颜色也读得出来。 */
 .kh-lrow-cmp-sel {
   flex: 0 1 auto; min-width: 6em; max-width: 9em; height: 24px; padding: 0 4px;
-  font-size: 11px; line-height: 22px;
+  font-size: 12px; line-height: 22px;
 }
 .kh-lrow-cmp-sel.is-warn { border-color: var(--warning); color: var(--warn-ink); background: var(--warning-soft); }
 .kh-list-del { flex: 0 0 auto; }
@@ -1143,7 +1143,7 @@ input[type="radio"]:focus-visible {
 }
 .kh-wb-detail-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; min-width: 0; }
 .kh-wb-detail-name { font-size: var(--fs-sm); font-weight: 600; overflow-wrap: anywhere; }
-.kh-wb-detail-hint { flex: 1 1 auto; font-size: 11px; line-height: 1.5; color: var(--text-4); }
+.kh-wb-detail-hint { flex: 1 1 auto; font-size: 12px; line-height: 1.5; color: var(--text-4); }
 .kh-wb-empty { padding: 28px 8px; text-align: center; font-size: 12px; color: var(--text-4); }
 /* 右侧表单：原来行内展开那块的样式（浅底 + 圆角），现在固定成面板里的一个块 */
 .kh-wb-form {
@@ -1165,10 +1165,10 @@ input[type="radio"]:focus-visible {
   padding-top: 8px; border-top: 1px solid var(--border);
 }
 .kh-wb-batchcount { font-size: var(--fs-sm); color: var(--text-2); }
-.kh-wb-batchtip { flex: 1 1 auto; font-size: 11px; color: var(--text-4); }
+.kh-wb-batchtip { flex: 1 1 auto; font-size: 12px; color: var(--text-4); }
 .kh-wb-batch { display: flex; flex-direction: column; gap: 8px; }
 .kh-wb-bhead { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
-.kh-wb-bhint { font-size: 11px; line-height: 1.5; color: var(--text-4); }
+.kh-wb-bhint { font-size: 12px; line-height: 1.5; color: var(--text-4); }
 .kh-wb-bgroup { padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--card-2); }
 .kh-wb-bextra { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .kh-wb-bextra > [hidden] { display: none; }

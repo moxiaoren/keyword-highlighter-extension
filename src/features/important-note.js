@@ -39,6 +39,8 @@
   'use strict';
 
   const KH = (typeof window !== 'undefined' ? (window.KH = window.KH || {}) : (globalThis.KH = globalThis.KH || {}));
+  /** 面板里的图标一律走统一 SVG 层（2.0.21.3）；Shadow DOM 不继承页面样式，尺寸内联。 */
+  const ico = (name, size) => (KH.Icons ? KH.Icons.svg(name, { size: size || 14 }) : '');
 
   const HOST_ID = 'kh-important-note-host';
 
@@ -102,7 +104,7 @@
     .khin-tabs { display: flex; gap: 4px; padding: 0 8px 6px; flex: 0 0 auto; }
     .khin-tab {
       flex: 1 1 0; min-width: 0; padding: 3px 6px; border: 1px solid #e3e8f0; background: #fff;
-      color: #64748b; font: inherit; font-size: 11px; line-height: 16px; border-radius: 7px;
+      color: #64748b; font: inherit; font-size: 12px; line-height: 16px; border-radius: 7px;
       cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     }
     .khin-tab.is-on { background: #eef4ff; border-color: #b9cff0; color: #1d4ed8; font-weight: 600; }
@@ -128,10 +130,10 @@
     }
     .khin-chat-empty {
       display: flex; flex-direction: column; gap: 6px; padding: 10px 2px;
-      color: #94a3b8; font-size: 11px; line-height: 1.5;
+      color: #94a3b8; font-size: 12px; line-height: 1.5;
     }
     .khin-chat-empty b { color: #64748b; font-weight: 600; }
-    .khin-chat-empty-h { color: #475569; font-size: 11px; font-weight: 600; }
+    .khin-chat-empty-h { color: #475569; font-size: 12px; font-weight: 600; }
     .khin-chat-quick { display: flex; flex-wrap: wrap; gap: 4px; }
     .khin-chat-quick button {
       border: 1px dashed #dbe2ec; background: #fbfcfe; color: #64748b; font: inherit; font-size: 10px;
@@ -147,7 +149,7 @@
     }
     .khin-chat-row.is-me .khin-chat-av { background: #2f6fb5; }
     .khin-chat-bubble {
-      font-size: 11px; line-height: 1.55; padding: 6px 9px; border-radius: 10px;
+      font-size: 12px; line-height: 1.55; padding: 6px 9px; border-radius: 10px;
       white-space: pre-wrap; word-break: break-word; max-width: calc(100% - 26px);
       background: #f6f7f9; color: #1f2937; border: 1px solid #eef1f6;
     }
@@ -192,7 +194,7 @@
     }
     .khin-chat-chip-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .khin-chat-chip-x {
-      border: 0; background: transparent; color: #1d4ed8; font: inherit; font-size: 11px;
+      border: 0; background: transparent; color: #1d4ed8; font: inherit; font-size: 12px;
       line-height: 1; padding: 0 3px; cursor: pointer; border-radius: 50%;
     }
     .khin-chat-chip-x:hover { background: #dbe7fb; }
@@ -210,7 +212,7 @@
       flex: 1 1 auto; min-width: 0; box-sizing: border-box; resize: none;
       min-height: 34px; max-height: 96px; padding: 6px 8px;
       border: 1px solid #dbe2ec; border-radius: 9px; font: inherit;
-      font-size: 11px; line-height: 1.5; color: #1f2937; background: #fff;
+      font-size: 12px; line-height: 1.5; color: #1f2937; background: #fff;
       overflow-y: auto;
     }
     .khin-chat-in:focus-visible { outline: none; border-color: #9dbcf0; box-shadow: 0 0 0 2px rgba(99,140,220,.18); }
@@ -406,7 +408,7 @@
     /* 次要灰字统一 #64748b（白底 ≈4.76:1，过 WCAG AA 的 4.5:1）：原来四处用 #94a3b8
      * （≈2.57:1，连大字门槛 3:1 都不到）⇒「展开/收起」这类唯一的操作线索读不出来。
      * T29 / F4.5：本行 + 题头箭头 + 空说明行 + 耗时徽标四处同批改。 */
-    .khin-notebar .khin-notearrow { margin-left: auto; color: #64748b; font-size: 11px; }
+    .khin-notebar .khin-notearrow { margin-left: auto; color: #64748b; font-size: 12px; }
     /* 正文至少留得住一行（用户 2026-10-07 的"被挤没"就是缩到 0 了）—— 再多交给它自己滚 */
     .khin-body { flex: 1 1 auto; min-height: 60px; overflow-y: auto; padding: 6px 0; }
     .khin-body.khin-collapsed { display: none; }
@@ -419,7 +421,7 @@
     .khin-ptab {
       flex: 0 0 auto; max-width: 9em; display: inline-flex; align-items: center; gap: 4px;
       padding: 3px 9px; border: 1px solid #e2e8f0; border-radius: 999px; background: #fff;
-      color: #334155; font-size: 11px; line-height: 1.4; cursor: pointer; font-family: inherit;
+      color: #334155; font-size: 12px; line-height: 1.4; cursor: pointer; font-family: inherit;
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     }
     .khin-ptab .khin-ptab-name { overflow: hidden; text-overflow: ellipsis; }
@@ -456,12 +458,12 @@
      * （- 62px ≈ 卡片外边距 12 + 边框 2 + 内边距 20 + 关闭按钮与间隙 28），250px 面板下 ≈ 188px ——
      * 面板宽度一改它自己跟着走，不留会过期的字面量；卡片内边距一改也必须回来改这个减数。 */
     .khin-item-kw {
-      font-size: 11px; font-weight: 600; color: #2f6fb5; background: #eaf1fb;
+      font-size: 12px; font-weight: 600; color: #2f6fb5; background: #eaf1fb;
       border-radius: 4px; padding: 1px 6px; max-width: calc(var(--khin-panel-w) - 62px);
       overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex-shrink: 0;
     }
     .khin-item-adj {
-      font-size: 11px; font-weight: 600; color: #2e7d32; background: #e8f5e9;
+      font-size: 12px; font-weight: 600; color: #2e7d32; background: #e8f5e9;
       border-radius: 4px; padding: 1px 6px; max-width: calc(var(--khin-panel-w) - 62px);
       overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex-shrink: 0;
     }
@@ -516,7 +518,7 @@
     .khin-ai-line.is-scan .khin-ai-badge { background: #2f6fb5; }
     .khin-ai-main { flex: 1 1 auto; min-width: 0; }
     .khin-ai-hd { display: flex; align-items: center; gap: 5px; min-width: 0; }
-    .khin-ai-hdt { font-size: 11px; font-weight: 600; color: #334155; white-space: nowrap; }
+    .khin-ai-hdt { font-size: 12px; font-weight: 600; color: #334155; white-space: nowrap; }
     .khin-ai-tag {
       flex: 0 0 auto; font-size: 9px; line-height: 13px; color: #64748b;
       border: 1px solid #dde5f0; border-radius: 7px; padding: 0 5px; background: #fff;
@@ -556,7 +558,7 @@
      * 免得面板高度跟着动一下）。 */
     .khin-item-fold {
       background: none; border: none; cursor: pointer; color: #94a3b8;
-      font-size: 11px; padding: 2px 4px; border-radius: 4px; line-height: 1; flex-shrink: 0;
+      font-size: 12px; padding: 2px 4px; border-radius: 4px; line-height: 1; flex-shrink: 0;
       font-family: inherit;
     }
     .khin-item-fold:hover { color: #2f6fb5; background: #eaf1fb; }
@@ -595,7 +597,7 @@
       box-shadow: 0 6px 18px rgba(15, 23, 42, .16); text-align: left;
     }
     .kh-qr-text {
-      font-size: 11px; line-height: 15px; color: #1f2937;
+      font-size: 12px; line-height: 15px; color: #1f2937;
       word-break: break-all; max-height: 96px; overflow: auto; user-select: text;
     }
     .kh-qr-actions { display: flex; gap: 6px; margin-top: 4px; }
@@ -629,7 +631,7 @@
     .khin-tag-list-h { font-size: 10px; color: #64748b; margin-bottom: 2px; }
     .khin-tag-list-b { max-height: 132px; overflow-y: auto; }
     .khin-tag-item {
-      font-size: 11px; color: #334155; padding: 1px 4px; border-radius: 3px; cursor: pointer;
+      font-size: 12px; color: #334155; padding: 1px 4px; border-radius: 3px; cursor: pointer;
       overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     }
     .khin-tag-item:hover { background: #f1f5f9; }
@@ -714,8 +716,13 @@
       background: #f1f5f9; box-shadow: inset 0 0 0 1px #cbd5e1;
     }
     /* 图标画在伪元素上：元素自身的 textContent 必须为空（见 fetch.js imgToPlaceholder 的说明），
-       否则「🖼」会被读值/比对链当成字段值。 */
-    .khin-imgph::before { content: '🖼'; }
+       否则图标会被读值/比对链当成字段值。2.0.21.3 起用 SVG mask，不再用 emoji。 */
+    .khin-imgph::before {
+      content: ''; display: inline-block; width: 12px; height: 12px;
+      vertical-align: -2px; background: #475569;
+      -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='4' width='18' height='16' rx='2'/%3E%3Ccircle cx='9' cy='10' r='1.5'/%3E%3Cpath d='m4 18 5-5 4 4 3-3 4 4'/%3E%3C/svg%3E") center / contain no-repeat;
+      mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='4' width='18' height='16' rx='2'/%3E%3Ccircle cx='9' cy='10' r='1.5'/%3E%3Cpath d='m4 18 5-5 4 4 3-3 4 4'/%3E%3C/svg%3E") center / contain no-repeat;
+    }
     .khin-imgph:hover { background: #e3e9f2; }
     /* 【2.0.14.6 · m13311】先占位、后认领：地址还没抓回来时是这张灰牌（不参与红/绿判定） */
     .khin-pdf.khin-pdf-pending { box-shadow: inset 0 0 0 2px #94a3b8; color: #64748b; }
@@ -779,7 +786,7 @@
       position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
       display: inline-flex; align-items: center; justify-content: center;
       min-width: 13px; padding: 0 2px; border-radius: 4px; border: 1px solid transparent;
-      font-size: 11px; line-height: 14px; font-weight: 700; white-space: nowrap;
+      font-size: 12px; line-height: 14px; font-weight: 700; white-space: nowrap;
       background: transparent; color: #334155; z-index: 3;
     }
     .kh-verdict[data-state="same"], .kh-verdict[data-state="ok"] { color: #2e7d32; background: #e8f5e9; }
@@ -891,12 +898,12 @@
     .khin-ghost-tag { display: block; margin-top: 2px; font-size: 10px; line-height: 1.5; color: #4338ca; }
     .khin-ghost-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
     .khin-ghost-fix {
-      font: inherit; font-size: 11px; line-height: 18px; padding: 0 8px; cursor: pointer;
+      font: inherit; font-size: 12px; line-height: 18px; padding: 0 8px; cursor: pointer;
       border: 1px dashed #818cf8; border-radius: 4px; background: #eef2ff; color: #3730a3;
     }
     .khin-ghost-fix:hover { background: #e0e7ff; }
     .khin-ghost-fix:disabled { cursor: default; opacity: .8; }
-    .khin-ghost-none { margin-top: 6px; font-size: 11px; line-height: 1.5; color: #64748b; }
+    .khin-ghost-none { margin-top: 6px; font-size: 12px; line-height: 1.5; color: #64748b; }
   `;
 
   /** 图片协议白名单（与内容脚本 sanitize 同口径：仅 http(s)） */
@@ -1691,7 +1698,7 @@
     .kh-lb-pdfbox[hidden] { display: none; }
     .kh-lb-pdfmark { font-size: 18px; font-weight: 800; letter-spacing: 1px; color: #f87171; }
     .kh-lb-pdfname {
-      font-size: 11px; color: rgba(255,255,255,.72); max-width: 100%; text-align: center;
+      font-size: 12px; color: rgba(255,255,255,.72); max-width: 100%; text-align: center;
       word-break: break-all;
     }
     /* 【2.0.16.8 · 用户 m22343】PDF 本体进容器：字节由后台取回（带 cookie），这里用 blob: 交给
@@ -1707,7 +1714,7 @@
     }
     .kh-lb-pdfframe[hidden] { display: none; }
     .kh-lb-pdfstate {
-      font-size: 11px; line-height: 1.5; color: rgba(255,255,255,.72); max-width: 100%;
+      font-size: 12px; line-height: 1.5; color: rgba(255,255,255,.72); max-width: 100%;
       text-align: center; word-break: break-all;
     }
     /* 【已删】原来这里有一条 has-side 后代选择器（"全文栏出现就把图片收窄"）：
@@ -2826,9 +2833,9 @@
       }
       const e = list[best];
       let html = e.adj
-        ? '<span class="khin-item-kw">🔖 ' + escText(e.adj) + '</span>' +
+        ? '<span class="khin-item-kw">' + ico('tag', 12) + ' ' + escText(e.adj) + '</span>' +
           '<span class="khin-item-adj">→ ' + escText(e.kw) + '</span>'
-        : '<span class="khin-item-kw">🔖 ' + escText(e.kw) + '</span>';
+        : '<span class="khin-item-kw">' + ico('tag', 12) + ' ' + escText(e.kw) + '</span>';
       /* 命中 1 个：不出小标、不可展开。
        * 悬停说明（title）**不在这一层挂** —— 字符串层只出元素骨架 + 计数，
        * 免得"命中文本进属性"的口子有任何先例（说明文案在 renderTags 的 DOM 层挂）。 */
@@ -4865,7 +4872,7 @@
          * 【台账 #2】双击不再单独绑 —— 它是第二条「展开」通路，与单击等价却是另一处要维护的行为。
          * 文案取自 KH.OcrCopy.VIEW（面板不许自己写这几句中文）。 */
         this.root.innerHTML =
-          '<button class="khin-fab" type="button"><span aria-hidden="true">📌</span>' +
+          '<button class="khin-fab" type="button"><span aria-hidden="true">' + ico('note', 16) + '</span>' +
           '<span class="khin-fab-badge" aria-hidden="true">' + count + '</span></button>';
         const fab = this.root.querySelector('.khin-fab');
         const fabLabel = KH.OcrCopy.render(KH.OcrCopy.VIEW.fabLabel, { n: count });
@@ -4915,7 +4922,7 @@
         this.root.innerHTML =
           '<div class="khin-panel">' +
             '<div class="khin-header">' +
-              '<span class="khin-header-icon" aria-hidden="true">📌</span>' +
+              '<span class="khin-header-icon" aria-hidden="true">' + ico('note', 15) + '</span>' +
               '<span class="khin-header-title">重要笔记</span>' +
               '<span class="khin-header-count">0 条</span>' +
               '<button class="khin-header-btn" data-act="collapse"></button>' +
@@ -4927,7 +4934,7 @@
             '</div>' +
             '<div class="khin-pane khin-pane-note">' +
               '<div class="khin-notebar" role="button" tabindex="0" aria-expanded="true" aria-controls="khin-note-body" hidden>' +
-                '<span class="khin-notetitle">📝 笔记</span>' +
+                '<span class="khin-notetitle">' + ico('remark', 13) + ' 笔记</span>' +
                 '<span class="khin-notecount"></span>' +
                 '<span class="khin-notearrow">' + KH.OcrCopy.VIEW.noteCollapse + '</span>' +
               '</div>' +
