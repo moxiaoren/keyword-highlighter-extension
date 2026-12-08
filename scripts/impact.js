@@ -76,7 +76,10 @@ const ASPECTS = {
  * 否则每次打包都会因产物变化被判成"有改动"。 */
 const SKIP_DIRS = new Set([
   'node_modules', '.git', 'dist', 'release', 'build', 'coverage',
-  '_stage', '_audit', '_out', '_tools', '.vscode', '.idea'
+  '_stage', '_audit', '_out', '_tools', '.vscode', '.idea',
+  /* 【2.0.21.6】e2e 是测试装置，不是交付内容；里面的 _profiles 会积累成
+   * 上百个浏览器 profile，混进哈希会拖到分钟级甚至挂死。 */
+  'e2e'
 ]);
 
 function walk(dir, out) {
