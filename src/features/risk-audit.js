@@ -341,11 +341,19 @@
     return String((td && td.textContent) || '').trim();
   }
 
-  /** 图标字段名：图标/icon/logo/应用图标 都算（后缀如 #图 已被字段名解析剥掉）。 */
+  /** 图标字段名：图标/icon/logo/应用图标 都算。
+   *  【2.0.21.4 · 用户 m02503】抓取字段常带括号补充（「应用图标（96×96）」「图标（选填）」）
+   *  或尾部冒号，旧版按完整串判边界会全部漏掉，导致图标格连「二维码」小标都不出现；
+   *  这里先剥掉括号内容与尾部标点，再做边界判断。字段后缀 #图 已由字段名解析剥掉。 */
   function isIconLabel(label) {
-    const t = String(label == null ? '' : label).trim().toLowerCase();
+    let t = String(label == null ? '' : label).trim().toLowerCase();
     if (!t) return false;
-    return /(^|[\s/、,，])(图标|应用图标|app图标|icon|logo)($|[\s/、,，])/.test(t) ||
+    t = t.replace(/[（(][^）)]*[）)]/g, ' ').replace(/[\s:：\-—·]+$/, '').trim();
+    if (!t) return false;
+    /* 兜底：字段名里只要出现「图标/icon/logo」就认（「图标链接」「应用图标说明」这类也算），
+     * 用户口径是「抓到图标字段的图就扫一次」，宁可多认一行，也不要再出现整格无小标。 */
+    return /图标|icon|logo/.test(t) ||
+      /(^|[\s/、,，])(图标|应用图标|app图标|icon|logo)($|[\s/、,，])/.test(t) ||
       /^(图标|应用图标|app图标|icon|logo)$/.test(t);
   }
 

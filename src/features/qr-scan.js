@@ -91,11 +91,15 @@
   /* ---------------- 徽标与浮层 ---------------- */
 
   function iconLabelOf(label2) {
-    const t = String(label2 == null ? '' : label2).trim().toLowerCase();
+    /* 【2.0.21.4 · 用户 m02503】与 risk-audit.isIconLabel 同款归一：先剥括号补充与尾部标点。 */
+    let t = String(label2 == null ? '' : label2).trim().toLowerCase();
+    if (!t) return false;
+    t = t.replace(/[（(][^）)]*[）)]/g, ' ').replace(/[\s:：\-—·]+$/, '').trim();
     if (!t) return false;
     const RA = KH.RiskAudit;
     if (RA && typeof RA.isIconLabel === 'function') return !!RA.isIconLabel(t);
-    return /(^|[\s/、,，])(图标|应用图标|app图标|icon|logo)($|[\s/、,，])/.test(t) ||
+    return /图标|icon|logo/.test(t) ||
+      /(^|[\s/、,，])(图标|应用图标|app图标|icon|logo)($|[\s/、,，])/.test(t) ||
       /^(图标|应用图标|app图标|icon|logo)$/.test(t);
   }
 
@@ -131,12 +135,13 @@
     const open = cell.querySelector && cell.querySelector('.kh-qr-pop');
     if (open) { closePop(open); return; }
     const text = String(cache.get(src) || '');
+    const scanning = !!(cell.querySelector && cell.querySelector('.kh-qr-badge[data-scanning]'));
     /* 【2.0.20.9 · 用户 m18532】结果常显：不再「认出才挂徽标」，没扫出也照样能点开，写明「未扫到」。 */
     const pop = doc.createElement('div');
     pop.className = 'kh-qr-pop';
     const body = doc.createElement('div');
     body.className = 'kh-qr-text';
-    body.textContent = text || label('qrNone', '未扫到');
+    body.textContent = text || (scanning ? label('qrScanning', '扫描中…') : label('qrNone', '未扫到'));
     if (!text && body.classList) body.classList.add('kh-qr-none');
     const row = doc.createElement('div');
     row.className = 'kh-qr-actions';
@@ -171,15 +176,31 @@
   function showBadge(badge) {
     if (!badge) return;
     badge.style.display = '';
-    badge.title = label('qrTip', '识别这个图标里的二维码');
+  }
+
+  /* 【2.0.21.4 · 用户 m02503】扫描状态要看得见：徽标常显，标题写「扫描中 / 已识别 / 未识别到」；
+   * 浮层正开着时，扫完就地更新文字，避免用户看到「未扫到」却其实是还没扫。 */
+  function applyBadgeState(badge, text, scanning) {
+    if (!badge) return;
+    if (scanning) badge.setAttribute('data-scanning', '1');
+    else badge.removeAttribute('data-scanning');
+    badge.title = scanning
+      ? label('qrScanning', '二维码：扫描中…')
+      : (text ? label('qrTipOk', '二维码：已识别，点开查看') : label('qrTipNone', '二维码：未识别到内容，点开查看'));
+    const cell = badge.parentNode;
+    const pop = (cell && cell.querySelector) ? cell.querySelector('.kh-qr-pop .kh-qr-text') : null;
+    if (pop && !scanning) {
+      pop.textContent = text || label('qrNone', '未扫到');
+      if (!text && pop.classList) pop.classList.add('kh-qr-none');
+    }
   }
 
   function decodeInto(img, src, badge) {
     const px = readPixels(img);
-    if (!px) return;                       // 跨域读不到像素：徽标仍在，点开显示「未扫到」
+    if (!px) { applyBadgeState(badge, '', false); return; }  // 跨域读不到像素：徽标仍在，点开显示「未扫到」
     const text = decodePixels(px.data, px.w, px.h);
     remember(src, text);
-    if (badge && badge.parentNode) showBadge(badge);
+    if (badge && badge.parentNode) { showBadge(badge); applyBadgeState(badge, text, false); }
   }
 
   function schedule(img, src, cell, badge) {
@@ -190,7 +211,8 @@
       : (fn) => setTimeout(fn, 32);
     const run = () => {
       if (img && img.isConnected === false) return;    // 卡片已经重建，这枚徽标作废
-      try { decodeInto(img, src, badge); } catch (e) { /* 识别失败不影响卡片 */ }
+      applyBadgeState(badge, '', true);
+      try { decodeInto(img, src, badge); } catch (e) { applyBadgeState(badge, '', false); }
     };
     if (img && img.complete === false && typeof img.addEventListener === 'function') {
       img.addEventListener('load', () => idle(run), { once: true });
@@ -237,7 +259,7 @@
       badge.type = 'button';
       badge.className = 'kh-qr-badge';
       badge.textContent = label('qrBadge', '二维码');
-      badge.title = label('qrTip', '识别这个图标里的二维码');
+      badge.title = label('qrScanning', '二维码：扫描中…');
       badge.addEventListener('click', (e) => {
         e.preventDefault();
         e.stopPropagation();

@@ -141,6 +141,21 @@ module.exports = async function run() {
     } finally { drop(box); restore(); }
   });
 
+  test('★ 字段名带括号/尾部冒号仍挂徽标（用户 m02503：图标格完全没有小标）', () => {
+    const RA = KH.RiskAudit;
+    ['应用图标（96×96）', '图标：', 'APP 图标', 'logo（32px）', '应用图标（选填）', '图标链接'].forEach((t) => {
+      truthy(RA.isIconLabel(t), '字段名应判为图标：' + t);
+    });
+    ['应用图标（96×96）', '图标：', 'logo（32px）'].forEach((t) => {
+      const box = mountIcon(t);
+      try {
+        eq(Q.decorate(box), 1, '应挂徽标：' + t);
+        truthy(box.querySelector('.kh-qr-badge'), '徽标必须在：' + t);
+      } finally { drop(box); }
+    });
+    restore();
+  });
+
   test('文案单源：徽标与按钮文字来自 KH.OcrCopy.VIEW', () => {
     const V = KH.OcrCopy && KH.OcrCopy.VIEW;
     truthy(V && V.qrBadge === '二维码', 'qrBadge 文案要在 ocr-copy 里');
@@ -166,6 +181,7 @@ module.exports = async function run() {
     truthy(qrSrc.indexOf('kh-table-fetch') >= 0, '只从抓取表里找图标');
     falsy(/img-full|lightbox/i.test(qrSrc), '不许扫大图/灯箱');
     falsy(qrSrc.indexOf("badge.style.display = 'none'") >= 0, '徽标必须常显，不许再默认藏起来');
-    truthy(qrSrc.indexOf("body.textContent = text || label('qrNone', '未扫到')") >= 0, '空结果要回落到「未扫到」');
+    truthy(qrSrc.indexOf("body.textContent = text || (scanning ? label('qrScanning', '扫描中…') : label('qrNone', '未扫到'))") >= 0, '空结果要回落到「未扫到」，扫描中要写「扫描中…」');
+    truthy(qrSrc.indexOf('data-scanning') >= 0, '扫描状态要挂在徽标上，浮层才能区分「还没扫」与「没结果」');
   });
 };
