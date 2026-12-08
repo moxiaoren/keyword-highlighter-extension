@@ -645,6 +645,39 @@ async function pdfBytes(msg, sender) {
     if (timer) clearTimeout(timer);
   }
 }
+const QR_INLINE_MAX = 8 * 1024 * 1024;     // 图标一般几十 KB；8MB 只防畸形图撑爆消息通道
+const QR_INLINE_MS = 15000;
+/* 【2.0.21.6 · 用户 m03376】图标二维码的跨域兜底：canvas 读不到像素时，由后台按
+ * host_permissions 取字节，再用 data: URL 回到页面里解码。安全口径与 pdfBytes 一致：
+ * 只抓 http(s)、拒内网/本机、同源才带凭据、跨源 omit。 */
+async function qrBytes(msg, sender) {
+  const url = String((msg && msg.url) || '');
+  if (!/^https?:/i.test(url)) return { ok: false, error: '地址不可用' };
+  let target = null;
+  try { target = new URL(url); } catch (e) { return { ok: false, error: '地址不可用' }; }
+  if (bytesPrivateHost(target.hostname)) return { ok: false, error: '这个地址是本机 / 内网，不抓取' };
+  let sameOrigin = false;
+  try {
+    const from = (sender && (sender.url || (sender.tab && sender.tab.url))) || '';
+    if (from) sameOrigin = new URL(from).origin === target.origin;
+  } catch (e) { sameOrigin = false; }
+  const ctl = (typeof AbortController === 'function') ? new AbortController() : null;
+  const timer = ctl ? setTimeout(() => { try { ctl.abort(); } catch (e) { /* ignore */ } }, QR_INLINE_MS) : null;
+  try {
+    const r = await fetch(url, ctl ? { signal: ctl.signal, credentials: sameOrigin ? 'include' : 'omit' } : { credentials: sameOrigin ? 'include' : 'omit' });
+    if (!r || !r.ok) return { ok: false, error: '取不到图片（HTTP ' + String(r && r.status) + '）' };
+    const type = String((r.headers.get('content-type') || '')).split(';')[0].trim().toLowerCase();
+    if (type && !/^image\//.test(type)) return { ok: false, error: '返回的不是图片' };
+    const buf = await r.arrayBuffer();
+    if (!buf || !buf.byteLength) return { ok: false, error: '图片是空的' };
+    if (buf.byteLength > QR_INLINE_MAX) return { ok: false, error: '图片太大（' + Math.round(buf.byteLength / 1048576) + 'MB）' };
+    return { ok: true, b64: b64OfBytes(new Uint8Array(buf)), mime: type || 'image/png' };
+  } catch (e) {
+    return { ok: false, error: '取不到图片：' + String((e && e.message) || e) };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
 const HANDLERS = {
   [MSG.STATE_QUERY]: async () => {
     const { globalEnabled = true } = await chrome.storage.local.get('globalEnabled');
@@ -762,6 +795,7 @@ const HANDLERS = {
 
   /* ---- ocr：内容脚本/设置页 → background → offscreen 文档（引擎在那里跑） ---- */
   [MSG.PDF_BYTES]: (msg, sender) => pdfBytes(msg, sender),
+  [MSG.QR_BYTES]: (msg, sender) => qrBytes(msg, sender),
   [MSG.OCR_IMAGE]: (msg, sender) => self.OcrHost.submitImage(msg, sender),
   /* PDF 抽文字：与图片共用一套路由与看门狗，只是 offscreen 那边不跑引擎 */
   [MSG.OCR_PDF]: (msg, sender) => self.OcrHost.submitPdf(msg, sender),

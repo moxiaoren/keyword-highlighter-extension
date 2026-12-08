@@ -64,7 +64,7 @@ module.exports = async function run() {
   };
   const drop = (el) => { if (el && el.parentNode) el.parentNode.removeChild(el); };
 
-  const restore = () => { Q.setReader(null); Q.setDecoder(null); Q.clearCache(); };
+  const restore = () => { Q.setReader(null); Q.setDecoder(null); Q.setFetcher(null); Q.clearCache(); };
 
   suite('图标二维码 · 识别与展示（2.0.20.3 · m16794 ④）');
 
@@ -129,6 +129,39 @@ module.exports = async function run() {
     } finally { drop(box); restore(); }
   });
 
+  await test('★ 跨域读不到像素：走后台取字节仍能解出结果（用户 m03376）', async () => {
+    Q.clearCache();
+    Q.setReader(() => null);
+    Q.setFetcher(() => Promise.resolve({ data: new Uint8ClampedArray(4), w: 1, h: 1 }));
+    Q.setDecoder(() => 'https://example.com/cross-origin');
+    const box = mountIcon('应用图标');
+    try {
+      eq(Q.decorate(box), 1);
+      await tick(160);
+      const badge = box.querySelector('.kh-qr-badge');
+      truthy(badge.title.indexOf('已识别') >= 0, '后台取到像素后应显示已识别，实际：' + badge.title);
+      badge.dispatchEvent({ type: 'click' });
+      eq(box.querySelector('.kh-qr-text').textContent, 'https://example.com/cross-origin');
+    } finally { drop(box); restore(); }
+  });
+
+  await test('★ 后台也取不到：写明「图片读不到（跨域）」，不冒充「未扫到」', async () => {
+    Q.clearCache();
+    Q.setReader(() => null);
+    Q.setFetcher(() => Promise.resolve(null));
+    Q.setDecoder(() => '');
+    const box = mountIcon('图标');
+    try {
+      eq(Q.decorate(box), 1);
+      await tick(160);
+      const badge = box.querySelector('.kh-qr-badge');
+      truthy(badge.title.indexOf('读不到') >= 0, '取不到像素要说清原因，实际：' + badge.title);
+      badge.dispatchEvent({ type: 'click' });
+      eq(box.querySelector('.kh-qr-text').textContent, '图片读不到（跨域）');
+      eq(box.querySelectorAll('.kh-qr-btn').length, 1, '读不到时没有可复制内容');
+    } finally { drop(box); restore(); }
+  });
+
   test('同一张值格只装饰一次（卡片重建/DOM 复用时幂等）', () => {
     Q.clearCache();
     Q.setReader(() => ({ data: new Uint8ClampedArray(4), w: 1, h: 1 }));
@@ -181,7 +214,17 @@ module.exports = async function run() {
     truthy(qrSrc.indexOf('kh-table-fetch') >= 0, '只从抓取表里找图标');
     falsy(/img-full|lightbox/i.test(qrSrc), '不许扫大图/灯箱');
     falsy(qrSrc.indexOf("badge.style.display = 'none'") >= 0, '徽标必须常显，不许再默认藏起来');
-    truthy(qrSrc.indexOf("body.textContent = text || (scanning ? label('qrScanning', '扫描中…') : label('qrNone', '未扫到'))") >= 0, '空结果要回落到「未扫到」，扫描中要写「扫描中…」');
+    truthy(qrSrc.indexOf("text || note || (scanning ? label('qrScanning', '扫描中…') : label('qrNone', '未扫到'))") >= 0, '空结果要回落到「未扫到」，扫描中要写「扫描中…」');
     truthy(qrSrc.indexOf('data-scanning') >= 0, '扫描状态要挂在徽标上，浮层才能区分「还没扫」与「没结果」');
+  });
+
+  test('装载契约：跨域兜底走 QR_BYTES 专用通道（用户 m03376）', () => {
+    truthy(KH.MSG && KH.MSG.QR_BYTES === 'kh:qr:bytes', '协议里要有 QR_BYTES');
+    const sw = fs.readFileSync(path.join(__dirname, '../../background/service-worker.js'), 'utf8');
+    truthy(sw.indexOf('[MSG.QR_BYTES]') >= 0, '后台要注册 QR_BYTES 处理器');
+    truthy(sw.indexOf('async function qrBytes') >= 0, '后台要有 qrBytes 取图实现');
+    const qr = fs.readFileSync(path.join(__dirname, '../../src/features/qr-scan.js'), 'utf8');
+    truthy(qr.indexOf('fetchPixels(src)') >= 0, '读不到像素时要走 fetchPixels 兜底');
+    truthy(qr.indexOf('qrNoAccess') >= 0, '取不到要写「读不到」而不是「未扫到」');
   });
 };

@@ -227,6 +227,8 @@
   qrCopy: '复制',
   qrCopied: '已复制',
   qrNone: '未扫到',
+  qrReading: '读取图片…',
+  qrNoAccess: '图片读不到（跨域）',
   valCopy: '复制',
   valCopied: '已复制',
   valCopyTip: '复制完整内容（当前只展示一行）',

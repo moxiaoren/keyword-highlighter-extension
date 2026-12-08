@@ -17,8 +17,10 @@
   const CACHE_MAX = 64;    // 认过的图按 src 记忆（'' = 认过、不是二维码），避免每次重建都重算
 
   const cache = new Map();
+  const notes = new Map();  // src → 读不到像素/解码失败时的具体说明（不缓存「跨域失败」，下轮可重试）
   let decoder = null;      // 单测注入：QrScan.setDecoder(fn)
   let reader = null;       // 单测注入：QrScan.setReader(fn)
+  let fetcher = null;      // 单测注入：QrScan.setFetcher(fn)
 
   function view() { return (KH.OcrCopy && KH.OcrCopy.VIEW) || {}; }
 
@@ -51,9 +53,8 @@
     catch (e) { return ''; }
   }
 
-  /** 图元素 → {data,w,h}；跨域未授权（canvas 被污染）返回 null，不抛错。 */
-  function readPixels(img) {
-    if (reader) { try { return reader(img) || null; } catch (e) { return null; } }
+  /** 把已经同源/已加载的图元素画进 canvas；跨域污染返回 null，不抛错。 */
+  function pixelsOfImage(img) {
     if (!img || !img.ownerDocument) return null;
     const nw = Number(img.naturalWidth) || Number(img.width) || 0;
     const nh = Number(img.naturalHeight) || Number(img.height) || 0;
@@ -77,15 +78,50 @@
     } catch (e) { return null; }                      // SecurityError：跨域未授权
   }
 
+  /** 图元素 → {data,w,h}；跨域未授权（canvas 被污染）返回 null，不抛错。 */
+  function readPixels(img) {
+    if (reader) { try { return reader(img) || null; } catch (e) { return null; } }
+    return pixelsOfImage(img);
+  }
+
+  /**
+   * 跨域兜底：让后台按 host_permissions 取字节，再用 data: URL 回到页面里画。
+   * 返回 Promise<{data,w,h}|null>；读不到（网络/非图片/内网）一律 null，由调用方写「读不到」。
+   */
+  function fetchPixels(src) {
+    if (fetcher) { try { return Promise.resolve(fetcher(src) || null); } catch (e) { return Promise.resolve(null); } }
+    const MSG = KH.MSG || {};
+    if (!MSG.QR_BYTES || typeof chrome === 'undefined' || !chrome.runtime || typeof chrome.runtime.sendMessage !== 'function') {
+      return Promise.resolve(null);
+    }
+    return new Promise((resolve) => {
+      let done = false;
+      const finish = (v) => { if (!done) { done = true; resolve(v || null); } };
+      try {
+        chrome.runtime.sendMessage({ type: MSG.QR_BYTES, url: src }, (res) => {
+          const err = chrome.runtime.lastError;
+          if (err || !res || !res.ok || !res.b64) { finish(null); return; }
+          const doc = (typeof document !== 'undefined') ? document : null;
+          if (!doc) { finish(null); return; }
+          const im = doc.createElement('img');
+          im.onload = () => finish(pixelsOfImage(im));
+          im.onerror = () => finish(null);
+          im.src = 'data:' + String(res.mime || 'image/png') + ';base64,' + res.b64;
+        });
+      } catch (e) { finish(null); }
+    });
+  }
+
   /* ---------------- 记忆 ---------------- */
 
-  function remember(src, text) {
+  function remember(src, text, note) {
     if (!src) return;
     if (cache.size >= CACHE_MAX) {
       const first = cache.keys().next();
-      if (first && !first.done) cache.delete(first.value);
+      if (first && !first.done) { cache.delete(first.value); notes.delete(first.value); }
     }
     cache.set(src, String(text || ''));
+    if (note) notes.set(src, String(note)); else notes.delete(src);
   }
 
   /* ---------------- 徽标与浮层 ---------------- */
@@ -135,13 +171,14 @@
     const open = cell.querySelector && cell.querySelector('.kh-qr-pop');
     if (open) { closePop(open); return; }
     const text = String(cache.get(src) || '');
+    const note = String(notes.get(src) || '');
     const scanning = !!(cell.querySelector && cell.querySelector('.kh-qr-badge[data-scanning]'));
     /* 【2.0.20.9 · 用户 m18532】结果常显：不再「认出才挂徽标」，没扫出也照样能点开，写明「未扫到」。 */
     const pop = doc.createElement('div');
     pop.className = 'kh-qr-pop';
     const body = doc.createElement('div');
     body.className = 'kh-qr-text';
-    body.textContent = text || (scanning ? label('qrScanning', '扫描中…') : label('qrNone', '未扫到'));
+    body.textContent = text || note || (scanning ? label('qrScanning', '扫描中…') : label('qrNone', '未扫到'));
     if (!text && body.classList) body.classList.add('kh-qr-none');
     const row = doc.createElement('div');
     row.className = 'kh-qr-actions';
@@ -180,27 +217,42 @@
 
   /* 【2.0.21.4 · 用户 m02503】扫描状态要看得见：徽标常显，标题写「扫描中 / 已识别 / 未识别到」；
    * 浮层正开着时，扫完就地更新文字，避免用户看到「未扫到」却其实是还没扫。 */
-  function applyBadgeState(badge, text, scanning) {
+  function applyBadgeState(badge, text, scanning, note) {
     if (!badge) return;
     if (scanning) badge.setAttribute('data-scanning', '1');
     else badge.removeAttribute('data-scanning');
     badge.title = scanning
       ? label('qrScanning', '二维码：扫描中…')
-      : (text ? label('qrTipOk', '二维码：已识别，点开查看') : label('qrTipNone', '二维码：未识别到内容，点开查看'));
+      : (text ? label('qrTipOk', '二维码：已识别，点开查看')
+        : (note || label('qrTipNone', '二维码：未识别到内容，点开查看')));
     const cell = badge.parentNode;
     const pop = (cell && cell.querySelector) ? cell.querySelector('.kh-qr-pop .kh-qr-text') : null;
     if (pop && !scanning) {
-      pop.textContent = text || label('qrNone', '未扫到');
+      pop.textContent = text || note || label('qrNone', '未扫到');
       if (!text && pop.classList) pop.classList.add('kh-qr-none');
     }
   }
 
+  /** 像素已拿到：解码、记结果、更新徽标/浮层。 */
+  function finishDecode(px, src, badge) {
+    if (badge && badge.isConnected === false) return;
+    const text = decodePixels(px.data, px.w, px.h);
+    if (text) remember(src, text, '');
+    else remember(src, '', label('qrNone', '未扫到'));
+    if (badge && badge.parentNode) { showBadge(badge); applyBadgeState(badge, text, false, text ? '' : label('qrNone', '未扫到')); }
+  }
+
   function decodeInto(img, src, badge) {
     const px = readPixels(img);
-    if (!px) { applyBadgeState(badge, '', false); return; }  // 跨域读不到像素：徽标仍在，点开显示「未扫到」
-    const text = decodePixels(px.data, px.w, px.h);
-    remember(src, text);
-    if (badge && badge.parentNode) { showBadge(badge); applyBadgeState(badge, text, false); }
+    if (px) { finishDecode(px, src, badge); return; }
+    /* 【2.0.21.6 · 用户 m03376】canvas 读不到像素（跨域污染）不等于「不是二维码」：
+     * 先让后台取字节再解码；仍取不到才写「图片读不到」，不再笼统说「未扫到」。 */
+    applyBadgeState(badge, '', true, label('qrReading', '读取图片…'));
+    fetchPixels(src).then((px2) => {
+      if (badge && badge.isConnected === false) return;
+      if (!px2) { notes.set(src, label('qrNoAccess', '图片读不到（跨域）')); applyBadgeState(badge, '', false, label('qrNoAccess', '图片读不到（跨域）')); return; }
+      finishDecode(px2, src, badge);
+    });
   }
 
   function schedule(img, src, cell, badge) {
@@ -211,6 +263,7 @@
       : (fn) => setTimeout(fn, 32);
     const run = () => {
       if (img && img.isConnected === false) return;    // 卡片已经重建，这枚徽标作废
+      notes.delete(src);
       applyBadgeState(badge, '', true);
       try { decodeInto(img, src, badge); } catch (e) { applyBadgeState(badge, '', false); }
     };
@@ -277,9 +330,10 @@
     decodePixels: decodePixels,
     readPixels: readPixels,
     isIconLabel: iconLabelOf,
-    clearCache() { cache.clear(); },
+    clearCache() { cache.clear(); notes.clear(); },
     /* 单测注入点：不靠真 canvas/真图片也能锁住「解码 → 徽标 → 浮层 → 复制」这条链。 */
     setDecoder(fn) { decoder = (typeof fn === 'function') ? fn : null; },
-    setReader(fn) { reader = (typeof fn === 'function') ? fn : null; }
+    setReader(fn) { reader = (typeof fn === 'function') ? fn : null; },
+    setFetcher(fn) { fetcher = (typeof fn === 'function') ? fn : null; }
   };
 })();

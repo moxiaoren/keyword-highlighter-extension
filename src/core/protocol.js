@@ -114,6 +114,9 @@
      * 由后台带 cookie 取回后以 base64 回传（payload { url } → { ok, b64, bytes }）。
      * 只读、不落盘；调用方用它建 blob: 交给浏览器内建 PDF 阅读器。 */
     PDF_BYTES: 'kh:pdf:bytes',
+    /* 【2.0.21.6 · 用户 m03376】图标二维码跨域读不到像素时，让后台按 host_permissions 取回字节：
+     * 内容脚本 canvas 被污染 → 后台 fetch（同源带凭据、跨源 omit）→ base64 回传。 */
+    QR_BYTES: 'kh:qr:bytes',
     /* 【2.0.16.4 · 用户 m19483】只留太极AI：网页对话那三条（AI_WEB_OPEN/PROBE/NEW）已删除。
      * 这三条只服务设置页（登录 / 模型清单 / 退出），对话本身走 AI_CHAT，一律不开标签页。 */
     AI_TAIJI_LOGIN: 'kh:ai:taijiLogin',
