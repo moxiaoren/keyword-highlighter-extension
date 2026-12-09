@@ -63,25 +63,121 @@ async function notifyTabDisabled(tabId, disabled) {
 /** 【2.0.14.4 需求】快捷键要"看得见"：标签页级禁用在黑名单页上按下去，页面本来就没高亮，
  *  肉眼看不到任何变化 ⇒ 用户以为快捷键没生效（用户 m12534 的原话就是「点不了/没反应」）。
  *  用 action 徽标闪一下 OFF / ON 1.6 秒当回执，完了清空（徽标平时为空，不占位、不劫持别处）。 */
-/** action 徽标的**唯一**写入口**：闪 OFF/ON 与 1.6 秒后清空都从这里走，别再各写一份 setBadgeText ——
- *  两处并写时，后写的会把前一处还没到点的回执提前清掉。 */
-function setActionBadge(text) {
-  try { chrome.action.setBadgeText({ text: text || '' }); } catch (e) { /* 扩展已卸载：忽略 */ }
+/** action 徽标 / 悬停提示的**唯一**写入口：快捷键回执与「本标签页为什么不高亮」常驻态
+ *  都从这里走，别再各写一份 chrome.action.setBadgeText —— 两处并写时，后写的会把前一处
+ *  还没到点的回执提前清掉。`tabId` 给了就**只画那个标签页**：徽标本来就是分标签页的，
+ *  常驻态不分标签页的话，一处禁用会让所有标签页都顶着 OFF。 */
+function setActionBadge(text, tabId) {
+  const opt = (tabId == null) ? { text: text || '' } : { text: text || '', tabId: tabId };
+  try { chrome.action.setBadgeText(opt); } catch (e) { /* 扩展已卸载：忽略 */ }
+}
+
+/** 悬停提示（同样分标签页）：禁用态要在这里说清"为什么不高亮"和"去哪儿恢复" */
+const ACTION_TITLE_DEFAULT = '关键词高亮';
+function setActionTitle(title, tabId) {
+  const t = String(title || ACTION_TITLE_DEFAULT);
+  const opt = (tabId == null) ? { title: t } : { title: t, tabId: tabId };
+  try { chrome.action.setTitle(opt); } catch (e) { /* 同上 */ }
+}
+
+/* ---------------- 本标签页状态 → 徽标/悬停（【2.0.22 · 用户 m01957】） ----------------
+ * 用户口径：本标签页禁用不该点开弹窗才看得出来；**其他禁用原因（黑名单网址等）也要标明**，
+ * 并且统一 —— 不要每个入口各画一套。
+ * 所以这里只做两件事：① 用站点门禁的唯一真值表算出这一页**为什么**不高亮；
+ * ② 把原因码交给 `SiteRules.paintOf(code)` 那张唯一的映射表（徽标字 / 底色 / 悬停文案）。
+ * 本文件里**不许**出现按原因码决定徽标的 `if/switch`：加一种门禁只改表，不改画法。
+ */
+async function tabUrlOf(tabId) {
+  try { const t = await chrome.tabs.get(tabId); return (t && t.url) || ''; } catch (e) { return ''; }
+}
+
+/** 纯推导（只读入参）：配置 + 标签页禁用整表 + tabId/url → 门禁结论（形状同 SiteRules.explain） */
+function tabLookFrom(cfg, offMap, tabId, url) {
+  const t = resolveTarget({ url: url }, null);
+  if (!t.host) return { on: false, code: 'no-host', reason: '当前页不是普通网页' };
+  if (cfg && cfg.globalEnabled === false) return { on: false, code: 'global-off', reason: '全局高亮已暂停' };
+  let res = SiteRules.explain(t.host, t.url, cfg || {});
+  /* explain 读的 tabDisabled 是内容脚本内存里的那份；后台的真值在 session 区（offMap） */
+  if (offMap && tabId != null && offMap[String(tabId)]) {
+    res = { on: false, code: 'tab-disabled', reason: '本标签页已临时禁用' };
+  }
+  return res;
+}
+
+/** 画一个标签页：徽标字/底色/悬停文案全部来自 `SiteRules.paintOf`，这里不写任何判断 */
+function paintTabBadge(tabId, state) {
+  if (tabId == null) return;
+  const p = (SiteRules && SiteRules.paintOf) ? SiteRules.paintOf(state && state.code) : {};
+  setActionBadge(p.badge || '', tabId);
+  if (p.color) { try { chrome.action.setBadgeBackgroundColor({ color: p.color, tabId: tabId }); } catch (e) { /* 旧内核不支持分标签页底色：只丢颜色，徽标字仍保留 */ } }
+  setActionTitle(p.title || ACTION_TITLE_DEFAULT, tabId);
+}
+
+/** 重新计算并画某一个标签页（导航、新建、开关变更、快捷键回执结束都走它） */
+async function syncTabBadge(tabId, url) {
+  if (tabId == null) return null;
+  let cfg = null;
+  let offMap = {};
+  try {
+    cfg = await Store.load();
+    offMap = await TabDisabled.all();
+  } catch (e) { return null; }
+  const target = (url === undefined) ? await tabUrlOf(tabId) : url;
+  const st = tabLookFrom(cfg, offMap, tabId, target);
+  paintTabBadge(tabId, st);
+  return st;
+}
+
+/** 全部标签页重画一次：冷启动，以及站点规则 / 站点禁用表 / 全局开关变更之后 */
+async function syncAllTabBadges() {
+  let cfg = null;
+  let offMap = {};
+  let tabs = [];
+  try {
+    cfg = await Store.load();
+    offMap = await TabDisabled.all();
+    tabs = await chrome.tabs.query({});
+  } catch (e) { return; }
+  for (const t of tabs) {
+    if (!t || t.id == null) continue;
+    paintTabBadge(t.id, tabLookFrom(cfg, offMap, t.id, t.url || ''));
+  }
 }
 
 /* 【2.0.20 · 体检 B4】SW 随时可能被回收：徽标闪 1.6 秒的定时器会跟着一起死，OFF/ON 就永久挂在
  * 工具栏上。冷启动第一件事先把这件回执清掉（平常它本来就是空的）。 */
 setActionBadge('');
 
+/* 快捷键回执：闪 OFF / ON 1.6 秒。**分标签页**闪，闪完不是清空，而是回到该标签页的真实状态
+ * （本来就被禁用的标签页，闪完必须继续显示常驻徽标，不能被回执顺手抹掉）。 */
 let flashTabTimer = 0;
-async function flashTabState(disabled) {
-  try { setActionBadge(disabled ? 'OFF' : 'ON'); } catch (e) { return; }
+let flashTabId = null;
+function flashTabState(disabled, tabId) {
+  setActionBadge(disabled ? 'OFF' : 'ON', tabId);
+  const p = SiteRules.paintOf(disabled ? 'tab-disabled' : 'default-on');
+  setActionTitle(p ? p.title : ACTION_TITLE_DEFAULT, tabId);
+  flashTabId = (tabId == null) ? null : tabId;
   if (flashTabTimer) { try { clearTimeout(flashTabTimer); } catch (e) {} }
   flashTabTimer = setTimeout(() => {
     flashTabTimer = 0;
-    setActionBadge('');
+    const id = flashTabId;
+    flashTabId = null;
+    if (id == null) { setActionBadge(''); return; }
+    syncTabBadge(id).catch(() => {});
   }, 1600);
 }
+
+/* 导航后分标签页徽标可能被浏览器清掉（各版本行为不一致）：按 session 区真值补画一次。
+ * 只认「开始加载 / 地址变了」—— 这个监听**不参与** OCR 取消（那是另一件事，见文件末尾说明）。 */
+chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
+  if (!info || (info.status !== 'loading' && info.url === undefined)) return;
+  syncTabBadge(tabId, (tab && tab.url) || undefined).catch(() => {});
+});
+chrome.tabs.onCreated.addListener((tab) => {
+  if (!tab || tab.id == null) return;
+  /* 新建标签页的头几百毫秒还是 about:blank，等它落到真地址再画 */
+  setTimeout(() => { syncTabBadge(tab.id).catch(() => {}); }, 400);
+});
 
 /* ---------------- 切页广播（2.0.6.2 需求⑤） ----------------
  * 用户口径：切到**不可高亮**的标签页（黑名单 / 白名单以外 / 该站被禁用 / chrome 内部页）时，
@@ -169,8 +265,9 @@ chrome.commands.onCommand.addListener(async (command) => {
       if (!tabs.length || tabs[0].id == null) break;
       const got = await setTabDisabled(tabs[0].id, undefined);
       if (!got.ok) break;
-      /* 徽标回执：黑名单页上页面本来就没高亮，不闪一下等于按了没反应 */
-      await flashTabState(got.disabled);
+      /* 徽标回执：黑名单页上页面本来就没高亮，不闪一下等于按了没反应。
+       * 【2.0.22】回执只闪**这个标签页**，闪完由 syncTabBadge 落回真实常驻态。 */
+      flashTabState(got.disabled, tabs[0].id);
       break;
     }
     case 'open-settings':
@@ -255,6 +352,9 @@ async function setTabDisabled(tabId, value) {
   if (tabId == null) return { ok: false, error: '缺少 tabId' };
   const next = await TabDisabled.setDisabled(tabId, (value === undefined) ? undefined : !!value);
   await notifyTabDisabled(tabId, next);
+  /* 【2.0.22】工具栏徽标是"不用点开弹窗就能看出本页被禁用"的唯一出口：
+   * 三个写入入口（快捷键 / 弹窗 / 站点卡）最后都会到这里，所以在这里统一落一次。 */
+  await syncTabBadge(tabId);
   return { ok: true, tabId, disabled: next };
 }
 
@@ -1052,6 +1152,11 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && changes.globalEnabled) updateIcon(changes.globalEnabled.newValue);
+  /* 【2.0.22】会改变本站判定的三类配置变了 ⇒ 所有标签页的常驻徽标一起重算
+   * （siteDisabledMap 只影响一个站点，但重算是廉价的：一次 Store.load + 每页一次纯函数）。 */
+  if (area === 'local' && (changes.globalEnabled || changes.siteRules || changes.siteDisabledMap)) {
+    syncAllTabBadges().catch(() => {});
+  }
 });
 
 /* ---------------- 冷启动自检 ---------------- */
@@ -1060,5 +1165,8 @@ chrome.storage.onChanged.addListener((changes, area) => {
   registerMenus();
   const { globalEnabled = true } = await chrome.storage.local.get('globalEnabled');
   await updateIcon(globalEnabled);
+  /* 【2.0.22】SW 冷启动时把每个标签页的常驻徽标按 session 区重画一遍：
+   * 徽标由浏览器记着，但扩展重载/升级后可能与真实禁用表脱节。 */
+  await syncAllTabBadges();
 })();
 

@@ -16,16 +16,15 @@
   const Sources = {};
 
   function TN() { return (typeof KH !== 'undefined' && KH.TextNorm) || null; }
-
-  /** 字段名归一：去括号补充 + TextNorm 五级折叠。 */
+  /** 字段名归一：去括号补充 + TextNorm 五级折叠。
+   *  **判等规则只有一份**（`compare/core.js` 的 `C.keyOf`）：这里只转发。
+   *  2.0.22 前这里是逐字复制过去的第二份，改一处忘另一处就会两套口径。 */
   function keyOf(s) {
+    if (C && typeof C.keyOf === 'function') return C.keyOf(s);
     const t = TN();
     if (t) return t.keyOf(t.coreOf(s));
-    return String(s == null ? '' : s).replace(/[\u00a0\u3000]/g, ' ').replace(/\s+/g, '').replace(/（）/g, '()').replace(/[：:]/g, '').toLowerCase();
+    return String(s == null ? '' : s).replace(/[\u00a0\u3000]/g, ' ').replace(/\s+/g, '').replace(/（）：:/g, '').toLowerCase();
   }
-  Sources.keyOf = keyOf;
-
-  /* 字段别名：一个字段接受哪些写法。新增文档类型时只往这里加一行。 */
   const FIELDS = {
     title: ['主标题', '标题', '应用名称', '应用名', '软件名称'],
     /* 【2.0.18 · 用户 m27217】副标题也参与风险判定：与主标题用「-」连成一个名称。 */

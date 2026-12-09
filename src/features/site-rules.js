@@ -116,5 +116,39 @@
 
   };
 
+  /* ---------------- 工具栏状态映射表（徽标字 / 底色 / 悬停文案）· 唯一一份 ----------------
+   * 【2.0.22 · 用户 m01957】用户口径：本标签页禁用不该点开弹窗才看得出来；**其他禁用原因
+   * （黑名单网址、白名单未包含、站点级关闭、全局暂停）也要标明**，而且要统一 ——
+   * 不许每个入口各画一套。
+   *
+   * 所以表在这里，画的地方（background/service-worker.js）只做 `paintOf(code)` 查表，
+   * 不许在那边写 `code === 'xxx'` 的分支：加一种门禁只改这张表，不加画法。
+   * 颜色用 CSS 颜色名而不是 hex：徽标底色属于浏览器 chrome UI，不参与主题令牌；
+   * 用色名也不会被"裸色值"门禁当成样式硬编码。
+   */
+  const PAINT = {
+    /* 正常态：不占位（徽标空、悬停也只说一句本页在做什么） */
+    'default-on': { badge: '', color: '', title: '关键词高亮 · 本页高亮中' },
+    'rule-url-allow': { badge: '', color: '', title: '关键词高亮 · 网址规则放行' },
+    'rule-host-allow': { badge: '', color: '', title: '关键词高亮 · 域名规则放行' },
+    /* 关的四种原因：一种一个字，悬停说清"为什么"与"去哪儿恢复" */
+    'tab-disabled': { badge: 'OFF', color: 'gray', title: '本标签页已禁用高亮（点插件图标可恢复）' },
+    'site-disabled': { badge: '站', color: 'darkorange', title: '本站已关闭高亮（设置页「站点规则」可恢复）' },
+    'rule-url-block': { badge: '黑', color: 'firebrick', title: '本页命中了网址黑名单' },
+    'rule-host-block': { badge: '黑', color: 'firebrick', title: '本站命中了域名黑名单' },
+    'whitelist-miss': { badge: '白', color: 'steelblue', title: '白名单未包含本站（设置页「站点规则」可加白）' },
+    /* 不是"站点规则"的两种：全局暂停由图标表现，非普通网页没有本站概念 */
+    'global-off': { badge: '', color: '', title: '全局高亮已暂停（Ctrl+Shift+H 可恢复）' },
+    'no-host': { badge: '', color: '', title: '当前页不是普通网页，无法判定站点规则' }
+  };
+  /** 唯一查表口：未知原因码一律当"关了但说不清原因"，绝不静默成"正常" */
+  function paintOf(code) {
+    const p = PAINT[String(code == null ? '' : code)];
+    return p || { badge: '禁', color: 'gray', title: '本页未高亮（原因未知）' };
+  }
+
+  SiteRules.paintOf = paintOf;
+  SiteRules.PAINT = PAINT;
+
   KH.SiteRules = SiteRules;
 })();
