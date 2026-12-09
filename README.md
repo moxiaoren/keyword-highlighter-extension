@@ -40,7 +40,8 @@
 
 **导出（发的人）**
 
-- 设置页 › 导入导出：要口径就勾「关键词与分组 + 样式」，要整机迁移才勾全四块。
+- 设置页 › 导入导出：要口径就勾「关键词与分组 + 样式」，要整机迁移才勾全三块。
+- 「站点禁用状态」是**本机即时状态**，不进导出（面板里也说明过）—— 换台机器没有意义。
 - 承诺对象放行名单在样式块里，会跟着基线走（接收方不用重新填）。
 - 文件里的 `meta` 是唯一版本凭据：`version` = 导出时用的插件版本，`schemaVersion` = 文件结构版本（当前 1），`scope` = 这次导出了哪几块。
 
@@ -48,14 +49,14 @@
 
 - 先导出自己的一份当退路，再导入别人的基线。
 - 「合并」（默认）按 id / 内容去重，已有的跳过；「覆盖」把关键词、分组、站点规则整块换成文件里那份；样式块两种模式都只覆盖文件里带的键（没带的保留原值）。
-- 旧版平铺 `highlightStyle` / `noteCardStyle` / `matchSettings` 的文件也能直接导入；四块都为空会被拒绝。
+- 旧版平铺 `highlightStyle` / `noteCardStyle` / `matchSettings` 的文件也能直接导入；三块都为空会被拒绝。
 - 只有「完整备份 + 覆盖」才会恢复 `globalEnabled`；`shadowDOMEnabled` / `suspendInactiveTab` 属本机开关，只导出、不导入。
 
 **版本约束**
 
 - 当前实现**不比较** `schemaVersion`：高版本文件不会被拒，只会按认识的键尽力读。
 - 所以基线文件的 `meta.version` 高于本机扩展版本时，**先升级扩展再导入**；否则新增的键会被当未知键忽略 —— 不报错，也不生效。
-- `meta.scope` 四块不全为 true 就不是完整备份，别拿它恢复全局开关。
+- `meta.scope` 里 `keywords` / `siteRules` / `styles` 不全为 true 就不是完整备份，别拿它恢复全局开关（`siteDisabled` 恒为 false：本机状态不随文件走）。
 
 **不随文件走的**
 
@@ -152,10 +153,10 @@
 ## 自检与开发
 
 ```bash
-node tests/run.js                 # 单元测试（共 1624 项：1624 通过 + 0 跳过，始终全跑）
+node tests/run.js                 # 单元测试（共 1637 项：1637 通过 + 0 跳过，始终全跑）
                                   #   注：`_tools/`、`_MIGRATION_CHECKLIST.md`、`_e2e/` 属**工作区仓**；
                                   #   只 clone 公开扩展仓时这几条检查会**明红并说出修法**（票 #47，不静默跳过）
-node scripts/meta-check.js        # 机械红线（74 项：纯视觉不改 DOM / 单源字段 / 私钥不入包 …）
+node scripts/meta-check.js        # 机械红线（78 项：纯视觉不改 DOM / 单源字段 / 私钥不入包 …）
 node tests/integrity.js           # 资源引用 / id 双向 / CSS 变量 / manifest
 cd _e2e && node run.js            # 真浏览器回归（playwright-core + 系统 Edge；内容层 / UI 层分组全跑）
 cd _e2e && node run.js --aspects=hit,interact   # 按「方面」裁剪；--only=<组名> 定点验证

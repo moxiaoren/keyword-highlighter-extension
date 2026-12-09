@@ -166,7 +166,7 @@ module.exports = async function run() {
     truthy(at >= 0, '要有 pdfBytes 本体（没匹配到说明它被重写了）');
     const fn = sw.slice(at, sw.indexOf('\n}\n', at));
     truthy(/const creds = sameOrigin \? 'include' : 'omit';/.test(fn), '★ 同源才带 cookie：授权书/合同常要登录态，页面侧 fetch 拿不到');
-    truthy(/bytesPrivateHost\(target\.hostname\)/.test(fn), '★ 本机 / 内网地址一律拒绝（不许当内网探测跳板）');
+    truthy(/rejectPrivate\(target\)/.test(fn) && /KH\.HostNet\.isPrivateHost/.test(sw), '★ 本机 / 内网地址一律拒绝，且只经 host-net 单源判定（不许当内网探测跳板）');
     truthy(/PDF_INLINE_MAX/.test(fn) && /PDF_INLINE_MS/.test(fn), '★ 大小上限与超时都要有（大文件不许卡死消息通道）');
     truthy(/b64: b64OfBytes\(new Uint8Array\(buf\)\)/.test(fn), '★ 回的是 base64 文本（runtime 消息不能直接把 ArrayBuffer 交给内容脚本）');
     truthy(/function b64OfBytes\(u8\) \{[\s\S]{0,200}?btoa\(/.test(sw), '★ base64 转换要有本体（分块拼接，别一行 apply 大数组炸栈）');

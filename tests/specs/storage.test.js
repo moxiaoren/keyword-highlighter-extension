@@ -354,14 +354,16 @@ module.exports = async function run() {
   /* K58：新增配置项时最容易漏的就是这两张**手写清单**（STYLE_KEYS / GLOBAL_KEYS）——
    * 1.99.99.24 的关键词字段就是被同类手写清单吞掉的。这条把"漏加"变成红灯。 */
   await test('★ 每个配置项都必须被导出清单覆盖到，或明确属于"不随导出走"', () => {
-    /* 这四块走各自的区块（keywords / siteRules / siteDisabledMap），不重复列在 styles 里；
-     * imgOcr 含跨域站点授权（本机性质）；pageFingerprintIntervalMs 是内部兜底参数；
+    /* keywords / siteRules 走各自的区块、不重复列在 styles 里；
+     * siteDisabledMap 是本机即时状态（LOCAL_ONLY_KEYS，任何导出都不带）；
+     * imgOcr 自 2.0.22 起就在 STYLE_KEYS 里 —— 块跟着走、`crossOriginSites` 由 EXCLUDE_FIELDS 剔掉；
+     * pageFingerprintIntervalMs 是内部兜底参数；
      * migrated 是"本机还有一次性提示没告知过"的状态（S2 的档位迁移）—— 跟着导出走只会让
      * 换机器/恢复备份的人莫名收到一条"你以前的档位没了"的提示，而他其实压根没设过档位。 */
     /* `ai`（2.0.8.4 需求④）：AI 助手的接口配置里有 **apiKey** —— 凭据不进可分享的导出文件，
      * 所以整块不随导出走（换机器/恢复备份后重新填一次 Key）。这是刻意取舍：
      * 宁可多填一次，也不让一份"给别的用户参考"的备份里躺着别人的 Key。 */
-    const EXPLICIT_SKIP = ['keywords', 'groups', 'siteRules', 'siteDisabledMap', 'imgOcr',
+    const EXPLICIT_SKIP = ['keywords', 'groups', 'siteRules', 'siteDisabledMap',
       'pageFingerprintIntervalMs', 'migrated', 'ai'];
     const listed = S.STYLE_KEYS.concat(S.GLOBAL_KEYS).concat(EXPLICIT_SKIP);
     const missing = Object.keys(KH.Config.defaults).filter((k) => listed.indexOf(k) < 0);
@@ -388,6 +390,42 @@ module.exports = async function run() {
     truthy(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(out.meta.exportedAt),
       'exportedAt 必须是可解析的 ISO 时间，实际：' + out.meta.exportedAt);
     truthy(!Number.isNaN(Date.parse(out.meta.exportedAt)), 'exportedAt 必须能被 Date.parse 解析');
+  });
+
+  /* 【2.0.22 · SEC-02 / CONF-16】导出契约收敛：块跟着走、块内本机授权不跟着走。
+   * 这三条钉的是**结构**（任何导出都不带 siteDisabledMap、imgOcr 档位进、跨域授权不进），
+   * 而不是某一次补丁 —— 换句话说，改回去任何一处都会红。 */
+  await test('★ 完整备份带 imgOcr 档位、不带跨域授权（CONF-16）', () => {
+    const out = JSON.parse(S.exportJSON(null, { keywords: [], groups: [], siteRules: [],
+      imgOcr: { defaultMax: 6, engine: 'tesseract', crossOriginSites: { 'x.com': true } } }));
+    eq((out.styles || {}).imgOcr.defaultMax, 6, '默认识别张数要跟着备份走');
+    eq((out.styles || {}).imgOcr.engine, 'tesseract', '引擎档位要跟着备份走');
+    eq((out.styles || {}).imgOcr.crossOriginSites, undefined, '跨域授权是本机逐站点授权，不替别人开');
+  });
+
+  await test('★ 任何导出都不带 siteDisabledMap（勾了也不带；SEC-02）', () => {
+    const cfg = { keywords: [], groups: [], siteRules: [], siteDisabledMap: { 'b.com': true } };
+    const out = JSON.parse(S.exportJSON({ keywords: true, siteRules: true, siteDisabled: true, styles: true }, cfg));
+    eq(out.siteDisabledMap, undefined, '站点禁用状态是本机即时状态，结构上不许写出去');
+    eq(out.meta.scope.siteDisabled, false, 'meta.scope 也不许声称带了它');
+  });
+
+  await test('★ 旧文件带 siteDisabledMap 仍能导入（兼容，不丢存量数据）', async () => {
+    let patched = null;
+    const S2 = Object.assign({}, S, { patch: async (o) => { patched = o; } });
+    const json = JSON.stringify({ keywords: [], siteRules: [], siteDisabledMap: { 'b.com': true } });
+    await S2.importJSON(json, { mode: 'merge' },
+      { keywords: [], groups: [], siteRules: [], siteDisabledMap: { 'a.com': true } });
+    eq((patched || {}).siteDisabledMap['b.com'], true, '旧文件里的存量禁用站点要照常导入');
+    eq((patched || {}).siteDisabledMap['a.com'], true, '本机原有的合并保留');
+  });
+
+  await test('★ 导出契约单源：storage 里不再有分享码/导入端的 imgOcr 补丁（防回退）', () => {
+    const path = require('path');
+    const src = require('fs').readFileSync(path.join(__dirname, '..', '..', 'src', 'platform', 'storage.js'), 'utf8');
+    falsy(/SHARE_DROP/.test(src), '分享码不再维护自己的丢弃清单：exportJSON 已按 LOCAL_ONLY_KEYS 剔好');
+    falsy(/data\.styles\.imgOcr\s*=/.test(src), '分享码不许再单独补 imgOcr（STYLE_KEYS 已含它）');
+    falsy(/shIc/.test(src), '导入端不许再单独特判 imgOcr（stylesFrom 已带它）');
   });
 
   suite('storage · 分享码（2.0.16.8 · m21072）');

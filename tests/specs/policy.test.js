@@ -61,6 +61,9 @@ function loadPolicy(fetchImpl, extraChrome, kh, extraSandbox) {
    * 这里允许调用方注入自己的 KH 桩（例如关掉开关的那个用例）。 */
   sandbox.KH = kh || {};
   vm.createContext(sandbox);
+  /* 【2.0.22 · SEC-01】私网判定单源在 src/core/host-net.js（policy.js 不再自带副本）：
+   * 真机上由 service-worker 的 importScripts 先装它，沙箱里照同一顺序补上。 */
+  vm.runInContext(read('src/core/host-net.js'), sandbox, { filename: 'src/core/host-net.js' });
   vm.runInContext(read('background/policy.js'), sandbox, { filename: 'background/policy.js' });
   return { Policy: sandbox.KH.Policy, mem: mem };
 }
@@ -442,6 +445,30 @@ module.exports = async function run() {
     truthy(/renderTab !== false/.test(src), '默认开、只有显式 false 才关');
     truthy(/openedNew/.test(src), '同一轮已经开过就不再开第二张');
     truthy(/tabs\.create\(\{ url: url, active: false \}\)/.test(src), '必须是后台标签页（active:false）');
+  });
+
+  /* 【2.0.22 · SEC-01】真正的入口：这个 URL 来自**被检查的页面**（隐私政策链接）。
+   * 旧副本认不出 IPv4 映射 / fc00::/7 / fe80::/10 / 单标签内网短名 ⇒ 后台会照抓，
+   * 等于把扩展当内网跳板（盲 SSRF）。这里直接盯「一条请求都不许发出去」。 */
+  await test('★ 入口层就挡住：IPv4 映射 / IPv6 私有段 / 内网短名都不发请求（SEC-01）', async () => {
+    let calls = 0;
+    const { Policy } = loadPolicy(async () => { calls += 1; throw new TypeError('不该发请求'); });
+    const bad = [
+      'http://[::ffff:127.0.0.1]/x',
+      'http://[::ffff:10.0.0.1]/x',
+      'http://[fd00::1]/x',
+      'http://[fe80::1]/x',
+      'http://intranet/privacypolicy',
+      'http://nas:5000/x',
+      'http://192.168.1.5/x',
+      'http://127.0.0.1/x'
+    ];
+    for (const u of bad) {
+      const r = await Policy.fetchText(u);
+      falsy(r.ok, '不许抓：' + u);
+      truthy(/不抓取/.test(r.reason || ''), '要给出人话原因：' + JSON.stringify(r));
+    }
+    eq(calls, 0, '一条请求都不许发出去（发出去就已经是 SSRF 了）');
   });
 
   /* ------------------------------------------------------------------

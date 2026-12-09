@@ -118,30 +118,8 @@
    *        页面可控时就是「扩展当内网跳板」（盲 SSRF / 带副作用的 GET），必须去掉。
    *   只认 https 公网地址：http、内网、回环、链路本地、单标签主机名（intranet 这类）一律跳过。
    */
-  function hostOf(u) {
-    try { return String(new URL(u).hostname || '').replace(/^\[|\]$/g, '').toLowerCase(); } catch (e) { return ''; }
-  }
-
-  function isPrivateHost(h) {
-    if (!h) return true;
-    if (h === 'localhost' || /\.(localhost|local|internal|intranet|lan|corp|home)$/.test(h)) return true;
-    if (h.indexOf('.') < 0 && h.indexOf(':') < 0) return true;   /* 无点主机名：内网短名 */
-    const m = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
-    if (m) {
-      const a = Number(m[1]); const b = Number(m[2]);
-      if (a === 0 || a === 10 || a === 127) return true;
-      if (a === 172 && b >= 16 && b <= 31) return true;
-      if (a === 192 && b === 168) return true;
-      if (a === 169 && b === 254) return true;
-      if (a === 100 && b >= 64 && b <= 127) return true;         /* CGNAT 100.64/10 */
-      return false;
-    }
-    if (h === '::1' || h === '::') return true;
-    if (/^::ffff:/.test(h)) return true;                        /* IPv4 映射 */
-    if (/^f[cd][0-9a-f]{2}:/.test(h)) return true;              /* fc00::/7 ULA */
-    if (/^fe[89ab][0-9a-f]:/.test(h)) return true;              /* fe80::/10 链路本地 */
-    return false;
-  }
+  /* 【2.0.22 · SEC-01】私网判定原本在这里也有一份（只用于图标）。现在只有一份：
+   * src/core/host-net.js 的 KH.HostNet —— 两份强弱不同正是 SEC-01 的根因，别再抄回来。 */
 
   /** 图标能不能取：'' 可以取；'empty' 没给；'scheme' 非 https；'private' 内网/回环。 */
   AI.iconSkip = function (src) {
@@ -149,7 +127,7 @@
     if (!s) return 'empty';
     if (/^data:image\//i.test(s)) return '';
     if (!/^https:\/\//i.test(s)) return 'scheme';
-    if (isPrivateHost(hostOf(s))) return 'private';
+    if (!KH.HostNet || KH.HostNet.isPrivateHost(s)) return 'private';   /* 缺单源即按内网处理（失败即不放行） */
     return '';
   };
 

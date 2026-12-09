@@ -61,7 +61,8 @@ installChrome();
 const KH = H.loadKernel();
 // 管理端信封（options / popup 专用，**不在 content_scripts 清单里**）——
 // 单测需要它来验证字段单源 / CSV / 导入导出契约，所以显式补加载一次。
-H.loadKernel(['src/platform/storage.js']);
+// host-net.js 同理：它只在后台 importScripts 里加载（内容脚本不需要），单测要直接断言它。
+H.loadKernel(['src/platform/storage.js', 'src/core/host-net.js']);
 
 /**
  * 把"还没投递结果的 OCR 请求"逐个投递，驱动「结果回来 ⇒ 归还额度 ⇒ 补发队列」到收敛。

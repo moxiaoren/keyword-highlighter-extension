@@ -1262,6 +1262,87 @@ if (manifest && manifest.version) {
   judge('工作区仓', path.join(root, '..', '..'));
 }
 
+/* ===== 私网判定单源（SEC-01 · 2.0.22） =====
+
+/* 为什么：内网/本机地址判定曾在三处各写一份 —— background/policy.js 与
+ * background/service-worker.js 是**弱版**（只认 localhost/.local/.internal 与点分十进私网段），
+ * background/ai.js 是强版（含 ::ffff: 映射、fc00::/7、fe80::/10、单标签主机名）。
+ * 同一个 URL 走三条专线得三种结论，弱版那两条就是"用被检查页面的 URL 去读内网"的口子。
+ * 现在唯一实现是 src/core/host-net.js（KH.HostNet）；后台三入口只许调它，不许再定义第二份。 */
+{
+  const HN = 'src/core/host-net.js';
+  let hn = '';
+  try { hn = read(HN); } catch (err) { bad(HN + ' 读不到：' + err.message); }
+  if (hn) {
+    const defs = [];
+    for (const rel of JS_SRC) {
+      if (rel === HN) continue;
+      read(rel).split(/\r?\n/).forEach((line, i) => {
+        if (/function\s+isPrivateHost\s*\(|isPrivateHost\s*[:=]\s*function/.test(line)) defs.push(rel + ':' + (i + 1));
+      });
+    }
+    if (defs.length) bad('私网判定出现第二份实现（必须只剩 KH.HostNet）', defs.join('\n      '));
+    else ok('私网判定单源（只有 src/core/host-net.js 定义 isPrivateHost）');
+
+    const entrants = ['background/policy.js', 'background/ai.js', 'background/service-worker.js'];
+    const stray = [];
+    for (const rel of entrants) {
+      let src = '';
+      try { src = read(rel); } catch (err) { stray.push(rel + ' 读不到：' + err.message); continue; }
+      if (src.indexOf('KH.HostNet') < 0) stray.push(rel + ' 没有调用 KH.HostNet');
+    }
+    if (stray.length) bad('后台网络入口必须只经 KH.HostNet 判内网', stray.join('\n      '));
+    else ok('后台三入口（policy / ai / service-worker）都经 KH.HostNet 判内网');
+
+    /* importScripts 是一行多参调用：按**出现顺序**比位置，别按字符串包含判。 */
+    let swLine = '';
+    try {
+      swLine = read('background/service-worker.js').split(/\r?\n/).filter((l) => /importScripts\s*\(/.test(l))[0] || '';
+    } catch (err) { swLine = ''; }
+    const atHost = swLine.indexOf('host-net.js');
+    const atPolicy = swLine.indexOf('policy.js');
+    const atAi = swLine.indexOf('ai.js');
+    if (!swLine) bad('service-worker.js 里找不到 importScripts');
+    else if (atHost < 0) bad('service-worker.js 的 importScripts 没带 host-net.js（后台拿不到 KH.HostNet）');
+    else if (atPolicy >= 0 && atHost > atPolicy) bad('host-net.js 必须排在 policy.js 之前加载（否则 policy 先跑时 KH.HostNet 还不存在）');
+    else if (atAi >= 0 && atHost > atAi) bad('host-net.js 必须排在 ai.js 之前加载（否则 ai 先跑时 KH.HostNet 还不存在）');
+    else ok('service-worker.js 的 importScripts 已带 host-net.js，且排在 policy / ai 之前');
+  }
+}
+
+/* ===== 导出契约单源（SEC-02 / CONF-16 · 2.0.22） =====
+
+/* 为什么："哪些块跟着导出走"曾经散在三处 —— STYLE_KEYS 漏了 imgOcr（完整备份静默丢档位）、
+ * sharePayload 自己补一次 imgOcr、importJSON 再特判一次；同时 siteDisabledMap 按勾选写出，
+ * 与同屏那句"不随导出分享"相反。现在口径只有一份：STYLE_KEYS（跟走）∪
+ * EXCLUDE_FIELDS（块跟走、块内本机授权不跟）∪ LOCAL_ONLY_KEYS（任何导出都不带）。 */
+{
+  let st = '';
+  try { st = read('src/platform/storage.js'); } catch (err) { bad('storage.js 读不到：' + err.message); }
+  if (st) {
+    const problems = [];
+    const styleAt = st.indexOf('STYLE_KEYS: [');
+    const styleEnd = styleAt < 0 ? -1 : st.indexOf('],', styleAt);
+    const styleBlock = styleAt < 0 || styleEnd < 0 ? '' : st.slice(styleAt, styleEnd);
+    if (!styleBlock) problems.push('找不到 STYLE_KEYS 数组');
+    else if (styleBlock.indexOf("'imgOcr'") < 0) problems.push('STYLE_KEYS 缺 imgOcr（完整备份会静默丢掉默认识别张数 / 引擎）');
+    if (!/EXCLUDE_FIELDS\s*:\s*\{[\s\S]{0,120}crossOriginSites/.test(st)) problems.push('EXCLUDE_FIELDS 没有剔 imgOcr.crossOriginSites（本机逐站点授权会被带走）');
+    if (!/LOCAL_ONLY_KEYS\s*:\s*\[\s*'siteDisabledMap'\s*\]/.test(st)) problems.push('LOCAL_ONLY_KEYS 没有登记 siteDisabledMap（本机即时状态会被导出）');
+    if (/out\.siteDisabledMap\s*=/.test(st)) problems.push('exportJSON 里又出现 out.siteDisabledMap = …（SEC-02 的承诺与实现相反）');
+    if (/SHARE_DROP/.test(st)) problems.push('分享码又维护自己的丢弃清单 SHARE_DROP（应与 exportJSON 同源）');
+    if (/data\.styles\.imgOcr\s*=/.test(st)) problems.push('sharePayload 又单独补 imgOcr（STYLE_KEYS 已含它）');
+    if (/shIc/.test(st)) problems.push('importJSON 又特判 imgOcr（stylesFrom 已统一带出）');
+    let html = '';
+    let js = '';
+    try { html = read('options/options.html'); } catch (err) { problems.push('options.html 读不到：' + err.message); }
+    try { js = read('options/options.js'); } catch (err) { problems.push('options.js 读不到：' + err.message); }
+    if (html.indexOf('exp-disabled') >= 0) problems.push('导出面板又出现 exp-disabled 勾选项（本机状态不该给"导出"开关）');
+    if (js.indexOf('exp-disabled') >= 0) problems.push('options.js 又读 exp-disabled（该块已归 LOCAL_ONLY_KEYS）');
+    if (problems.length) bad('导出契约不是单源（块跟走、块内本机授权不跟走）', problems.join('\n      '));
+    else ok('导出契约单源（STYLE_KEYS / EXCLUDE_FIELDS / LOCAL_ONLY_KEYS 三张表，无补丁无勾选项）');
+  }
+}
+
 /* ------------------------------------------------------------------ 输出 */
 
 /* README 里的「机械红线（N 项）」必须就是本次实测条数 —— 手写数字一定会烂（票 #42）。

@@ -11,10 +11,12 @@
  *   判重：`Store.keyOf(kw)`          —— text + 标题词 + 组合方向（旧版 _sameKeyword）
  *   导入导出：JSON 4 块 / CSV 17 列   —— 字段映射只经过 `KH.FieldMap` 一份
  *
- * 导入导出契约（方案 §5 第 11 项，**列数/块数不得改动**）：
- *   · JSON：`keywords(+groups)` / `siteRules` / `siteDisabledMap` / `styles` 四块 +
- *     `meta`；四块全选（完整备份）时附带 `globalEnabled` / `shadowDOMEnabled`，
- *     部分导出不带 —— 避免把对方本机的开关一起带偏（旧版行为，不得回退）。
+ * 导入导出契约（方案 §5 第 11 项；**块数 2.0.22 起由四块收敛为三块**）：
+ *   · JSON：`keywords(+groups)` / `siteRules` / `styles` 三块 + `meta`；三块全选
+ *     （完整备份）时附带 `globalEnabled` / `shadowDOMEnabled`，部分导出不带 ——
+ *     避免把对方本机的开关一起带偏（旧版行为，不得回退）。
+ *   · `siteDisabledMap` **不在任何导出里**（`LOCAL_ONLY_KEYS`：本机即时状态，换机器没有意义）；
+ *     旧文件里带了它仍可导入（兼容），新导出结构上写不出去 —— 导出面板也不再给这个勾选项。
  *   · CSV：固定 17 列，UTF-8 BOM 开头（Excel 友好）；分组列写「组名」，
  *     导入时按组名回建分组 —— 否则关键词会脱离分组、分组配色丢失（旧版踩过）。
  *
@@ -695,8 +697,24 @@
       'changeHandling',
       /* 【2.0.8.13 需求④】界面主题：用户选的外观档位，换机器/恢复备份应当跟着走
        * （不是凭据、也不是本机专有状态，所以进 STYLE_KEYS 而不是"不导出"）。 */
-      'uiTheme'
+      'uiTheme',
+      /* 【2.0.22 · CONF-16】图片识别的**默认档位**（默认识别张数 + 引擎）：用户配置，
+       * 换机器 / 恢复备份必须跟着走。`crossOriginSites` 是**逐站点的本机授权**
+       * （等于替页面再发一次请求），由 EXCLUDE_FIELDS 在导出时剔掉 —— 接收方要就自己授权。
+       * 此前这里漏了 imgOcr：分享码靠 sharePayload 补丁救回来、完整备份却丢了档位，
+       * 同一个导出契约两套结果。 */
+      'imgOcr'
     ],
+
+    /** 导出时**必须剔掉**的字段（块 → 字段名数组）：块跟着走，但里面的本机授权不跟着走。
+     *  唯一实现是 pickStyles()，导出文件与分享码都走它 —— 别再在别处各打一处补丁（CONF-16 / DUP-12）。 */
+    EXCLUDE_FIELDS: {
+      imgOcr: ['crossOriginSites']
+    },
+
+    /** **本机即时状态**：永远不进任何导出（导出文件 / 分享码都不带），旧文件仍可导入兼容。
+     *  判据：换一台机器没有意义、带过去只会把接收方的本机状态带偏。 */
+    LOCAL_ONLY_KEYS: ['siteDisabledMap'],
 
     /** 只有完整备份才携带的全局开关 */
     /* 【2.0.16.4】policy 是全局开关（读不到正文时自动开后台标签页），不属于某个站点/样式，
@@ -716,6 +734,21 @@
       return out;
     },
 
+    /** 样式块导出：按 STYLE_KEYS 取，再按 EXCLUDE_FIELDS 剔掉本机授权字段。
+     *  **导出文件与分享码共用这一个出口**（此前分享码在 sharePayload 里另补 imgOcr，
+     *  导入端在 importJSON 里再补一次 —— 三处各说一遍，漏一处就静默丢数据）。 */
+    pickStyles(cfg) {
+      const out = this.pick(cfg || {}, this.STYLE_KEYS);
+      for (const block of Object.keys(this.EXCLUDE_FIELDS)) {
+        const v = out[block];
+        if (!v || typeof v !== 'object' || Array.isArray(v)) continue;
+        const next = Object.assign({}, v);
+        for (const f of this.EXCLUDE_FIELDS[block]) delete next[f];
+        out[block] = next;
+      }
+      return out;
+    },
+
     /** 导出 JSON（4 块 + meta）。scope 省略＝完整备份 */
     exportJSON(scope, config) {
       const cfg = config || {};
@@ -729,11 +762,13 @@
         out.groups = (cfg.groups || []).map(g => newGroup(g));
       }
       if (sc.siteRules) out.siteRules = cfg.siteRules || [];
-      if (sc.siteDisabled) out.siteDisabledMap = cfg.siteDisabledMap || {};
-      if (sc.styles) out.styles = this.pick(cfg, this.STYLE_KEYS);
+      /* 【2.0.22 · SEC-02】`siteDisabledMap` 是**本机即时状态**（LOCAL_ONLY_KEYS）：任何导出都不带。
+       * 旧版这里按 `sc.siteDisabled` 勾选写出，而设置页同屏写着「不随导出分享」—— 承诺和实现相反。
+       * 改成结构上不可能写出去之后，导出面板也不再需要那个勾选项。 */
+      if (sc.styles) out.styles = this.pickStyles(cfg);
 
       // 完整备份才带全局开关：部分导出带上会把对方本机开关带偏（旧版行为，不得回退）
-      const full = sc.keywords && sc.siteRules && sc.siteDisabled && sc.styles;
+      const full = sc.keywords && sc.siteRules && sc.styles;
       if (full) {
         for (const k of this.GLOBAL_KEYS) {
           if (cfg[k] !== undefined) out[k] = cfg[k];
@@ -744,7 +779,9 @@
         schemaVersion: this.SCHEMA_VERSION,
         version: (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.getManifest)
           ? chrome.runtime.getManifest().version : '',
-        scope: { keywords: !!sc.keywords, siteRules: !!sc.siteRules, siteDisabled: !!sc.siteDisabled, styles: !!sc.styles },
+        /* siteDisabled 恒 false：本机即时状态永不随文件走（见 LOCAL_ONLY_KEYS / SEC-02）。
+         * 保留这个字段是为了旧版导入端读 meta.scope 时不至于缺键。 */
+        scope: { keywords: !!sc.keywords, siteRules: !!sc.siteRules, siteDisabled: false, styles: !!sc.styles },
         exportedAt: new Date().toISOString()
       };
       return JSON.stringify(out, null, 2);
@@ -771,20 +808,13 @@
      * base64url，前面加 `KH1:`。**不带**站点禁用状态（本机即时状态，换台机器没有意义）与任何
      * 账号/密码（`ai` 块本来就不在导出里）。零依赖：CompressionStream 是浏览器内建的。 */
     SHARE_PREFIX: 'KH1:',
-    SHARE_DROP: ['siteDisabledMap'],
 
-    /** 分享码里装的那份 JSON（与导出文件同源，只删本机即时状态） */
+    /** 分享码里装的那份 JSON —— 与导出文件**同源**：`exportJSON` 已按同一份口径剔掉
+     *  LOCAL_ONLY_KEYS（站点禁用状态）与 EXCLUDE_FIELDS（imgOcr.crossOriginSites），
+     *  这里不再补任何补丁（2.0.22 之前分享码另补 imgOcr、导入端再补一次 —— 三处各说一遍）。 */
     sharePayload(config, opts) {
-      const full = { keywords: true, siteRules: true, siteDisabled: true, styles: true };
+      const full = { keywords: true, siteRules: true, styles: true };
       const data = JSON.parse(this.exportJSON(full, config));
-      for (const k of this.SHARE_DROP) delete data[k];
-      /* 图片识别的**默认档位**（默认识别张数 + 引擎）跟着分享走：用户台账原话
-       * 「图片关键词、进表后缀等配置导不出」。但 `crossOriginSites` 是逐站点的本机授权
-       * （见 `src/core/config.js` 里 imgOcr 属本机性质的注释），沿用「imgOcr 不进导出」的老口径 —— 接收方需要就自己在
-       * 设置页开，不替别人授权。 */
-      const ic = (config && config.imgOcr) || {};
-      data.styles = data.styles || {};
-      data.styles.imgOcr = { defaultMax: ic.defaultMax, engine: ic.engine };
       if (opts && opts.keyword) {
         /* 【2.0.21.7 · 用户 m03390】分享码要具体到某个词：只留这个词，站点规则/分组/样式
          * 都不带 —— 那些是整份配置的东西，混进单关键词分享会把别人已有的设置盖掉。 */
@@ -797,7 +827,6 @@
           return !!text && String(k.text || '') === text;
         });
         delete data.siteRules;
-        delete data.siteDisabledMap;
         delete data.styles;
         delete data.groups;
         if (!data.keywords.length) throw new Error('这个关键词已经不在配置里了，刷新后再试');
@@ -1071,6 +1100,16 @@
         if (src[k] !== undefined) out[k] = src[k];
         else if (data && data[k] !== undefined) out[k] = data[k];
       }
+      /* 【2.0.22 · CONF-16】本机授权字段不许随文件进来：`imgOcr.crossOriginSites` 等于替页面
+       * 再发一次请求，只由本机设置页逐站点授权。旧分享码里没有这个键，但导入别人手工改过的
+       * JSON 时必须有这道闸（导出侧已经剔掉，导入侧同样剔）。 */
+      for (const block of Object.keys(this.EXCLUDE_FIELDS)) {
+        const v = out[block];
+        if (!v || typeof v !== 'object' || Array.isArray(v)) continue;
+        const next = Object.assign({}, v);
+        for (const f of this.EXCLUDE_FIELDS[block]) delete next[f];
+        out[block] = next;
+      }
       // 全局开关：旧版文件把它们平铺在根上，v2 起只在**完整备份**里带；
       // 这里一并读出来，由调用方按"覆盖模式"决定是否落盘（保持旧文件可整机迁移）。
       for (const k of this.GLOBAL_KEYS) {
@@ -1167,18 +1206,11 @@
             setObj[k] = v;
           }
         }
-        /* 【2.0.16.17 · 体检】分享码里的 imgOcr 档位（默认识别张数 / 引擎）：
-         * imgOcr **不在** STYLE_KEYS（crossOriginSites 是逐站点本机授权），stylesFrom 带不出来，
-         * 所以这里单独接一次 —— 否则 sharePayload 明明装了它，导入后却被静默丢掉。
-         * 只覆盖分享码明确带了的两个键，接收方自己的 crossOriginSites 原样保留。 */
-        const shIc = data.styles && data.styles.imgOcr;
-        if (shIc && typeof shIc === 'object' && !Array.isArray(shIc)) {
-          const curIc = (cfg.imgOcr && typeof cfg.imgOcr === 'object') ? cfg.imgOcr : {};
-          const nextIc = Object.assign({}, curIc);
-          if (shIc.defaultMax !== undefined) nextIc.defaultMax = shIc.defaultMax;
-          if (shIc.engine !== undefined) nextIc.engine = shIc.engine;
-          setObj.imgOcr = nextIc;
-        }
+        /* 【2.0.22 · CONF-16】imgOcr 现在就在 STYLE_KEYS 里，档位由 stylesFrom 统一带出来；
+         * 本机授权字段 crossOriginSites 被 EXCLUDE_FIELDS 在导出侧剔掉、导入侧也剔（stylesFrom 尾部），
+         * 而上面 1204 的**按块浅合并**（Object.assign({}, cfg[k], v)）会让接收方本机的 crossOriginSites
+         * 原样保留 —— 这正是「块跟着走、块内本机授权不跟着走」的对称实现，不需要任何特判。
+         * 原来这里单独补一次 defaultMax / engine 的两个键已删：那是同一契约的第二份实现。 */
         // 全局开关：仅"覆盖"模式且文件确实带它时才恢复（旧版行为）
         if (mode === 'overwrite' && data.globalEnabled !== undefined) setObj.globalEnabled = data.globalEnabled !== false;
       }

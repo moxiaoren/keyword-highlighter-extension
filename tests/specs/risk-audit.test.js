@@ -341,6 +341,9 @@ module.exports = async function run() {
     sandbox.self = sandbox;
     sandbox.KH = { Config: { merge: (x) => x, normalize: (c) => ({ config: c }) } };
     vm.createContext(sandbox);
+    /* 【2.0.22 · SEC-01】私网判定单源在 src/core/host-net.js（ai.js 不再自带副本）：沙箱里先装它，
+     * 再装 ai.js —— 这样这条用例验的就是「ai.js 真的走单源」，而不是它自己那份。 */
+    vm.runInContext(read('src/core/host-net.js'), sandbox, { filename: 'src/core/host-net.js' });
     vm.runInContext(read('background/ai.js'), sandbox, { filename: 'background/ai.js' });
     const AI = sandbox.KhAi;
     truthy(AI && typeof AI.iconSkip === 'function', 'ai.js 要导出 iconSkip');
@@ -352,6 +355,9 @@ module.exports = async function run() {
       'https://127.0.0.1/a.png', 'https://169.254.1.1/a.png', 'https://localhost/a.png',
       'https://wiki/logo.png', 'https://a.corp/x.png', 'https://a.internal/x.png',
       'https://[::1]/a.png'].forEach((u) => eq(AI.iconSkip(u), 'private', '应判为内网：' + u));
+    /* 【2.0.22 · SEC-01】这三类是旧副本漏判的：合到单源后必须一起挡住 */
+    ['https://[::ffff:127.0.0.1]/a.png', 'https://[fd00::1]/a.png', 'https://[fe80::1]/a.png', 'https://nas/a.png']
+      .forEach((u) => eq(AI.iconSkip(u), 'private', 'SEC-01 漏判形态：' + u));
     eq(AI.iconSkip('http://cdn.example.com/a.png'), 'scheme', '非 https 不取');
     eq(AI.iconSkip(''), 'empty');
 

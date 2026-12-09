@@ -1486,10 +1486,12 @@
 
   /* ==================================================================== ⑥ 导入导出 */
 
+  /* 【2.0.22 · SEC-02】导出面板不再有「站点禁用状态」这一项：它是本机即时状态
+   * （`KH.Store.LOCAL_ONLY_KEYS`），导出契约里结构上就没有这一块 —— 留着勾选框只会让
+   * 同屏那句「不随导出分享」与实现相反。 */
   const expScope = () => ({
     keywords: $('exp-keywords').checked,
     siteRules: $('exp-site').checked,
-    siteDisabled: $('exp-disabled').checked,
     styles: $('exp-styles').checked
   });
   const impScope = () => ({
@@ -1508,7 +1510,7 @@
 
   $('btn-export-json').addEventListener('click', () => {
     const sc = expScope();
-    if (!sc.keywords && !sc.siteRules && !sc.siteDisabled && !sc.styles) { D.toast('请至少勾选一块内容', 'error'); return; }
+    if (!sc.keywords && !sc.siteRules && !sc.styles) { D.toast('请至少勾选一块内容', 'error'); return; }
     KH.Store.download('keyword-highlighter-' + stamp() + '.json', KH.Store.exportJSON(sc, cfg), 'application/json');
     D.toast('已导出 JSON', 'ok');
   });

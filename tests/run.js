@@ -8,6 +8,8 @@ const specs = [
   './specs/compiler.test.js',
   './specs/arbiter.test.js',
   './specs/storage.test.js',
+  /* 【2.0.22 · SEC-01】私网判定单源：三份副本合并成 host-net.js 后的真值表（表驱动，逐行可读） */
+  './specs/host-net.test.js',
   './specs/fetch.test.js',
   /* 后缀「写法 ⇄ 解析」往返：批 2 换了面板控件，落盘语法必须一字不差 */
   './specs/suffix-roundtrip.test.js',
