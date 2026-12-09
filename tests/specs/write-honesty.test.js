@@ -152,7 +152,7 @@ module.exports = async function run() {
     truthy(/当前页面不支持站点设置/.test(body), '降级文案');
     truthy(/globalEnabled === false/.test(body), '★ 全局暂停要单独归因（badge 说实话：已暂停）');
     truthy(/setSiteBlockedView\('已禁用'/.test(body), '★ 网址规则挡掉的页面不得再显示「生效中」');
-    truthy(/网址规则/.test(body), '要告诉用户去哪改（设置页规则）');
+    truthy(/站点规则/.test(body), '要告诉用户去哪改（设置页「站点规则」；2.0.22 起按 siteReason 说实话，不再一律归因网址规则）');
   });
 
   await test('★ 站点卡：render() 把内容脚本真值喂进 renderSite（STATE_QUERY，不靠 background）', () => {

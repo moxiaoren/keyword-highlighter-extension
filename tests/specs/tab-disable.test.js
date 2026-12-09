@@ -135,7 +135,11 @@ module.exports = async function run() {
     const onRemoved = sw.slice(sw.indexOf('chrome.tabs.onRemoved.addListener'));
     truthy(/TabDisabled\.clearTab\(tabId\)/.test(onRemoved.slice(0, 600)),
       '★ `tabs.onRemoved` 必须清掉该 tabId 的禁用记录（"关掉标签页自动取消"的硬保证）');
-    falsy(/siteDisabledMap\s*:\s*map/.test(sw), '后台不得再整表写 siteDisabledMap（老路径只读不写）');
+    /* 【2.0.22 收敛 · 原断言已过期】旧版三处各写各的，这里的补丁是"后台一律不写"。
+     * 现在 siteDisabledMap **就是**站点级持久态，允许写，但全文件只能有一个写入点
+     * （站点门禁的唯一写通道 setSiteDisabled）。 */
+    const siteWrites = sw.match(/Store\.patch\(\{\s*siteDisabledMap/g) || [];
+    eq(siteWrites.length, 1, '★ siteDisabledMap 全后台只能有一个写入点，实际 ' + siteWrites.length);
     truthy(/importScripts\([^)]*tab-disabled\.js/.test(sw), '标签页禁用模块要 importScripts 进来');
   });
 
@@ -185,7 +189,7 @@ module.exports = async function run() {
 
   await test('★ 后台：Ctrl+Shift+S 按下去有回执（徽标闪 OFF / ON）', () => {
     const sw = code(readSrc('background/service-worker.js'));
-    truthy(/flashTabState\(next\)/.test(sw), 'toggle-site 分支要闪徽标，否则黑名单页上像没反应');
+    truthy(/flashTabState\(got\.disabled\)/.test(sw), 'toggle-site 分支要闪徽标（2.0.22 起值来自唯一写通道的回执），否则黑名单页上像没反应');
     truthy(/function flashTabState\(disabled\)/.test(sw), '回执实现应在');
     truthy(/setActionBadge\(disabled \? 'OFF' : 'ON'\)/.test(sw), '禁止=OFF、恢复=ON');
     truthy(/function setActionBadge\(text\)/.test(sw), '徽标只有一个写入口，别再让两处 setBadgeText 互相清掉回执');

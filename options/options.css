@@ -36,6 +36,22 @@ body {
 .kh-version { color: var(--text-4); font-size: var(--fs-sm); }
 .kh-head-right { display: flex; align-items: center; gap: 8px; }
 .kh-head-state { color: var(--text-3); font-size: var(--fs-sm); }
+/* 只读徽标：形状像按钮，语义是"告诉你状态"。不再有 disabled 态 —— 旧按钮灰掉后被当成坏了，
+   实际是设置页问不到自己的本站状态。 */
+.kh-head-badge {
+  display: inline-flex; align-items: center; gap: 6px;
+  max-width: 320px; padding: 4px 10px;
+  border: 1px solid var(--border); border-radius: 999px;
+  background: var(--card-2, transparent); color: var(--text-3);
+  font-family: inherit; font-size: var(--fs-sm);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  cursor: pointer;
+}
+.kh-head-badge:hover { border-color: var(--brand); color: var(--text); }
+.kh-head-badge:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.kh-head-badge[data-state="on"] { border-color: var(--success, var(--brand)); color: var(--text); }
+.kh-head-badge[data-state="off"] { border-color: var(--warning, var(--border)); color: var(--text-2); }
+.kh-head-badge[data-state="unknown"] { color: var(--text-4); }
 
 /* ---------------------------------------------------------------- 左侧固定侧边栏
    布局：body 直接是两列 flex —— 侧边栏（sticky 100vh）+ 内容列（.kh-main）。

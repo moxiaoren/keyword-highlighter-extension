@@ -1466,9 +1466,17 @@
       for (const host of hosts) {
         const btn = h('button', { class: 'kh-mini-btn', type: 'button', text: host + ' ✕', title: '点击恢复该站点高亮' });
         btn.addEventListener('click', async () => {
-          const map = Object.assign({}, cfg.siteDisabledMap);
-          delete map[host];
-          await mutate(() => KH.Store.patch({ siteDisabledMap: map }));
+          /* 【2.0.22 唯一写通道】恢复也是"站点门禁"的一次写：发给后台 SITE_STATE_SET，
+           * 不在这里自己拼 map —— 否则 siteDisabledMap 又变回两处写（CONF-01 的老病）。 */
+          let res = null;
+          try {
+            res = await chrome.runtime.sendMessage({ type: KH.MSG.SITE_STATE_SET, scope: 'site', hostname: host, value: false });
+          } catch (_) { res = null; }
+          if (!res || res.ok === false) {
+            D.toast('恢复失败：' + ((res && res.error) || '后台无响应'), 'error');
+            return;
+          }
+          await reload();
         });
         dis.appendChild(btn);
       }

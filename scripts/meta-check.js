@@ -1343,6 +1343,46 @@ if (manifest && manifest.version) {
   }
 }
 
+/* ===== 站点门禁单写通道（S3 · 2.0.22） ===== */
+
+/* 为什么："关掉本站高亮"曾经有四条入口、两套存储（标签页级 session / 域名级 local），
+ * 各自直写 siteDisabledMap，于是同一个开关在不同 UI 上说的不是同一件事（审计 CONF-01 / CONF-02）。
+ * 现在的契约：判定只有一份（SiteRules.explain），写只有一条（后台 SITE_STATE_SET），
+ * siteDisabledMap 全工程只有一个写入点，且只接受 http(s)。 */
+{
+  const problems = [];
+  const dirs = ['src', 'background', 'content', 'popup', 'options'];
+  const files = [];
+  for (const d of dirs) {
+    try { files.push(...walk(d, r => r.endsWith('.js'))); } catch (err) { /* 目录不存在就跳过 */ }
+  }
+  const strip = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/[^\n]*/g, '$1');
+  const writers = [];
+  let siteToggle = 0;
+  let proto = '';
+  for (const rel of files) {
+    let code = '';
+    try { code = strip(read(rel)); } catch (err) { continue; }
+    const n = (code.match(/Store\.patch\(\{\s*siteDisabledMap/g) || []).length;
+    if (n) writers.push(rel + ' ×' + n);
+    if (/SITE_TOGGLE/.test(code)) siteToggle++;
+    if (/SITE_STATE_SET\s*:/.test(code)) proto += rel + ' ';
+  }
+  if (writers.length !== 1) problems.push('siteDisabledMap 必须只有一个写入点，实际：' + (writers.join('、') || '零处'));
+  else if (writers[0].indexOf('background/service-worker.js') !== 0) problems.push('唯一写入点必须在 background/service-worker.js，实际：' + writers[0]);
+  if (siteToggle) problems.push('旧消息 SITE_TOGGLE 仍有 ' + siteToggle + ' 个文件引用（写通道必须只剩 SITE_STATE_SET）');
+  if (!proto) problems.push('protocol.js 里找不到 SITE_STATE_SET 常量');
+  let js = '';
+  try { js = strip(read('options/options.js')); } catch (err) { problems.push('options.js 读不到：' + err.message); }
+  if (js && /siteDisabledMap\s*\[[^\]]*\]\s*=/.test(js)) problems.push('设置页又自己拼 siteDisabledMap（应发 SITE_STATE_SET）');
+  if (js && js.indexOf('SITE_STATE_GET') < 0) problems.push('设置页页头徽标没有走 SITE_STATE_GET 读通道');
+  let html = '';
+  try { html = read('options/options.html'); } catch (err) { /* 交付包可能不含设置页 */ }
+  if (html && /id="btn-site-toggle"[^>]*disabled/.test(html)) problems.push('页头本站徽标写成了 disabled（又变回死按钮）');
+  if (problems.length) bad('站点门禁不是单写通道', problems.join('\n      '));
+  else ok('站点门禁单写通道（判定一份、写入一处、旧 SITE_TOGGLE 已清空）');
+}
+
 /* ------------------------------------------------------------------ 输出 */
 
 /* README 里的「机械红线（N 项）」必须就是本次实测条数 —— 手写数字一定会烂（票 #42）。
