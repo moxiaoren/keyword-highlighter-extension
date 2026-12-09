@@ -130,6 +130,8 @@ function loadTaiji(opts) {
   sandbox.self = sandbox;
   sandbox.KH = { Config: KH_CONFIG };
   vm.createContext(sandbox);
+  /* 【2.0.22 · S5】originOf 只在 src/core/host-net.js：cookie 与重定向校验都调它。 */
+  vm.runInContext(read('src/core/host-net.js'), sandbox, { filename: 'src/core/host-net.js' });
   vm.runInContext(read('background/taiji.js'), sandbox, { filename: 'background/taiji.js' });
   return { T: sandbox.KhTaiji, calls: calls, mem: mem, sandbox: sandbox, jar: jar };
 }
@@ -156,6 +158,8 @@ function loadEntity(taiji) {
   sandbox.KH = {};
   sandbox.KhTaiji = taiji || null;
   vm.createContext(sandbox);
+  /* 【2.0.22 · S5】entity 的 normName 走 src/core/text-norm.js。 */
+  vm.runInContext(read('src/core/text-norm.js'), sandbox, { filename: 'src/core/text-norm.js' });
   vm.runInContext(read('background/entity.js'), sandbox, { filename: 'background/entity.js' });
   return { E: sandbox.KH.Entity, mem: mem };
 }

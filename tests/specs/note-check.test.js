@@ -46,6 +46,8 @@ function loadEntity(extra) {
   /* 【2.0.16.7】通道开关要从 self.KH.Config 读：用例可以塞 Config 桩（默认没有 ⇒ 全开）。 */
   sandbox.KH = (extra && extra.kh) || {};
   vm.createContext(sandbox);
+  /* 【2.0.22 · S5】entity 的 normName 走 src/core/text-norm.js。 */
+  vm.runInContext(read('src/core/text-norm.js'), sandbox, { filename: 'src/core/text-norm.js' });
   vm.runInContext(read('background/entity.js'), sandbox, { filename: 'background/entity.js' });
   return sandbox.KH.Entity;
 }

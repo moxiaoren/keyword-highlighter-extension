@@ -57,7 +57,10 @@
     </div>
     <div class="kh-head-right">
       <span class="kh-head-state" id="head-state">—</span>
-      <button class="kh-btn" id="btn-site-toggle" type="button">当前站点开关</button>
+      <!-- 【2.0.22 · CONF-02】本站状态是**只读徽标**，不是开关：设置页自己就是活动标签页（chrome-extension://），
+           向它问「本站是否高亮」永远是 null —— 旧版那颗按钮因此恒灰、点了必被后台拒（结构性死按钮）。
+           判定改由后台 SiteRules.explain() 给（与内容脚本同一份真值表），点它只跳到「站点规则」。 -->
+      <button class="kh-head-badge" id="btn-site-toggle" type="button" aria-live="polite" title="只读状态：点一下跳到站点规则">本站：—</button>
       <button class="kh-btn" id="btn-toggle-global" type="button">暂停高亮</button>
     </div>
   </header>
@@ -680,10 +683,8 @@
       <h3 class="kh-sub">分享给别人（分享码）</h3>
       <p class="kh-sec-lead">把关键词连同<strong>图片识别、进表后缀、指向</strong>这些细配置一起打包成一段文本，发给别人粘贴即可。不含站点禁用状态与任何账号。</p>
       <div class="kh-btn-row">
-        <label class="kh-dim" for="share-scope">分享范围</label>
-        <select class="kh-input kh-share-scope" id="share-scope" title="默认分享整份配置；选中某个词时只分享这个词">
-          <option value="">全部配置（关键词 + 样式 + 站点规则）</option>
-        </select>
+        <span class="kh-dim">分享范围</span>
+        <button class="kh-btn kh-share-scope-btn" id="btn-share-scope" type="button" aria-haspopup="dialog" title="默认分享整份配置；也可以只分享某一条词">分享范围：全部配置</button>
         <button class="kh-btn" id="btn-share-copy" type="button">复制分享码</button>
         <button class="kh-btn" id="btn-share-import" type="button">导入分享码</button>
         <span class="kh-dim" id="share-code-hint"></span>

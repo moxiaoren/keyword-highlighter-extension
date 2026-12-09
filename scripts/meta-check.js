@@ -1343,6 +1343,136 @@ if (manifest && manifest.version) {
   }
 }
 
+/* ===== 站点门禁单写通道（S3 · 2.0.22） ===== */
+
+/* 为什么："关掉本站高亮"曾经有四条入口、两套存储（标签页级 session / 域名级 local），
+ * 各自直写 siteDisabledMap，于是同一个开关在不同 UI 上说的不是同一件事（审计 CONF-01 / CONF-02）。
+ * 现在的契约：判定只有一份（SiteRules.explain），写只有一条（后台 SITE_STATE_SET），
+ * siteDisabledMap 全工程只有一个写入点，且只接受 http(s)。 */
+{
+  const problems = [];
+  const dirs = ['src', 'background', 'content', 'popup', 'options'];
+  const files = [];
+  for (const d of dirs) {
+    try { files.push(...walk(d, r => r.endsWith('.js'))); } catch (err) { /* 目录不存在就跳过 */ }
+  }
+  const strip = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/[^\n]*/g, '$1');
+  const writers = [];
+  let siteToggle = 0;
+  let proto = '';
+  for (const rel of files) {
+    let code = '';
+    try { code = strip(read(rel)); } catch (err) { continue; }
+    const n = (code.match(/Store\.patch\(\{\s*siteDisabledMap/g) || []).length;
+    if (n) writers.push(rel + ' ×' + n);
+    if (/SITE_TOGGLE/.test(code)) siteToggle++;
+    if (/SITE_STATE_SET\s*:/.test(code)) proto += rel + ' ';
+  }
+  if (writers.length !== 1) problems.push('siteDisabledMap 必须只有一个写入点，实际：' + (writers.join('、') || '零处'));
+  else if (writers[0].indexOf('background/service-worker.js') !== 0) problems.push('唯一写入点必须在 background/service-worker.js，实际：' + writers[0]);
+  if (siteToggle) problems.push('旧消息 SITE_TOGGLE 仍有 ' + siteToggle + ' 个文件引用（写通道必须只剩 SITE_STATE_SET）');
+  if (!proto) problems.push('protocol.js 里找不到 SITE_STATE_SET 常量');
+  let js = '';
+  try { js = strip(read('options/options.js')); } catch (err) { problems.push('options.js 读不到：' + err.message); }
+  if (js && /siteDisabledMap\s*\[[^\]]*\]\s*=/.test(js)) problems.push('设置页又自己拼 siteDisabledMap（应发 SITE_STATE_SET）');
+  if (js && js.indexOf('SITE_STATE_GET') < 0) problems.push('设置页页头徽标没有走 SITE_STATE_GET 读通道');
+  let html = '';
+  try { html = read('options/options.html'); } catch (err) { /* 交付包可能不含设置页 */ }
+  if (html && /id="btn-site-toggle"[^>]*disabled/.test(html)) problems.push('页头本站徽标写成了 disabled（又变回死按钮）');
+  if (problems.length) bad('站点门禁不是单写通道', problems.join('\n      '));
+  else ok('站点门禁单写通道（判定一份、写入一处、旧 SITE_TOGGLE 已清空）');
+}
+
+/* ===== 存储信封（S4 · 2.0.22） ===== */
+
+/* 为什么：配置写盘曾经散落在后台与设置页各处（CONF-04），结构版本号只写不读（CONF-14），
+ * 「重置」只清 5 个全局键里的 1 个（CONF-15）。现在契约：
+ *   · 配置键只经 Store.patch 落盘（storage.js 是唯一信封）；缓存/簿记键有自己的写入者；
+ *   · 导入端必须校验 meta.schemaVersion 并走 migrate 链；
+ *   · reset 的键清单来自 GLOBAL_KEYS / STYLE_KEYS 常量；
+ *   · theme 读到坏值要回写修正。 */
+{
+  const problems = [];
+  /* 允许直接写 chrome.storage.local 的文件：信封本身 + 缓存键写入者。
+   * 新增一个文件就不许再直接写 —— 先想清楚它写的是配置键还是缓存键。 */
+  const CACHE_WRITERS = [
+    'src/platform/storage.js',
+    'src/core/channel.js',
+    'background/entity.js',
+    'background/policy.js',
+    'background/jiuwen.js'
+  ];
+  const dirs = ['src', 'background', 'content', 'popup', 'options', 'offscreen'];
+  const files = [];
+  for (const d of dirs) {
+    try { files.push(...walk(d, r => r.endsWith('.js'))); } catch (err) { /* 目录不存在就跳过 */ }
+  }
+  const strip = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/[^\n]*/g, '$1');
+  const rawWriters = [];
+  for (const rel of files) {
+    let code = '';
+    try { code = strip(read(rel)); } catch (err) { continue; }
+    if (!/chrome\.storage\.local\.set\(/.test(code)) continue;
+    if (CACHE_WRITERS.indexOf(rel) < 0) rawWriters.push(rel);
+  }
+  if (rawWriters.length) {
+    problems.push('这些文件绕过 Store.patch 直接写 chrome.storage.local：' + rawWriters.join('、')
+      + ' —— 配置键必须走 storage.js 的唯一信封；确实写缓存键就登记进 CACHE_WRITERS');
+  }
+  let storage = '';
+  try { storage = strip(read('src/platform/storage.js')); } catch (err) { problems.push('storage.js 读不到：' + err.message); }
+  if (storage) {
+    if (!/checkSchema\(data\)/.test(storage)) problems.push('importJSON 没调 checkSchema（结构版本只写不读）');
+    if (!/this\.SCHEMA_VERSION/.test(storage.replace('SCHEMA_VERSION: 1,', ''))) problems.push('SCHEMA_VERSION 没有任何读取点');
+    if (!/for \(const k of this\.GLOBAL_KEYS\)/.test(storage)) problems.push('reset 没有循环 GLOBAL_KEYS（又会只重置一个键）');
+  }
+  let theme = '';
+  try { theme = strip(read('src/ui/theme.js')); } catch (err) { /* 交付包可能不含主题模块 */ }
+  if (theme && theme.indexOf('KH.Store.patch({ uiTheme:') < 0) problems.push('theme.js 读到坏值没有回写修正');
+  if (problems.length) bad('存储信封不是单源', problems.join('\n      '));
+  else ok('存储信封单源（配置写入一处、结构版本有校验、reset 覆盖全部全局键、主题坏值回写）');
+}
+
+/* ===== 归一化单源（S5 · 2.0.22） ===== */
+
+/* 为什么：体检 CONF-05 查出同一个「怎么算同一个值」被抄成多份 ——
+ *   background/policy.js 的 flatLite（注释写「后台不能 import 内容脚本模块」，那是旧结构）、
+ *   background/entity.js 的 normName、以及 policy/taiji/jiuwen 三份一模一样的 originOf。
+ * 现在契约：文本归一只有 src/core/text-norm.js；origin 归一只有 src/core/host-net.js。
+ * 这三处调用方允许保留同名薄包装（读代码时知道在做什么），但函数体必须是委托。 */
+{
+  const problems = [];
+  const must = (rel, re, why) => {
+    let code = '';
+    try { code = read(rel); } catch (err) { problems.push(rel + ' 读不到：' + err.message); return; }
+    if (!re.test(code)) problems.push(rel + '：' + why);
+  };
+  const mustNot = (rel, re, why) => {
+    let code = '';
+    try { code = read(rel); } catch (err) { return; }
+    if (re.test(code)) problems.push(rel + '：' + why);
+  };
+  must('background/policy.js', /TN\.flatOf\(/, '文本归一必须调 KH.TextNorm.flatOf（不许自带折叠链）');
+  mustNot('background/policy.js', /charCodeAt\(0\) - 0xfee0/, '仍留着旧的全角折半角内联实现');
+  must('background/entity.js', /TN\.keyOf\(TN\.coreOf\(/, '名字归一必须调 KH.TextNorm（keyOf + coreOf）');
+  must('background/entity.js', /String\.fromCodePoint\(/, '实体解码必须用 fromCodePoint（星平面字符）');
+  must('background/service-worker.js', /'..\/src\/core\/text-norm\.js'/, 'service-worker 没有 importScripts text-norm');
+  let sw = '';
+  try { sw = read('background/service-worker.js'); } catch (err) { /* 上面已经报过 */ }
+  if (sw) {
+    const atNorm = sw.indexOf("'../src/core/text-norm.js'");
+    const atPolicy = sw.indexOf("'policy.js'");
+    if (atNorm < 0 || atPolicy < 0 || atNorm > atPolicy) problems.push('importScripts 顺序：text-norm 必须在 policy.js 之前装（policy 一加载就要用）');
+  }
+  must('src/core/host-net.js', /function originOf\s*\(/, 'origin 的唯一实现必须留在 host-net.js');
+  for (const rel of ['background/policy.js', 'background/taiji.js', 'background/jiuwen.js']) {
+    must(rel, /KH\.HostNet\.originOf\(/, 'originOf 必须委托 HostNet（不许自带 try-new-URL）');
+    mustNot(rel, /new URL\(String\([a-z]+ \|\| ''\)\)\.origin/, '仍留着本地的 origin 实现');
+  }
+  if (problems.length) bad('归一化不是单源', problems.join('\n      '));
+  else ok('归一化单源（文本归一只有 text-norm、origin 只有 host-net、调用方全是委托）');
+}
+
 /* ------------------------------------------------------------------ 输出 */
 
 /* README 里的「机械红线（N 项）」必须就是本次实测条数 —— 手写数字一定会烂（票 #42）。

@@ -62,20 +62,36 @@ module.exports = function run() {
   });
 
   /* ---------------- C4：本站开关 ---------------- */
-  test('站点按钮：这一页没有内容脚本时真的 disabled，而不是只改文案', () => {
+  test('站点徽标：只读 + 走后台读通道，不再按"有没有内容脚本"把按钮禁掉', () => {
     const src = read('options/options.js');
-    truthy(/btn\.disabled = \(siteOn === null\);/.test(src),
-      'updateSiteButton 必须按 siteOn === null 设置 disabled');
-    truthy(src.includes("if ($('btn-site-toggle').disabled) return;"),
-      '点击处理里要有兜底早退（防止别处手动 enable 后又点）');
+    /* 【2.0.22 · S3 收敛】旧实现把设置页页头的按钮当成"本站开关"：向**活动标签页**（其实永远是设置页自己）
+     * 发 STATE_QUERY，拿不到就 `btn.disabled = (siteOn === null)` ⇒ 这个按钮在真实浏览器里恒灰，
+     * 是一枚结构性死按钮（审计 CONF-02）。现在的契约是：**只读徽标**，判定由后台的读通道给出，
+     * 点一下只是跳到「站点规则」分区，不写任何状态。 */
+    truthy(/KH\.MSG\.SITE_STATE_GET/.test(src),
+      '★ 徽标必须走后台的读通道 SITE_STATE_GET（判定在后台，页面不自己拼）');
+    truthy(/function updateSiteButton\(/.test(src), '更新徽标的实现应在');
+    falsy(/btn\.disabled = \(siteOn === null\)/.test(src),
+      '★ 不许再按"取不到站点态"把徽标禁掉（那就是恒灰死按钮的根因）');
+    truthy(/btn\.dataset\.state = 'unknown'/.test(src), '★ 取不到站点态要如实显示 unknown，而不是把按钮禁掉');
+    truthy(/btn\.dataset\.state = res\.on \? 'on' : 'off'/.test(src), '★ 徽标用 dataset.state 表达 on/off/unknown 三态');
+    const click = src.slice(src.indexOf("$('btn-site-toggle').addEventListener('click'"), src.indexOf("$('btn-site-toggle').addEventListener('click'") + 700);
+    truthy(/scrollIntoView/.test(click), '★ 点击只跳到站点规则分区');
+    falsy(/SITE_STATE_SET/.test(click), '★ 点击**不写**状态（写通道只给弹窗/快捷键用）');
   });
 
-  test('后台 SITE_TOGGLE 只接受 http(s)，扩展页/内部页一律不落盘', () => {
+  test('后台站点写通道只接受 http(s)，且协议校验在落盘之前', () => {
     const src = read('background/service-worker.js');
-    const at = src.indexOf('[MSG.SITE_TOGGLE]');
-    const body = src.slice(at, at + 1400);
-    truthy(/proto !== 'http:' && proto !== 'https:'/.test(body), '必须显式挡掉非 http(s) 协议');
-    truthy(body.indexOf('siteDisabledMap[host] = true') > body.indexOf("proto !== 'http:'"),
-      '协议校验必须发生在写 siteDisabledMap 之前');
+    /* 【2.0.22 · S3 收敛】SITE_TOGGLE 已退场，统一成 SITE_STATE_SET{scope:'site'}；
+     * 判定与落盘都收敛进 setSiteDisabled 一个函数里，所以断言落在这个函数上。 */
+    truthy(src.indexOf('MSG.SITE_TOGGLE') < 0, '★ 旧的 SITE_TOGGLE 必须已退场（否则又回到两套写通道）');
+    const at = src.indexOf('async function setSiteDisabled(');
+    truthy(at > 0, '唯一写通道 setSiteDisabled 应存在');
+    const body = src.slice(at, at + 1800);
+    truthy(/t\.proto !== 'http:' && t\.proto !== 'https:'/.test(body), '必须显式挡掉非 http(s) 协议');
+    const guard = body.indexOf("t.proto !== 'http:'");
+    const write = body.indexOf('Store.patch({ siteDisabledMap');
+    truthy(write > guard, '★ 协议校验必须发生在写 siteDisabledMap 之前（先拒再写）');
+    truthy(body.indexOf('return') < write, '★ 非 http(s) 必须提前 return，不许走到落盘');
   });
 };

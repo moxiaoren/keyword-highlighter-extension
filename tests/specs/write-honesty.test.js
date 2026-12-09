@@ -82,12 +82,16 @@ module.exports = async function run() {
 
   suite('write-honesty · popup / options / channel（源码契约）');
 
-  await test('★ popup.write() 读 lastError 并如实回报（不再无条件 resolve(true)）', () => {
+  await test('★ popup.write() 走唯一信封并如实回报成败（不再自己直写）', () => {
     const src = readSrc('popup/popup.js');
     const body = code(between(src, 'function write(obj) {', '\n  async function activeTab'));
     truthy(body, '应能找到 write() 函数体');
-    truthy(/chrome\.runtime\.lastError/.test(body), '★ write() 必须读 chrome.runtime.lastError');
-    truthy(/resolve\(!err\)/.test(body), '★ 返回值必须取决于 lastError');
+    /* 【2.0.22 · S4】兜底也必须走 Store.patch：读 lastError / 报告失败是信封的职责，
+     * popup 再写一遍就是第二套口径（审计 CONF-04）。 */
+    truthy(/KH\.Store\.patch\(/.test(body), '★ write() 必须经 Store.patch 落盘');
+    falsy(/chrome\.storage\.local\.set\(/.test(body), '★ 不许绕过信封直写');
+    truthy(/\.then\(\(\) => true/.test(body), '★ 成功要回报 true');
+    truthy(/return false/.test(body), '★ 失败要回报 false（不能当成功）');
     falsy(/resolve\(true\)/.test(body), '★ 不许再无条件下 resolve(true)');
   });
 
@@ -152,7 +156,7 @@ module.exports = async function run() {
     truthy(/当前页面不支持站点设置/.test(body), '降级文案');
     truthy(/globalEnabled === false/.test(body), '★ 全局暂停要单独归因（badge 说实话：已暂停）');
     truthy(/setSiteBlockedView\('已禁用'/.test(body), '★ 网址规则挡掉的页面不得再显示「生效中」');
-    truthy(/网址规则/.test(body), '要告诉用户去哪改（设置页规则）');
+    truthy(/站点规则/.test(body), '要告诉用户去哪改（设置页「站点规则」；2.0.22 起按 siteReason 说实话，不再一律归因网址规则）');
   });
 
   await test('★ 站点卡：render() 把内容脚本真值喂进 renderSite（STATE_QUERY，不靠 background）', () => {

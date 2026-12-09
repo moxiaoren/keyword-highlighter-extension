@@ -57,18 +57,15 @@
     });
   }
 
-  /** 直接落盘（background 不可用时的兜底路径）。**必须如实回报成败**：
-   *  配额顶满时 chrome 只把错误放进 `chrome.runtime.lastError`，旧写法无条件 `resolve(true)`
-   *  ⇒ 界面报「已保存」而磁盘零写入，动作永久丢失且零提示（C7 F-1）。 */
+  /** background 不可用时的兜底落盘。**必须如实回报成败**，且必须走唯一信封：
+   *  【2.0.22 · S4】旧写法直接 `chrome.storage.local.set`，绕过 Store.patch —— 配置键的
+   *  写入口径（剔除废弃键 / 失败抛错）在这里被另写了一遍，正是审计 CONF-04 的同族问题。
+   *  popup.html 已加载 src/platform/storage.js，Store.patch 可用；拿不到就如实返回 false。 */
   function write(obj) {
-    return new Promise((resolve) => {
-      try {
-        chrome.storage.local.set(obj, () => {
-          const err = chrome.runtime.lastError;
-          if (err) console.warn('[KH] popup：写入本地存储失败：', err.message || err);
-          resolve(!err);
-        });
-      } catch (e) { resolve(false); }
+    if (!(KH.Store && KH.Store.patch)) return Promise.resolve(false);
+    return KH.Store.patch(obj).then(() => true, (err) => {
+      console.warn('[KH] popup：写入本地存储失败：', (err && err.message) || err);
+      return false;
     });
   }
 
@@ -471,7 +468,11 @@
     /* ② 真值 = 生效中：按钮按"现在能不能禁"显示（点一下禁掉这个标签页） */
     if (eff.siteEnabled === true) { setSiteDisabledView(false, true); return; }
 
-    /* ③ 页面确实没高亮，归因决定 badge 说实话、按钮有没有用 */
+    /* ③ 页面确实没高亮，归因决定 badge 说实话、按钮有没有用。
+     * 归因**优先用内容脚本回报的 siteReason**（与 SiteRules 同一份真值表算出来的），
+     * 拿不到才退回旧的推断链 —— 旧版这里是靠"猜"：先猜历史站点级禁用、再猜全局暂停、
+     * 否则一律说"被网址规则挡掉"，白名单没包含这个站点时那句提示就是错的（INC-07）。 */
+    const why = eff.siteReason || '';
     if (legacyDisabled) {
       setSiteBlockedView('已禁用',
         '该站点在旧版本被「禁用本站」禁过；恢复要到设置页的「历史站点级禁用」列表里操作');
@@ -481,9 +482,9 @@
       setSiteBlockedView('已暂停', '全局高亮已暂停，这个标签页仍可单独禁用');
       return;
     }
-    /* 既没被本标签页禁用、也没暂停 ⇒ 只能是被网址规则挡掉了。
-     * 说明写进 title，按钮照样可点：禁用是标签页级的，不受当前页是否高亮影响。 */
-    setSiteBlockedView('已禁用', '该页面被网址规则禁用，到设置页可调整规则');
+    /* 剩下这些：白名单没包含本站 / 命中了黑名单 / 被网址规则挡掉。
+     * 具体哪一条由 siteReason 说出来，不再由弹窗自己编。 */
+    setSiteBlockedView('已禁用', why || '该页面被站点规则禁用，到设置页可调整规则');
   }
 
   /* ---------------- 更新通道切换 ----------------
@@ -744,6 +745,18 @@
       recalc.catch(() => { /* 重算失败不影响弹窗可用，下次打开会再算 */ });
     }
     if (changes.keywords) renderKeywordCount(changes.keywords.newValue);
+  });
+
+  /* 站点级判定变了（后台 SITE_STATE_SET 的唯一写通道落盘后广播）：整卡重算。
+   * storage.onChanged 覆盖"键变了"，这里覆盖"键没变但判定该变"的场景，
+   * 两条路都汇到 render() 这一处，弹窗里不再有第二套刷新逻辑。 */
+  chrome.runtime.onMessage.addListener((msg) => {
+    if (!msg || !msg.type) return false;
+    if (msg.type === KH.MSG.SITE_CHANGED && (!msg.host || msg.host === hostname)) {
+      const recalc = render();
+      recalc.catch(() => { /* 重算失败不影响弹窗可用，下次打开会再算 */ });
+    }
+    return false;   /* 只监听，不回执 */
   });
 
   renderChannel();          // 更新通道徽标（稳定版 / 测试版）

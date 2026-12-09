@@ -140,16 +140,14 @@
   /* ---------------- 归一：判定层怎么比，这里就怎么比（只保留够用的最小版本） ---------------- */
 
   /**
-   * 与 src/features/note-check.js 的 `flat()` 同口径：去空白/零宽、全角 ASCII 折半角、小写。
-   * 后台不能 import 内容脚本模块（MV3 两个世界），所以这里留一份**只用于判断「够不够长/有没有覆盖目标词」**
-   * 的简化版；真正给用户看的判定仍走 note-check，不在这里下结论。
+   * 【2.0.22 · S5】唯一实现在 src/core/text-norm.js（`flatOf`：去空白/零宽、全半角与中英标点折叠、小写）。
+   * 旧版这里是「简化版」，注释写「后台不能 import 内容脚本模块」——现在 text-norm 是 core 模块，
+   * service-worker 的 importScripts 已按真机顺序先装它，后台与内容脚本共用同一份口径。
    */
   function flatLite(s) {
-    return String(s == null ? '' : s)
-      .replace(/[\u00a0\u3000\u200b-\u200f\u2060\ufeff]/g, ' ')
-      .replace(/[\uff01-\uff5e]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0))
-      .replace(/\s+/g, '')
-      .toLowerCase();
+    const TN = KH.TextNorm;
+    if (!TN) throw new Error('background/policy.js 需要先加载 src/core/text-norm.js（归一化唯一实现）');
+    return TN.flatOf(s);
   }
 
   /** 这次抓回来的正文是否已经包含调用方关心的每个词（最多 4 个，够长才算）。 */
@@ -595,9 +593,10 @@
    * 同名参数填好（appId / app_id / channelId 都认），同源 GET 一次，把 JSON 里的字符串并进正文。
    * 只做 GET、只带页面上已有的参数、只打同源 —— 不猜、不跨站。 */
 
+  /** 【2.0.22 · S5】origin 只有一份实现（src/core/host-net.js）。旧版正则会保留大小写与默认端口，
+   *  与 taiji / jiuwen 的 `new URL().origin` 不是同一口径 —— 比较 origin 的两侧必须同一个归一。 */
   function originOf(u) {
-    const m = /^(https?:\/\/[^\/?#]+)/i.exec(String(u || ''));
-    return m ? m[1] : '';
+    return KH.HostNet.originOf(u);
   }
 
   /** 取页面 URL 的查询参数，键名归一成「小写、去下划线/连字符」。 */

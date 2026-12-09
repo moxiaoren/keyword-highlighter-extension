@@ -15,7 +15,11 @@
  */
 'use strict';
 
-importScripts('../src/core/protocol.js', '../src/core/config.js', '../src/core/host-net.js', 'tab-disabled.js', 'ocr.js', 'entity.js', 'policy.js', 'taiji.js', 'ai.js', 'jiuwen.js');
+importScripts('../src/core/protocol.js', '../src/core/config.js', '../src/core/host-net.js', '../src/core/text-norm.js', '../src/platform/storage.js', '../src/features/site-rules.js', 'tab-disabled.js', 'ocr.js', 'entity.js', 'policy.js', 'taiji.js', 'ai.js', 'jiuwen.js');
+/* 【2.0.22 唯一写通道】后台也能调 `Store.patch`：storage.js 是"写"的唯一信封，
+ * 后台不再自带 `chrome.storage.local.set`（S4 门禁：全仓只允许 storage.js 里出现 set）。
+ * site-rules.js 进后台是为了让「站点门禁判定」也只有一份：设置页徽标不再去问内容脚本
+ * （问的是自己所在的标签页 → 结构性死按钮，见体检 CONF-02）。 */
 
 const MSG = self.KH.MSG;
 /* 【2.0.7.2 需求⑤】标签页级临时禁用的状态机（storage.session 读写 + 关标签页清键）在旁边的模块里，
@@ -153,23 +157,20 @@ self.__khCtxMenu = { onClicked: onCtxMenuClicked };
 
 chrome.commands.onCommand.addListener(async (command) => {
   switch (command) {
-    case 'toggle-highlight': {
-      const { globalEnabled = true } = await chrome.storage.local.get('globalEnabled');
-      await chrome.storage.local.set({ globalEnabled: !globalEnabled });
-      await updateIcon(!globalEnabled);
-      await broadcast(MSG.GLOBAL_CHANGED, { value: !globalEnabled });
+    case 'toggle-highlight':
+      /* 走唯一写通道（原先这里内联读+写，和 HANDLERS 是同一件事的两份实现） */
+      await setGlobalEnabled(undefined);
       break;
-    }
     case 'toggle-site': {
       /* 【2.0.7.2 需求⑤】快捷键改成**标签页级**翻转：以前是把 SITE_TOGGLE 丢给内容脚本，
        * 由它去翻 localStorage 里的 siteDisabledMap（整站）。现在判定权在后台（只有它拿得到
        * tabId 与 session 区），内容脚本只负责"收到推送就上下线"。 */
       const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
       if (!tabs.length || tabs[0].id == null) break;
-      const next = await TabDisabled.setDisabled(tabs[0].id);
-      await notifyTabDisabled(tabs[0].id, next);
+      const got = await setTabDisabled(tabs[0].id, undefined);
+      if (!got.ok) break;
       /* 徽标回执：黑名单页上页面本来就没高亮，不闪一下等于按了没反应 */
-      await flashTabState(next);
+      await flashTabState(got.disabled);
       break;
     }
     case 'open-settings':
@@ -184,6 +185,77 @@ function tabIdOf(msg, sender) {
   if (msg && msg.tabId != null) return msg.tabId;
   if (sender && sender.tab && sender.tab.id != null) return sender.tab.id;
   return null;
+}
+
+/* ---------------- 站点门禁：唯一写通道（2.0.22） ----------------
+ * 三个作用域各自只落一次盘，且**只在本节**写：
+ *   global → globalEnabled（local）        · 作用域=整个扩展
+ *   site   → siteDisabledMap[host]（local）· 持久，换机器无意义（LOCAL_ONLY，不进导出）
+ *   tab    → storage.session（见 tab-disabled.js）· 关标签页即失效
+ * 旧版三处入口各写各的（快捷键走 session、弹窗走 session、设置页走 local），
+ * 于是同一件事有两套存储、两种生命周期 —— 这正是"关了又自己打开"的根因。 */
+
+const Store = self.KH.Store;
+const SiteRules = self.KH.SiteRules;
+
+/** 把消息/发送方归一成一个目标站点；只接受 http(s)（扩展页/内部页没有"本站"概念） */
+function resolveTarget(msg, sender) {
+  const raw = String((msg && (msg.url || msg.hostname)) || (sender && sender.tab && sender.tab.url) || '');
+  if (!raw) return { host: '', proto: '', url: '' };
+  try {
+    const u = new URL(/^[a-z][a-z0-9+.-]*:/i.test(raw) ? raw : 'https://' + raw);
+    return { host: u.hostname, proto: u.protocol, url: u.href };
+  } catch (err) {
+    return { host: '', proto: '', url: raw };
+  }
+}
+
+/** 读：某站点此刻的判定与原因（徽标/弹窗只看这一份结论） */
+async function siteState(url, tabId) {
+  const t = resolveTarget({ url }, null);
+  if (!t.host) return { ok: false, on: false, code: 'no-host', reason: '当前页没有可判定的站点' };
+  const cfg = await Store.load();
+  let res = SiteRules.explain(t.host, t.url, cfg);
+  /* explain 的 tabDisabled 是内容脚本内存里的那份；后台要问 session 区 */
+  if (tabId != null && await TabDisabled.isDisabled(tabId)) {
+    res = { on: false, code: 'tab-disabled', reason: '本标签页已临时禁用' };
+  }
+  return Object.assign({ ok: true, host: t.host }, res);
+}
+
+async function setGlobalEnabled(value) {
+  let next = value;
+  if (next === undefined) {
+    const got = await chrome.storage.local.get('globalEnabled');
+    next = !(got && got.globalEnabled !== false);
+  }
+  next = !!next;
+  await Store.patch({ globalEnabled: next });
+  await updateIcon(next);
+  await broadcast(MSG.GLOBAL_CHANGED, { value: next });
+  return { ok: true, globalEnabled: next };
+}
+
+async function setSiteDisabled(msg, sender, value) {
+  const t = resolveTarget(msg || {}, sender);
+  if (!t.host) return { ok: false, error: '无法解析主机名' };
+  if (t.proto && t.proto !== 'http:' && t.proto !== 'https:') {
+    return { ok: false, error: '当前页不是普通网页，没有本站开关' };
+  }
+  const cfg = await Store.load();
+  const map = Object.assign({}, cfg.siteDisabledMap || {});
+  const next = (value === undefined) ? !map[t.host] : !!value;
+  if (next) map[t.host] = true; else delete map[t.host];
+  await Store.patch({ siteDisabledMap: map });   /* ← siteDisabledMap 全扩展唯一写入点 */
+  await broadcast(MSG.SITE_CHANGED, { host: t.host, disabled: next });
+  return { ok: true, host: t.host, disabled: next };
+}
+
+async function setTabDisabled(tabId, value) {
+  if (tabId == null) return { ok: false, error: '缺少 tabId' };
+  const next = await TabDisabled.setDisabled(tabId, (value === undefined) ? undefined : !!value);
+  await notifyTabDisabled(tabId, next);
+  return { ok: true, tabId, disabled: next };
 }
 
 /* ---------------- 消息路由（统一协议） ---------------- */
@@ -672,39 +744,38 @@ async function qrBytes(msg, sender) {
   }
 }
 const HANDLERS = {
-  [MSG.STATE_QUERY]: async () => {
-    const { globalEnabled = true } = await chrome.storage.local.get('globalEnabled');
-    return { ok: true, globalEnabled, version: currentVersion() };
+  [MSG.STATE_QUERY]: async (msg, sender) => {
+    const got = await chrome.storage.local.get('globalEnabled');
+    const globalEnabled = !(got && got.globalEnabled === false);
+    /* 回执带上门禁结论：旧版只回 globalEnabled，于是"调 STATE_QUERY 的那一端"要自己再判一次
+     * 站点状态 —— 判定散成两份，弹窗与设置页由此得出不同结论（CONF-11/CONF-02）。 */
+    const tabId = tabIdOf(msg, sender);
+    const url = (msg && msg.url) || (sender && sender.tab && sender.tab.url) || '';
+    const site = url ? await siteState(url, tabId) : { ok: false, on: false, code: 'no-host', reason: '' };
+    return {
+      ok: true, globalEnabled, version: currentVersion(),
+      siteEnabled: site.on, siteCode: site.code, siteReason: site.reason
+    };
   },
 
-  [MSG.GLOBAL_TOGGLE]: async (msg) => {
-    const { globalEnabled = true } = await chrome.storage.local.get('globalEnabled');
-    const next = (msg.value === undefined) ? !globalEnabled : !!msg.value;
-    await chrome.storage.local.set({ globalEnabled: next });
-    await updateIcon(next);
-    await broadcast(MSG.GLOBAL_CHANGED, { value: next });
-    return { ok: true, globalEnabled: next };
+  /* 旧名保留（扩展内还有存量调用点）：实现一律转给唯一写通道，不再自带一份读写 */
+  [MSG.GLOBAL_TOGGLE]: async (msg) => setGlobalEnabled(msg && msg.value === undefined ? undefined : !!msg.value),
+
+  /* 站点门禁：读（徽标/弹窗只看这一份结论） */
+  [MSG.SITE_STATE_GET]: async (msg, sender) => {
+    const t = resolveTarget(msg, sender);
+    return siteState(t.url || '', tabIdOf(msg, sender));
   },
 
-  [MSG.SITE_TOGGLE]: async (msg, sender) => {
-    const url = (msg.url || (sender && sender.tab && sender.tab.url) || '');
-    let host = '';
-    let proto = '';
-    try { const u = new URL(url); host = u.hostname; proto = u.protocol; } catch (e) { return { ok: false, error: '无法解析主机名' }; }
-    if (!host) return { ok: false, error: '无法解析主机名' };
-    /* 2.0.8.11 C4：只接受普通网页。设置页/弹窗发这条消息时 `sender.tab` 指向扩展自己的页面，
-     * 旧逻辑会把 `chrome-extension://<扩展 id>` 的 hostname（=扩展 id）写进 siteDisabledMap，
-     * 从此用户永远看不到"这条规则是哪来的"。非 http(s) 一律拒绝且不落盘。 */
-    if (proto !== 'http:' && proto !== 'https:') {
-      return { ok: false, error: '当前页不是普通网页，没有本站开关' };
-    }
-
-    const { siteDisabledMap = {} } = await chrome.storage.local.get('siteDisabledMap');
-    const next = !siteDisabledMap[host];
-    if (next) siteDisabledMap[host] = true; else delete siteDisabledMap[host];
-    await chrome.storage.local.set({ siteDisabledMap });
-    await broadcast(MSG.SITE_CHANGED, { host, disabled: next });
-    return { ok: true, host, disabled: next };
+  /* 站点门禁：写 —— 三个入口（快捷键 / 弹窗 / 设置页）只发这一条消息 */
+  [MSG.SITE_STATE_SET]: async (msg, sender) => {
+    const m = msg || {};
+    const scope = m.scope || 'tab';
+    const hasValue = (m.value !== undefined);
+    if (scope === 'global') return setGlobalEnabled(hasValue ? !!m.value : undefined);
+    if (scope === 'site') return setSiteDisabled(m, sender, hasValue ? !!m.value : undefined);
+    if (scope === 'tab') return setTabDisabled(tabIdOf(m, sender), hasValue ? !!m.value : undefined);
+    return { ok: false, error: '未知作用域：' + scope };
   },
 
   /* ---- 【2.0.7.2 需求⑤】标签页级临时禁用：问 / 设 ----
@@ -716,13 +787,10 @@ const HANDLERS = {
     return { ok: true, tabId, disabled: await TabDisabled.isDisabled(tabId) };
   },
 
-  [MSG.TAB_DISABLED_SET]: async (msg, sender) => {
-    const tabId = tabIdOf(msg, sender);
-    if (tabId == null) return { ok: false, error: '缺少 tabId' };
+  [MSG.TAB_DISABLED_SET]: (msg, sender) => {
     /* msg.disabled 省略 = 翻转（快捷键语义）；给了就按给定值写（按钮语义，幂等、不怕连点） */
-    const next = await TabDisabled.setDisabled(tabId, (msg && msg.disabled === undefined) ? undefined : !!msg.disabled);
-    await notifyTabDisabled(tabId, next);
-    return { ok: true, tabId, disabled: next };
+    const m = msg || {};
+    return setTabDisabled(tabIdOf(m, sender), m.disabled === undefined ? undefined : !!m.disabled);
   },
 
   /* ---- 【2.0.8.4 需求④】AI 对话助手：内容脚本 / 设置页 → background（请求在这里发） ----
@@ -890,7 +958,7 @@ chrome.runtime.onConnect.addListener((port) => {
           const tj = Object.assign({}, ai.taiji || {});
           tj.model = want;
           ai.taiji = tj;
-          await chrome.storage.local.set({ ai: ai });
+          await Store.patch({ ai: ai });
           post({ type: 'model', ok: true, model: want });
         } catch (err) {
           post({ type: 'model', ok: false, error: String((err && err.message) || err) });

@@ -95,33 +95,45 @@
    * 像个不知道干嘛的按钮，和旁边的状态文字语义打架（用户审查 UI 时指出的那类问题）。
    * 状态来自内容脚本协议（与 popup 同一通道）；当前页没有内容脚本（chrome:// 等）时如实说明。
    */
+  /* 「本站状态」徽标（2.0.22）
+   * ------------------------------------------------------------------------
+   * 旧版是一个**开关按钮**，判定靠向「当前活动标签页」发 STATE_QUERY —— 可设置页自己
+   * 就是当前活动标签页（chrome-extension://），那里没有内容脚本，于是 siteOn 恒为 null、
+   * 按钮恒灰、标题恒为「当前页不是可高亮的网页」。它看着像坏了，其实是结构性死路（体检 CONF-02）。
+   * 现在改成**只读徽标 + 跳转**：判定由后台用 SiteRules.explain() 给（与内容脚本同一份
+   * 真值表），对象是当前窗口里最近访问过的普通网页；点一下滚到「站点规则」那一节。 */
+  async function siteBadgeTarget() {
+    let tabs = [];
+    try { tabs = await chrome.tabs.query({ currentWindow: true }); } catch (_) { return null; }
+    const web = (tabs || []).filter(t => t && t.id != null && /^https?:/i.test(t.url || ''));
+    if (!web.length) return null;
+    const active = web.find(t => t.active);
+    if (active) return active;
+    web.sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0));
+    return web[0];
+  }
+
   async function updateSiteButton() {
     const btn = $('btn-site-toggle');
-    let host = '';
-    let siteOn = null;   // true=高亮中 / false=已禁用 / null=未知（无内容脚本）
-    try {
-      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-      if (tab && tab.url) { try { host = new URL(tab.url).hostname || ''; } catch (_) { host = ''; } }
-      if (tab && tab.id != null) {
-        try {
-          const st = await chrome.tabs.sendMessage(tab.id, { type: KH.MSG.STATE_QUERY });
-          if (st && st.siteEnabled != null) siteOn = !!st.siteEnabled;
-        } catch (_) { /* 该页没有内容脚本 */ }
-      }
-    } catch (_) { /* tabs 查询不可用 */ }
+    if (!btn) return;
+    const tab = await siteBadgeTarget();
+    let res = null;
+    if (tab) {
+      try {
+        res = await chrome.runtime.sendMessage({ type: KH.MSG.SITE_STATE_GET, url: tab.url, tabId: tab.id });
+      } catch (_) { res = null; }
+    }
+    const host = (res && res.host) || '';
     const tag = host.length > 24 ? host.slice(0, 23) + '…' : host;
-    btn.textContent = siteOn === null
-      ? '本站开关（当前页不适用）'
-      : (siteOn ? '本站：高亮中' + (tag ? ' · ' + tag : '')
-                : '本站：已禁用' + (tag ? ' · ' + tag : ''));
-    /* 2.0.8.11 C4 真 bug 修复：这一页没有内容脚本时按钮**必须真的禁用**。
-     * 旧写法只改文案、按钮仍可点 —— 点了 SITE_TOGGLE 会走到后台用 `sender.tab.url`
-     * 兜底，而在设置页里那正是 options.html（chrome-extension://…），于是把
-     * **扩展自己的 id 写进 siteDisabledMap**，等于给自己加了一条永远无关的"禁用站点"。 */
-    btn.disabled = (siteOn === null);
-    btn.title = siteOn === null
-      ? '当前页不是可高亮的网页（新标签页、扩展页面、chrome:// 等），没有本站开关'
-      : (siteOn ? '点一下禁用本站高亮' : '点一下恢复本站高亮');
+    if (!tab || !res || res.ok === false) {
+      btn.dataset.state = 'unknown';
+      btn.textContent = '本站：无普通网页可判定';
+      btn.title = '当前窗口里没有可判定的普通网页（新标签页 / 扩展页 / chrome:// 都没有「本站」）。点一下查看站点规则。';
+      return;
+    }
+    btn.dataset.state = res.on ? 'on' : 'off';
+    btn.textContent = (res.on ? '本站：高亮中' : '本站：已关闭') + (tag ? ' · ' + tag : '');
+    btn.title = (res.reason || '') + '（点一下查看站点规则）';
   }
 
   $('btn-toggle-global').addEventListener('click', async () => {
@@ -131,12 +143,15 @@
     await reload();
   });
 
-  $('btn-site-toggle').addEventListener('click', async () => {
-    if ($('btn-site-toggle').disabled) return;   /* 兜底：按钮已在 updateSiteButton 里真禁用 */
-    const res = await chrome.runtime.sendMessage({ type: KH.MSG.SITE_TOGGLE });
-    if (res && res.ok) D.toast(res.disabled ? ('已临时禁用 ' + res.host) : ('已恢复 ' + res.host), 'ok');
-    else D.toast('无法解析当前标签页地址', 'error');
-    await reload();
+  /* 徽标只读：点它只是"带我去改"，绝不在这里写状态（写只有一条通道，见后台 SITE_STATE_SET） */
+  $('btn-site-toggle').addEventListener('click', () => {
+    const sec = $('sec-sites');
+    if (!sec) return;
+    sec.hidden = false;
+    if (sec.scrollIntoView) sec.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    const add = $('btn-site-add');
+    if (add && add.focus) add.focus();
+    D.toast('在本节加白名单 / 黑名单，或去弹窗点「临时禁用本站」', 'ok');
   });
 
   /* ==================================================================== ① 关键词管理 */
@@ -711,7 +726,9 @@
       recoValidate(records);
       recoRecords = records;
       recoPicked = records.slice(1).map(() => true);
-      try { await chrome.storage.local.set({ [RECO_SRC_KEY]: url }); } catch (e) { /* 存不上不影响这次导入 */ }
+      /* 【2.0.22 · S4】簿记键也走唯一信封：设置页不得再出现绕过 Store.patch 的写入。
+       * khRecoUrl 不是配置键（不在 Config.storageKeys），但同一个写入口径更不容易长出第二套。 */
+      try { await KH.Store.patch({ [RECO_SRC_KEY]: url }); } catch (e) { /* 存不上不影响这次导入 */ }
       recoRender();
       recoSetState('读到 ' + Math.max(0, records.length - 1) + ' 行，确认后点「导入勾选的词」');
     } catch (err) {
@@ -1451,9 +1468,17 @@
       for (const host of hosts) {
         const btn = h('button', { class: 'kh-mini-btn', type: 'button', text: host + ' ✕', title: '点击恢复该站点高亮' });
         btn.addEventListener('click', async () => {
-          const map = Object.assign({}, cfg.siteDisabledMap);
-          delete map[host];
-          await mutate(() => KH.Store.patch({ siteDisabledMap: map }));
+          /* 【2.0.22 唯一写通道】恢复也是"站点门禁"的一次写：发给后台 SITE_STATE_SET，
+           * 不在这里自己拼 map —— 否则 siteDisabledMap 又变回两处写（CONF-01 的老病）。 */
+          let res = null;
+          try {
+            res = await chrome.runtime.sendMessage({ type: KH.MSG.SITE_STATE_SET, scope: 'site', hostname: host, value: false });
+          } catch (_) { res = null; }
+          if (!res || res.ok === false) {
+            D.toast('恢复失败：' + ((res && res.error) || '后台无响应'), 'error');
+            return;
+          }
+          await reload();
         });
         dis.appendChild(btn);
       }
@@ -1533,34 +1558,153 @@
   $('btn-import-json').addEventListener('click', () => { $('file-json').value = ''; $('file-json').click(); });
   $('btn-import-csv').addEventListener('click', () => { $('file-csv').value = ''; $('file-csv').click(); });
 
-  /** 分享范围：默认整份配置；选中某个词时只分享这个词（2.0.21.7 · 用户 m03390） */
-  function renderShareScope() {
-    const sel = $('share-scope');
-    if (!sel) return;
-    const prev = sel.value;
-    const rows = [{ value: '', text: '全部配置（关键词 + 样式 + 站点规则）' }];
-    (cfg.keywords || []).forEach((k) => {
-      if (!k || !k.text) return;
-      rows.push({ value: String(k.id || k.text), text: (k.group ? k.group + ' · ' : '') + k.text });
+  /* ---------------- 分享范围（2.0.22 · 用户 m22860） ----------------
+   * 旧版是原生 <select>，每项只写「分组 · 核心词」，于是三件事看不清：
+   *   ① 组合词只剩核心词 —— 「价格 × 单价」与「价格 × 折扣」在列表里一模一样，选哪个全靠猜；
+   *   ② 核心词为空（仅抓取词）的条目被 `if (k.text) return` 直接跳过，**根本选不到**；
+   *   ③ 方向（← 左格 / ↑ 表头）、分组、停用/重要全都看不见。
+   * 现在换成弹窗选择器：主行写"能区分的身份"，副行写细节，顶部带搜索。
+   */
+  let shareScopeId = '';
+
+  function shareScopeGroup(kw) {
+    const gs = (cfg && cfg.groups) || [];
+    const g = gs.find(g => g && (g.id === kw.groupId || g.name === kw.group));
+    return g ? String(g.name || '').trim() : '';
+  }
+
+  /** 一条词的身份串 —— 唯一实现，按钮回显 / 分享提示 / 选择器都用它（别再各拼各的） */
+  function shareScopeLabel(kw) {
+    if (!kw) return '全部配置';
+    const t = typeOf(kw);
+    const core = String(kw.text || '').trim();
+    if (t === 'fetch') {
+      const f = String(kw.fetchLabels || '').trim();
+      return '仅抓取 · ' + (f || '未设抓取字段');
+    }
+    const base = core || '（无核心词）';
+    if (t === 'lr' || t === 'tb') {
+      const title = String(kw.cellVerify || '').trim() || '（未设标题词）';
+      return base + ' × ' + title + (t === 'tb' ? ' · 上下格' : ' · 左右格');
+    }
+    if (t === 'rare') return '罕见字 · ' + base;
+    return base;
+  }
+
+  /** 搜索用的haystack：核心词、标题词、分组、抓取字段、备注都算 */
+  function shareScopeHay(kw) {
+    return [
+      kw.text, kw.cellVerify, kw.fetchLabels, kw.importantNote, shareScopeGroup(kw),
+      (kw.comboAxis === 'tb' ? '上下格 表头' : '左右格 左格')
+    ].map(x => String(x == null ? '' : x)).join(' ').toLowerCase();
+  }
+
+  /** 触发器回显：选中那条词被删掉时自动退回"全部配置" */
+  function syncShareScopeTrigger() {
+    const btn = $('btn-share-scope');
+    if (!btn) return;
+    const list = Array.isArray(cfg.keywords) ? cfg.keywords : [];
+    const kw = shareScopeId ? (list.find(k => String((k && k.id) || '') === shareScopeId) || null) : null;
+    if (shareScopeId && !kw) shareScopeId = '';
+    btn.textContent = kw ? ('分享范围：仅 ' + shareScopeLabel(kw)) : '分享范围：全部配置';
+    btn.title = kw
+      ? '只分享这一条词（含图片识别 / 进表后缀 / 指向）'
+      : '分享整份配置：全部关键词 + 样式 + 站点规则';
+    btn.classList.toggle('is-scoped', !!kw);
+  }
+
+  function openShareScopePicker() {
+    const list = Array.isArray(cfg.keywords) ? cfg.keywords : [];
+    /* 判据与导入清单一致（storage.js importPicked 的过滤口径）：核心词 / 标题词 / 抓取字段
+     * 任一非空就算一条 —— 只用 k.text 会把"仅抓取词"整类漏掉。 */
+    const rows = list.filter(k => k && (String(k.text || '').trim() || String(k.cellVerify || '').trim() || String(k.fetchLabels || '').trim()));
+    let pending = shareScopeId;
+
+    const searchEl = h('input', {
+      class: 'kh-input kh-sharep-search', type: 'search',
+      placeholder: '搜索：核心词 / 标题词 / 分组 / 抓取字段'
     });
-    sel.innerHTML = '';
-    rows.forEach((r) => {
-      const o = document.createElement('option');
-      o.value = r.value;
-      o.textContent = r.text;
-      sel.appendChild(o);
+    const listEl = h('div', { class: 'kh-sharep-list', role: 'radiogroup', 'aria-label': '选择要分享的词' });
+    const emptyEl = h('div', { class: 'kh-sharep-empty', text: '没有匹配的词：换个关键词搜，或选「全部配置」' });
+
+    const mark = () => {
+      const items = listEl.querySelectorAll('[data-scope]');
+      for (const el of items) {
+        const on = el.getAttribute('data-scope') === pending;
+        el.classList.toggle('is-on', on);
+        el.setAttribute('aria-checked', on ? 'true' : 'false');
+      }
+    };
+
+    const rowEl = (kw) => {
+      const id = kw ? String(kw.id || '') : '';
+      const t = kw ? typeOf(kw) : '';
+      const sub = [];
+      if (kw) {
+        const g = shareScopeGroup(kw);
+        if (g) sub.push('分组：' + g);
+        /* 仅抓取词的主行就是抓取字段，副行再写一遍是纯噪声 */
+        if (t !== 'fetch' && String(kw.fetchLabels || '').trim()) sub.push('抓取：' + String(kw.fetchLabels).trim());
+        if (kw.important) sub.push('★ 重要');
+        if (kw.enabled === false) sub.push('已停用');
+      }
+      const kind = ({ lr: '左右格', tb: '上下格', fetch: '仅抓取', rare: '罕见字' })[t] || '';
+      const el = h('div', {
+        class: 'kh-sharep-row' + (kw ? '' : ' is-all') + (kw && kw.enabled === false ? ' is-off' : ''),
+        role: 'radio', tabindex: '0'
+      }, [
+        h('span', { class: 'kh-sharep-dot' }),
+        h('div', { class: 'kh-sharep-main' }, [
+          h('div', { class: 'kh-sharep-name', text: shareScopeLabel(kw) }),
+          sub.length ? h('div', { class: 'kh-sharep-sub', text: sub.join(' · ') }) : null
+        ]),
+        kind && kw ? h('span', { class: 'kh-sharep-kind', text: kind }) : null
+      ]);
+      el.setAttribute('data-scope', id);
+      const pick = () => { pending = id; mark(); };
+      el.addEventListener('click', pick);
+      el.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); pick(); }
+      });
+      return el;
+    };
+
+    const paint = () => {
+      const q = String(searchEl.value || '').trim().toLowerCase();
+      listEl.innerHTML = '';
+      listEl.appendChild(rowEl(null));
+      const hit = q ? rows.filter(k => shareScopeHay(k).includes(q)) : rows;
+      hit.forEach(k => listEl.appendChild(rowEl(k)));
+      emptyEl.hidden = hit.length > 0;
+      if (!hit.length) listEl.appendChild(emptyEl);
+      mark();
+    };
+    searchEl.addEventListener('input', paint);
+
+    KH.ui.Modal.open({
+      title: '分享哪些词？',
+      size: 'md',
+      body: h('div', { class: 'kh-sharep' }, [searchEl, listEl]),
+      saveLabel: '就用这个范围',
+      onSave: () => {
+        shareScopeId = pending;
+        syncShareScopeTrigger();
+        return true;
+      }
     });
-    sel.value = rows.some((r) => r.value === prev) ? prev : '';
+    paint();
   }
 
   /* ---------------- 分享码（2.0.16.8 · m21072） ----------------
    * 把「关键词 + 图片识别 + 进表后缀 + 指向」打包成一段文本，粘给别人就能收到。
    * 与导出 JSON 同源（KH.Store.exportShare → sharePayload → exportJSON），所以不会出现
    * 「分享码里有、导出文件里没有」这种两套白名单的漂移。导入复用 importJSON 的合并口径。 */
+  $('btn-share-scope').addEventListener('click', openShareScopePicker);
+
   $('btn-share-copy').addEventListener('click', async () => {
-    const scopeEl = $('share-scope');
-    const scope = scopeEl ? String(scopeEl.value || '') : '';
-    const kw = scope ? ((cfg.keywords || []).find((k) => String(k.id || k.text) === scope) || null) : null;
+    const kw = shareScopeId
+      ? ((cfg.keywords || []).find((k) => String((k && k.id) || '') === shareScopeId) || null)
+      : null;
     const res = await KH.Store.exportShare(cfg, kw ? { keyword: kw } : null);
     if (!res.ok) { D.toast('生成分享码失败：' + res.error, 'error'); return; }
     const ta = $('share-code-text');
@@ -1569,7 +1713,7 @@
     try { await navigator.clipboard.writeText(res.code); copied = true; } catch (e) { /* 没有剪贴板权限就退化成手抄 */ }
     const hint = $('share-code-hint');
     if (hint) {
-      hint.textContent = (kw ? '只分享「' + kw.text + '」：' : '') + res.code.length + ' 个字符（'
+      hint.textContent = (kw ? '只分享「' + shareScopeLabel(kw) + '」：' : '') + res.code.length + ' 个字符（'
         + Math.max(1, Math.round(res.jsonBytes / 1024)) + ' KB 配置压到 '
         + Math.max(1, Math.round(res.bytes / 1024)) + ' KB）' + (copied ? '，已复制到剪贴板' : '；下面文本框里已填好，可手动复制');
     }
@@ -1954,7 +2098,7 @@
     if (t === 'rare') return '罕见字';
     const core = String(kw.text || '').trim();
     if (t === 'fetch') return String(kw.cellVerify || '').trim() || core || '（未命名）';
-    const base = core || '（未命名）';
+    const base = core || '（无核心词）';
     /* 组合词带上标题词才分得清「价格（左右格）」与「价格（上下格）」——这个 × 与关键词表格同形 */
     if (t === 'lr' || t === 'tb') return base + ' × ' + (String(kw.cellVerify || '').trim() || '（未设标题词）');
     return base;
@@ -3076,7 +3220,7 @@
     syncTheme();
     renderHeader();
     renderKeywordTable();
-    renderShareScope();
+    syncShareScopeTrigger();
     renderGroups();
     renderHighlightStyle();
     renderNoteCardStyle();

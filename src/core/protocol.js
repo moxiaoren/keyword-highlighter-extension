@@ -35,9 +35,16 @@
     GLOBAL_TOGGLE: 'kh:global:toggle',      // 切换全局开关；payload: { value?: boolean }
     GLOBAL_CHANGED: 'kh:global:changed',    // background 广播给所有标签页
 
-    /* ---- site ---- */
-    SITE_TOGGLE: 'kh:site:toggle',          // 临时禁用/启用当前站点
-    SITE_CHANGED: 'kh:site:changed',        // 广播
+    /* ---- site ----
+     * 【2.0.22 收敛】站点门禁只有**一条写通道**：SITE_STATE_SET。
+     *   payload: { scope: 'global' | 'site' | 'tab', value?: boolean, hostname?: string, tabId?: number }
+     *   · global → globalEnabled（local）
+     *   · site   → siteDisabledMap[hostname]（local，持久；scope 缺省时后台取 sender.tab.url 的域名）
+     *   · tab    → 标签页级临时禁用（session；tabId 缺省取 sender.tab.id）
+     * 三条都落同一个后台 handler，UI 三个入口（工具栏快捷键 / 弹窗 / 设置页）只发这一条消息。
+     * 旧 SITE_TOGGLE 已删除：它一边用 session、一边用 local，写两个键，是"关了又自己打开"的根因。 */
+    SITE_STATE_SET: 'kh:site:stateSet',
+    SITE_CHANGED: 'kh:site:changed',        // 广播：该站点域内任一状态变化（scope:'site'|'tab'）
 
     /* ---- tab ---- */
     /* 【2.0.6.2 需求⑤】切页广播：background 在 `tabs.onActivated` 时把"新页是谁"发给所有标签页，

@@ -76,11 +76,23 @@
    */
   async function boot() {
     let mode = 'auto';
+    let bad = false;
     try {
       const got = await chrome.storage.local.get('uiTheme');
       mode = got && got.uiTheme;
+      /* 【2.0.22 · CONF-04 残留】存储里的值不是 auto/light/dark ⇒ 记坏值，下面回写修正。
+       * 空串与缺键都算「没设过」，按 auto 处理，不算坏值。 */
+      const raw = mode == null ? '' : String(mode).trim();
+      bad = raw !== '' && MODES.indexOf(raw.toLowerCase()) < 0;
     } catch (e) { mode = 'auto'; }
     const real = apply(mode);
+    if (bad) {
+      /* 不回写的话：每次开页面都要重新猜一次默认，设置页还会显示存储里那个非法值。
+       * 回写失败静默 —— 主题渲染不该被存储权限问题阻断。 */
+      try {
+        if (KH.Store && KH.Store.patch) await KH.Store.patch({ uiTheme: 'auto' });
+      } catch (e2) { /* 存储不可写：本帧仍按 auto 渲染 */ }
+    }
     watch();
     return real;
   }

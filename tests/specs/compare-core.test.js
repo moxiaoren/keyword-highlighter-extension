@@ -134,7 +134,7 @@ module.exports = async function run() {
     });
 
   suite('比对核心 · 标记与底色（R1）');
-    test('七态文案唯一真源；未知态返回 null', () => {
+    test('七态文案唯一真源；weak 与 only-a/only-b 也有标记（2.0.22 S5）；完全未知态返回 null', () => {
       /* 【2.0.17.3 · 用户 m25344】行内只出纯符号，中文含义只留在 text 与悬停里。 */
       eq(C.markOf('same').label, '✓');
       eq(C.markOf('ok').label, '✓');
@@ -145,8 +145,14 @@ module.exports = async function run() {
       eq(C.markOf('unset').label, '⚙');
       eq(C.markOf('diff').text, '不一致');
       eq(C.markOf('warn').text, '待确认', 'diff 与 warn 不再共用一个「待确认」');
-      eq(C.markOf('weak'), null);
+      /* 【2.0.22 · S5】rules.pairVerdict 会返回 weak / only-a / only-b，旧 MARKS 没有它们 ⇒ 那一行空白。 */
+      eq(C.markOf('weak').icon, '?');
+      eq(C.markOf('weak').text, '判据太短');
+      eq(C.markOf('only-a').icon, '—');
+      eq(C.markOf('only-b').icon, '—');
+      eq(C.markOf('none').icon, '—');
       eq(C.markOf(''), null);
+      eq(C.markOf('没这个状态'), null);
     });
 
     test('只有一致/不一致涂色，其余不涂', () => {
