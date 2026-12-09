@@ -67,7 +67,7 @@ module.exports = async function run() {
     const wrap = box.querySelector('.kh-clip');
     truthy(wrap, '版本块要按调用方给的 itemClass 挂类');
     eq(wrap.id, 'chg-2.0.10.9', '锚点由调用方的 anchorId 规则决定（设置页目录要能跳）');
-    eq(wrap.querySelector('.kh-rel-title').textContent, '2.0.10.9', '标题就是版本号');
+    eq(wrap.querySelector('.kh-rel-title').textContent, 'v2.0.10.9', '标题是归一后的版本号（§6 起统一 v 前缀）');
     const lis = wrap.querySelectorAll('.kh-rel-items li');
     eq(lis.length, 2, '每个条目一个 li（折叠判据按 li 计算样式数）');
     truthy(lis[0].textContent.indexOf('`') < 0, '★ 条目里的反引号由 Markdown 单源吃掉，不许上屏');

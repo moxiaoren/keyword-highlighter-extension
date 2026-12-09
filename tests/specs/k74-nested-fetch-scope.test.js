@@ -218,15 +218,15 @@ module.exports = async function run() {
     eq(flat(F.extractFor(f.hitNode, '驳回原因', 'OUTER1'))[0], '驳回原因（外层）=中层驳回', 'OUTER1 → outer（外层方向）');
 
     /* 归一函数本身（读 / 写 / 消费三处共用这一个） */
-    eq(Config.normalizeFetchScope('SELF'), 'self', '大小写不敏感');
-    eq(Config.normalizeFetchScope('outermost'), 'outer', '★ 旧值 outermost → outer');
-    eq(Config.normalizeFetchScope('outer1'), 'outer', '★ 旧值 outer1 → outer');
-    eq(Config.normalizeFetchScope('all'), 'self+inner+outer', '★ 旧值 all → 三方向全选');
-    eq(Config.normalizeFetchScope('auto'), 'auto', '★ 旧值 auto **原样保留**（就近一层，存量行为不变）');
-    eq(Config.normalizeFetchScope('inner+self'), 'self+inner', '★ 组合值：去重 + 固定顺序（导出/CSV 往返稳定）');
-    eq(Config.normalizeFetchScope('x'), 'auto', '★ 非法 → auto（与缺键同判，存量保守）');
-    eq(Config.normalizeFetchScope(undefined), 'auto', '★ 缺键 → auto（2.0.0.1 之前的配置照旧）');
-    eq(Config.normalizeFetchScope('self'), 'self', '★ 显式 self 原样（新建关键词的默认就是它，见 FieldMap def）');
+    eq(Config.normalizeFetchRange('SELF'), 'self', '大小写不敏感');
+    eq(Config.normalizeFetchRange('outermost'), 'outer', '★ 旧值 outermost → outer');
+    eq(Config.normalizeFetchRange('outer1'), 'outer', '★ 旧值 outer1 → outer');
+    eq(Config.normalizeFetchRange('all'), 'self+inner+outer', '★ 旧值 all → 三方向全选');
+    eq(Config.normalizeFetchRange('auto'), 'auto', '★ 旧值 auto **原样保留**（就近一层，存量行为不变）');
+    eq(Config.normalizeFetchRange('inner+self'), 'self+inner', '★ 组合值：去重 + 固定顺序（导出/CSV 往返稳定）');
+    eq(Config.normalizeFetchRange('x'), 'auto', '★ 非法 → auto（与缺键同判，存量保守）');
+    eq(Config.normalizeFetchRange(undefined), 'auto', '★ 缺键 → auto（2.0.0.1 之前的配置照旧）');
+    eq(Config.normalizeFetchRange('self'), 'self', '★ 显式 self 原样（新建关键词的默认就是它，见 FieldMap def）');
   });
 
   suite('K74 · A5 图片识别取图与抓取同源');

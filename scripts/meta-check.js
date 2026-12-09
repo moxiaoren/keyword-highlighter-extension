@@ -1729,6 +1729,33 @@ if (manifest && manifest.version) {
   else ok('文档漂移锁（CONTEXT 硬闸 ' + mf.minimum_chrome_version + ' / 权限六项 / README 十条 + 第三方依赖规则）');
 }
 
+/* 17f. 术语与版本号格式锁（2026-12-09 §6）：抓取范围只叫 fetchRange，版本号上屏只由 labelVersion 拼 */
+{
+  const probs = [];
+  const files = walk('src', null).concat(walk('options', null), walk('popup', null), walk('welcome', null));
+  for (const rel of files) {
+    if (!/\.js$/.test(rel)) continue;
+    const src = read(rel);
+    if (/normalizeFetchScope/.test(src)) probs.push(rel + '：仍用旧名 normalizeFetchScope（应为 normalizeFetchRange）');
+    if (/\bFETCH_SCOPES\b/.test(src) && !/LEGACY_FETCH/.test(rel)) {
+      // config.js 的 LEGACY_FETCH_RANGES 注释里允许提到历史名，其余一律不许
+      if (!/LEGACY_FETCH_RANGES|历史名|旧名/.test(src)) probs.push(rel + '：仍用旧名 FETCH_SCOPES（应为 FETCH_RANGES）');
+    }
+  }
+  const render = read('src/ui/changelog-render.js');
+  if (!/function labelVersion\(/.test(render)) probs.push('changelog-render.js 缺 labelVersion（版本号上屏会各自拼前缀）');
+  if (!/labelVersion\(verRaw\)/.test(render)) probs.push('changelog-render.js 的 entryEl 没走 labelVersion(verRaw)');
+  if (!/normVersion: normVersion/.test(render)) probs.push('changelog-render.js 没导出 normVersion');
+  let rd2 = '';
+  try { rd2 = fs.readFileSync(path.join(root, '..', '..', 'docs', 'README.md'), 'utf8'); } catch (err) { rd2 = ''; }
+  if (rd2) {
+    if (!/三个容易混的词/.test(rd2)) probs.push('docs/README.md 缺术语口径小节（适用范围 / 抓取范围 / @ 指向）');
+    if (!/fetchRange/.test(rd2)) probs.push('docs/README.md 术语口径没点名 fetchRange');
+  }
+  if (probs.length) bad('术语与版本号格式漂移（又长出第二套叫法）', probs.join('\n      '));
+  else ok('术语与版本号格式锁（fetchRange 单名 / labelVersion 单源 / README 口径表）');
+}
+
 /* ------------------------------------------------------------------ 输出 */
 
 /* README 里的「机械红线（N 项）」必须就是本次实测条数 —— 手写数字一定会烂（票 #42）。

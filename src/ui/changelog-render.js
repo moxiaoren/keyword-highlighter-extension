@@ -13,6 +13,16 @@
   'use strict';
   const KH = (window.KH = window.KH || {});
 
+  /** 版本号显示口径：一律 `v` + 号码。历史条目里既有 `2.0.21.8` 又有 `v1.6.2`，
+   *  上屏前在这里归一，页面不各自拼前缀（2026-12-09 §6 术语与格式收敛）。 */
+  function normVersion(v) {
+    return String(v == null ? '' : v).replace(/^v/i, '').trim();
+  }
+  function labelVersion(v) {
+    const n = normVersion(v);
+    return n ? 'v' + n : '';
+  }
+
   /** 语义化版本比较（与 scripts/lib/version.js 同一口径；本文件不依赖脚本目录） */
   function cmpVersion(a, b) {
     const pa = String(a == null ? '' : a).replace(/^v/i, '').split('.');
@@ -44,11 +54,12 @@
     const o = opts || {};
     const d = o.doc || document;
     const e = entry || {};
-    const ver = String(e.version || '');
+    const verRaw = String(e.version || '');
+    const ver = labelVersion(verRaw);
     const wrap = d.createElement('div');
     wrap.className = o.itemClass || 'kh-log-item';
     if (typeof o.anchorId === 'function') {
-      const id = o.anchorId(ver);
+      const id = o.anchorId(verRaw);   // 锚点沿用调用方规则（历史锚点不能变），只有标题归一
       if (id) wrap.id = id;
     }
     const title = d.createElement('div');
@@ -151,6 +162,8 @@
 
   KH.ChangelogRender = {
     cmpVersion: cmpVersion,
+    normVersion: normVersion,
+    labelVersion: labelVersion,
     itemEl: itemEl,
     entryEl: entryEl,
     renderInto: renderInto,

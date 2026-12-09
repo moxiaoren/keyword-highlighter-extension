@@ -75,7 +75,8 @@
    *   · **当前层**（`self`）  —— 命中格（「仅抓取」时为标题格）**直接所在**的那张表
    *   · **内层**（`inner`）   —— 当前层里**嵌着的表**（比它小；任意单元格里的都算）
    *   · **外层**（`outer`）   —— 当前层的**祖先表**（命中格是更大表格的内层）
-   * 三个方向**可多选**；**默认「当前层」**；旧值平移见 `LEGACY_FETCH_SCOPES` 的注释。
+   * 三个方向**可多选**；**默认「当前层」**；旧值平移见 `LEGACY_FETCH_RANGES` 的注释。
+   * 术语：本键叫「抓取范围」（fetchRange），与站点规则的「适用范围」（scope）不是一个词。
    * 与 `normalizeFetchEnabled` 同一套写法：读路径（本文件 `normalize`）与写路径
    * （`storage.newKeyword`）调用的是**同一个它**；消费侧（`fetch.js` / `img-ocr.js` / `compiler.js`）也调它，
    * 于是"值表"只有这一份。大小写不敏感（`TB` 这类历史脏值不该炸）。
@@ -103,11 +104,11 @@
    */
   const FETCH_DIRECTIONS = ['self', 'inner', 'outer'];
   const FETCH_SCOPE_DEFAULT = 'self';
-  const LEGACY_FETCH_SCOPES = { self: 'self', outer1: 'outer', outermost: 'outer', all: 'self+inner+outer' };
+  const LEGACY_FETCH_RANGES = { self: 'self', outer1: 'outer', outermost: 'outer', all: 'self+inner+outer' };
   /** 全部**合法规范值**（`auto` 是旧口径的兼容值，见下；其余是三个方向的非空子集，顺序固定） */
-  const FETCH_SCOPES = ['auto', 'self', 'inner', 'outer', 'self+inner', 'self+outer', 'inner+outer', 'self+inner+outer'];
+  const FETCH_RANGES = ['auto', 'self', 'inner', 'outer', 'self+inner', 'self+outer', 'inner+outer', 'self+inner+outer'];
 
-  function normalizeFetchScope(value) {
+  function normalizeFetchRange(value) {
     const parts = Array.isArray(value) ? value : String(value == null ? '' : value).split('+');
     const picked = [];
     for (const piece of parts) {
@@ -117,7 +118,7 @@
        * —— 那会让存量用户突然多出"外层字段"（可见的行为变化）。它的"只取一层"由
        * `fetchScopeSpec().nearestOnly` 表达，消费侧照旧处理。 */
       if (s === 'auto') return 'auto';
-      const mapped = LEGACY_FETCH_SCOPES[s] !== undefined ? LEGACY_FETCH_SCOPES[s] : s;
+      const mapped = LEGACY_FETCH_RANGES[s] !== undefined ? LEGACY_FETCH_RANGES[s] : s;
       for (const d of String(mapped).split('+')) if (FETCH_DIRECTIONS.indexOf(d) >= 0 && picked.indexOf(d) < 0) picked.push(d);
     }
     if (!picked.length) return 'auto';      // 缺键 / 空 / 全非法 ⇒ **旧口径 auto**（见下）
@@ -130,13 +131,13 @@
    *   · 否则 ⇒ 把 `dirs` 里**每一层**都取出来再合并。
    */
   function fetchScopeSpec(value) {
-    const sc = normalizeFetchScope(value);
+    const sc = normalizeFetchRange(value);
     if (sc === 'auto') return { scope: sc, dirs: ['self', 'outer'], nearestOnly: true };
     return { scope: sc, dirs: sc.split('+'), nearestOnly: false };
   }
 
   /** 规范值 → 方向数组（顺序固定为 self / inner / outer） */
-  function fetchDirections(value) { return normalizeFetchScope(value).split('+'); }
+  function fetchDirections(value) { return normalizeFetchRange(value).split('+'); }
 
   /* ---- 重要笔记面板的默认宽度（T26，用户 2026-10-12：200 → 250，且设置页要能调）----
    * 三个常量是**唯一真源**：设置页数字输入的 min/max、面板侧的夹紧、读路径的归一全从这取。
@@ -474,7 +475,9 @@
       keywords: [],
       groups: [],
 
-      /** { type, pattern, matchType:'exact'|'subdomain'|'prefix'|'regex', scope:'domain'|'url' } */
+      /** 站点规则：scope 指「适用范围」——`domain` 整站 / `url` 单个网址；
+       *  与抓取范围（fetchRange）无关，也不是 scope.js 的「@ 指向」。
+       *  { type, pattern, matchType:'exact'|'subdomain'|'prefix'|'regex', scope:'domain'|'url' } */
       siteRules: [],
       /** {'example.com': true} 本地即时状态，默认不随导出分享 */
       siteDisabledMap: {},
@@ -629,12 +632,12 @@
     /** 「抓取后续字段」开关的唯一归一（读路径与写路径共用；见文件顶部该函数的注释） */
     normalizeFetchEnabled,
     /** 「抓取范围」的枚举与唯一归一（读 / 写 / 消费三处共用；见文件顶部该函数的注释） */
-    normalizeFetchScope,
+    normalizeFetchRange,
     fetchScopeSpec,
     fetchDirections,
     FETCH_DIRECTIONS,
     FETCH_SCOPE_DEFAULT,
-    FETCH_SCOPES,
+    FETCH_RANGES,
 
     /** 面板默认宽度的唯一归一 + 它的边界常量（设置页 / 面板 / 读路径共用一份；见文件顶部） */
     normalizePanelWidth,
@@ -840,9 +843,9 @@
             o.fetchEnabled = fe;
           }
           /* ③c 「抓取范围」（K74）——**读路径**：缺键/非法值 → `auto`；合法值一律尊重。
-           * 与写路径 `storage.newKeyword`、消费侧 `fetch.js` 共用同一个 `normalizeFetchScope`。 */
+           * 与写路径 `storage.newKeyword`、消费侧 `fetch.js` 共用同一个 `normalizeFetchRange`。 */
           {
-            const sc = normalizeFetchScope(o.fetchScope);
+            const sc = normalizeFetchRange(o.fetchScope);
             if (sc !== o.fetchScope) changed.invalid.push('fetchScope');
             o.fetchScope = sc;
           }

@@ -220,15 +220,15 @@ module.exports = async function run() {
   await test('★ 方向表与默认值（唯一真源）', () => {
     deepEq(C.FETCH_DIRECTIONS, ['self', 'inner', 'outer'], '方向只有这三个、顺序固定');
     eq(C.FETCH_SCOPE_DEFAULT, 'self', '★ 默认＝当前层');
-    for (const sc of C.FETCH_SCOPES) eq(C.normalizeFetchScope(sc), sc, '合法规范值原样：' + sc);
+    for (const sc of C.FETCH_RANGES) eq(C.normalizeFetchRange(sc), sc, '合法规范值原样：' + sc);
     /* 组合值：去重 + 固定顺序（导出/CSV 往返稳定） */
-    eq(C.normalizeFetchScope('outer+inner'), 'inner+outer', '组合去重且顺序固定');
-    eq(C.normalizeFetchScope('outer+outer+self'), 'self+outer', '重复项去重');
+    eq(C.normalizeFetchRange('outer+inner'), 'inner+outer', '组合去重且顺序固定');
+    eq(C.normalizeFetchRange('outer+outer+self'), 'self+outer', '重复项去重');
     /* 旧值映射（changelog 必须披露：外层/最外层合并成 outer） */
-    eq(C.normalizeFetchScope('outer1'), 'outer');
-    eq(C.normalizeFetchScope('outermost'), 'outer');
-    eq(C.normalizeFetchScope('all'), 'self+inner+outer');
-    eq(C.normalizeFetchScope('auto'), 'auto', '★ auto 是兼容值：**不**映射成 self+outer（否则存量配置会突然多出外层字段）');
+    eq(C.normalizeFetchRange('outer1'), 'outer');
+    eq(C.normalizeFetchRange('outermost'), 'outer');
+    eq(C.normalizeFetchRange('all'), 'self+inner+outer');
+    eq(C.normalizeFetchRange('auto'), 'auto', '★ auto 是兼容值：**不**映射成 self+outer（否则存量配置会突然多出外层字段）');
     /* 描述（消费侧唯一入口） */
     deepEq(C.fetchScopeSpec('auto'), { scope: 'auto', dirs: ['self', 'outer'], nearestOnly: true }, 'auto＝就近一层');
     deepEq(C.fetchScopeSpec('all'), { scope: 'self+inner+outer', dirs: ['self', 'inner', 'outer'], nearestOnly: false }, 'all＝三方向逐层合并');
@@ -239,21 +239,21 @@ module.exports = async function run() {
     eq(KH.FieldMap.byKey('fetchScope').def(C.defaults), 'self', '★ 新建关键词落库时写的就是 self');
   });
 
-  await test('★ 界面：选项＝FETCH_SCOPES 逐字、默认当前层、hint 讲清三方向与"内表不混入"', () => {
+  await test('★ 界面：选项＝FETCH_RANGES 逐字、默认当前层、hint 讲清三方向与"内表不混入"', () => {
     const f = FM.byKey('fetchScope');
-    deepEq(f.options.map((o) => o.v), C.FETCH_SCOPES, '选项值必须与唯一真源逐字一致');
+    deepEq(f.options.map((o) => o.v), C.FETCH_RANGES, '选项值必须与唯一真源逐字一致');
     eq(f.def(C.defaults), 'self', '★ 编辑器默认＝当前层');
     const hint = String(f.hint);
     truthy(hint.indexOf('当前层') >= 0 && hint.indexOf('内层') >= 0 && hint.indexOf('外层') >= 0, 'hint 要出现三个方向名');
     truthy(hint.indexOf('内层文字') >= 0, 'hint 要写明"内层文字不会混进外层的值"');
-    truthy(C.FETCH_SCOPES.length === 8, '八档：auto + 三个方向的 7 个非空子集');
+    truthy(C.FETCH_RANGES.length === 8, '八档：auto + 三个方向的 7 个非空子集');
     deepEq(f.options.map((o) => o.t).filter((t) => !t), [], '每档都要有中文文案（不留空白档）');
   });
 
   await test('★ 写路径幂等：归一后再归一值不变（存储/导出/CSV 往返不漂移）', () => {
-    for (const sc of C.FETCH_SCOPES.concat(['outer1', 'outermost', 'all', 'SELF', 'inner+self'])) {
-      const once = C.normalizeFetchScope(sc);
-      eq(C.normalizeFetchScope(once), once, '幂等：' + sc + ' → ' + once);
+    for (const sc of C.FETCH_RANGES.concat(['outer1', 'outermost', 'all', 'SELF', 'inner+self'])) {
+      const once = C.normalizeFetchRange(sc);
+      eq(C.normalizeFetchRange(once), once, '幂等：' + sc + ' → ' + once);
     }
     /* 「祖先链实现（tableChain）不许回潮」这条源码哨兵已迁到 scripts/meta-check.js 的红线列表：
      * 它本来就是静态断言、不属于行为测试，放在这里只会让"改一行 fetch.js"顺手打红一个功能 spec。 */
