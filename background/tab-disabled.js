@@ -69,6 +69,12 @@
       return next;
     },
 
+    /** 整表快照（`{ "<tabId>": true }` 的副本）—— 冷启动重画徽标用：
+     *  一次读完整表，不按标签页逐个问 session 区（几十个标签页就是几十次 IPC）。 */
+    async all() {
+      return Object.assign({}, await readAll());
+    },
+
     /** 标签页关闭 → 立刻删键（tabId 会被复用，留着就是"新标签页一开就灰"）。返回是否真删了。 */
     async clearTab(tabId) {
       if (tabId == null) return false;

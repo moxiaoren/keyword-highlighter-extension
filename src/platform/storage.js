@@ -8,7 +8,7 @@
  *
  *   读：  `KH.Config.load()`         —— 默认值/兼容/校验全部复用内核唯一真源
  *   写：  `Store.patch(obj)`         —— 归一化 + 剔除废弃键，再落盘
- *   判重：`Store.keyOf(kw)`          —— text + 标题词 + 组合方向（旧版 _sameKeyword）
+ *   判重：`Store.keywordKey(kw)`          —— text + 标题词 + 组合方向（旧版 _sameKeyword）
  *   导入导出：JSON 4 块 / CSV 17 列   —— 字段映射只经过 `KH.FieldMap` 一份
  *
  * 导入导出契约（方案 §5 第 11 项；**块数 2.0.22 起由四块收敛为三块**）：
@@ -134,7 +134,7 @@
    * 方向必须参与：v1.50.0 起"同名核心词 + 不同组合方向"是**两条**合法配置。
    * 方向一律经 `axisOf`（B9）—— 否则 `cellVerifyAxis:'tb'` 的老数据会被当成 `lr` 判重。
    */
-  function keyOf(kw) {
+  function keywordKey(kw) {
     if (!kw) return '';
     return str(kw.text).trim() + '\u0000' + str(kw.cellVerify).trim() + '\u0000' + axisOf(kw);
   }
@@ -142,16 +142,16 @@
   function dupIndex(list) {
     const map = new Map();
     for (const k of list || []) {
-      const key = keyOf(k);
+      const key = keywordKey(k);
       if (key && !map.has(key)) map.set(key, k);
     }
     return map;
   }
 
   function findDup(list, kw) {
-    const key = keyOf(kw);
+    const key = keywordKey(kw);
     if (!key) return null;
-    for (const k of list || []) if (keyOf(k) === key) return k;
+    for (const k of list || []) if (keywordKey(k) === key) return k;
     return null;
   }
 
@@ -303,7 +303,7 @@
     CSV_HEADERS,
     RARE_KEYWORD,
 
-    uid, keyOf, axisOf, dupIndex, findDup, dupMessage,
+    uid, keywordKey, axisOf, dupIndex, findDup, dupMessage,
     newKeyword, sanitizeKeyword, newGroup,
 
     /** 读：一律走内核唯一真源（默认值/兼容/校验都在 config.js） */
@@ -596,7 +596,7 @@
       const byName = new Map();
       for (const g of groups) if (g && g.name) byName.set(g.name, g);
 
-      const keySet = new Set(keywords.map(keyOf));
+      const keySet = new Set(keywords.map(keywordKey));
       const stats = { added: 0, skipped: 0, bad: 0, groupsCreated: 0 };
       const rows = [];
 
@@ -647,7 +647,7 @@
           comboAxis: (v[17] === 'tb') ? 'tb' : 'lr'
         }, cfg);
 
-        const key = keyOf(kw);
+        const key = keywordKey(kw);
         if (keySet.has(key)) {
           stats.skipped++;
           rows.push({ line: i, kwText: String(kw.text || ''), group: groupName, action: 'dup', reason: '与已有关键词重复（前格+后格同）' });
@@ -1025,7 +1025,7 @@
       const data = dec.data || {};
       const kwCur = cfg.keywords || [];
       const kwIds = new Set(kwCur.map(k => k && k.id));
-      const kwKeys = new Set(kwCur.map(keyOf));
+      const kwKeys = new Set(kwCur.map(keywordKey));
       const keywords = (Array.isArray(data.keywords) ? data.keywords : [])
         .map(k => sanitizeKeyword(k, cfg))
         .filter(k => k.text || (k.cellVerifyEnabled && k.cellVerify))
@@ -1033,7 +1033,7 @@
           idx: i,
           item: k,
           label: k.text || ('（仅抓取）' + (k.fetchLabels || '只抓字段')),
-          dup: kwIds.has(k.id) || kwKeys.has(keyOf(k))
+          dup: kwIds.has(k.id) || kwKeys.has(keywordKey(k))
         }));
       const gCur = cfg.groups || [];
       const gIds = new Set(gCur.map(g => g && g.id));
@@ -1069,7 +1069,7 @@
           if (!wantKw.has(row.idx)) continue;
           const item = sanitizeKeyword(row.item, cfg);
           let at = cur.findIndex(k => k && k.id === item.id);
-          if (at < 0) at = cur.findIndex(k => keyOf(k) === keyOf(item));
+          if (at < 0) at = cur.findIndex(k => keywordKey(k) === keywordKey(item));
           if (at >= 0) { cur[at] = item; stats.replaced++; } else { cur.push(item); stats.keywords++; }
         }
         setObj.keywords = cur;
@@ -1175,11 +1175,11 @@
         } else {
           const cur = cfg.keywords || [];
           const ids = new Set(cur.map(k => k && k.id));
-          const keys = new Set(cur.map(keyOf));
+          const keys = new Set(cur.map(keywordKey));
           const merged = cur.slice();
           for (const k of srcKw) {
-            if (ids.has(k.id) || keys.has(keyOf(k))) continue;
-            merged.push(k); ids.add(k.id); keys.add(keyOf(k)); stats.keywords++;
+            if (ids.has(k.id) || keys.has(keywordKey(k))) continue;
+            merged.push(k); ids.add(k.id); keys.add(keywordKey(k)); stats.keywords++;
           }
           setObj.keywords = merged;
 

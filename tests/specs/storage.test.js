@@ -230,7 +230,7 @@ module.exports = async function run() {
   await test('★ 组合方向参与判重：同名同标题、仅方向不同 → 算是两条', () => {
     const a = { text: '否', cellVerify: '是否刚需', comboAxis: 'lr' };
     const b = { text: '否', cellVerify: '是否刚需', comboAxis: 'tb' };
-    truthy(S.keyOf(a) !== S.keyOf(b), '方向必须进判重键');
+    truthy(S.keywordKey(a) !== S.keywordKey(b), '方向必须进判重键');
     falsy(S.findDup([a], b), '不同方向不应判重');
   });
 

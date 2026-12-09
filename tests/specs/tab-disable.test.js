@@ -187,12 +187,61 @@ module.exports = async function run() {
     truthy(/id="btn-site-key"/.test(html), '按钮里要有快捷键小标签');
   });
 
-  await test('★ 后台：Ctrl+Shift+S 按下去有回执（徽标闪 OFF / ON）', () => {
+  await test('★ 后台：Ctrl+Shift+S 按下去有回执（徽标闪 OFF / ON），且回执只闪本标签页', () => {
     const sw = code(readSrc('background/service-worker.js'));
-    truthy(/flashTabState\(got\.disabled\)/.test(sw), 'toggle-site 分支要闪徽标（2.0.22 起值来自唯一写通道的回执），否则黑名单页上像没反应');
-    truthy(/function flashTabState\(disabled\)/.test(sw), '回执实现应在');
-    truthy(/setActionBadge\(disabled \? 'OFF' : 'ON'\)/.test(sw), '禁止=OFF、恢复=ON');
-    truthy(/function setActionBadge\(text\)/.test(sw), '徽标只有一个写入口，别再让两处 setBadgeText 互相清掉回执');
+    truthy(/flashTabState\(got\.disabled,\s*tabs\[0\]\.id\)/.test(sw), 'toggle-site 分支要闪徽标（2.0.22 起值来自唯一写通道的回执），否则黑名单页上像没反应');
+    truthy(/function flashTabState\(disabled, tabId\)/.test(sw), '回执实现必须收 tabId（徽标是分标签页的，闪错页等于没闪）');
+    truthy(/setActionBadge\(disabled \? 'OFF' : 'ON', tabId\)/.test(sw), '禁止=OFF、恢复=ON，且只画这个标签页');
+    truthy(/function setActionBadge\(text, tabId\)/.test(sw), '徽标只有一个写入口，别再让两处 setBadgeText 互相清掉回执');
+  });
+
+  await test('★ 工具栏差分：每一种"为什么不高亮"都有徽标与悬停说明（唯一映射表）', () => {
+    /* 【2.0.22 · 用户 m01957】用户口径：本标签页禁用不该点开弹窗才知道；黑名单等其他原因也要
+     * 标明，并且统一。所以 `SiteRules.explain` 的每个结论码都必须能在 `paintOf` 查到一条文案 ——
+     * 以后加一种门禁却忘了配徽标，这条用例先红，而不是等下次体检。 */
+    const cases = [
+      ['default-on', (SR) => SR.explain('a.com', 'https://a.com/x', { siteRules: [] })],
+      ['site-disabled', (SR) => SR.explain('a.com', 'https://a.com/x', { siteDisabledMap: { 'a.com': true }, siteRules: [] })],
+      ['rule-url-block', (SR) => SR.explain('a.com', 'https://a.com/x', { siteRules: [{ scope: 'url', matchType: 'prefix', pattern: 'https://a.com', type: 'blacklist' }] })],
+      ['rule-url-allow', (SR) => SR.explain('a.com', 'https://a.com/x', { siteRules: [{ scope: 'url', matchType: 'prefix', pattern: 'https://a.com', type: 'whitelist' }] })],
+      ['rule-host-block', (SR) => SR.explain('a.com', 'https://a.com/x', { siteRules: [{ scope: 'host', matchType: 'exact', pattern: 'a.com', type: 'blacklist' }] })],
+      ['rule-host-allow', (SR) => SR.explain('a.com', 'https://a.com/x', { siteRules: [{ scope: 'host', matchType: 'exact', pattern: 'a.com', type: 'whitelist' }] })],
+      ['whitelist-miss', (SR) => SR.explain('a.com', 'https://a.com/x', { siteRules: [{ scope: 'host', matchType: 'exact', pattern: 'b.com', type: 'whitelist' }] })],
+      ['tab-disabled', (SR) => { SR.markTabDisabled(true); return SR.explain('a.com', 'https://a.com/x', { siteRules: [] }); }]
+    ];
+    for (const [want, probe] of cases) {
+      const SR = freshSiteRules();
+      const res = probe(SR);
+      eq(res.code, want, '前提：这个配置算出来的码应是 ' + want);
+      const p = SR.paintOf(want);
+      truthy(p && p.title, '★ ' + want + ' 没有悬停文案：用户点开图标只会看到一句空话');
+    }
+    /* 两个不是 explain 产出的结论（全局暂停 / 非普通网页）也要在表里 */
+    const SR0 = freshSiteRules();
+    for (const c of ['global-off', 'no-host']) truthy(SR0.paintOf(c).title, '★ ' + c + ' 也要有悬停文案');
+    /* 四种"关"用不同的徽标字，用户一眼分得清是哪种关 */
+    eq(SR0.paintOf('tab-disabled').badge, 'OFF', '本标签页禁用用 OFF');
+    eq(SR0.paintOf('site-disabled').badge, '站', '站点级关闭用「站」');
+    eq(SR0.paintOf('rule-url-block').badge, '黑', '网址黑名单用「黑」');
+    eq(SR0.paintOf('rule-host-block').badge, '黑', '域名黑名单也是「黑」（悬停文案区分）');
+    eq(SR0.paintOf('whitelist-miss').badge, '白', '白名单未包含用「白」');
+    eq(SR0.paintOf('default-on').badge, '', '正常页不占位');
+    /* 未知码不许静默成"正常"：给个「禁」+ 说清原因未知 */
+    eq(SR0.paintOf('who-knows').badge, '禁', '未知原因码要显性标出，而不是看起来像正常');
+  });
+
+  await test('★ 工具栏差分：画的地方只查表，且全后台只有一处 setBadgeText', () => {
+    const sw = code(readSrc('background/service-worker.js'));
+    truthy(/SiteRules\.paintOf\(/.test(sw), '★ 画徽标必须查 paintOf（原因码 → 徽标字/底色/文案）');
+    const writes = sw.match(/chrome\.action\.setBadgeText\(/g) || [];
+    eq(writes.length, 1, '★ 全后台只能有一处 setBadgeText（setActionBadge），实际 ' + writes.length);
+    truthy(/chrome\.action\.setBadgeBackgroundColor\(/.test(sw), '底色要按原因码给，不然「站/黑/白」长得一样');
+    truthy(/chrome\.action\.setTitle\(/.test(sw), '悬停提示要说清原因与恢复入口');
+    const setTab = sw.slice(sw.indexOf('async function setTabDisabled('));
+    truthy(/syncTabBadge\(tabId\)/.test(setTab.slice(0, 900)), '★ 改完标签页禁用态必须当场重画徽标（三个入口都汇到这里）');
+    truthy(/chrome\.tabs\.onUpdated\.addListener/.test(sw), '导航后要按 session 真值补画（浏览器可能清掉分标签页徽标）');
+    truthy(/tabs\.onCreated\.addListener/.test(sw), '新标签页也要画一次');
+    truthy(/syncAllTabBadges\(\)/.test(sw), '冷启动/配置变更要整表重画');
   });
 
   await test('★ 文案不再说"站点"：命令描述与按钮都是标签页语义', () => {

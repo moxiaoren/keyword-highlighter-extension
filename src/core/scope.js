@@ -60,18 +60,33 @@
     return out;
   }
 
-  /** 一个词 → `{name, scopes, mark, rest}`（与 `splitScope` 同一套规则；`rest` 是"剩下的普通词"） */
-  function splitChip(chip, known) {
+  /** 逐词标记（`#表` / `#比`）的**唯一解析实现**：img-ocr 的 `chipTags`、设置页诊断都走这里。
+   *  两个标记相互独立、可以连写，顺序不限（`致方#表#比` / `致方#比#表` 都剥干净）。
+   *  @returns {{body:string, mark:boolean, markText:string, cmp:boolean, cmpMark:string}}
+   *    `body` 已剥掉全部标记；`markText` / `cmpMark` 是剥下来的原文（写回时用）。 */
+  function parseChipTags(chip) {
     let s = String(chip == null ? '' : chip).trim();
-    let mark = '';
+    let mark = false;
+    let markText = '';
+    let cmp = false;
     let cmpMark = '';
     for (;;) {
       const cm = CMP_MARK.exec(s);
-      if (cm) { cmpMark = cm[0] + cmpMark; s = s.slice(0, cm.index).trim(); continue; }
+      if (cm) { cmp = true; cmpMark = cm[0] + cmpMark; s = s.slice(0, cm.index).trim(); continue; }
       const km = KV_MARK.exec(s);
-      if (km) { mark = km[0]; s = s.slice(0, km.index).trim(); continue; }
+      if (km) { mark = true; markText = km[0]; s = s.slice(0, km.index).trim(); continue; }
       break;
     }
+    return { body: s, mark: mark, markText: markText, cmp: cmp, cmpMark: cmpMark };
+  }
+
+  /** 一个词 → `{name, scopes, mark, markText, cmp, text, rest}`。
+   *  **唯一实现**：`KH.ImgOcr.splitScope` 只做转发（2.0.22 前是两份同构代码）。
+   *  `text` 保留 `#表`（下游 `parseLabelSpec` 本来就会剥 `#`），`#比` 只作为标志带出、绝不进文本；
+   *  `rest` 是"剩下的普通词"（诊断侧与旧调用方的兼容字段）。 */
+  function splitChip(chip, known) {
+    const tags = parseChipTags(chip);
+    let s = tags.body;
     const list = known || [];
     const scopes = [];
     for (;;) {
@@ -84,7 +99,16 @@
       if (scopes.indexOf(hit) < 0) scopes.unshift(hit);
       s = s.slice(0, m.index).trim();
     }
-    return { name: s, scopes: scopes, mark: mark, rest: s + cmpMark + mark };
+    return {
+      name: s,
+      scopes: scopes,
+      mark: tags.markText,
+      markText: tags.markText,
+      cmp: tags.cmp,
+      cmpMark: tags.cmpMark,
+      text: s + (tags.mark ? tags.markText : ''),
+      rest: s + tags.cmpMark + tags.markText
+    };
   }
 
   /** 编辑距离（只用来给"是不是某个已配字段"的建议，不做模糊判定） */
@@ -238,6 +262,7 @@
     scopeIssues: scopeIssues,
     scopeIssuesOf: scopeIssuesOf,
     splitChip: splitChip,
+    chipTags: parseChipTags,
     sameField: sameField,
     knownOf: knownOf,
     specsOf: specsOf

@@ -11,7 +11,7 @@
  *   ① 改回 A1 判据 → 《仅抓取词往返（JSON）》《仅抓取词往返（CSV）》红
  *   ② `exportJSON` 改回 `cfg.keywords || []` → 《导出即规范形状》红
  *   ③ `stripDeprecated` 改回 `continue` → 《导入旧备份不得把废弃键写回》红
- *   ④ `keyOf`/`rowValues` 改回只读 `comboAxis` → 《cellVerifyAxis 单一化》红
+ *   ④ `keywordKey`/`rowValues` 改回只读 `comboAxis` → 《cellVerifyAxis 单一化》红
  */
 'use strict';
 const fs = require('fs');
@@ -238,8 +238,8 @@ module.exports = async function run() {
     const legacy = { text: '甲', cellVerify: '标题', cellVerifyAxis: 'tb' };
     const modern = { text: '甲', cellVerify: '标题', comboAxis: 'tb' };
     const lr = { text: '甲', cellVerify: '标题', comboAxis: 'lr' };
-    eq(S.keyOf(legacy), S.keyOf(modern), '★ 老键 cellVerifyAxis:tb 必须与新键 comboAxis:tb 同键');
-    truthy(S.keyOf(legacy) !== S.keyOf(lr), '★ 与 lr 必须不同键（否则 tb 那条会被当成重复丢掉）');
+    eq(S.keywordKey(legacy), S.keywordKey(modern), '★ 老键 cellVerifyAxis:tb 必须与新键 comboAxis:tb 同键');
+    truthy(S.keywordKey(legacy) !== S.keywordKey(lr), '★ 与 lr 必须不同键（否则 tb 那条会被当成重复丢掉）');
     falsy(S.findDup([lr], legacy), '不同方向**不该**被判重（lr 已存在时 tb 的老键词要能加进去）');
     truthy(S.findDup([modern], legacy), '同方向才算重复');
     /* `comboAxis:'lr'` + `cellVerifyAxis:'tb'`：老 combo.js 判据（`comboAxis || cellVerifyAxis`）

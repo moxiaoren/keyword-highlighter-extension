@@ -100,7 +100,7 @@
      * 三个维度缺一不可：漏掉 node 会让同页所有同长度命中互相顶掉；
      * 漏掉区间会让同节点多次命中丢失；漏掉 ruleId 会让多规则命中合并。
      */
-    keyOf(ruleId, node, start, end) {
+    hitKey(ruleId, node, start, end) {
       return ruleId + '\u0000' + this._nodeId(node) + '\u0000' + start + '\u0000' + end;
     }
 
@@ -109,7 +109,7 @@
      * @returns {{hit: object, created: boolean}}
      */
     add(hit) {
-      const key = this.keyOf(hit.ruleId, hit.textNode, hit.start, hit.end);
+      const key = this.hitKey(hit.ruleId, hit.textNode, hit.start, hit.end);
       const existing = this._byKey.get(key);
       if (existing && existing.size) {
         const id = existing.values().next().value;
@@ -215,7 +215,7 @@
       const rec = this._hits.get(id);
       if (!rec) return false;
       this._hits.delete(id);
-      const key = this.keyOf(rec.ruleId, rec.textNode, rec.start, rec.end);
+      const key = this.hitKey(rec.ruleId, rec.textNode, rec.start, rec.end);
       const ks = this._byKey.get(key); if (ks) { ks.delete(id); if (!ks.size) this._byKey.delete(key); }
       const rs = this._byRule.get(rec.ruleId); if (rs) { rs.delete(id); if (!rs.size) this._byRule.delete(rec.ruleId); }
       // 与 add 对称：跨节点命中在每一段上都建过索引，移除也要逐段摘掉

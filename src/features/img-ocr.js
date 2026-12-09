@@ -399,11 +399,8 @@
    * 现在标记写在「图片命中关键词」的**那一个胶囊末尾**，`#表` / `#kv` 两种写法都认：
    * `一对一#表|包名` ⇒ 只有「一对一」会往表里补行，「包名」只做命中判定。
    * 标记必须**逐词**给 —— 一个词误配不波及其它词，这就是"收严"的全部含义。 */
-  const KV_MARK = /(?:#|＃)\s*(?:表|kv)\s*$/i;
-  /* 【2.0.11 需求】`#比`（`#cmp` 同义）：**逐词**的比对标记 —— 同一张图上，所有带这个标记的项
-   * 都得在（静态词本身 / 动态字段抓到的值），缺一个就判「不一致」并点名缺哪个。
-   * 与 `#表` 相互独立，可以写在一起（顺序不限），都不写＝不比对。 */
-  const KV_CMP = /(?:#|＃)\s*(?:比|cmp)\s*$/i;
+  /* 逐词标记（`#表` / `#比`）的正则与剥法**只有一份**，住在 `src/core/scope.js`（2.0.22 收敛）：
+   * 内容脚本与设置页共用；这里不再定义第二份正则，`chipTags` 只做转发。 */
   /* 【2.0.6.5 需求③】标记后面跟着**分隔符**（逗号/顿号/分号/空白）时，那里也是断词点：
    * 用户常写 `登记号#表,著作权人#表`，旧实现整串当一个 chip、而它恰好以 `#表` 结尾 ⇒
    * `stripKvMarks` 只剥末尾那一个标记，剩下的 `登记号#表,著作权人` 会被当**字面量**编译进正则
@@ -441,18 +438,11 @@
    * @returns {{body:string, mark:boolean, markText:string, cmp:boolean}} `body` 已剥掉全部标记
    */
   function chipTags(chip) {
-    let s = String(chip == null ? '' : chip).trim();
-    let mark = false;
-    let markText = '';
-    let cmp = false;
-    for (;;) {
-      const c = KV_CMP.exec(s);
-      if (c) { cmp = true; s = s.slice(0, c.index).trim(); continue; }
-      const m = KV_MARK.exec(s);
-      if (m) { mark = true; markText = m[0]; s = s.slice(0, m.index).trim(); continue; }
-      break;
-    }
-    return { body: s, mark: mark, markText: markText, cmp: cmp };
+    const S = KH.Scope;
+    if (S && typeof S.chipTags === 'function') return S.chipTags(chip);
+    /* 兜底只在 scope.js 没加载时发生（设置页/内容脚本都加载它）；此时按无标记处理，
+     * 绝不在这里复制一份剥法 —— 两份实现正是 2.0.22 要消灭的缺陷。 */
+    return { body: String(chip == null ? '' : chip).trim(), mark: false, markText: '', cmp: false, cmpMark: '' };
   }
 
   /** 去掉标记后的关键词原文（喂 `buildPattern` / 空白容忍重试）：标记本身绝不能被当成匹配字面 */
@@ -496,30 +486,20 @@
     return out;
   }
 
-  /** 一个词 → `{text, scopes}`：`@字段名` 只有在 `known` 里才当作用域（`#表` 必须写在最末）。
-   *  【2.0.7.2 需求①】**可以连写多个**：`一对一@截图@名称` = 这个词对「截图」或「名称」两个字段的图都生效
-   *  （用户原话：关键词并不是指向一个字段，需要支持指向多个字段）。从后往前剥，书写顺序保留；
-   *  只要有一个 `@…` 不是真配过的字段名就停手 —— 剩下那段（含那些 `@`）按普通词处理，
-   *  老用户把 `@` 当普通字符的写法一个字都不变。 */
+  /** 一个词 → `{text, scopes, scope, cmp}`：**解析只有一份**（`src/core/scope.js`）。
+   *  这里只把唯一实现的返回映射成旧形状，别在这加规则 —— 同一语义两套实现正是 2.0.22 的体检结论。
+   *  规则摘要仍见 `KH.Scope.splitChip`：`@字段名` 只有在 `known` 里才当作用域（可连写多个，
+   *  从后往前剥，只要有一个配不上就整段按普通词），`#表` 保留进 text、`#比` 只出标志。 */
   function splitScope(chip, known) {
-    const tags = chipTags(chip);
-    let s = tags.body;
-    const scopes = [];
-    for (;;) {
-      const m = /@([^@\s]+)$/.exec(s);
-      if (!m) break;
-      const name = m[1].trim();
-      let hit = '';
-      for (const k of (known || [])) if (sameField(k, name)) { hit = k; break; }
-      if (!hit) break;                        // 不是真字段 ⇒ 整段按普通词（老配置零影响）
-      if (scopes.indexOf(hit) < 0) scopes.unshift(hit);
-      s = s.slice(0, m.index).trim();
+    const S = KH.Scope;
+    if (!S || typeof S.splitChip !== 'function') {
+      /* 只在 scope.js 未加载时走到：退回"无标记、无作用域"的原文，保证不静默丢词。 */
+      const raw = String(chip == null ? '' : chip).trim();
+      return { text: raw, scopes: [], scope: '', cmp: false };
     }
-    /* `text` 继续带 `#表`（下游 `parseLabelSpec` 本来就会剥 `#`）；`#比` 只作为标志带出，
-     * 绝不留在文本里 —— 它若被当成取值后缀喂给 `extractFor`，字段名就配不上了。 */
-    return { text: s + (tags.mark ? tags.markText : ''), scopes: scopes, scope: scopes.join(','), cmp: tags.cmp };
+    const p = S.splitChip(chip, known);
+    return { text: p.text, scopes: p.scopes, scope: p.scopes.join(','), cmp: p.cmp };
   }
-
   /**
    * 取「对某个抓取字段生效」的那份词（`|` 拼回，喂 `stripKvMarks` / `needNames`）。
    * 覆盖式：该字段有 `@字段名` 词 ⇒ 只返回它们；没有 ⇒ 返回没写作用域的全部词（旧行为）。
