@@ -208,8 +208,8 @@
       imgOcrNeed: String((kw && kw.imgOcrNeed) == null ? '' : kw.imgOcrNeed).trim(),
       /* 「抓取范围」（K74）：挂在这个**共用出口**上 —— 普通词与组合词两条编译路径都会 spread 它，
        * 于是 `src/features/combo/**` 一行都不用改（那在本轮是禁写目录），
-       * 而归一函数仍只有 `KH.Config.normalizeFetchScope` 一份。 */
-      fetchScope: KH.Config.normalizeFetchScope(kw && kw.fetchScope)
+       * 而归一函数仍只有 `KH.Config.normalizeFetchRange` 一份。 */
+      fetchScope: KH.Config.normalizeFetchRange(kw && kw.fetchScope)
     };
   }
 

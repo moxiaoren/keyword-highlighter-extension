@@ -1753,8 +1753,8 @@
    * 组合词的**定位**一行不动（`combo.js` / `cells.js` 不碰）—— 本轮只改抓取与取图的层级。
    */
 
-  /** fetchScope 的唯一归一在 `KH.Config.normalizeFetchScope`（读/写/消费三处同一个函数） */
-  function scopeOf(v) { return KH.Config.normalizeFetchScope(v); }
+  /** fetchScope 的唯一归一在 `KH.Config.normalizeFetchRange`（读/写/消费三处同一个函数） */
+  function scopeOf(v) { return KH.Config.normalizeFetchRange(v); }
 
   /** 从 `'labels'` / `{fetchLabels}` / `{meta:{fetchLabels,fetchScope}}` / CompiledRule 里取 scope */
   function scopeFromArg(v) {

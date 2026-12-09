@@ -237,10 +237,10 @@
        * 【内容保留】缺键只**反推**开关，绝不清空 `fetchLabels`（用户口径：关闭后内容保留）。 */
       fetchEnabled: KH.Config.normalizeFetchEnabled(f.fetchEnabled, f.fetchLabels),
       /* 「抓取范围」（K74 · 嵌套表格抓哪一层）——**写路径**的归一，与读路径
-       * （`Config.normalize`）和消费侧（`fetch.js`）共用 `KH.Config.normalizeFetchScope`。
+       * （`Config.normalize`）和消费侧（`fetch.js`）共用 `KH.Config.normalizeFetchRange`。
        * 缺键 / 非法值 → `'auto'`；显式 `self` 绝不翻回 `auto`（与 fetchEnabled 同一套写法）。
        * `csv: 0`：不进 CSV（仍是 18 列契约）。 */
-      fetchScope: KH.Config.normalizeFetchScope(f.fetchScope),
+      fetchScope: KH.Config.normalizeFetchRange(f.fetchScope),
       /* 【2.0.19.3 · m03229 ②③④】imgPlaceholder / valueChars / autoTerm / autoTermLabels
        * 四个关键词级键已删除：都改成字段级（#占 / ~N / #期），写路径不需要再归一。 */
 

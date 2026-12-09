@@ -85,6 +85,7 @@ const specs = [
   /* K79 抓取层级口径重梳：内层＝当前层里**任意单元格**的嵌表 / 外层取值排掉内表（文字与图）
    * / 旧值 outer1·outermost → outer、all → self+inner+outer、auto 原样保留 */
   './specs/k79-fetch-layers.test.js',
+  './specs/term-format.test.js',
   /* K79 复验（R4 独立·红队）：另造装置（三层/深层嵌套/th·colspan/同格两表/N 张嵌表/假表格）
    * 与另写判据，逐面拷打内层归属长尾、skipNestedTables 误伤面、旧值逐字等价、仅抓取锚点层判定 */
   /* C7 F-1 回归（存储写失败不许被吞）：补上"三个入口 0 行为级测试"之外的最小诚实性网

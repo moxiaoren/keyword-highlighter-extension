@@ -84,7 +84,7 @@
 
   /**
    * 【抓取范围（fetchScope）的值 → 界面文案】**唯一一份**界面措辞（K79 口径重梳后）。
-   * 取值表（与归一）唯一一份在 `Config.FETCH_SCOPES` / `normalizeFetchScope`；这里只是文案，
+   * 取值表（与归一）唯一一份在 `Config.FETCH_RANGES` / `normalizeFetchRange`；这里只是文案，
    * 且回归网里有一条"两份取值逐字一致"的用例钉着（与 chip.js PARTS ↔ fieldmap 的 label 同手法），
    * 所以不靠"记得改两处"，也不需要在加载期依赖 `KH.Config`。
    *
