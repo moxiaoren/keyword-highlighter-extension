@@ -975,7 +975,6 @@ const HANDLERS = {
   [MSG.OCR_MODEL_DOWNLOAD]: (msg) => self.OcrHost.ask(msg),
   [MSG.OCR_MODEL_IMPORT]: (msg) => self.OcrHost.ask(msg),
   [MSG.OCR_MODEL_CLEAR]: (msg) => self.OcrHost.ask(msg),
-  [MSG.OCR_SELFTEST]: (msg) => self.OcrHost.submitImage(msg, { tab: null, url: 'chrome-extension://ui/' })
 };
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
@@ -1023,7 +1022,7 @@ chrome.runtime.onConnect.addListener((port) => {
     const sid = port && port.sender && port.sender.id;
     if (sid && sid !== chrome.runtime.id) { try { port.disconnect(); } catch (e) {} return; }
   } catch (e) { /* 拿不到 sender 就按原来的路走 */ }
-  if (!port || port.name !== ((MSG && MSG.AI_PORT) || 'kh:ai')) return;
+  if (!port || port.name !== KH.needMsg('AI_PORT')) return;
   let busy = false;
   /* 【2.0.21.1】面板「停止」：持有本轮对话的 AbortController，stop 到达时真的掐断 fetch。 */
   let chatCtrl = null;

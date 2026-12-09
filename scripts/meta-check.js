@@ -311,12 +311,17 @@ if (exists('background/ocr.js')) {
  * 这类事故靠记性防不住，必须由代码兜死 —— 这里静态盯住"排除清单里必须有 release 与密钥后缀"。 */
 if (exists('scripts/package.js')) {
   const PK = read('scripts/package.js');
-  const noRelease = /EXCLUDE_DIRS\s*=\s*\[[^\]]*'release'/.test(PK);
+  /* 【P4/2026-12-09】打包从“排除清单”翻成**白名单**后，判据也跟着翻：
+   * 不再是“排除清单里要有 release”，而是“INCLUDE_DIRS 必须存在，且里面不许出现发布/装置目录”。 */
+  const incRaw = (/const INCLUDE_DIRS\s*=\s*\[([^\]]*)\]/.exec(PK) || [])[1] || '';
+  const hasWhite = incRaw.length > 0;
+  const leak = /'(release|dist|e2e|tests|scripts|node_modules|\.git)'/.test(incRaw);
+  const noRelease = hasWhite && !leak;
   /* 用**朴素子串**判断，不套正则 —— 嵌套正则的转义本身就是新的出错点（第一版就写错了 ✗） */
   const noKey = PK.indexOf('EXCLUDE_KEY_RE') >= 0 && PK.indexOf('pem') >= 0 && PK.indexOf('crx') >= 0;
-  if (!noRelease) bad('打包排除清单缺少 release/ —— 发布产物（含签名私钥）会被打进交付包');
+  if (!noRelease) bad('交付包白名单缺 release/ 或把发布/装置目录列进了 INCLUDE_DIRS —— 发布产物（含签名私钥）会被打进交付包');
   else if (!noKey) bad('打包缺少"密钥/证书/已签名包一律排除"的兜底规则');
-  else ok('交付包排除 release/ 与密钥文件（私钥不可能进包）');
+  else ok('交付包按白名单打包（release/ 天然不在白名单）且密钥文件一律排除');
 }
 
 /* ============================== 4. 交互定位不得回退到 DOM 反查 ============================== */
@@ -509,9 +514,9 @@ if (manifest) {
  * 用户实测踩到过：把工作区根目录（含 `_audit` / `_stage` / `_e2e` / `_tools`）当扩展目录选进去，
  * 直接报 "Cannot load extension with file or directory name _audit"。
  * 这条守的是**交付目录自身**：工程里一旦长出 `_dump/` 或 `_tmp.js`，出包即红灯
- * （package.js 的 walk() 只挡了顶层 `_` 文件，`_` 目录会漏网，所以在源头兜住）。
+ * （package.js 现在按白名单打包，`_` 路径本来就不会进包；这里是在**源头**再兜一道）。
  */
-/* e2e（2026-11-01 入仓）与 tests/scripts 一样不进交付包（package.js 的 EXCLUDE_DIRS 里有它），
+/* e2e（2026-11-01 入仓）与 tests/scripts 一样不进交付包（package.js 的 INCLUDE_DIRS 白名单里没有它），
  * 所以它跑出来的 e2e/ 下的 _out/（断言截图落点）不该触发「交付目录含 _ 路径」。 */
 const SHIP_EXCLUDE = ['tests', 'scripts', 'dist', 'node_modules', '.git', 'e2e'];
 (function checkUnderscorePath() {
@@ -797,8 +802,11 @@ for (const rel of CSS_FILES) {
     if (!allNeutral) colorHits.push(rel + ':' + (i + 1) + '  ' + line.trim().slice(0, 120));
   });
 }
-if (colorHits.length) warn('CSS 中出现硬编码色值（建议改用 tokens.css 变量）', colorHits.slice(0, 20).join('\n      '));
-else ok('CSS 无硬编码色值（除 tokens.css）');
+/* 2026-12-09（P4）：从 warn 翻成 bad —— 裸色值不是“风格建议”，是令牌体系漏了口子。
+ * 翻红之前先确认全库归零（components.css / content.css 两份副本已删、内容脚本副本由
+ * scripts/tokens-inject.js 生成），否则这条会天天红。 */
+if (colorHits.length) bad('CSS 中出现硬编码色值（必须改用 tokens.css 变量，令牌单源是红灯）', colorHits.slice(0, 20).join('\n      '));
+else ok('CSS 无硬编码色值（除 tokens.css 与它的生成副本）');
 
 /* ============================ 15. 游离文件 / 测试资产 ============================ */
 
@@ -1617,6 +1625,108 @@ if (manifest && manifest.version) {
   }
   if (problems.length) bad('归一化不是单源', problems.join('\n      '));
   else ok('归一化单源（文本归一只有 text-norm、origin 只有 host-net、调用方全是委托）');
+}
+
+/* ==================== 17. 交付包白名单 · 第三方双根 · 文档漂移（P4 · 2.0.23） ==================== */
+
+/* 17a. 协议死消息零复活（删过的东西不许偷偷回来） */
+{
+  const proto = read('src/core/protocol.js');
+  const DEAD = ['STATE_REPLY', 'REBUILD_REQUEST', 'REBUILD_DONE', 'DEBUG_HITS', 'ACTION_RESULT', 'OCR_SELFTEST'];
+  const alive = DEAD.filter(k => new RegExp('\\b' + k + '\\b').test(proto));
+  if (alive.length) bad('协议里复活了已删除的死消息：' + alive.join('、') + '（发送方与接收方要一起加回来，否则又是僵尸）');
+  else ok('协议死消息零复活（STATE_REPLY / REBUILD_* / DEBUG_HITS / ACTION_RESULT / OCR_SELFTEST）');
+}
+
+/* 17b. 取键单源：KH.needMsg 缺键抛错；业务代码不许 || 'kh:...' 兜底 */
+{
+  const proto = read('src/core/protocol.js');
+  if (!/function needMsg\s*\(/.test(proto) || !/KH\.needMsg\s*=\s*needMsg/.test(proto)) {
+    bad('protocol.js 必须提供 KH.needMsg(name)：协议缺键要当场抛错，不许写 || kh: 字符串兜底');
+  } else ok('协议取键单源（KH.needMsg 缺键抛错）');
+
+  const FB = JS_RUNTIME
+    .concat(walk('background', r => r.endsWith('.js')))
+    .concat(walk('offscreen', r => r.endsWith('.js')))
+    .concat(walk('options', r => r.endsWith('.js')))
+    .concat(walk('popup', r => r.endsWith('.js')))
+    .concat(walk('welcome', r => r.endsWith('.js')));
+  const fb = [];
+  for (const rel of FB) {
+    read(rel).split(/\r?\n/).forEach((line, i) => {
+      const code = codeOf(line);
+      if (code && /\|\|\s*'kh:/.test(code)) fb.push(rel + ':' + (i + 1) + '  ' + line.trim().slice(0, 80));
+    });
+  }
+  if (fb.length) bad('仍写着 || kh: 硬编码兜底（协议改名后会静默失联）：\n      ' + fb.slice(0, 10).join('\n      '));
+  else ok('无 MSG 字符串兜底（业务代码只用 MSG.X / KH.needMsg）');
+}
+
+/* 17c. 交付层根不许长杂项目录（GATE-04）：白名单以 package.js 的 INCLUDE_DIRS 为准 */
+{
+  const pkgSrc = exists('scripts/package.js') ? read('scripts/package.js') : '';
+  const inc = (/const INCLUDE_DIRS\s*=\s*\[([^\]]*)\]/.exec(pkgSrc) || [])[1] || '';
+  const incDirs = (inc.match(/'([^']+)'/g) || []).map(s => s.replace(/'/g, ''));
+  const ROOT_OTHER = ['dist', 'docs', 'e2e', 'release', 'scripts', 'tests', 'build', 'node_modules'];
+  if (!incDirs.length) {
+    bad('package.js 没有 INCLUDE_DIRS 白名单（出包回到排除法，杂项目录会默默上车）');
+  } else {
+    const stray = fs.readdirSync(root).filter((name) => {
+      if (name[0] === '.') return false;
+      if (!fs.statSync(rel2abs(name)).isDirectory()) return false;
+      return incDirs.indexOf(name) < 0 && ROOT_OTHER.indexOf(name) < 0;
+    });
+    if (stray.length) bad('交付层根出现白名单外的目录（会跟着发版一起带上车）：' + stray.join('、') + '\n      要么加进 package.js 的 INCLUDE_DIRS，要么删掉');
+    else ok('交付层根无杂项目录（白名单 ' + incDirs.length + ' 个目录，其余不进包）');
+  }
+}
+
+/* 17d. 第三方产物双根白名单：只许 vendor/ 与 src/vendor/ */
+{
+  const all = [];
+  (function scan(dir) {
+    for (const name of fs.readdirSync(rel2abs(dir))) {
+      if (dir === '.' && /^(node_modules|\.git|dist|e2e|release|\.tmp)$/.test(name)) continue;
+      const r = dir === '.' ? name : dir + '/' + name;
+      if (fs.statSync(rel2abs(r)).isDirectory()) scan(r); else all.push(r);
+    }
+  })('.');
+  const third = all.filter(r => /\.wasm$/i.test(r) || /\.min\.js$/i.test(r) || /(^|\/)jsqr\.js$/.test(r));
+  const strayThird = third.filter(r => !/^vendor\//.test(r) && !/^src\/vendor\//.test(r));
+  if (strayThird.length) bad('第三方产物只许放在 vendor/ 或 src/vendor/（双根规则见 docs/README.md 的「第三方依赖放哪」）：' + strayThird.join('、'));
+  else ok('第三方产物双根白名单（vendor/ · src/vendor/，共 ' + third.length + ' 个文件）');
+}
+
+/* 17e. 文档漂移锁：CONTEXT 的硬闸与权限面、docs/README 的「十条」与 vendor 规则 */
+{
+  const mf = JSON.parse(read('manifest.json'));
+  const probs = [];
+  let ctxSrc = '';
+  try { ctxSrc = fs.readFileSync(path.join(root, '..', '..', 'CONTEXT.md'), 'utf8'); }
+  catch (err) { probs.push('CONTEXT.md 读不到（工作区根，交付仓库上一层）：' + err.message); }
+  if (ctxSrc) {
+    const mcReq = /minimum_chrome_version[^\n]*?（当前\s*`(\d+)`/.exec(ctxSrc);
+    if (!mcReq) probs.push('CONTEXT.md 找不到「minimum_chrome_version … （当前 NNN）」一句');
+    else if (Number(mcReq[1]) !== Number(mf.minimum_chrome_version)) {
+      probs.push('CONTEXT.md 写最低 Chrome ' + mcReq[1] + '，manifest 是 ' + mf.minimum_chrome_version);
+    }
+    const pm = /\*\*权限面固定\*\*：`([^`]+)`/.exec(ctxSrc);
+    if (!pm) probs.push('CONTEXT.md 找不到「**权限面固定**：…」一行');
+    else {
+      const cp = pm[1].split(',').map(s => s.trim()).filter(Boolean).sort().join(',');
+      const mp = (mf.permissions || []).slice().sort().join(',');
+      if (cp !== mp) probs.push('CONTEXT.md 权限 [' + cp + '] ≠ manifest [' + mp + ']');
+    }
+  }
+  let rd = '';
+  try { rd = fs.readFileSync(path.join(root, '..', '..', 'docs', 'README.md'), 'utf8'); }
+  catch (err) { probs.push('docs/README.md 读不到：' + err.message); }
+  if (rd) {
+    if (!/十条硬约束/.test(rd)) probs.push('docs/README.md 不再写「十条硬约束」（CONTEXT.md §3 是十条）');
+    if (!/第三方依赖放哪/.test(rd)) probs.push('docs/README.md 缺「第三方依赖放哪」小节（vendor 双根规则没有家）');
+  }
+  if (probs.length) bad('文档与真源漂移（手抄的数字一定会烂）', probs.join('\n      '));
+  else ok('文档漂移锁（CONTEXT 硬闸 ' + mf.minimum_chrome_version + ' / 权限六项 / README 十条 + 第三方依赖规则）');
 }
 
 /* ------------------------------------------------------------------ 输出 */

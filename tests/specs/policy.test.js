@@ -63,6 +63,9 @@ function loadPolicy(fetchImpl, extraChrome, kh, extraSandbox) {
   vm.createContext(sandbox);
   /* 【2.0.22 · SEC-01】私网判定单源在 src/core/host-net.js（policy.js 不再自带副本）：
    * 真机上由 service-worker 的 importScripts 先装它，沙箱里照同一顺序补上。 */
+  /* 【P4 · 2026-12-09】policy.js 用 `KH.needMsg('OCR_PDF')` 取消息名（不再写 || 'kh:...' 兜底），
+   * protocol.js 在真机上由 importScripts 先装 —— 沙箱照同一顺序补，别用假桩把“缺键”兜过去。 */
+  vm.runInContext(read('src/core/protocol.js'), sandbox, { filename: 'src/core/protocol.js' });
   vm.runInContext(read('src/core/host-net.js'), sandbox, { filename: 'src/core/host-net.js' });
   /* 【2.0.22 · S5】归一化唯一实现在 src/core/text-norm.js（policy 的 flatLite 不再自带副本）。 */
   vm.runInContext(read('src/core/text-norm.js'), sandbox, { filename: 'src/core/text-norm.js' });

@@ -4215,7 +4215,7 @@
       return new Promise((resolve) => {
         const api = (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.sendMessage) ? chrome.runtime : null;
         if (!api) return resolve({ ok: false, error: '当前上下文没有后台通道' });
-        const type = (KH.MSG && KH.MSG.RISK_SCAN) || 'kh:ai:riskScan';
+        const type = KH.needMsg('RISK_SCAN');
         try {
           let done = false;
           const finish = (v) => { if (done) return; done = true; clearTimeout(timer); resolve(v); };
@@ -4555,7 +4555,7 @@
       try { api = (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.sendMessage) ? chrome : null; } catch (e) { api = null; }
       if (!api) { done({ ok: false, reason: '当前上下文没有后台通道' }); return; }
       try {
-        const type = (KH.MSG && KH.MSG.POLICY_TEXT) || 'kh:policy:text';
+        const type = KH.needMsg('POLICY_TEXT');
         api.runtime.sendMessage({ type: type, url: url, hints: hints }, (res) => {
           void (chrome.runtime && chrome.runtime.lastError);
           done(res);
@@ -5201,7 +5201,7 @@
       if (this.aiPort) return this.aiPort;
       try {
         if (!chrome || !chrome.runtime || typeof chrome.runtime.connect !== 'function') return null;
-        const port = chrome.runtime.connect({ name: (KH.MSG && KH.MSG.AI_PORT) || 'kh:ai' });
+        const port = chrome.runtime.connect({ name: KH.needMsg('AI_PORT') });
         this.aiPort = port;
         port.onMessage.addListener((m) => this.onAiMessage(m));
         port.onDisconnect.addListener(() => {
@@ -5506,7 +5506,7 @@
       };
       try {
         if (!chrome || !chrome.runtime || !chrome.runtime.sendMessage) throw new Error('no runtime');
-        const type = (KH.MSG && KH.MSG.AI_TAIJI_MODELS) || 'kh:ai:taijiModels';
+        const type = KH.needMsg('AI_TAIJI_MODELS');
         chrome.runtime.sendMessage({ type: type }, (res) => {
           void (chrome.runtime && chrome.runtime.lastError);
           if (res && res.ok && Array.isArray(res.models)) done(res.models);

@@ -187,14 +187,6 @@
           }
           return false;
 
-        case MSG.REBUILD_REQUEST:
-          try {
-            const r = KH.rebuild({ source: 'request' });
-            sendResponse(Object.assign({ ok: true, type: MSG.REBUILD_DONE }, r));
-          } catch (e) {
-            sendResponse({ ok: false, error: String(e) });
-          }
-          return false;
 
         case MSG.EDITOR_OPEN:
           /* popup 的「＋ 快速添加」→ 在当前网页弹 1:1 编辑器。
@@ -238,14 +230,6 @@
           return false;
         }
 
-        /**
-         * 命中快照（**只读诊断**，不改任何高亮行为）。
-         * 为什么需要：内容脚本在隔离世界，页面主世界（DevTools 控制台 / 真浏览器自动化）
-         * 看不到 `window.KH`，而"到底哪些词、在哪个节点、什么区间命中了"只有注册表知道。
-         * 没有这个口子，真浏览器回归只能靠"肉眼 + 截图"，无法自动断言
-         * （`tests/` 里的 Node 单测覆盖纯逻辑，几何/布局类必须真浏览器验证）。
-         * `msg.fetch === true` 时附带抓取结果，便于核对抓取链路口径。
-         */
         /* ---- 只读诊断（P1/P2 之后新增）----
          * popup 的「🩺 诊断」按钮读它：重建次数 / 最近触发来源 / 仅消费次数 / 最近一次相关性判定 /
          * 高亮组与命中规模 / 图片识别的排队情况。**只读**，不改任何行为，
@@ -253,52 +237,6 @@
         case MSG.DEBUG_DIAG: {
           sendResponse(KH.diagnostics ? KH.diagnostics() : { ok: false, error: 'KH.diagnostics 不可用' });
           return;
-        }
-
-        case MSG.DEBUG_HITS: {
-          const fetchOn = !!(msg && msg.fetch);
-          const dump = {
-            total: KH.registry ? KH.registry.size : -1,
-            rules: (KH.rules || []).map(r => ({
-              kind: r.kind, probe: r.probe, ruleId: r.ruleId, raw: r.raw,
-              label: r.meta && r.meta.label, core: r.meta && r.meta.coreRaw,
-              pattern: r.pattern ? r.pattern.source : null,
-              labelPattern: r.labelPattern ? r.labelPattern.source : null
-            })),
-            // 自检：当前页面 DOM 上出现过的全部插件属性（应只有 data-kh-ext-ui / -state / -hl-style）
-            attrs: (function () {
-              const seen = new Set();
-              try {
-                for (const el of document.querySelectorAll('*')) {
-                  for (const a of Array.from(el.attributes || [])) if (a.name.indexOf('data-kh') === 0) seen.add(a.name);
-                }
-              } catch (e) { /* ignore */ }
-              return Array.from(seen);
-            })(),
-            hits: (KH.registry && KH.registry.all ? KH.registry.all() : []).map(h => ({
-              id: h.id,
-              ruleId: h.ruleId,
-              kind: h.kind,
-              visual: h.visual !== false,
-              textNode: h.textNode ? (h.textNode.nodeValue || '').slice(0, 60) : null,
-              parentTag: h.textNode && h.textNode.parentElement ? h.textNode.parentElement.tagName : null,
-              start: h.start,
-              end: h.end,
-              hitText: h.textNode ? (h.textNode.nodeValue || '').slice(h.start, h.end) : '',
-              meta: h.meta ? {
-                display: h.meta.display, label: h.meta.label, fetchLabels: h.meta.fetchLabels,
-                fetchOnly: h.meta.fetchOnly, important: h.meta.important,
-                importantNote: h.meta.importantNote, note: h.meta.note,
-                axis: h.meta.axis, imgSize: h.meta.imgSize, impNoteBg: h.meta.impNoteBg,
-                noteFontSize: h.meta.noteFontSize
-              } : null,
-              fetchHtml: fetchOn && KH.Fetch && h.textNode
-                ? (function () { try { return KH.Fetch.blockFor(h.textNode, h.meta && h.meta.fetchLabels) || ''; } catch (e) { return 'ERR:' + e.message; } })()
-                : undefined
-            }))
-          };
-          sendResponse({ ok: true, dump });
-          return false;
         }
 
         default:

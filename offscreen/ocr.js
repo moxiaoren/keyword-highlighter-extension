@@ -2832,11 +2832,6 @@
     if (msg.type === MSG.OCR_MODEL_DOWNLOAD) return settle(downloadModels(msg.force));
     if (msg.type === MSG.OCR_MODEL_IMPORT) return settle(importModel(msg.slot, msg.base64, { name: msg.name }));
     if (msg.type === MSG.OCR_MODEL_CLEAR) return settle(clearModels(msg.slots));
-    /* 设置页「自检」：跑一张内置小图，确认引擎真的能用（不依赖任何网页） */
-    if (msg.type === 'kh:ocr:selftest') {
-      enqueue({ requestId: msg.requestId, tabId: msg.tabId, keyword: msg.keyword || '供应商', dataUrl: msg.dataUrl });
-      return settle(Promise.resolve({ queued: 1 }));
-    }
     return false;
   });
 })();

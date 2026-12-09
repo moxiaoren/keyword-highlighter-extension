@@ -25,11 +25,6 @@
   const MSG = {
     /* ---- state ---- */
     STATE_QUERY: 'kh:state:query',          // 查询当前标签页状态（站内是否高亮/命中数/规则数）
-    STATE_REPLY: 'kh:state:reply',          // （广播用）状态回执
-
-    /* ---- rebuild ---- */
-    REBUILD_REQUEST: 'kh:rebuild:request',  // 请求内容脚本立即重扫（popup/自动化用）
-    REBUILD_DONE: 'kh:rebuild:done',        // 重扫完成回执
 
     /* ---- global ---- */
     GLOBAL_TOGGLE: 'kh:global:toggle',      // 切换全局开关；payload: { value?: boolean }
@@ -64,7 +59,6 @@
     TAB_DISABLED_CHANGED: 'kh:tab:disabledChanged',
 
     /* ---- debug（只读诊断；联调 / 真浏览器回归用） ---- */
-    DEBUG_HITS: 'kh:debug:hits',            // 返回当前命中注册表快照（不改任何行为）
     DEBUG_DIAG: 'kh:debug:diag',            // 只读诊断：重建计数 / 最近触发来源 / 仅消费次数 / 相关性判定
 
     /* ---- editor ---- */
@@ -162,9 +156,6 @@
     OCR_MODEL_IMPORT: 'kh:ocr:modelImport',     // 手动导入单件（离线；base64 传字节）
     OCR_MODEL_CLEAR: 'kh:ocr:modelClear',       // 清除模型缓存（清掉后主引擎需重新下载/导入）
     OCR_PROGRESS: 'kh:ocr:progress',        // 进度（语言包/模型下载各阶段 / 排队情况）
-    /* 设置页「自检」：不经过任何标签页，直接让背景拿一张内置图跑一遍引擎（离线验三件模型能否用）。 */
-    OCR_SELFTEST: 'kh:ocr:selftest',
-
     /* ---- pdf（PDF 文本抽取）----
      * 为什么复用 OCR 这条三段中转：`fetch` + 解压 + 解析都要在**扩展自己的页面**里跑
      * （内容脚本受页面 CSP 约束，service worker 30s 会被杀），offscreen 文档已经是那个地方。
@@ -173,10 +164,20 @@
     OCR_PDF: 'kh:ocr:pdf'                   // 抽一份 PDF 的文字：{src, keyword} → 结果仍是 OCR_RESULT
   };
 
-  const ACTION_RESULT = { OK: 'ok', ERROR: 'error' };
-
   KH.MSG = MSG;
-  KH.ACTION_RESULT = ACTION_RESULT;
 
-  if (typeof module !== 'undefined' && module.exports) module.exports = { MSG, ACTION_RESULT };
+  /**
+   * 取一条协议常量；缺键直接 throw。
+   * 为什么要有它：业务代码写成 `(KH.MSG && KH.MSG.X) || 'kh:...'` 时，协议里删了/改了名也不会报错，
+   * 只会静默用一个和协议不同步的硬编码字符串继续跑 —— 这正是 2.0.23 体检里 DUP-03 的根因。
+   * 约定：**业务代码只许 `KH.needMsg('X')` 或直接 `MSG.X`，不许再写 `|| 'kh:...'` 兜底**（meta-check 有门禁）。
+   */
+  function needMsg(name) {
+    const v = MSG[name];
+    if (!v) throw new Error('协议缺键：MSG.' + String(name) + ' 未在 src/core/protocol.js 登记');
+    return v;
+  }
+  KH.needMsg = needMsg;
+
+  if (typeof module !== 'undefined' && module.exports) module.exports = { MSG, needMsg };
 })();

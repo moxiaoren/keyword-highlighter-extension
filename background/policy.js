@@ -82,7 +82,7 @@
       return { ok: false, reason: '读 PDF 需要离屏解析能力，但后台缺少 OcrHost' };
     }
     try {
-      const r = await host.ask({ type: MSG.OCR_PDF || 'kh:ocr:pdf', src: url });
+      const r = await host.ask({ type: KH.needMsg('OCR_PDF'), src: url });
       const text = String((r && r.text) || '');
       const warn = (r && Array.isArray(r.warnings) && r.warnings.length) ? ('；' + r.warnings.join('；')) : '';
       if (flatLite(text).length < MIN_TEXT) {

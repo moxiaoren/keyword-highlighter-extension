@@ -158,7 +158,7 @@ module.exports = async function run() {
     truthy(panel.indexOf('this.riskEnqueue(key, cardName, res.icon, res.dev, res.pkg)') >= 0, '深查不用点，进卡即排队（开发者与包名一起带上）');
     truthy(panel.indexOf('res.name || res.title') >= 0, '名称按主标题-副标题拼起来用');
     truthy(panel.indexOf('khRiskAuditV1') >= 0, '结论要落本地缓存，重开面板能回填');
-    truthy(panel.indexOf('MSG.RISK_SCAN') >= 0, '深查走一次性消息，不复用对话端口');
+    truthy(panel.indexOf("KH.needMsg('RISK_SCAN')") >= 0, '深查走一次性消息，不复用对话端口（消息名经 needMsg 取，不写死字符串）');
 
     const ai = read('background/ai.js');
     truthy(ai.indexOf('AI.riskCheck = async function') >= 0);

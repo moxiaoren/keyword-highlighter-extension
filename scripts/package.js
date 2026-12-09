@@ -24,8 +24,15 @@ const MANIFEST = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.json'), 'u
 const VERSION = MANIFEST.version;
 const PREFIX = 'keyword-highlighter-extension';
 
-/** 不进入交付包的目录（相对仓库根，正斜杠） */
-const EXCLUDE_DIRS = ['tests', 'scripts', 'dist', 'release', 'node_modules', '.git', '.github', '.tmp', 'e2e'];   // release/ 含签名私钥，绝不能进交付包；.tmp/ 是施工临时脚本（2026-10-19 实测：漏排这件事，zip 从 104 涨到 113 个文件）；e2e/ 是真机装置（2026-11-01 入仓，980 KB，不进包）
+/** 交付包**白名单**（2026-12-09 P4）：默认拒绝，只有这里列出的才进包。
+ *  为什么从“排除清单”翻成“白名单”：排除只挡已知杂物，交付层根上**新出现**的目录（实测踩到 3 个
+ *  pip-* 临时目录）会默默进包；白名单默认拒绝，新东西必须显式加进来 —— 加的时候就得回答
+ *  “这玩意儿该发版吗”。 */
+const INCLUDE_DIRS = ['_locales', 'background', 'content', 'icons', 'offscreen', 'options', 'popup', 'src', 'vendor', 'welcome'];
+const INCLUDE_FILES = ['manifest.json'];
+/** 交付层根允许存在、但**不打包**的目录（出包产物 / 装置 / 文档仓） */
+const ROOT_OTHER = ['dist', 'docs', 'e2e', 'release', 'scripts', 'tests', 'build', 'node_modules'];
+
 const EXCLUDE_FILE_RE = /\.(md|log|map)$/i;
 /** 私钥 / 证书 / 已签名包**一律不进交付包**。
  *  实测踩到过一次：发布脚本在仓库根建了 release/ 并在里面放了 key.pem，
@@ -89,7 +96,7 @@ function checkSizeBudget(files) {
 
 /* 自检入口：只看体积，不打包、不起浏览器（受限沙箱里也能跑） */
 if (ARGV.indexOf('--size-only') >= 0) {
-  checkSizeBudget(walk('.', []).sort());
+  checkSizeBudget(packageFiles().sort());
   process.exit(0);
 }
 
@@ -111,7 +118,6 @@ function walk(dir, out) {
     const rel = dir === '.' ? name : dir + '/' + name;
     const st = fs.statSync(path.join(ROOT, rel));
     if (st.isDirectory()) {
-      if (EXCLUDE_DIRS.includes(rel)) continue;
       walk(rel, out);
     } else {
       if (EXCLUDE_FILE_RE.test(rel)) continue;
@@ -122,6 +128,32 @@ function walk(dir, out) {
     }
   }
   return out;
+}
+
+/* ---------------- 白名单文件清单 + 交付层根守卫 ----------------
+ * 出包清单只从 INCLUDE_DIRS / INCLUDE_FILES 来：根上的 pip-* 之类杂项目录再也不会被顺手带上车
+ * （它还会**直接把出包打红**，逼你先删掉或在 INCLUDE_DIRS 里说清为什么它该发版）。 */
+function packageFiles() {
+  for (const d of INCLUDE_DIRS) {
+    if (!fs.existsSync(path.join(ROOT, d))) { console.error('✗ 白名单目录不存在：' + d); process.exit(1); }
+  }
+  for (const f of INCLUDE_FILES) {
+    if (!fs.existsSync(path.join(ROOT, f))) { console.error('✗ 白名单文件不存在：' + f); process.exit(1); }
+  }
+  const unknown = fs.readdirSync(ROOT).filter((name) => {
+    if (name[0] === '.') return false;
+    const st = fs.statSync(path.join(ROOT, name));
+    if (!st.isDirectory()) return false;          // 根层文件只有 manifest 进包；README 等不进包，也不用拦
+    return INCLUDE_DIRS.indexOf(name) < 0 && ROOT_OTHER.indexOf(name) < 0;
+  });
+  if (unknown.length) {
+    console.error('\n✗ 交付层根出现白名单外的目录：' + unknown.join('、'));
+    console.error('  要么它该进包（加进 INCLUDE_DIRS），要么它是垃圾（删掉）。默认拒绝，不许默默带上车。');
+    process.exit(1);
+  }
+  const out = INCLUDE_FILES.slice();
+  for (const d of INCLUDE_DIRS) walk(d, out);
+  return out.sort();
 }
 
 function copyInto(fromRel, toRoot) {
@@ -307,7 +339,7 @@ function main() {
   //    注意：暂存目录**不能**叫 `_stage` —— `_` 开头在扩展目录里是 Chromium 保留名，
   //    打包中途崩了会留下它，之后 `work/keyword-highlighter` 这个开发目录就再也加载不进浏览器了。
   console.log('\n=== 打包 v' + VERSION + ' ===');
-  const files = walk('.', []).sort();
+  const files = packageFiles().sort();
 
   /* ③b 包内**任何一级**路径都不得以 `_` 开头（Chrome 只放行 `_locales` / `_metadata`）。
    *    否则浏览器加载时报 "Cannot load extension with file or directory name _xxx"。

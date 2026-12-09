@@ -76,9 +76,9 @@
     return false;
   }
 
-  /* 【bisect 用】先退回最简版：只看节点自身（原先就是这一版）。
-   * 上一版改成"沿 parentElement 往上走 + 出 shadow（getRootNode().host）"，
-   * 却让「图片文字识别」那条 e2e 从绿变红 —— 先摘掉这一处，单独验证是不是它。 */
+  /* 自身判定只做两件事：查本节点是否带插件 UI 属性（UI_ATTR），再委派给 `KH.Scanner.isOwnUI`。
+   *【实况，2.0.23 纠偏】没有"沿 parentElement 往上走"、也没有"出 shadow（getRootNode().host）"：
+   * 那一版曾让「图片文字识别」e2e 从绿变红，已永久摘掉，不要在别处按"会向上穿透"来推断行为。 */
   function isOwnUI(node) {
     if (!node || node.nodeType !== 1) return false;
     if (node.hasAttribute && node.hasAttribute(KH.Scanner.UI_ATTR)) return true;
