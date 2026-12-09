@@ -1618,7 +1618,8 @@
       if (kw) {
         const g = shareScopeGroup(kw);
         if (g) sub.push('分组：' + g);
-        if (String(kw.fetchLabels || '').trim()) sub.push('抓取：' + String(kw.fetchLabels).trim());
+        /* 仅抓取词的主行就是抓取字段，副行再写一遍是纯噪声 */
+        if (t !== 'fetch' && String(kw.fetchLabels || '').trim()) sub.push('抓取：' + String(kw.fetchLabels).trim());
         if (kw.important) sub.push('★ 重要');
         if (kw.enabled === false) sub.push('已停用');
       }
