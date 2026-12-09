@@ -1383,6 +1383,56 @@ if (manifest && manifest.version) {
   else ok('站点门禁单写通道（判定一份、写入一处、旧 SITE_TOGGLE 已清空）');
 }
 
+/* ===== 存储信封（S4 · 2.0.22） ===== */
+
+/* 为什么：配置写盘曾经散落在后台与设置页各处（CONF-04），结构版本号只写不读（CONF-14），
+ * 「重置」只清 5 个全局键里的 1 个（CONF-15）。现在契约：
+ *   · 配置键只经 Store.patch 落盘（storage.js 是唯一信封）；缓存/簿记键有自己的写入者；
+ *   · 导入端必须校验 meta.schemaVersion 并走 migrate 链；
+ *   · reset 的键清单来自 GLOBAL_KEYS / STYLE_KEYS 常量；
+ *   · theme 读到坏值要回写修正。 */
+{
+  const problems = [];
+  /* 允许直接写 chrome.storage.local 的文件：信封本身 + 缓存键写入者。
+   * 新增一个文件就不许再直接写 —— 先想清楚它写的是配置键还是缓存键。 */
+  const CACHE_WRITERS = [
+    'src/platform/storage.js',
+    'src/core/channel.js',
+    'background/entity.js',
+    'background/policy.js',
+    'background/jiuwen.js'
+  ];
+  const dirs = ['src', 'background', 'content', 'popup', 'options', 'offscreen'];
+  const files = [];
+  for (const d of dirs) {
+    try { files.push(...walk(d, r => r.endsWith('.js'))); } catch (err) { /* 目录不存在就跳过 */ }
+  }
+  const strip = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/[^\n]*/g, '$1');
+  const rawWriters = [];
+  for (const rel of files) {
+    let code = '';
+    try { code = strip(read(rel)); } catch (err) { continue; }
+    if (!/chrome\.storage\.local\.set\(/.test(code)) continue;
+    if (CACHE_WRITERS.indexOf(rel) < 0) rawWriters.push(rel);
+  }
+  if (rawWriters.length) {
+    problems.push('这些文件绕过 Store.patch 直接写 chrome.storage.local：' + rawWriters.join('、')
+      + ' —— 配置键必须走 storage.js 的唯一信封；确实写缓存键就登记进 CACHE_WRITERS');
+  }
+  let storage = '';
+  try { storage = strip(read('src/platform/storage.js')); } catch (err) { problems.push('storage.js 读不到：' + err.message); }
+  if (storage) {
+    if (!/checkSchema\(data\)/.test(storage)) problems.push('importJSON 没调 checkSchema（结构版本只写不读）');
+    if (!/this\.SCHEMA_VERSION/.test(storage.replace('SCHEMA_VERSION: 1,', ''))) problems.push('SCHEMA_VERSION 没有任何读取点');
+    if (!/for \(const k of this\.GLOBAL_KEYS\)/.test(storage)) problems.push('reset 没有循环 GLOBAL_KEYS（又会只重置一个键）');
+  }
+  let theme = '';
+  try { theme = strip(read('src/ui/theme.js')); } catch (err) { /* 交付包可能不含主题模块 */ }
+  if (theme && theme.indexOf('KH.Store.patch({ uiTheme:') < 0) problems.push('theme.js 读到坏值没有回写修正');
+  if (problems.length) bad('存储信封不是单源', problems.join('\n      '));
+  else ok('存储信封单源（配置写入一处、结构版本有校验、reset 覆盖全部全局键、主题坏值回写）');
+}
+
 /* ------------------------------------------------------------------ 输出 */
 
 /* README 里的「机械红线（N 项）」必须就是本次实测条数 —— 手写数字一定会烂（票 #42）。

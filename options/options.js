@@ -726,7 +726,9 @@
       recoValidate(records);
       recoRecords = records;
       recoPicked = records.slice(1).map(() => true);
-      try { await chrome.storage.local.set({ [RECO_SRC_KEY]: url }); } catch (e) { /* 存不上不影响这次导入 */ }
+      /* 【2.0.22 · S4】簿记键也走唯一信封：设置页不得再出现绕过 Store.patch 的写入。
+       * khRecoUrl 不是配置键（不在 Config.storageKeys），但同一个写入口径更不容易长出第二套。 */
+      try { await KH.Store.patch({ [RECO_SRC_KEY]: url }); } catch (e) { /* 存不上不影响这次导入 */ }
       recoRender();
       recoSetState('读到 ' + Math.max(0, records.length - 1) + ' 行，确认后点「导入勾选的词」');
     } catch (err) {

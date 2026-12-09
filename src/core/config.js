@@ -600,7 +600,9 @@
 
       /* ---- 翻页清扫（方案 §4.3 / §14 决策留档 D4）---- */
       pageResidualClean: true,
-      /** 分页点击捕获：默认关（启发式猜分页误触发率高，病根已由 CSS.highlights 根治） */
+      /** 分页点击捕获：默认关（启发式猜分页误触发率高，病根已由 CSS.highlights 根治）。
+       *  【2.0.22 · DUP-10】已无 UI、读取点恒为 false，因此**不在 STYLE_KEYS**（不进任何导出）；
+       *  键保留只为「旧备份/旧页面脚本带它时不至于变成未知键」。 */
       pageCleanClick: false,
 
       /* ---- 整页重建兜底（方案 §4.2）---- */
@@ -618,7 +620,9 @@
        *  `scheduler.js` 文件头（④ 默认关，但通道存在时同样吃这个限频）。 */
       pageRebuildGapMs: 2000,
 
-      /** 内容指纹采样间隔（R13）—— 仅在无 CSS.highlights 环境或极端翻页兜底时消耗 */
+      /** 内容指纹采样间隔（R13）—— 仅在无 CSS.highlights 环境或极端翻页兜底时消耗。
+       *  【2.0.22 · DUP-10】内部常量：无 UI、不进 STYLE_KEYS/GLOBAL_KEYS（不随导出走）。
+       *  要让它可调就先补 UI 与导出，再登记白名单，别只加键。 */
       pageFingerprintIntervalMs: 1000
     },
 

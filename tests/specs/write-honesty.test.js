@@ -82,12 +82,16 @@ module.exports = async function run() {
 
   suite('write-honesty · popup / options / channel（源码契约）');
 
-  await test('★ popup.write() 读 lastError 并如实回报（不再无条件 resolve(true)）', () => {
+  await test('★ popup.write() 走唯一信封并如实回报成败（不再自己直写）', () => {
     const src = readSrc('popup/popup.js');
     const body = code(between(src, 'function write(obj) {', '\n  async function activeTab'));
     truthy(body, '应能找到 write() 函数体');
-    truthy(/chrome\.runtime\.lastError/.test(body), '★ write() 必须读 chrome.runtime.lastError');
-    truthy(/resolve\(!err\)/.test(body), '★ 返回值必须取决于 lastError');
+    /* 【2.0.22 · S4】兜底也必须走 Store.patch：读 lastError / 报告失败是信封的职责，
+     * popup 再写一遍就是第二套口径（审计 CONF-04）。 */
+    truthy(/KH\.Store\.patch\(/.test(body), '★ write() 必须经 Store.patch 落盘');
+    falsy(/chrome\.storage\.local\.set\(/.test(body), '★ 不许绕过信封直写');
+    truthy(/\.then\(\(\) => true/.test(body), '★ 成功要回报 true');
+    truthy(/return false/.test(body), '★ 失败要回报 false（不能当成功）');
     falsy(/resolve\(true\)/.test(body), '★ 不许再无条件下 resolve(true)');
   });
 

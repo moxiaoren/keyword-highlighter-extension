@@ -8,6 +8,8 @@ const specs = [
   './specs/compiler.test.js',
   './specs/arbiter.test.js',
   './specs/storage.test.js',
+  /* 【2.0.22 · S4】存储信封：结构版本校验 / reset 全量 / 主题坏值回写 / 白名单无死键 */
+  './specs/storage-envelope.test.js',
   /* 【2.0.22 · SEC-01】私网判定单源：三份副本合并成 host-net.js 后的真值表（表驱动，逐行可读） */
   './specs/host-net.test.js',
   './specs/fetch.test.js',

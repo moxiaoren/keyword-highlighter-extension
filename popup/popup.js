@@ -57,18 +57,15 @@
     });
   }
 
-  /** 直接落盘（background 不可用时的兜底路径）。**必须如实回报成败**：
-   *  配额顶满时 chrome 只把错误放进 `chrome.runtime.lastError`，旧写法无条件 `resolve(true)`
-   *  ⇒ 界面报「已保存」而磁盘零写入，动作永久丢失且零提示（C7 F-1）。 */
+  /** background 不可用时的兜底落盘。**必须如实回报成败**，且必须走唯一信封：
+   *  【2.0.22 · S4】旧写法直接 `chrome.storage.local.set`，绕过 Store.patch —— 配置键的
+   *  写入口径（剔除废弃键 / 失败抛错）在这里被另写了一遍，正是审计 CONF-04 的同族问题。
+   *  popup.html 已加载 src/platform/storage.js，Store.patch 可用；拿不到就如实返回 false。 */
   function write(obj) {
-    return new Promise((resolve) => {
-      try {
-        chrome.storage.local.set(obj, () => {
-          const err = chrome.runtime.lastError;
-          if (err) console.warn('[KH] popup：写入本地存储失败：', err.message || err);
-          resolve(!err);
-        });
-      } catch (e) { resolve(false); }
+    if (!(KH.Store && KH.Store.patch)) return Promise.resolve(false);
+    return KH.Store.patch(obj).then(() => true, (err) => {
+      console.warn('[KH] popup：写入本地存储失败：', (err && err.message) || err);
+      return false;
     });
   }
 

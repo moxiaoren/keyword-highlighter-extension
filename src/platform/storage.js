@@ -686,7 +686,10 @@
      */
     STYLE_KEYS: [
       'highlightStyle', 'noteCardStyle', 'matchSettings', 'importantNote',
-      'pageResidualClean', 'pageCleanClick', 'pageRebuildOnChange',
+      /* 【2.0.22 · DUP-10】pageCleanClick 已从白名单移除：它没有任何 UI、读取点恒为默认 false
+       * （病根已由 CSS.highlights 根治，见 config.js 注释）。放进导出只会让备份多一个永远为 false
+       * 的键；键本身保留，旧文件里出现它也不报错（导入按 defaults 校验）。 */
+      'pageResidualClean', 'pageRebuildOnChange',
       /* K78·① 折叠内容的扫描开关：也是"行为档位"（换机器/恢复备份后应当跟着走） */
       'scanCollapsedCustom',
       'pageRebuildSilentMs', 'pageRebuildGapMs', 'notePanelWidth',
@@ -727,6 +730,23 @@
      *  只要 JSON 的 4 块结构没变，这里就还是 1。导入端遇到比它认识的更高值时应提示
      *  「这份备份来自更新版本」，而不是当成损坏文件静默丢弃。 */
     SCHEMA_VERSION: 1,
+
+    /** 导入端结构版本校验（CONF-14）：比本扩展认识的更高 ⇒ 明确告诉用户升级，
+     *  而不是当成损坏文件静默丢弃（此前 schemaVersion 只写不读）。 */
+    checkSchema(data) {
+      const meta = (data && data.meta) || {};
+      const n = Number(meta.schemaVersion);
+      if (Number.isFinite(n) && n > this.SCHEMA_VERSION) {
+        throw new Error('这份备份来自更新版本（结构版本 ' + n + '，本扩展认识 ' + this.SCHEMA_VERSION + '）：请先升级扩展再导入');
+      }
+      return data;
+    },
+
+    /** 结构迁移链骨架：当前只有 v1，没有要搬的字段；将来 SCHEMA_VERSION 递增时在这里逐级转换。
+     *  即使现在什么也不做也要被 importJSON 调用 —— 否则升级时没人会记得加这一步。 */
+    migrate(data) {
+      return data;
+    },
 
     pick(obj, keys) {
       const out = {};
@@ -1127,6 +1147,10 @@
       const mode = o.mode === 'overwrite' ? 'overwrite' : 'merge';
 
       const { data, has } = this.previewJSON(text);
+      /* 【2.0.22 · CONF-14】先迁移、再校验结构版本：更高版本的备份要明确拒绝，
+       * 不能因为「没有认识的 4 块」就被当成损坏文件静默丢弃。 */
+      this.migrate(data);
+      this.checkSchema(data);
       if (!(has.keywords || has.siteRules || has.siteDisabled || has.styles)) {
         throw new Error('无效的数据格式：既无关键词，也无站点规则 / 样式配置');
       }
@@ -1228,8 +1252,13 @@
       if (sc.siteRules) setObj.siteRules = [];
       if (sc.siteDisabled) setObj.siteDisabledMap = {};
       if (sc.styles) {
+        /* 【2.0.22 · CONF-15】STYLE_KEYS 与 GLOBAL_KEYS 都是「配置块」：旧实现只重置
+         * globalEnabled，policy / riskLexicon / shadowDOMEnabled / suspendInactiveTab 在
+         * 「重置」之后仍留着旧值 —— 用户以为清干净了，其实没清。键清单只认这两个常量。 */
         for (const k of this.STYLE_KEYS) setObj[k] = KH.Config.defaults[k];
-        setObj.globalEnabled = KH.Config.defaults.globalEnabled;
+        for (const k of this.GLOBAL_KEYS) {
+          if (KH.Config.defaults[k] !== undefined) setObj[k] = KH.Config.defaults[k];
+        }
       }
       await this.patch(setObj);
       return setObj;
