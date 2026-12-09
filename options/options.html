@@ -680,10 +680,8 @@
       <h3 class="kh-sub">分享给别人（分享码）</h3>
       <p class="kh-sec-lead">把关键词连同<strong>图片识别、进表后缀、指向</strong>这些细配置一起打包成一段文本，发给别人粘贴即可。不含站点禁用状态与任何账号。</p>
       <div class="kh-btn-row">
-        <label class="kh-dim" for="share-scope">分享范围</label>
-        <select class="kh-input kh-share-scope" id="share-scope" title="默认分享整份配置；选中某个词时只分享这个词">
-          <option value="">全部配置（关键词 + 样式 + 站点规则）</option>
-        </select>
+        <span class="kh-dim">分享范围</span>
+        <button class="kh-btn kh-share-scope-btn" id="btn-share-scope" type="button" aria-haspopup="dialog" title="默认分享整份配置；也可以只分享某一条词">分享范围：全部配置</button>
         <button class="kh-btn" id="btn-share-copy" type="button">复制分享码</button>
         <button class="kh-btn" id="btn-share-import" type="button">导入分享码</button>
         <span class="kh-dim" id="share-code-hint"></span>

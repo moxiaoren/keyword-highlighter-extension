@@ -2134,7 +2134,10 @@ module.exports = async function runUi(ctx) {
             rect: Math.round(b.width) + 'x' + Math.round(b.height),
             text: txt(chip.querySelector('.kh-fld-chip-t')),
             inputType: inp.type,
-            inputName: inp.getAttribute('name')
+            inputName: inp.getAttribute('name'),
+            /* 还在过渡中的属性读到的是**中间值**：`transition` 未结束时逐属性比较会假红（2.0.22 实测）。
+             * 只等"两次读数相同"不够 —— 元素刚被重渲染时，两次都可能读到过渡起点（白底）。 */
+            trans: (chip.getAnimations ? chip.getAnimations().filter(a => a.playState === 'running').length : 0)
           };
         }
         return out;
@@ -2177,7 +2180,8 @@ module.exports = async function runUi(ctx) {
       for (let i = 0; i < 25; i++) {
         await opt.waitForTimeout(120);
         const cur = await readChips();
-        if (JSON.stringify(cur.chips) === JSON.stringify(prev.chips)) return cur;
+        const settled = IDS.every((id) => cur.chips[id] && !cur.chips[id].trans);
+        if (settled && JSON.stringify(cur.chips) === JSON.stringify(prev.chips)) return cur;
         prev = cur;
       }
       return prev;
@@ -3897,6 +3901,92 @@ module.exports = async function runUi(ctx) {
     falsy(r.partialStylesHasShadow, 'styles 块里也不得有 shadowDOMEnabled');
   });
 
+  group('11b. options · 分享范围选择器（2.0.22）', { aspects: ['ui'] });
+
+  await test('★ 分享范围换成弹窗选择器：原生下拉已删，按钮回显当前范围', async () => {
+    const r = await opt.evaluate(() => {
+      const btn = document.getElementById('btn-share-scope');
+      return {
+        hasBtn: !!btn,
+        text: btn ? btn.textContent.trim() : '',
+        hasSel: !!document.getElementById('share-scope')
+      };
+    });
+    truthy(r.hasBtn, '应有 #btn-share-scope');
+    includes(r.text, '分享范围', '按钮应回显当前分享范围');
+    falsy(r.hasSel, '★ 旧的原生 <select id="share-scope"> 必须删掉（它只显示核心词，组合词分不清、仅抓取词还选不到）');
+  });
+
+  await test('★ 选择器：一条词一行，组合词写出「核心词 × 标题词 + 方向」，不存在两行完全一样', async () => {
+    await opt.evaluate(() => document.getElementById('btn-share-scope').click());
+    await opt.waitForTimeout(180);
+    const r = await opt.evaluate(() => {
+      const m = document.querySelector('.kh-modal');
+      if (!m) return null;
+      return {
+        title: (m.querySelector('.kh-modal-title') || {}).textContent || '',
+        search: !!m.querySelector('.kh-sharep-search'),
+        rows: Array.from(m.querySelectorAll('[data-scope]')).map((el) => ({
+          scope: el.getAttribute('data-scope'),
+          name: ((el.querySelector('.kh-sharep-name') || {}).textContent || '').trim(),
+          sub: ((el.querySelector('.kh-sharep-sub') || {}).textContent || '').trim()
+        }))
+      };
+    });
+    truthy(r, '点按钮应弹出选择器');
+    includes(r.title, '分享哪些词', '标题应说明选中什么');
+    truthy(r.search, '应有搜索框（词多时要能搜）');
+    eq(r.rows[0].scope, '', '首行应是「全部配置」');
+    includes(r.rows[0].name, '全部配置', '首行文案');
+    truthy(r.rows.length >= 3, '至少应有「全部配置」+ 两条词，实际 ' + r.rows.length);
+    const combos = r.rows.slice(1).filter((x) => x.name.indexOf(' × ') >= 0);
+    truthy(combos.length > 0, '测试装置里有组合词，主行必须写成「核心词 × 标题词」');
+    combos.forEach((x) => truthy(/左右格|上下格/.test(x.name), '★ 组合词主行必须带方向，实际 ' + JSON.stringify(x.name)));
+    const seen = {};
+    r.rows.slice(1).forEach((x) => { const k = x.name + ' ‖ ' + x.sub; seen[k] = (seen[k] || 0) + 1; });
+    const dup = Object.keys(seen).filter((k) => seen[k] > 1);
+    falsy(dup.length, '★ 任意两行显示必须能区分（核心词相同也要看得出差别），重复：' + JSON.stringify(dup));
+  });
+
+  await test('★ 选择器能搜能选：选中后按钮回显那条词；再选回「全部配置」', async () => {
+    const first = await opt.evaluate(() => {
+      const m = document.querySelector('.kh-modal');
+      const el = Array.from(m.querySelectorAll('[data-scope]')).find((x) => x.getAttribute('data-scope'));
+      const name = ((el.querySelector('.kh-sharep-name') || {}).textContent || '').trim();
+      el.click();
+      const input = m.querySelector('.kh-sharep-search');
+      input.value = 'zzzz-不存在的词';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      const empty = m.querySelector('.kh-sharep-empty');
+      const emptyShown = !!(empty && !empty.hidden);
+      input.value = '';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      const save = Array.from(m.querySelectorAll('.kh-btn')).find((b) => /就用这个范围/.test(b.textContent));
+      if (save) save.click();
+      return { name: name, emptyShown: emptyShown };
+    });
+    await opt.waitForTimeout(150);
+    const after = await opt.evaluate(() => {
+      const b = document.getElementById('btn-share-scope');
+      return { text: b ? b.textContent.trim() : '', scoped: !!(b && b.classList.contains('is-scoped')), closed: !document.querySelector('.kh-modal') };
+    });
+    truthy(first.emptyShown, '搜不到时应有「没有匹配的词」提示');
+    truthy(after.closed, '点保存后弹窗应关闭');
+    truthy(after.scoped, '选中后按钮应进入「已限范围」样式');
+    includes(after.text, '仅', '★ 选中后按钮要回显「分享范围：仅 …」');
+    includes(after.text, first.name.slice(0, 4), '按钮回显应含所选词的身份串，实际 ' + JSON.stringify(after.text));
+    await opt.evaluate(() => document.getElementById('btn-share-scope').click());
+    await opt.waitForTimeout(150);
+    await opt.evaluate(() => {
+      const m = document.querySelector('.kh-modal');
+      m.querySelector('[data-scope=""]').click();
+      const save = Array.from(m.querySelectorAll('.kh-btn')).find((b) => /就用这个范围/.test(b.textContent));
+      if (save) save.click();
+    });
+    await opt.waitForTimeout(150);
+    const back = await opt.evaluate(() => (document.getElementById('btn-share-scope') || {}).textContent || '');
+    includes(back, '全部配置', '选回首行应恢复「分享范围：全部配置」');
+  });
   await test('options 页面无 JS 报错', async () => {
     falsy(optErrors.length, '报错：' + optErrors.join(' | '));
   });
