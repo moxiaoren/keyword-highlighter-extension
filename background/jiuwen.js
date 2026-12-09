@@ -38,9 +38,8 @@
   function errText(e) { return String((e && e.message) || e || '未知错误'); }
 
   /* 诊断里只出现 origin：路径可能带租户 id，查询串可能带 token。 */
-  function originOf(u) {
-    try { return new URL(String(u || '')).origin; } catch (e) { return ''; }
-  }
+  /** 【2.0.22 · S5】origin 只有一份实现（src/core/host-net.js）：诊断导出与 redirect 校验必须同一口径。 */
+  function originOf(u) { return KH.HostNet.originOf(u); }
 
   function maskKey(k) {
     const s = String(k || '');

@@ -64,6 +64,8 @@ function loadPolicy(fetchImpl, extraChrome, kh, extraSandbox) {
   /* 【2.0.22 · SEC-01】私网判定单源在 src/core/host-net.js（policy.js 不再自带副本）：
    * 真机上由 service-worker 的 importScripts 先装它，沙箱里照同一顺序补上。 */
   vm.runInContext(read('src/core/host-net.js'), sandbox, { filename: 'src/core/host-net.js' });
+  /* 【2.0.22 · S5】归一化唯一实现在 src/core/text-norm.js（policy 的 flatLite 不再自带副本）。 */
+  vm.runInContext(read('src/core/text-norm.js'), sandbox, { filename: 'src/core/text-norm.js' });
   vm.runInContext(read('background/policy.js'), sandbox, { filename: 'background/policy.js' });
   return { Policy: sandbox.KH.Policy, mem: mem };
 }

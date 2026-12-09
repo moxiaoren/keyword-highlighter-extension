@@ -35,7 +35,10 @@ function loadJiuwen() {
     chrome: { storage: { local: { get: async () => ({}), set: async () => {} } } }
   };
   sandbox.self = sandbox;
+  sandbox.KH = {};
   vm.createContext(sandbox);
+  /* 【2.0.22 · S5】originOf 只在 src/core/host-net.js：真机 importScripts 先装它，沙箱照同一顺序。 */
+  vm.runInContext(read('src/core/host-net.js'), sandbox, { filename: 'src/core/host-net.js' });
   vm.runInContext(code, sandbox, { filename: 'background/jiuwen.js' });
   return sandbox.KhJiuwen;
 }

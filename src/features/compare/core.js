@@ -273,7 +273,14 @@
     warn: { icon: '?', text: '待确认' },
     unknown: { icon: '—', text: '未查明' },
     timeout: { icon: '⏱', text: '超时' },
-    unset: { icon: '⚙', text: '待配置' }
+    unset: { icon: '⚙', text: '待配置' },
+    /* 【2.0.22 · S5】rules.js 的 pairVerdict 会返回这四种状态，旧 MARKS 没有它们 ⇒
+     * markOf() 返回 null，那一行既无图标也无文案（体检 CONF-13 的可见缺陷）。
+     * 只补文案，不涂色（colorOf 仍只管一致/不一致两类）。 */
+    'only-a': { icon: '—', text: '只有左侧有值' },
+    'only-b': { icon: '—', text: '只有右侧有值' },
+    weak: { icon: '?', text: '判据太短' },
+    none: { icon: '—', text: '两侧都为空' }
   };
 
   /** @returns {{state:string, icon:string, text:string, label:string}|null} */

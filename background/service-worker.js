@@ -15,7 +15,7 @@
  */
 'use strict';
 
-importScripts('../src/core/protocol.js', '../src/core/config.js', '../src/core/host-net.js', '../src/platform/storage.js', '../src/features/site-rules.js', 'tab-disabled.js', 'ocr.js', 'entity.js', 'policy.js', 'taiji.js', 'ai.js', 'jiuwen.js');
+importScripts('../src/core/protocol.js', '../src/core/config.js', '../src/core/host-net.js', '../src/core/text-norm.js', '../src/platform/storage.js', '../src/features/site-rules.js', 'tab-disabled.js', 'ocr.js', 'entity.js', 'policy.js', 'taiji.js', 'ai.js', 'jiuwen.js');
 /* 【2.0.22 唯一写通道】后台也能调 `Store.patch`：storage.js 是"写"的唯一信封，
  * 后台不再自带 `chrome.storage.local.set`（S4 门禁：全仓只允许 storage.js 里出现 set）。
  * site-rules.js 进后台是为了让「站点门禁判定」也只有一份：设置页徽标不再去问内容脚本

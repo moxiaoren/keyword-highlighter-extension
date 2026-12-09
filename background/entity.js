@@ -61,12 +61,13 @@
     '法定代表人', '法人代表', '法定代表'
   ]);
 
+  /** 【2.0.22 · S5】名字归一收口到 src/core/text-norm.js：`keyOf`（去空白/零宽、全半角与标点折叠、小写）
+   *  + `coreOf`（去括号补充说明：`某某（松江）公司` → `某某公司`）。旧版这里自写一份，
+   *  与 compare / 笔记面板的判等不是同一口径。 */
   function normName(s) {
-    return String(s == null ? '' : s)
-      .replace(/[\u00a0\u3000]/g, ' ')
-      .replace(/\s+/g, '')
-      .replace(/（[^）]*）|\([^)]*\)/g, '')
-      .toLowerCase();
+    const TN = KH.TextNorm;
+    if (!TN) throw new Error('background/entity.js 需要先加载 src/core/text-norm.js（归一化唯一实现）');
+    return TN.keyOf(TN.coreOf(s));
   }
 
   /* ---------------- 网络 ---------------- */
@@ -123,8 +124,10 @@
       .replace(/&lt;/gi, '<')
       .replace(/&gt;/gi, '>')
       .replace(/&quot;/gi, '"')
-      .replace(/&#(\d+);/g, (m, d) => { try { return String.fromCharCode(parseInt(d, 10)); } catch (e) { return m; } })
-      .replace(/&#x([0-9a-f]+);/gi, (m, h) => { try { return String.fromCharCode(parseInt(h, 16)); } catch (e) { return m; } });
+      /* 【2.0.22 · S5】fromCodePoint：`&#128512;` 这类星平面字符用 fromCharCode 会拆成两个半字。
+       *  与 background/policy.js 的解码口径对齐（那边早就是 fromCodePoint）。 */
+      .replace(/&#(\d+);/g, (m, d) => { try { return String.fromCodePoint(parseInt(d, 10)); } catch (e) { return m; } })
+      .replace(/&#x([0-9a-f]+);/gi, (m, h) => { try { return String.fromCodePoint(parseInt(h, 16)); } catch (e) { return m; } });
   }
 
   /** HTML → 一段拍平的正文（去掉脚本/样式/注释，标签换空格）。 */

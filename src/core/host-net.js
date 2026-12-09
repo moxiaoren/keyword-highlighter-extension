@@ -126,8 +126,16 @@
     return REASON_TEXT[why] || '这个地址是本机 / 内网';
   }
 
+  /** URL → origin（`https://a.b/c?d=1` → `https://a.b`）；解析不出来返回空串。
+   *  【2.0.22 · S5】policy / taiji / jiuwen 曾各写一份（policy 那份还是正则版，保留大小写与端口），
+   *  三处合并成这一份：比较 origin 的两侧必须走同一个归一。 */
+  function originOf(url) {
+    try { return new URL(String(url || '')).origin; } catch (e) { return ''; }
+  }
+
   KH.HostNet = {
     hostOf: hostOf,
+    originOf: originOf,
     isPrivateHost: isPrivateHost,
     privateReason: privateReason,
     privateText: privateText,

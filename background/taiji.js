@@ -270,9 +270,8 @@
     try { return (typeof chrome !== 'undefined' && chrome.cookies) ? chrome.cookies : null; } catch (e) { return null; }
   }
 
-  function originOf(url) {
-    try { return new URL(String(url || '')).origin; } catch (e) { return ''; }
-  }
+  /** 【2.0.22 · S5】origin 只有一份实现（src/core/host-net.js）：cookie 写入与重定向校验必须同一口径。 */
+  function originOf(url) { return KH.HostNet.originOf(url); }
 
   async function saveSetCookies(out, url) {
     const api = cookieApi();

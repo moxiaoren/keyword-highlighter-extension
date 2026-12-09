@@ -1433,6 +1433,46 @@ if (manifest && manifest.version) {
   else ok('存储信封单源（配置写入一处、结构版本有校验、reset 覆盖全部全局键、主题坏值回写）');
 }
 
+/* ===== 归一化单源（S5 · 2.0.22） ===== */
+
+/* 为什么：体检 CONF-05 查出同一个「怎么算同一个值」被抄成多份 ——
+ *   background/policy.js 的 flatLite（注释写「后台不能 import 内容脚本模块」，那是旧结构）、
+ *   background/entity.js 的 normName、以及 policy/taiji/jiuwen 三份一模一样的 originOf。
+ * 现在契约：文本归一只有 src/core/text-norm.js；origin 归一只有 src/core/host-net.js。
+ * 这三处调用方允许保留同名薄包装（读代码时知道在做什么），但函数体必须是委托。 */
+{
+  const problems = [];
+  const must = (rel, re, why) => {
+    let code = '';
+    try { code = read(rel); } catch (err) { problems.push(rel + ' 读不到：' + err.message); return; }
+    if (!re.test(code)) problems.push(rel + '：' + why);
+  };
+  const mustNot = (rel, re, why) => {
+    let code = '';
+    try { code = read(rel); } catch (err) { return; }
+    if (re.test(code)) problems.push(rel + '：' + why);
+  };
+  must('background/policy.js', /TN\.flatOf\(/, '文本归一必须调 KH.TextNorm.flatOf（不许自带折叠链）');
+  mustNot('background/policy.js', /charCodeAt\(0\) - 0xfee0/, '仍留着旧的全角折半角内联实现');
+  must('background/entity.js', /TN\.keyOf\(TN\.coreOf\(/, '名字归一必须调 KH.TextNorm（keyOf + coreOf）');
+  must('background/entity.js', /String\.fromCodePoint\(/, '实体解码必须用 fromCodePoint（星平面字符）');
+  must('background/service-worker.js', /'..\/src\/core\/text-norm\.js'/, 'service-worker 没有 importScripts text-norm');
+  let sw = '';
+  try { sw = read('background/service-worker.js'); } catch (err) { /* 上面已经报过 */ }
+  if (sw) {
+    const atNorm = sw.indexOf("'../src/core/text-norm.js'");
+    const atPolicy = sw.indexOf("'policy.js'");
+    if (atNorm < 0 || atPolicy < 0 || atNorm > atPolicy) problems.push('importScripts 顺序：text-norm 必须在 policy.js 之前装（policy 一加载就要用）');
+  }
+  must('src/core/host-net.js', /function originOf\s*\(/, 'origin 的唯一实现必须留在 host-net.js');
+  for (const rel of ['background/policy.js', 'background/taiji.js', 'background/jiuwen.js']) {
+    must(rel, /KH\.HostNet\.originOf\(/, 'originOf 必须委托 HostNet（不许自带 try-new-URL）');
+    mustNot(rel, /new URL\(String\([a-z]+ \|\| ''\)\)\.origin/, '仍留着本地的 origin 实现');
+  }
+  if (problems.length) bad('归一化不是单源', problems.join('\n      '));
+  else ok('归一化单源（文本归一只有 text-norm、origin 只有 host-net、调用方全是委托）');
+}
+
 /* ------------------------------------------------------------------ 输出 */
 
 /* README 里的「机械红线（N 项）」必须就是本次实测条数 —— 手写数字一定会烂（票 #42）。
