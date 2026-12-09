@@ -195,7 +195,11 @@ function markdown(changelog, stable) {
     for (const it of b.items) {
       if (!meaningful(it)) continue;
       const tag = String(it.tag || '');
-      const g = groups.find((x) => x.re.test(tag));
+      /* 条目没写【标签】时退回按正文归类；再归不上就落到「重要调整」，
+       * 否则整段汇总会是空的（2026-12-09 稳定版 2.0.22 实测踩到）。 */
+      const g = (tag ? groups.find((x) => x.re.test(tag)) : null) ||
+        groups.find((x) => x.re.test(String(it.body || ''))) ||
+        groups[1];
       if (!g || g.lines.length >= g.cap) continue;
       const h = headline(it.body);
       const k = norm(h);
