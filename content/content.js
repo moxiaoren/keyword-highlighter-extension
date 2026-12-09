@@ -166,9 +166,17 @@
           return false;   // 后台推送，不需要回执（它只关心"该页有没有收到"）
         }
 
-        /* 老的两条（SITE_CHANGED / SITE_TOGGLE）随「禁用本站」改成标签页级一起下线：
-         * 现在没有任何发送方（后台只推 TAB_DISABLED_CHANGED，设置页的站点级按钮直接调后台），
-         * 留着就是第二份 siteDisabledMap 读-改-写实现（审计 F-30 的成因）。 */
+        case MSG.SITE_CHANGED: {
+          /* 【2.0.22】站点级（siteDisabledMap）变更：后台唯一写通道落盘后广播过来。
+           * 旧版这条消息**没有接收方** —— 发出去没人管，设置页改了站点规则，页面要等
+           * 下次刷新才变（体检 DUP/D01）。这里只做"按当前配置重评一遍"，判定仍由
+           * SiteRules 那份真值表给，不在消息里传结论。 */
+          const changedHost = msg && msg.host;
+          if (changedHost && changedHost !== location.hostname) return false;   /* 别的站点，与我无关 */
+          KH.boot().then(ok => markState(ok))
+            .catch(e => console.error('[KH] 站点级门禁热更新失败', e));
+          return false;
+        }
 
         case MSG.TAB_SWITCH:
           /* 【2.0.6.2 需求⑤】切页了：新页可不可高亮由本页自己按配置判（SiteRules 唯一实现）。
@@ -204,10 +212,17 @@
           })();
           return true;
 
-        case MSG.STATE_QUERY:
+        case MSG.STATE_QUERY: {
+          /* 回执带上**判定原因**（哪一条门禁关的）：弹窗/徽标直接展示结论，
+           * 不必各自再猜一遍"为什么关"（旧版只回布尔，于是两处各写一份解释）。 */
+          const gate = (KH.SiteRules && KH.SiteRules.explain)
+            ? KH.SiteRules.explain(location.hostname, location.href, KH.config || {})
+            : null;
           sendResponse({
             ok: true,
             siteEnabled: !!KH.state.siteEnabled,
+            siteCode: gate ? gate.code : '',
+            siteReason: gate ? gate.reason : '',
             /* 【2.0.7.2 需求⑤】本标签页是否被标签页级临时禁用（弹窗据此把按钮显示成"恢复"）。
              * 内容脚本读不到 session 区，这个标记是它启动时/收到推送时由后台告诉它的。 */
             tabDisabled: !!(KH.SiteRules && KH.SiteRules.isTabDisabled && KH.SiteRules.isTabDisabled()),
@@ -221,6 +236,7 @@
             features: KH.features ? KH.features.names() : []
           });
           return false;
+        }
 
         /**
          * 命中快照（**只读诊断**，不改任何高亮行为）。

@@ -61,32 +61,57 @@
     },
 
     /**
+     * 站点门禁判定 —— **全扩展唯一真值表**（内容脚本、设置页徽标、弹窗都调这一个）。
+     *
+     * 判定顺序写死（与旧版 v1.52.0 逐条对齐，改顺序=线上行为变化）：
+     *   ⓪ 本标签页临时禁用（session，内存标记）            → 关
+     *   ① 历史站点级禁用 siteDisabledMap[hostname]（local）  → 关
+     *   ② 网址级规则（scope:'url'）命中 → 按 rule.type 决定
+     *   ③ 域名级规则命中               → 按 rule.type 决定
+     *   ④ 一条都没命中 → 存在任意白名单则不生效，否则生效
+     *
+     * 注意：全局开关（globalEnabled，local）**不在本函数里**——它作用域是"整个扩展"，
+     * 由调用方先判（内容脚本 boot 时已提前 return）；塞进来会让本函数同时回答两个问题。
+     *
      * @param {string} hostname
      * @param {string} url
      * @param {object} cfg 完整配置
-     * @returns {boolean}
+     * @returns {{on:boolean, code:string, reason:string}} code 供 UI 分支，reason 直接给人看
      */
-    shouldHighlight(hostname, url, cfg) {
+    explain(hostname, url, cfg) {
       const rules = (cfg && cfg.siteRules) || [];
       const disabled = (cfg && cfg.siteDisabledMap) || {};
 
       /* 标签页级临时禁用：命中即"这个标签页里的任何网址都不走高亮"。
        * 只认内存标记（见文件上部 `tabDisabled`），不读任何存储 —— 内容脚本读不到 session 区。 */
-      if (tabDisabled) return false;
+      if (tabDisabled) return { on: false, code: 'tab-disabled', reason: '本标签页已临时禁用' };
 
-      if (disabled[hostname]) return false;
-
-      if (!rules.length) return true;
+      if (disabled[hostname]) return { on: false, code: 'site-disabled', reason: '此站点已禁用' };
 
       for (const rule of rules) {
-        if (rule.scope === 'url' && this.match(hostname, rule, url)) return rule.type === 'whitelist';
+        if (rule.scope === 'url' && this.match(hostname, rule, url)) {
+          return rule.type === 'whitelist'
+            ? { on: true, code: 'rule-url-allow', reason: '网址规则放行' }
+            : { on: false, code: 'rule-url-block', reason: '网址规则拦截' };
+        }
       }
       for (const rule of rules) {
-        if (rule.scope !== 'url' && this.match(hostname, rule, url)) return rule.type === 'whitelist';
+        if (rule.scope !== 'url' && this.match(hostname, rule, url)) {
+          return rule.type === 'whitelist'
+            ? { on: true, code: 'rule-host-allow', reason: '域名规则放行' }
+            : { on: false, code: 'rule-host-block', reason: '域名规则拦截' };
+        }
       }
 
-      const hasWhitelist = rules.some(r => r.type === 'whitelist');
-      return !hasWhitelist;
+      if (rules.some(r => r.type === 'whitelist')) {
+        return { on: false, code: 'whitelist-miss', reason: '白名单未包含此站' };
+      }
+      return { on: true, code: 'default-on', reason: '默认开启' };
+    },
+
+    /** 旧签名保留（内容脚本两条路径都在调）：布尔值一律由 explain() 派生，禁止再写第二份判定 */
+    shouldHighlight(hostname, url, cfg) {
+      return this.explain(hostname, url, cfg).on;
     },
 
   };

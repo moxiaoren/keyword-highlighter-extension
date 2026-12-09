@@ -95,33 +95,45 @@
    * 像个不知道干嘛的按钮，和旁边的状态文字语义打架（用户审查 UI 时指出的那类问题）。
    * 状态来自内容脚本协议（与 popup 同一通道）；当前页没有内容脚本（chrome:// 等）时如实说明。
    */
+  /* 「本站状态」徽标（2.0.22）
+   * ------------------------------------------------------------------------
+   * 旧版是一个**开关按钮**，判定靠向「当前活动标签页」发 STATE_QUERY —— 可设置页自己
+   * 就是当前活动标签页（chrome-extension://），那里没有内容脚本，于是 siteOn 恒为 null、
+   * 按钮恒灰、标题恒为「当前页不是可高亮的网页」。它看着像坏了，其实是结构性死路（体检 CONF-02）。
+   * 现在改成**只读徽标 + 跳转**：判定由后台用 SiteRules.explain() 给（与内容脚本同一份
+   * 真值表），对象是当前窗口里最近访问过的普通网页；点一下滚到「站点规则」那一节。 */
+  async function siteBadgeTarget() {
+    let tabs = [];
+    try { tabs = await chrome.tabs.query({ currentWindow: true }); } catch (_) { return null; }
+    const web = (tabs || []).filter(t => t && t.id != null && /^https?:/i.test(t.url || ''));
+    if (!web.length) return null;
+    const active = web.find(t => t.active);
+    if (active) return active;
+    web.sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0));
+    return web[0];
+  }
+
   async function updateSiteButton() {
     const btn = $('btn-site-toggle');
-    let host = '';
-    let siteOn = null;   // true=高亮中 / false=已禁用 / null=未知（无内容脚本）
-    try {
-      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-      if (tab && tab.url) { try { host = new URL(tab.url).hostname || ''; } catch (_) { host = ''; } }
-      if (tab && tab.id != null) {
-        try {
-          const st = await chrome.tabs.sendMessage(tab.id, { type: KH.MSG.STATE_QUERY });
-          if (st && st.siteEnabled != null) siteOn = !!st.siteEnabled;
-        } catch (_) { /* 该页没有内容脚本 */ }
-      }
-    } catch (_) { /* tabs 查询不可用 */ }
+    if (!btn) return;
+    const tab = await siteBadgeTarget();
+    let res = null;
+    if (tab) {
+      try {
+        res = await chrome.runtime.sendMessage({ type: KH.MSG.SITE_STATE_GET, url: tab.url, tabId: tab.id });
+      } catch (_) { res = null; }
+    }
+    const host = (res && res.host) || '';
     const tag = host.length > 24 ? host.slice(0, 23) + '…' : host;
-    btn.textContent = siteOn === null
-      ? '本站开关（当前页不适用）'
-      : (siteOn ? '本站：高亮中' + (tag ? ' · ' + tag : '')
-                : '本站：已禁用' + (tag ? ' · ' + tag : ''));
-    /* 2.0.8.11 C4 真 bug 修复：这一页没有内容脚本时按钮**必须真的禁用**。
-     * 旧写法只改文案、按钮仍可点 —— 点了 SITE_TOGGLE 会走到后台用 `sender.tab.url`
-     * 兜底，而在设置页里那正是 options.html（chrome-extension://…），于是把
-     * **扩展自己的 id 写进 siteDisabledMap**，等于给自己加了一条永远无关的"禁用站点"。 */
-    btn.disabled = (siteOn === null);
-    btn.title = siteOn === null
-      ? '当前页不是可高亮的网页（新标签页、扩展页面、chrome:// 等），没有本站开关'
-      : (siteOn ? '点一下禁用本站高亮' : '点一下恢复本站高亮');
+    if (!tab || !res || res.ok === false) {
+      btn.dataset.state = 'unknown';
+      btn.textContent = '本站：无普通网页可判定';
+      btn.title = '当前窗口里没有可判定的普通网页（新标签页 / 扩展页 / chrome:// 都没有「本站」）。点一下查看站点规则。';
+      return;
+    }
+    btn.dataset.state = res.on ? 'on' : 'off';
+    btn.textContent = (res.on ? '本站：高亮中' : '本站：已关闭') + (tag ? ' · ' + tag : '');
+    btn.title = (res.reason || '') + '（点一下查看站点规则）';
   }
 
   $('btn-toggle-global').addEventListener('click', async () => {
@@ -131,12 +143,15 @@
     await reload();
   });
 
-  $('btn-site-toggle').addEventListener('click', async () => {
-    if ($('btn-site-toggle').disabled) return;   /* 兜底：按钮已在 updateSiteButton 里真禁用 */
-    const res = await chrome.runtime.sendMessage({ type: KH.MSG.SITE_TOGGLE });
-    if (res && res.ok) D.toast(res.disabled ? ('已临时禁用 ' + res.host) : ('已恢复 ' + res.host), 'ok');
-    else D.toast('无法解析当前标签页地址', 'error');
-    await reload();
+  /* 徽标只读：点它只是"带我去改"，绝不在这里写状态（写只有一条通道，见后台 SITE_STATE_SET） */
+  $('btn-site-toggle').addEventListener('click', () => {
+    const sec = $('sec-sites');
+    if (!sec) return;
+    sec.hidden = false;
+    if (sec.scrollIntoView) sec.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    const add = $('btn-site-add');
+    if (add && add.focus) add.focus();
+    D.toast('在本节加白名单 / 黑名单，或去弹窗点「临时禁用本站」', 'ok');
   });
 
   /* ==================================================================== ① 关键词管理 */

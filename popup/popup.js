@@ -471,7 +471,11 @@
     /* ② 真值 = 生效中：按钮按"现在能不能禁"显示（点一下禁掉这个标签页） */
     if (eff.siteEnabled === true) { setSiteDisabledView(false, true); return; }
 
-    /* ③ 页面确实没高亮，归因决定 badge 说实话、按钮有没有用 */
+    /* ③ 页面确实没高亮，归因决定 badge 说实话、按钮有没有用。
+     * 归因**优先用内容脚本回报的 siteReason**（与 SiteRules 同一份真值表算出来的），
+     * 拿不到才退回旧的推断链 —— 旧版这里是靠"猜"：先猜历史站点级禁用、再猜全局暂停、
+     * 否则一律说"被网址规则挡掉"，白名单没包含这个站点时那句提示就是错的（INC-07）。 */
+    const why = eff.siteReason || '';
     if (legacyDisabled) {
       setSiteBlockedView('已禁用',
         '该站点在旧版本被「禁用本站」禁过；恢复要到设置页的「历史站点级禁用」列表里操作');
@@ -481,9 +485,9 @@
       setSiteBlockedView('已暂停', '全局高亮已暂停，这个标签页仍可单独禁用');
       return;
     }
-    /* 既没被本标签页禁用、也没暂停 ⇒ 只能是被网址规则挡掉了。
-     * 说明写进 title，按钮照样可点：禁用是标签页级的，不受当前页是否高亮影响。 */
-    setSiteBlockedView('已禁用', '该页面被网址规则禁用，到设置页可调整规则');
+    /* 剩下这些：白名单没包含本站 / 命中了黑名单 / 被网址规则挡掉。
+     * 具体哪一条由 siteReason 说出来，不再由弹窗自己编。 */
+    setSiteBlockedView('已禁用', why || '该页面被站点规则禁用，到设置页可调整规则');
   }
 
   /* ---------------- 更新通道切换 ----------------
@@ -744,6 +748,18 @@
       recalc.catch(() => { /* 重算失败不影响弹窗可用，下次打开会再算 */ });
     }
     if (changes.keywords) renderKeywordCount(changes.keywords.newValue);
+  });
+
+  /* 站点级判定变了（后台 SITE_STATE_SET 的唯一写通道落盘后广播）：整卡重算。
+   * storage.onChanged 覆盖"键变了"，这里覆盖"键没变但判定该变"的场景，
+   * 两条路都汇到 render() 这一处，弹窗里不再有第二套刷新逻辑。 */
+  chrome.runtime.onMessage.addListener((msg) => {
+    if (!msg || !msg.type) return false;
+    if (msg.type === KH.MSG.SITE_CHANGED && (!msg.host || msg.host === hostname)) {
+      const recalc = render();
+      recalc.catch(() => { /* 重算失败不影响弹窗可用，下次打开会再算 */ });
+    }
+    return false;   /* 只监听，不回执 */
   });
 
   renderChannel();          // 更新通道徽标（稳定版 / 测试版）
