@@ -226,18 +226,21 @@ module.exports = async function run() {
 
   /* ---------------- C7 F-13：「展开全部」必须按真被折叠的条数给 ---------------- */
 
-  await test('★ 更新日志的「展开全部」按屏幕真值判，不再按所有版本的总条数', () => {
+  await test('★ 更新日志的「展开全部」按屏幕真值判（判据与文案都在 changelog-render 单源）', () => {
     const wjs = code(readSrc('welcome/welcome.js'));
     const body = between(wjs, 'async function renderLog()', 'await chrome.storage.local.set({ khLastSeenVersion');
     truthy(body, '应能找到 renderLog 主体');
-    /* 判据：问浏览器「被 CSS 藏起来的 li 有几条」——折叠规则在 welcome.css，不在这里复制常数 */
-    truthy(/getComputedStyle\(li\)\.display === 'none'/.test(body), '★ 必须按计算样式数真被藏起来的条目');
-    truthy(/btn\.hidden = true/.test(body), '先复位按钮，避免二次渲染残留');
-    truthy(/hiddenCount > 0/.test(body), '一条都没藏起来就不给按钮（死按钮的根因）');
-    falsy(/total > 3/.test(body), '★ 旧的「总条数 > 3」判据必须退休');
-    falsy(/const total = entries\.reduce/.test(body), '★ 总条数这个量与「展开」无关，不许再参与判据与文案');
-    truthy(/'展开全部（' \+ hiddenCount \+ ' 条）'/.test(body), '按钮数字必须是「要展开的条数」');
-    truthy(/open \? '收起' : '展开全部（' \+ hiddenCount \+ ' 条）'/.test(body), '收起后文案要还原同一个数字');
+    /* P3 3.5：欢迎页只调唯一实现，自己不再数、不再写文案 */
+    truthy(/R\.foldControl\(box, btn/.test(body), '★ 欢迎页必须调 KH.ChangelogRender.foldControl');
+    falsy(/getComputedStyle/.test(body), '★ 计数不许再在页面里实现第二份');
+    falsy(/展开全部（/.test(body), '★ 按钮文案不许再在页面里写死');
+    const R = code(readSrc('src/ui/changelog-render.js'));
+    truthy(/function foldControl\(box, btn, opts\)/.test(R), '唯一实现必须在 changelog-render.js');
+    truthy(/\.display === 'none'/.test(R) && /getComputedStyle/.test(R),
+      '★ 必须按计算样式数真被藏起来的条目（判据不许改成数总条数）');
+    truthy(/hiddenCount <= 0/.test(R), '一条都没藏起来就不给按钮（死按钮的根因）');
+    truthy(/'展开全部（' \+ hiddenCount \+ ' 条）'/.test(R), '按钮数字必须是「要展开的条数」');
+    truthy(/open \? '收起' : label/.test(R), '收起后文案要还原同一个数字');
   });
 
   await test('★ 折叠规则（CSS 每块露前 3 条）与判据同源，DOM 结构不许变', () => {

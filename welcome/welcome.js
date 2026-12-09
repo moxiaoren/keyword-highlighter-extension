@@ -112,18 +112,10 @@
        * 按钮照样出现，点了却一条都不变 —— 死按钮；而且按钮上的数字（总条数）也不是「要展开的条数」。
        * 现在直接问浏览器：被 CSS 藏起来的 li 到底有几条；一条都没藏就**不给按钮**。 */
       const btn = $('btn-toggle-log');
-      const hiddenCount = [...box.querySelectorAll('.kh-rel-items li')]
-        .filter((li) => getComputedStyle(li).display === 'none').length;
-      btn.hidden = true;
-      if (hiddenCount > 0) {
-        btn.hidden = false;
-        btn.textContent = '展开全部（' + hiddenCount + ' 条）';
-        btn.addEventListener('click', () => {
-          const open = box.classList.toggle('is-open-log');
-          for (const el of box.querySelectorAll('.kh-clip')) el.classList.toggle('is-open', open);
-          btn.textContent = open ? '收起' : '展开全部（' + hiddenCount + ' 条）';
-        });
-      }
+      /* 折叠控件只在 KH.ChangelogRender.foldControl 里实现一次（P3 3.5）；这里只调用，
+       * 判据（屏幕上真被藏起来的条数）与文案都归它算。 */
+      if (R && typeof R.foldControl === 'function') R.foldControl(box, btn, {});
+      else btn.hidden = true;
     } else if (picked && picked.read.length) {
       /* 台账 #10（用户 2026-11-14 口径 A）：全部读过时不铺开全文，也不留空态 ——
        * 只给一行「本版说明已读，点开回看」，点开就地展开最近一版（默认收起）。 */
@@ -290,6 +282,8 @@
   const boot = (fn, what) => Promise.resolve()
     .then(fn)
     .catch((err) => console.warn('[KH] welcome：' + what + ' 渲染失败 ——', err && err.message));
+  /* 页面上所有「数据只存本地」一类句子都从 ocr-copy 取，页面自己不写措辞（P3 3.4）。 */
+  if (window.KH && KH.OcrCopy && KH.OcrCopy.hydrate) KH.OcrCopy.hydrate(document);
   boot(renderAbilities, '能力清单');
   boot(renderStatus, '状态条');
   boot(renderLog, '更新日志');

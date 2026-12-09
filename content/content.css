@@ -1,7 +1,8 @@
 /* ============================================================
    content/content.css · 页内样式（注入到被访问页面）
    ------------------------------------------------------------
-   设计变量唯一来自 src/ui/tokens.css（构建期注入，见 tools/build.js）。
+   设计变量唯一来自 src/ui/tokens.css；下方带 @inject:tokens 标记的 :root 是
+   由 scripts/tokens-inject.js 从该文件整块生成的副本（勿手改，改完跑 --write）。
    本文件只允许写 var(--token)，禁止裸色值 —— meta-check #7 会扫描拦截。
 
    v2.0.0 变更说明（视觉不缩水，仅去死码）：
@@ -18,26 +19,36 @@
    此处不得再写第二份字面量，否则又变成"两个默认值源"）。
    ============================================================ */
 
-/* ==== 以下内容由 tools/build.js 从 src/ui/tokens.css 注入，请勿手工修改 ==== */
+/* @inject:tokens:start */
 :root {
   /* ---- 品牌 ---- */
   --brand: #2f6fb5;         /* 2.0.8.11：原 #4a90d9 上压白字只有 3.34 */
   --brand-2: #5fb0ee;
   --brand-deep: #2b6cb0;    /* 2.0.8.11：浅品牌底上的正文色，4.77 */
-  /* 2.0.8.11 观感校准：白字压在上面要过 4.5（#2f6fb5 只有 4.50 边缘，#4a90d9 只有 3.34） */
+  /* 2.0.8.11 观感校准：白字压在上面要过 4.5（#3579c2 只有 4.50 边缘，#4a90d9 只有 3.34） */
   --brand-strong: #2f6fb5;
   /* 品牌浅底（--brand-soft）上的正文色：4.77 */
   --brand-on-soft: #2b6cb0;
   --brand-soft: #eaf1fb;
   --brand-softer: #f4f8fd;
+  /* 2.0.20 · UI 体检 A-1：实心品牌面上的一对「底 / 字」令牌。
+     白字压 --brand 浅色够（5.17），深色主题的亮蓝只有 2.91；
+     改 --brand 会连带正文与边框，故单开一对，深色改成亮蓝底 + 近黑字。 */
+  --btn-solid-bg: #2f6fb5;
+  --btn-solid-bg-hover: #2b6cb0;
+  --btn-solid-ink: #ffffff;
 
   /* ---- 语义色 ---- */
   --success: #1a7f54;
   --success-strong: #15803d;
   --success-soft: #e9f7ef;
+  /* soft 底上的正文色；与 --success-strong 分开：后者还要当 toast 底色压白字 */
+  --success-ink: #15803d;
   --danger: #dc2626;
   --danger-strong: #c22b25;
   --danger-soft: #fdeceb;
+  /* soft 底上的正文色；--danger-strong 同时是 danger 按钮 hover 底色，不能混用 */
+  --danger-ink: #c22b25;
   --warning: #b45309;
   --warning-soft: #fef5e7;
   /* 警告文案落在 --warning-soft 底上的墨色：6.38 */
@@ -79,7 +90,7 @@
   --tr: .18s cubic-bezier(.4, 0, .2, 1);
 
   /* ---- 字号 ---- */
-  --fs-xs: 11px;
+  --fs-xs: 12px;
   --fs-sm: 12px;
   --fs-base: 13px;
   --fs-md: 14px;
@@ -93,7 +104,7 @@
 
   /* ---- 页内组件（注入到被访问页面时使用，前缀 --kh-） ---- */
   --kh-brand: #4a90d9;
-  --kh-brand-deep: #2f6fb5;
+  --kh-brand-deep: #3579c2;
   --kh-brand-soft: #eaf1fb;
   --kh-border: #e3e8f0;
   --kh-text: #1f2937;
@@ -126,6 +137,59 @@
   --sh-tip: 0 4px 14px rgba(0, 0, 0, .14);
   --sh-brand-inset: 0 0 0 2px rgba(47, 111, 181, .35);
 }
+/* ============================================================================
+ * 2.0.8.13 · 深色主题（需求④）
+ * 只做「令牌换值」：组件样式一律 var(--token)，于是深色不需要改任何组件 CSS。
+ * 触发条件是 <html data-kh-theme="dark">（由 src/ui/theme.js 按 config.uiTheme 解析后写入；
+ * `auto` 也在 JS 里先落成 light/dark —— 样式侧只认最终两态，不写第二份浅色值，避免两套漂移）。
+ * `color-scheme: dark` 顺带让原生控件（滚动条、下拉、日期选择）跟着变深，不改浏览器默认观感。
+ * ========================================================================= */
+:root[data-kh-theme="dark"] {
+  color-scheme: dark;
+  --bg: #10151c;
+  --bg-2: #161c25;
+  --card: #1a212b;
+  --card-2: #1f2734;
+  --border: #2a333f;
+  --border-2: #364150;
+  --text: #e6ebf2;
+  --text-2: #c2cbd7;
+  --text-3: #9aa7b6;
+  --text-4: #8592a2;
+  --text-5: #6b7889;
+  /* 品牌色在深底上要提亮：原 #2f6fb5 压深底只有 2.4，提亮后正文/边框都还认得出来 */
+  --brand: #5b9be0;
+  --brand-2: #7db4ec;
+  --brand-deep: #8ec2f2;
+  --brand-strong: #4a8ad0;
+  --brand-soft: #1d2c40;
+  --brand-softer: #172334;
+  --brand-on-soft: #9ecdf6;
+  /* 深色：亮蓝底压白字只有 2.91，改近黑字（6.4）；hover 再亮一档 */
+  --btn-solid-bg: #5b9be0;
+  --btn-solid-bg-hover: #7db4ec;
+  --btn-solid-ink: #0d1117;
+  --success: #4ec38a;
+  --success-strong: #15803d;
+  --success-soft: #143226;
+  --success-ink: #7ee2b0;
+  --danger: #f27c7c;
+  --danger-strong: #c22b25;
+  --danger-soft: #3a1d1f;
+  --danger-ink: #ffb4b4;
+  --warning: #f0b463;
+  --warning-soft: #382914;
+  --warn-ink: #ffd9a8;
+  --info: #7cb6f0;
+  --info-soft: #15293f;
+  --purple: #c9a3e8;
+  --purple-soft: #2c1d38;
+  --sh-sm: 0 1px 2px rgba(0, 0, 0, .4);
+  --sh-md: 0 4px 14px rgba(0, 0, 0, .45);
+  --sh-lg: 0 10px 30px rgba(0, 0, 0, .5);
+}
+
+/* @inject:tokens:end */
 
 /* ---------- 高亮命中态约定 ----------
    · 常态        ::highlight(kh-hl-<bg>-<fg>)   由 Renderer 动态注入

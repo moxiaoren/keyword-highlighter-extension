@@ -73,6 +73,16 @@
 
   async function reload() { cfg = await KH.Store.load(); renderAll(); }
 
+  /** 帮助文案里的「面板宽度」数字：一律从 KH.Config 常量填，HTML 里不许再手写一份。
+   *  2.0.23 体检：帮助页写「默认 250px」，而 config.js 的默认早已是 320 —— 用户按帮助里的数
+   *  去核对设置项，看到 320 会以为坏了。常量改了文案跟着变，就没有第二处可漂移。 */
+  function fillPanelWidthText() {
+    const def = String(KH.Config.PANEL_WIDTH_DEFAULT) + 'px';
+    const range = KH.Config.PANEL_WIDTH_MIN + '–' + KH.Config.PANEL_WIDTH_MAX + 'px';
+    for (const el of document.querySelectorAll('[data-kh-pw-default]')) el.textContent = def;
+    for (const el of document.querySelectorAll('[data-kh-pw-range]')) el.textContent = range;
+  }
+
   /* ==================================================================== 顶部 / 页脚 */
 
   function renderHeader() {
@@ -82,6 +92,7 @@
     $('sidebar-version').textContent = 'v' + m.version;
     $('ver-help').textContent = m.version;
     $('ver-build').textContent = (window.KH && window.KH.BUILD_TIME) || 'dev';
+    fillPanelWidthText();
     $('foot-version').textContent = 'v' + m.version + ' · build ' + ((window.KH && window.KH.BUILD_TIME) || 'dev');
 
     const on = cfg.globalEnabled !== false;
@@ -151,7 +162,7 @@
     if (sec.scrollIntoView) sec.scrollIntoView({ block: 'start', behavior: 'smooth' });
     const add = $('btn-site-add');
     if (add && add.focus) add.focus();
-    D.toast('在本节加白名单 / 黑名单，或去弹窗点「临时禁用本站」', 'ok');
+    D.toast('在本节加白名单 / 黑名单，或去弹窗点「禁用本标签页」', 'ok');
   });
 
   /* ==================================================================== ① 关键词管理 */
@@ -3043,12 +3054,13 @@
       }));
     }
     if (list.length > RECENT) {
-      const toggle = h('button', {
-        class: 'kh-mini-btn', type: 'button',
-        text: chgExpanded ? '只看最近 ' + RECENT + ' 个' : '展开全部 ' + list.length + ' 个版本'
-      });
-      toggle.addEventListener('click', () => { chgExpanded = !chgExpanded; renderChangelog(); });
+      const toggle = h('button', { class: 'kh-mini-btn', type: 'button' });
       foot.appendChild(toggle);
+      /* 折叠控件走唯一实现（P3 3.5）：文案与「是否出现」都由它算，页面不各写一句。 */
+      R.foldControl(null, toggle, {
+        mode: 'versions', total: list.length, recent: RECENT, expanded: chgExpanded,
+        onToggle: () => { chgExpanded = !chgExpanded; renderChangelog(); }
+      });
     }
     const more = h('button', { class: 'kh-mini-btn', type: 'button', text: '查看完整更新日志（欢迎页）' });
     more.addEventListener('click', () => window.open('../welcome/welcome.html', '_blank'));
@@ -3217,6 +3229,8 @@
   }
 
   function renderAll() {
+    /* 静态文案里凡标了 data-kh-copy 的，一律从 ocr-copy 真源取（P3 3.4）。 */
+    if (KH.OcrCopy && KH.OcrCopy.hydrate) KH.OcrCopy.hydrate(document);
     syncTheme();
     renderHeader();
     renderKeywordTable();

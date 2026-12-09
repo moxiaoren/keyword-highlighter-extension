@@ -29,7 +29,11 @@ const KH_ABILITIES = {
   anchors: {
     kwManage: { label: '设置页 › 关键词管理', probe: { file: 'options/options.html', needle: '<h2>关键词管理' } },
     groups: { label: '设置页 › 分组管理', probe: { file: 'options/options.html', needle: '<h2>分组管理' } },
-    style: { label: '设置页 › 样式配置', probe: { file: 'options/options.html', needle: '<h2>样式' } },
+    style: { label: '设置页 › 样式', probe: { file: 'options/options.html', needle: '<h2>样式' } },
+    /* P3 3.4：三块真实分区原来没登记（体检 INC-05），补上落点。 */
+    ai: { label: '设置页 › AI 助手', probe: { file: 'options/options.html', needle: '<h2>AI 助手' } },
+    note: { label: '设置页 › 重要笔记', probe: { file: 'options/options.html', needle: '<h2>重要笔记' } },
+    sites: { label: '设置页 › 站点规则', probe: { file: 'options/options.html', needle: '<h2>站点规则' } },
     imgOcr: { label: '设置页 › 图片识别', probe: { file: 'options/options.html', needle: '<h2>图片识别' } },
     io: { label: '设置页 › 导入导出', probe: { file: 'options/options.html', needle: '<h2>导入导出' } },
     privacy: { label: '设置页 › 帮助与隐私', probe: { file: 'options/options.html', needle: '<h2>帮助与隐私' } },

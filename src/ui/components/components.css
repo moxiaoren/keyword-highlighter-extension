@@ -1,119 +1,19 @@
 /* ============================================================================
    src/ui/components/components.css · 组件层统一样式（options / popup 共用）
    ------------------------------------------------------------
-   设计变量**全部**来自 src/ui/tokens.css（构建期注入，见 tools/build.js）。
+   设计变量**全部**来自 src/ui/tokens.css（各页面直接 <link> 引，组件层不自带副本）。
    本文件禁止出现裸色值 —— meta-check #7 会扫描并拦截。
    约定：本文件只放"组件自身长什么样"，页面级布局放 options.css / popup.css。
    ============================================================ */
 
-/* ==== 以下内容由 tools/build.js 从 src/ui/tokens.css 注入，请勿手工修改 ==== */
-:root {
-  /* ---- 品牌 ---- */
-  --brand: #2f6fb5;         /* 2.0.8.11：原 #4a90d9 上压白字只有 3.34 */
-  --brand-2: #5fb0ee;
-  --brand-deep: #2b6cb0;    /* 2.0.8.11：浅品牌底上的正文色，4.77 */
-  /* 2.0.8.11 观感校准：白字压在上面要过 4.5（#3579c2 只有 4.50 边缘，#4a90d9 只有 3.34） */
-  --brand-strong: #2f6fb5;
-  /* 品牌浅底（--brand-soft）上的正文色：4.77 */
-  --brand-on-soft: #2b6cb0;
-  --brand-soft: #eaf1fb;
-  --brand-softer: #f4f8fd;
-
-  /* ---- 语义色 ---- */
-  --success: #1a7f54;
-  --success-strong: #15803d;
-  --success-soft: #e9f7ef;
-  --danger: #dc2626;
-  --danger-strong: #c22b25;
-  --danger-soft: #fdeceb;
-  --warning: #b45309;
-  --warning-soft: #fef5e7;
-  /* 警告文案落在 --warning-soft 底上的墨色：6.38 */
-  --warn-ink: #9a3412;
-  --info: #1565c0;
-  --info-soft: #e7f0fc;
-  --purple: #7b1fa2;
-  --purple-soft: #f4e8f8;
-
-  /* ---- 文本层级 ---- */
-  --text: #1f2937;
-  --text-2: #4b5563;
-  --text-3: #5f6b7a;   /* 2.0.8.11：原 #6b7280 落在 --bg 上只有 4.47 */
-  --text-4: #66707e;   /* 2.0.8.11：原 #9aa3b2 对白底只有 2.54；现 5.02（白）/4.64（--bg） */
-  --text-5: #a7b0be;   /* 2.0.8.11：仅限装饰（分割线/图标），禁止再用作正文色 */
-
-  /* ---- 背景 / 边框 ---- */
-  --bg: #f4f6fb;
-  --bg-2: #eef1f7;
-  --card: #ffffff;
-  --card-2: #f8fafc;
-  --border: #e7ebf2;
-  --border-2: #dce3ee;
-
-  /* ---- 圆角 ---- */
-  --r-sm: 6px;
-  --r-md: 9px;
-  --r-lg: 12px;
-  --r-xl: 16px;
-  --r-pill: 999px;
-
-  /* ---- 阴影 ---- */
-  --sh-sm: 0 1px 2px rgba(16, 24, 40, .05);
-  --sh-md: 0 2px 8px rgba(16, 24, 40, .06), 0 1px 2px rgba(16, 24, 40, .04);
-  --sh-lg: 0 14px 34px rgba(16, 24, 40, .14);
-  --sh-brand: 0 4px 14px rgba(47, 111, 181, .32);
-
-  /* ---- 过渡 ---- */
-  --tr: .18s cubic-bezier(.4, 0, .2, 1);
-
-  /* ---- 字号 ---- */
-  --fs-xs: 12px;
-  --fs-sm: 12px;
-  --fs-base: 13px;
-  --fs-md: 14px;
-  --fs-lg: 16px;
-  --fs-xl: 20px;
-  --fs-lg2: 18px;      /* 页头标题（不新增 12.5px 这类半档字号） */
-  /* ---- 行高（此前散落在各组件里写 1.6/1.7/1.75） ---- */
-  --lh-tight: 1.35;
-  --lh-base: 1.6;
-  --lh-loose: 1.8;
-
-  /* ---- 页内组件（注入到被访问页面时使用，前缀 --kh-） ---- */
-  --kh-brand: #4a90d9;
-  --kh-brand-deep: #3579c2;
-  --kh-brand-soft: #eaf1fb;
-  --kh-border: #e3e8f0;
-  --kh-text: #1f2937;
-  --kh-text-2: #4b5563;
-  --kh-text-3: #6b7280;
-
-  /* ---- 运行时可被 JS 覆盖的尺寸令牌（保持旧名，勿改） ---- */
-  --kh-note-img-size: 70px;
-
-  /* ---- 层级（页内 UI 统一 z-index，禁止散落魔法数字） ---- */
-  --z-note-card: 2147483000;
-  --z-note-panel: 2147483100;
-  --z-toast: 2147483200;
-
-  /* ---- 中性 / 覆盖层 ----
-     说明：CSS 里"纯白"与"半透明黑/品牌色覆盖"若直接写死，会在暗色适配、
-     品牌换色时漏改。此处统一命名为语义 token，CSS 只允许引用，不允许再写裸值。
-     唯一豁免：本文件（tokens.css）自身。 */
-  --white: #ffffff;
-  --ink: #333333;
-  --overlay-brand-12: rgba(47, 111, 181, .12);
-  --overlay-brand-10: rgba(47, 111, 181, .10);
-  --overlay-ink-4: rgba(0, 0, 0, .04);
-  --overlay-ink-6: rgba(0, 0, 0, .06);
-  --overlay-ink-10: rgba(0, 0, 0, .10);
-  /* 弹窗遮罩：中性深色半透明。组件层只允许引用，不允许在 CSS 里现写 rgba() */
-  --overlay-mask: rgba(15, 23, 42, .38);
-  --border-hairline: rgba(0, 0, 0, .08);
-  --sh-note-pinned: 0 10px 32px rgba(16, 24, 40, .24);
-  --sh-tip: 0 4px 14px rgba(0, 0, 0, .14);
-  --sh-brand-inset: 0 0 0 2px rgba(47, 111, 181, .35);
-}
+/* 设计令牌不在此文件内复制 —— 这是有意的。
+   options.html / popup.html / editor.html / welcome.html 都直接 <link> 引
+   src/ui/tokens.css（同 :root 选择器，幂等），所以组件层只写 var(--token)。
+   历史：这里曾内嵌一份手抄副本，注释号称「由 tools/build.js 注入」，但该脚本从未存在，
+   副本因此长期落后真源（漏了 --btn-solid-bg / --btn-solid-bg-hover / --btn-solid-ink /
+   --success-ink / --danger-ink 五个在用令牌和整个深色主题块）。2.0.23 起删除副本；
+   唯一需要内嵌副本的地方是 content/content.css（内容脚本无法 @import），它由
+   scripts/tokens-inject.js 从 tokens.css 整块生成，meta-check 逐字比对。 */
 
 /* ---------------------------------------------------------------- 焦点
    2.0.20 · UI 体检 A-2：浏览器默认焦点环是 1px 近黑（rgb(16,16,16)）——

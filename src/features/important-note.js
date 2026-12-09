@@ -278,109 +278,148 @@
      * ======================================================================= */
     :host([data-kh-theme="dark"]) {
       color-scheme: dark;
-      /* 面板自己的两条语义变量也在这里落值：样式里大量 var(--kh-text, #1f2937) /
-       * var(--kh-brand-soft, #eaf1fb) 的兜底都是"浅色世界"的值，深色下必须换掉兜底，
-       * 否则字段名格与正文会变成深字压深底（实测整张抓取表读不出来）。 */
-      --kh-text: #e6ebf2;
-      --kh-brand-soft: #1d2c40;
+      /* ---------- 面板深色调色板（深色值的唯一落值处） ----------
+       * 为什么不能像扩展页那样直接 var(--card) / var(--text)：
+       *   面板住在**被访问页面的 ShadowRoot** 里，页面侧只有浅色令牌
+       *   （tokens.css 的 :root[data-kh-theme="dark"] 只作用于扩展页），深色值继承不到。
+       * 所以深色值只能在面板里落一份；但**只落在这个块**，下面所有规则一律 var(--khin-*)，
+       * 不许再写色值 —— 同一个色写八遍正是这次体检出来的病（CONF-07）。
+       * 与 tokens.css 同名的项值必须一致（改一处要两处同改，meta-check 比对）。 */
+      /* 与 tokens.css 深色块同名同值 */
+      --khin-bg: #10151c;
+      --khin-bg-2: #161c25;
+      --khin-card: #1a212b;
+      --khin-card-2: #1f2734;
+      --khin-border: #2a333f;
+      --khin-border-2: #364150;
+      --khin-text: #e6ebf2;
+      --khin-text-2: #c2cbd7;
+      --khin-text-3: #9aa7b6;
+      --khin-text-4: #8592a2;
+      --khin-text-5: #6b7889;
+      --khin-brand: #5b9be0;
+      --khin-brand-2: #7db4ec;
+      --khin-brand-deep: #8ec2f2;
+      --khin-brand-soft: #1d2c40;
+      --khin-brand-on-soft: #9ecdf6;
+      --khin-ink-on-solid: #0d1117;
+      --khin-warn-ink: #ffd9a8;
+      --khin-danger-ink: #ffb4b4;
+      --khin-danger-soft: #3a1d1f;
+      /* 面板专属（tokens.css 无同名项） */
+      --khin-note: #dbe3ec;
+      --khin-table-label-bg: #24303f;
+      --khin-tab-on-border: #3b82f6;
+      --khin-avatar: #4b5563;
+      --khin-bubble-me-border: #2a4a6e;
+      --khin-chip-x-hover: #24405e;
+      --khin-err-bg: #3a2a14;
+      --khin-err-border: #6b4a12;
+      --khin-stop-bg: #c27718;
+      --khin-danger-border: #7f3b3b;
+      --khin-mask: rgba(0, 0, 0, .55);
+      --khin-hover-on-dark: rgba(255, 255, 255, .08);
+      /* 兼容层：基础规则的 var(--kh-text, 浅色兜底) 在深色下要换掉兜底，否则深字压深底 */
+      --kh-text: var(--khin-text);
+      --kh-brand-soft: var(--khin-brand-soft);
     }
     :host([data-kh-theme="dark"]) .khin-panel {
-      background: #1a212b; border-color: #2a333f;
-      box-shadow: 0 8px 28px rgba(0, 0, 0, .55);
+      background: var(--khin-card); border-color: var(--khin-border);
+      box-shadow: 0 8px 28px var(--khin-mask);
     }
     :host([data-kh-theme="dark"]) .khin-header {
-      background: linear-gradient(180deg, #1f2734, #161c25);
-      border-bottom-color: #2a333f;
+      background: linear-gradient(180deg, var(--khin-card-2), var(--khin-bg-2));
+      border-bottom-color: var(--khin-border);
     }
     :host([data-kh-theme="dark"]) .khin-header-title,
-    :host([data-kh-theme="dark"]) .khin-header-count { color: #9ecdf6; }
-    :host([data-kh-theme="dark"]) .khin-header-count { background: #1d2c40; }
-    :host([data-kh-theme="dark"]) .khin-header-btn { color: #8592a2; }
-    :host([data-kh-theme="dark"]) .khin-header-btn:hover { color: #e6ebf2; background: rgba(255, 255, 255, .08); }
-    :host([data-kh-theme="dark"]) .khin-notebar { color: #e6ebf2; }
+    :host([data-kh-theme="dark"]) .khin-header-count { color: var(--khin-brand-on-soft); }
+    :host([data-kh-theme="dark"]) .khin-header-count { background: var(--khin-brand-soft); }
+    :host([data-kh-theme="dark"]) .khin-header-btn { color: var(--khin-text-4); }
+    :host([data-kh-theme="dark"]) .khin-header-btn:hover { color: var(--khin-text); background: var(--khin-hover-on-dark); }
+    :host([data-kh-theme="dark"]) .khin-notebar { color: var(--khin-text); }
     :host([data-kh-theme="dark"]) .khin-notebar .khin-notecount,
-    :host([data-kh-theme="dark"]) .khin-notebar .khin-notearrow { color: #9aa7b6; }
-    :host([data-kh-theme="dark"]) .khin-item { background: #1f2734; border-color: #2a333f; }
-    :host([data-kh-theme="dark"]) .khin-item-note { color: #dbe3ec; }
-    :host([data-kh-theme="dark"]) .khin-item-note a { color: #8ec2f2; }
+    :host([data-kh-theme="dark"]) .khin-notebar .khin-notearrow { color: var(--khin-text-3); }
+    :host([data-kh-theme="dark"]) .khin-item { background: var(--khin-card-2); border-color: var(--khin-border); }
+    :host([data-kh-theme="dark"]) .khin-item-note { color: var(--khin-note); }
+    :host([data-kh-theme="dark"]) .khin-item-note a { color: var(--khin-brand-deep); }
     :host([data-kh-theme="dark"]) .kh-table td {
-      border-color: #2a333f; color: #dbe3ec;
+      border-color: var(--khin-border); color: var(--khin-note);
       /* 基础规则把单元格写成白底（浅色世界的假设），深色下要跟着卡片走，否则整张表是一块白板 */
-      background: #1f2734;
+      background: var(--khin-card-2);
     }
-    :host([data-kh-theme="dark"]) .kh-table .kh-table-label { background: #24303f; color: #c2cbd7; }
-    :host([data-kh-theme="dark"]) .kh-table .kh-val-box { color: #e6ebf2; }
-    :host([data-kh-theme="dark"]) .kh-table .kh-val-link { color: #8ec2f2; }
+    :host([data-kh-theme="dark"]) .kh-table .kh-table-label { background: var(--khin-table-label-bg); color: var(--khin-text-2); }
+    :host([data-kh-theme="dark"]) .kh-table .kh-val-box { color: var(--khin-text); }
+    :host([data-kh-theme="dark"]) .kh-table .kh-val-link { color: var(--khin-brand-deep); }
     :host([data-kh-theme="dark"]) .khin-empty,
-    :host([data-kh-theme="dark"]) .khin-hint { color: #9aa7b6; }
+    :host([data-kh-theme="dark"]) .khin-hint { color: var(--khin-text-3); }
     /* ---- AI 分页：原来只覆盖了笔记区，切到「AI 助手」是一整块近白 ----
      * 这里按"面/字/边/状态"四层落值；不改浅色规则，避免两套漂移。 */
-    :host([data-kh-theme="dark"]) .khin-ai { background: #161c25; }
+    :host([data-kh-theme="dark"]) .khin-ai { background: var(--khin-bg-2); }
     :host([data-kh-theme="dark"]) .khin-tab {
-      background: #1f2734; border-color: #2a333f; color: #9aa7b6;
+      background: var(--khin-card-2); border-color: var(--khin-border); color: var(--khin-text-3);
     }
     :host([data-kh-theme="dark"]) .khin-tab.is-on {
-      background: #1d2c40; border-color: #3b82f6; color: #9ecdf6;
+      background: var(--khin-brand-soft); border-color: var(--khin-tab-on-border); color: var(--khin-brand-on-soft);
     }
     :host([data-kh-theme="dark"]) .khin-chat-head,
-    :host([data-kh-theme="dark"]) .khin-chat-form { border-color: #2a333f; }
+    :host([data-kh-theme="dark"]) .khin-chat-form { border-color: var(--khin-border); }
     :host([data-kh-theme="dark"]) .khin-chat-mode,
     :host([data-kh-theme="dark"]) .khin-chat-barlbl,
-    :host([data-kh-theme="dark"]) .khin-chat-empty { color: #8592a2; }
+    :host([data-kh-theme="dark"]) .khin-chat-empty { color: var(--khin-text-4); }
     :host([data-kh-theme="dark"]) .khin-chat-empty b,
-    :host([data-kh-theme="dark"]) .khin-chat-empty-h { color: #c2cbd7; }
+    :host([data-kh-theme="dark"]) .khin-chat-empty-h { color: var(--khin-text-2); }
     :host([data-kh-theme="dark"]) .khin-chat-quick button {
-      background: #1f2734; border-color: #364150; color: #c2cbd7;
+      background: var(--khin-card-2); border-color: var(--khin-border-2); color: var(--khin-text-2);
     }
     :host([data-kh-theme="dark"]) .khin-chat-quick button:hover {
-      background: #1d2c40; border-color: #5b9be0; color: #9ecdf6;
+      background: var(--khin-brand-soft); border-color: var(--khin-brand); color: var(--khin-brand-on-soft);
     }
-    :host([data-kh-theme="dark"]) .khin-chat-av { background: #4b5563; color: #e6ebf2; }
+    :host([data-kh-theme="dark"]) .khin-chat-av { background: var(--khin-avatar); color: var(--khin-text); }
     :host([data-kh-theme="dark"]) .khin-chat-row.is-me .khin-chat-av {
-      background: #5b9be0; color: #0d1117;
+      background: var(--khin-brand); color: var(--khin-ink-on-solid);
     }
     :host([data-kh-theme="dark"]) .khin-chat-bubble {
-      background: #1f2734; border-color: #2a333f; color: #e6ebf2;
+      background: var(--khin-card-2); border-color: var(--khin-border); color: var(--khin-text);
     }
     :host([data-kh-theme="dark"]) .khin-chat-row.is-me .khin-chat-bubble {
-      background: #1d2c40; border-color: #2a4a6e;
+      background: var(--khin-brand-soft); border-color: var(--khin-bubble-me-border);
     }
     :host([data-kh-theme="dark"]) .khin-chat-row.is-err .khin-chat-bubble {
-      background: #3a2a14; border-color: #6b4a12; color: #ffd9a8;
+      background: var(--khin-err-bg); border-color: var(--khin-err-border); color: var(--khin-warn-ink);
     }
     :host([data-kh-theme="dark"]) .khin-chat-img {
-      background: #1a212b; border-color: #2a333f;
+      background: var(--khin-card); border-color: var(--khin-border);
     }
-    :host([data-kh-theme="dark"]) .khin-chat-row.is-me .khin-chat-img { border-color: #2a4a6e; }
-    :host([data-kh-theme="dark"]) .khin-chat-caret { background: #7db4ec; }
+    :host([data-kh-theme="dark"]) .khin-chat-row.is-me .khin-chat-img { border-color: var(--khin-bubble-me-border); }
+    :host([data-kh-theme="dark"]) .khin-chat-caret { background: var(--khin-brand-2); }
     :host([data-kh-theme="dark"]) .khin-chat-link,
-    :host([data-kh-theme="dark"]) .khin-chat-chip-x { color: #8ec2f2; }
+    :host([data-kh-theme="dark"]) .khin-chat-chip-x { color: var(--khin-brand-deep); }
     :host([data-kh-theme="dark"]) .khin-chat-chip {
-      background: #1d2c40; border-color: #2a4a6e; color: #9ecdf6;
+      background: var(--khin-brand-soft); border-color: var(--khin-bubble-me-border); color: var(--khin-brand-on-soft);
     }
-    :host([data-kh-theme="dark"]) .khin-chat-chip-x:hover { background: #24405e; }
+    :host([data-kh-theme="dark"]) .khin-chat-chip-x:hover { background: var(--khin-chip-x-hover); }
     :host([data-kh-theme="dark"]) .khin-chat-model,
     :host([data-kh-theme="dark"]) .khin-chat-in,
     :host([data-kh-theme="dark"]) .khin-chat-btn {
-      background: #10151c; border-color: #364150; color: #c2cbd7;
+      background: var(--khin-bg); border-color: var(--khin-border-2); color: var(--khin-text-2);
     }
-    :host([data-kh-theme="dark"]) .khin-chat-in { color: #e6ebf2; }
-    :host([data-kh-theme="dark"]) .khin-chat-in::placeholder { color: #6b7889; }
+    :host([data-kh-theme="dark"]) .khin-chat-in { color: var(--khin-text); }
+    :host([data-kh-theme="dark"]) .khin-chat-in::placeholder { color: var(--khin-text-5); }
     :host([data-kh-theme="dark"]) .khin-chat-model:focus-visible,
-    :host([data-kh-theme="dark"]) .khin-chat-in:focus-visible { border-color: #5b9be0; }
+    :host([data-kh-theme="dark"]) .khin-chat-in:focus-visible { border-color: var(--khin-brand); }
     :host([data-kh-theme="dark"]) .khin-chat-send {
-      background: #5b9be0; border-color: #5b9be0; color: #0d1117;
+      background: var(--khin-brand); border-color: var(--khin-brand); color: var(--khin-ink-on-solid);
     }
     :host([data-kh-theme="dark"]) .khin-chat-send[disabled] {
-      background: #2a333f; border-color: #2a333f; color: #6b7889;
+      background: var(--khin-border); border-color: var(--khin-border); color: var(--khin-text-5);
     }
-    :host([data-kh-theme="dark"]) .khin-chat-send.is-stop { background: #c27718; border-color: #c27718; color: #0d1117; }
-    :host([data-kh-theme="dark"]) .khin-chat-btn.is-armed { color: #ffb4b4; border-color: #7f3b3b; background: #3a1d1f; }
-    :host([data-kh-theme="dark"]) .khin-chat-btn:hover { border-color: #5b9be0; }
+    :host([data-kh-theme="dark"]) .khin-chat-send.is-stop { background: var(--khin-stop-bg); border-color: var(--khin-stop-bg); color: var(--khin-ink-on-solid); }
+    :host([data-kh-theme="dark"]) .khin-chat-btn.is-armed { color: var(--khin-danger-ink); border-color: var(--khin-danger-border); background: var(--khin-danger-soft); }
+    :host([data-kh-theme="dark"]) .khin-chat-btn:hover { border-color: var(--khin-brand); }
     :host([data-kh-theme="dark"]) .khin-chat-btn.is-primary {
-      background: #5b9be0; border-color: #5b9be0; color: #0d1117;
+      background: var(--khin-brand); border-color: var(--khin-brand); color: var(--khin-ink-on-solid);
     }
-    :host([data-kh-theme="dark"]) .khin-chat-btn.is-primary:hover { background: #7db4ec; }
+    :host([data-kh-theme="dark"]) .khin-chat-btn.is-primary:hover { background: var(--khin-brand-2); }
     .khin-wrap[hidden] { display: none !important; }
     @keyframes khin-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: translateY(0); } }
     .khin-header {
@@ -2025,20 +2064,20 @@
         /* 【2.0.19.4 · 用户 m03704】控件栏顺序改成「翻页一组 | 缩放一组 … | 打开」，
          * 且整条栏固定在**视口居中**（CSS position:fixed），不受舞台让开面板的位移影响。 */
         '<div class="kh-lb-bar">' +
-        '<button class="kh-lb-nav kh-lb-prev" type="button" title="上一张（←）" aria-label="上一张">‹</button>' +
+        '<button class="kh-lb-nav kh-lb-prev" type="button" title="' + KH.OcrCopy.VIEW.lbPrev + '" aria-label="' + KH.OcrCopy.VIEW.lbPrev + '">‹</button>' +
         '<span class="kh-lb-idx"></span>' +
-        '<button class="kh-lb-nav kh-lb-next" type="button" title="下一张（→）" aria-label="下一张">›</button>' +
+        '<button class="kh-lb-nav kh-lb-next" type="button" title="' + KH.OcrCopy.VIEW.lbNext + '" aria-label="' + KH.OcrCopy.VIEW.lbNext + '">›</button>' +
         '<span class="kh-lb-sep">|</span>' +
-        '<button class="kh-lb-btn kh-lb-out" type="button" title="缩小（-）">－</button>' +
-        '<button class="kh-lb-btn kh-lb-in" type="button" title="放大（+）">＋</button>' +
-        '<button class="kh-lb-btn kh-lb-rot" type="button" title="旋转 90°（R）">⟳</button>' +
-        '<button class="kh-lb-btn kh-lb-reset" type="button" title="复位（也可双击图片）">复位</button>' +
+        '<button class="kh-lb-btn kh-lb-out" type="button" title="' + KH.OcrCopy.VIEW.lbOut + '">－</button>' +
+        '<button class="kh-lb-btn kh-lb-in" type="button" title="' + KH.OcrCopy.VIEW.lbIn + '">＋</button>' +
+        '<button class="kh-lb-btn kh-lb-rot" type="button" title="' + KH.OcrCopy.VIEW.lbRot + '">⟳</button>' +
+        '<button class="kh-lb-btn kh-lb-reset" type="button" title="' + KH.OcrCopy.VIEW.lbResetTip + '">' + KH.OcrCopy.VIEW.lbReset + '</button>' +
         '<button class="kh-lb-btn kh-lb-sidebtn" type="button" hidden></button>' +
         /* 2.0.16.8（用户 m21072）：显式关闭。以前只有 Esc 与点容器外两条隐性通路，
          * 去掉暗色遮罩后「点外面」不再一眼看得出来，必须有一个看得见的出口。 */
         '<button class="kh-lb-btn kh-lb-close" type="button"></button>' +
         '<span class="kh-lb-sep">|</span>' +
-        '<button class="kh-lb-open" type="button">在新标签页打开</button>' +
+        '<button class="kh-lb-open" type="button">' + KH.OcrCopy.VIEW.lbOpen + '</button>' +
         /* 【2.0.19.1 · m01400 第 1 条】操作提示整句删掉（用户点名要删）：
          * 滚轮/拖动/双击复位都是手势，写在界面上只占地方。 */
         '</div>';
@@ -4923,7 +4962,7 @@
           '<div class="khin-panel">' +
             '<div class="khin-header">' +
               '<span class="khin-header-icon" aria-hidden="true">' + ico('note', 15) + '</span>' +
-              '<span class="khin-header-title">重要笔记</span>' +
+              '<span class="khin-header-title">' + KH.OcrCopy.VIEW.panelTitle + '</span>' +
               '<span class="khin-header-count">0 条</span>' +
               '<button class="khin-header-btn" data-act="collapse"></button>' +
             '</div>' +

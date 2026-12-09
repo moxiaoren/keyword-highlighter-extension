@@ -173,8 +173,12 @@ module.exports = async function run() {
       '目录最多列 20 条（183 个版本号曾把左侧目录也撑到 525px）');
     truthy(/if \(list\.length > shown\.length\)/.test(body) && /共 ' \+ list\.length/.test(body),
       '截断后要告诉用户「共 N 个版本，这里只列最近 8 个」（否则用户以为日志丢了）');
-    truthy(/展开全部 ' \+ list\.length/.test(body) && /只看最近 ' \+ RECENT/.test(body),
-      '★ 要有「展开全部 / 只看最近 8 个」切换（否则想看全只能跳欢迎页）');
+    /* P3 3.5：折叠控件只在 changelog-render.js 里实现一次，设置页只传参数。 */
+    truthy(/mode: 'versions', total: list\.length, recent: RECENT/.test(body),
+      '★ 折叠控件走唯一实现（页面只给 total/recent，不自己算文案）');
+    const renderer = fs.readFileSync(path.join(ROOT, 'src', 'ui', 'changelog-render.js'), 'utf8');
+    truthy(/展开全部 ' \+ total \+ ' 个版本/.test(renderer) && /只看最近 ' \+ recent \+ ' 个/.test(renderer),
+      '★ 要有「展开全部 / 只看最近 8 个」切换，且文案由渲染器生成');
     truthy(/chgExpanded = !chgExpanded; renderChangelog\(\);/.test(body),
       '切换必须重渲染（只改 flag 不重画 = 按钮是死的）');
     truthy(CL.length > 8, '数据源本来就多于 8 条（少了这条断言是空跑，实际 ' + CL.length + '）');

@@ -665,7 +665,7 @@
     <section class="kh-card" id="sec-data" hidden>
       <h2>导入导出</h2>
       <p class="kh-sec-lead">换电脑、备份、清空数据都在这。平时不用动这里；要完整备份（含分组、站点规则、样式）请用「导出 JSON」。</p>
-      <p class="kh-sec-lead">所有数据仅保存在浏览器本地（<code>chrome.storage</code>），不上传任何服务器。建议导入前先导出备份。</p>
+      <p class="kh-sec-lead"><span data-kh-copy="localData"></span>。建议导入前先导出备份。</p>
 
       <h3 class="kh-sub">导出数据</h3>
       <div class="kh-checks">
@@ -728,7 +728,7 @@
     <!-- ============================================================ 帮助 -->
     <section class="kh-card" id="sec-help" hidden>
       <h2>帮助与隐私</h2>
-      <p class="kh-sec-lead">刚装好先看「<strong>功能</strong>」；遇到问题看「<strong>常见</strong>」；隐私与权限在「<strong>隐私</strong>」。一句话：<strong>所有数据只在你本机</strong>，不上传、不埋点。</p>
+      <p class="kh-sec-lead">刚装好先看「<strong>功能</strong>」；遇到问题看「<strong>常见</strong>」；隐私与权限在「<strong>隐私</strong>」。一句话：<span data-kh-copy="localData"></span>。</p>
 
       <div class="kh-htabs" id="help-tabs">
         <button type="button" class="kh-htab active" data-hpan="pri"><span data-kh-icon="lock" data-kh-size="16" aria-hidden="true"></span> 隐私</button>
@@ -743,7 +743,7 @@
       <div class="kh-hpanel active" data-hpan="pri">
       <h3><span data-kh-icon="lock" data-kh-size="16" aria-hidden="true"></span> 隐私承诺</h3>
       <div class="kh-privacy">
-        <p>✅ <strong>所有数据仅保存在您的本地浏览器中</strong>，不会上传到任何服务器。</p>
+        <p><span data-kh-copy="localData"></span>。</p>
         <p><span data-kh-icon="enable" aria-hidden="true"></span> 插件<strong>不采集</strong>网页内容、关键词和备注。</p>
         <p><span data-kh-icon="enable" aria-hidden="true"></span> 关键词匹配、高亮、备注展示<strong>完全在本地完成</strong>。</p>
         <p><span data-kh-icon="enable" aria-hidden="true"></span> 仅浏览网页时在你的本机查找并高亮，不做任何云端存储或分析。</p>
@@ -794,7 +794,7 @@
             <li>配合「抓取 / 仅抓取」自动拼内容；某一条<strong>取不到内容</strong>时这条不出现，不会只剩字段名。</li>
             <li>同一处命中<strong>多个词</strong>时默认只显示<strong>最短</strong>一条；右边那枚 <code>×3</code> 是<strong>命中计数</strong>，点开条目上的下拉可看<strong>全部命中</strong>，点其中一项切换主显示。</li>
             <li>图片尺寸按「关键词 &gt; 分组 &gt; 全局默认」取值（关键词那一档需<strong>本词</strong>勾「重要」才生效）；正文字号也能每个词单独设 —— 见 <strong>Q14</strong>。</li>
-            <li>面板宽度默认 <strong>250px</strong>、「重要笔记 → 面板默认宽度」可调 <strong>200–1200px</strong>，右下角拖出来的是<strong>临时值</strong>（见 <strong>Q12</strong>）；点缩略图看大图，识别全文在<strong>全文栏</strong>（见 <strong>Q13</strong>）。</li>
+            <li>面板宽度默认 <strong data-kh-pw-default></strong>、「重要笔记 → 面板默认宽度」可调 <strong data-kh-pw-range></strong>，右下角拖出来的是<strong>临时值</strong>（见 <strong>Q12</strong>）；点缩略图看大图，识别全文在<strong>全文栏</strong>（见 <strong>Q13</strong>）。</li>
           </ul>
         </div>
 
@@ -823,7 +823,7 @@
           <ul>
             <li>默认全站生效；可加<strong>白名单</strong> / <strong>黑名单</strong>。</li>
             <li>匹配对象：<strong>域名</strong>（整站）或<strong>网址</strong>（具体分页）；匹配方式有精确 / 子域 / URL 前缀 / 正则。</li>
-            <li>工具栏一键<strong>临时禁用本站</strong> / <strong>全局暂停恢复</strong>。</li>
+            <li>工具栏一键<strong>临时禁用本标签页</strong> / <strong>全局暂停恢复</strong>。</li>
           </ul>
         </div>
 
@@ -852,7 +852,7 @@
           <!-- 按键由 options.js 用 chrome.commands.getAll() 的真值重画（静态文字仅兜底） -->
           <ul>
             <li><kbd data-kh-cmd="toggle-highlight">Ctrl+Shift+H</kbd>：开启 / 关闭全局高亮</li>
-            <li><kbd data-kh-cmd="toggle-site">Ctrl+Shift+S</kbd>：临时禁用 / 恢复当前站（普通网页上生效；浏览器内置页 / 扩展商店 / PDF 上无效）</li>
+            <li><kbd data-kh-cmd="toggle-site">Ctrl+Shift+S</kbd>：临时禁用 / 恢复<strong>本标签页</strong>（普通网页上生效；浏览器内置页 / 扩展商店 / PDF 上无效）</li>
             <li><kbd data-kh-cmd="open-settings">Ctrl+Shift+Y</kbd>：打开设置页</li>
             <li>「未分配」表示浏览器没给这条命令分按键（多半被浏览器自带快捷键占用）；可在「扩展程序 → 管理扩展 → 快捷键」里自定义。</li>
             <li><a href="#sec-help" data-hspan="about">「关于 → 版本信息」</a>里可<strong>检查更新</strong>。</li>
@@ -869,7 +869,7 @@
           <li><strong>CSV 列</strong>：关键词、备注、分组、启用、核心词区分大小写 / 全词 / 正则、背景色、文字颜色、重要、重要笔记、单元格组合、标题关键词(左格)、标题词匹配方式 / 区分大小写 / 使用正则、抓取后续字段，最后第 18 列是<strong>组合方向</strong>（<code>lr</code> 左右格 / <code>tb</code> 上下格，v2 新增）。<strong>注意</strong>：CSV <strong>不含</strong>「抓取后续字段」的模块开关、图片识别三项（识别图片文字 / 图片命中关键词 / 每处最多）、尺寸、底色、取值格；要连这些一起搬走请用 <strong>JSON 导出</strong>。</li>
           <li><strong>导入</strong>：从 JSON / CSV 恢复；可选择「合并」或「覆盖」，并逐块勾选导入范围。CSV 按<strong>列序</strong>取值，兼容旧版 17 列文件（缺的「组合方向」按左右格处理）；按<strong>分组名</strong>回建分组，缺失的分组自动创建。也可在「关键词管理」筛选栏点「批量导入」直接导入 CSV / JSON。</li>
           <li><strong>重置</strong>：清空所选数据并恢复默认设置。</li>
-          <li>所有数据仅保存在浏览器本地 <code>chrome.storage</code>，不依赖、不上传任何服务器。</li>
+          <li><span data-kh-copy="localData"></span>。</li>
         </ul>
       </div>
 
@@ -915,7 +915,7 @@
         <h4>Q11：更新日志去哪看？</h4>
         <p>设置页「<a href="#sec-help" data-hspan="about">关于 → 版本信息</a>」，可用<strong>右侧目录</strong>按版本号跳转；完整历史在<a href="../welcome/welcome.html" target="_blank" rel="noreferrer">欢迎页</a>。</p>
         <h4>Q12：设置页改了「面板默认宽度」，为什么面板没跟着变？</h4>
-        <p>「面板默认宽度」调的是<strong>默认值</strong>（以后每次打开的面板宽度，<strong>各站点共用这一份设置</strong>）；没拖过<strong>右下角</strong>的面板，这会儿正开着也会<strong>立刻</strong>跟着变。一旦拖过<strong>右下角</strong>，面板就按你拖出来的宽度显示 —— 那是<strong>临时值</strong>，只作用在页面上、不写进设置，此时再改设置页也不会顶掉它，<strong>刷新页面就回到默认值</strong>。填 200–1200 之外会自动夹到边界，填了非数字则回到 250。<strong>两处数值不一样是正常的，不是没生效</strong>：想要「以后都这么宽」就改设置页，只是这会儿嫌窄 / 嫌宽就拖右下角。</p>
+        <p>「面板默认宽度」调的是<strong>默认值</strong>（以后每次打开的面板宽度，<strong>各站点共用这一份设置</strong>）；没拖过<strong>右下角</strong>的面板，这会儿正开着也会<strong>立刻</strong>跟着变。一旦拖过<strong>右下角</strong>，面板就按你拖出来的宽度显示 —— 那是<strong>临时值</strong>，只作用在页面上、不写进设置，此时再改设置页也不会顶掉它，<strong>刷新页面就回到默认值</strong>。填 <span data-kh-pw-range></span> 之外会自动夹到边界，填了非数字则回到 <span data-kh-pw-default></span>。<strong>两处数值不一样是正常的，不是没生效</strong>：想要「以后都这么宽」就改设置页，只是这会儿嫌窄 / 嫌宽就拖右下角。</p>
         <h4>Q13：图片条目上的「一键复制」去哪了？</h4>
         <p>已移除（图片条目上不再有那个按钮），完整识别文字请到<strong>大图（灯箱）的全文栏</strong>里取：该栏默认就在<strong>大图右侧并排</strong>显示，点<strong>一键复制</strong>，或在栏里<strong>选中后 Ctrl+C</strong>；用灯箱工具条上的<strong>眼睛</strong>开关收起 / 展开，复制按钮跟着它一起显隐（按住栏的<strong>标题</strong>可拖动、<strong>双击标题</strong>回位）。面板里<strong>点命中的词块</strong>，复制的仍是它所在的<strong>整句</strong>。</p>
         <h4>Q14：重要笔记里每个词的<strong>正文字号</strong>能单独设吗？</h4>
@@ -1048,7 +1048,7 @@
       <span class="kh-foot-sep">·</span>
       <a href="../welcome/welcome.html" target="_blank" rel="noreferrer" id="link-welcome">欢迎页 / 更新日志</a>
       <span class="kh-foot-sep">·</span>
-      <span>所有数据仅存本地浏览器</span>
+      <span data-kh-copy="localData"></span>
     </footer>
   </main>
   </div><!-- /.kh-main -->

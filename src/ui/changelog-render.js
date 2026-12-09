@@ -94,6 +94,58 @@
     return { unread, read };
   }
 
+  /**
+   * 折叠控件的**唯一**实现（P3 3.5）：两页原来各写一套「展开全部 / 收起」，文案与判据都各算一遍。
+   * 两种形态共用一套文案生成器：
+   *   · mode 'items'（欢迎页）：按屏幕上**真被 CSS 藏起来**的条目数决定按钮是否出现，点一下切换类；
+   *   · mode 'versions'（设置页）：版本块按条数截断，按钮说「展开全部 N 个版本 / 只看最近 K 个」。
+   * 事件一律用 onclick 覆盖（原来每次重画 addEventListener 一次，等于叠了 N 个监听）。
+   * @returns {{hidden: boolean, count: number}}
+   */
+  function foldControl(box, btn, opts) {
+    const o = opts || {};
+    const mode = o.mode || 'items';
+    if (!btn) return { hidden: true, count: 0 };
+    if (mode === 'versions') {
+      const total = Number(o.total || 0);
+      const recent = Number(o.recent || 0);
+      const expanded = !!o.expanded;
+      btn.hidden = !(total > recent);
+      btn.textContent = expanded ? ('只看最近 ' + recent + ' 个') : ('展开全部 ' + total + ' 个版本');
+      btn.onclick = btn.hidden ? null : (typeof o.onToggle === 'function' ? o.onToggle : null);
+      return { hidden: btn.hidden, count: Math.max(0, total - recent) };
+    }
+    const itemSel = o.itemSel || '.kh-rel-items li';
+    const clipSel = o.clipSel || '.kh-clip';
+    const openClass = o.openClass || 'is-open-log';
+    const itemOpenClass = o.itemOpenClass || 'is-open';
+    const d = o.doc || document;
+    const gcs = typeof o.getComputedStyle === 'function' ? o.getComputedStyle
+      : (typeof getComputedStyle === 'function' ? getComputedStyle : null);
+    const hiddenCount = (box && gcs)
+      ? [].slice.call(box.querySelectorAll(itemSel)).filter((li) => gcs(li).display === 'none').length
+      : 0;
+    if (hiddenCount <= 0 || !box) {
+      btn.hidden = true;
+      btn.textContent = '';
+      btn.onclick = null;
+      if (box) box.classList.remove(openClass);
+      return { hidden: true, count: 0 };
+    }
+    const label = '展开全部（' + hiddenCount + ' 条）';
+    btn.hidden = false;
+    btn.textContent = label;
+    btn.onclick = () => {
+      /* 不用 toggle() 的返回值：垫片实现的 DOMTokenList 不保证按规范返回布尔，
+       * 读回 contains() 才是唯一可靠判据（真机同值，单测也不再依赖垫片细节）。 */
+      box.classList.toggle(openClass);
+      const open = box.classList.contains(openClass);
+      for (const el of box.querySelectorAll(clipSel)) el.classList.toggle(itemOpenClass, open);
+      btn.textContent = open ? '收起' : label;
+    };
+    return { hidden: false, count: hiddenCount };
+  }
+
   /* 已全部读过时欢迎页唯一的那一行 —— 两页共用，别处不许另写一句（单测会核对） */
   const SUMMARY = '本版说明已读，点开回看';
 
@@ -103,6 +155,7 @@
     entryEl: entryEl,
     renderInto: renderInto,
     pickEntries: pickEntries,
+    foldControl: foldControl,
     SUMMARY: SUMMARY
   };
 })();

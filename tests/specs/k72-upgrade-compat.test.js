@@ -365,7 +365,11 @@ module.exports = async function run() {
 
     falsy(welcome.indexOf('恢复本页高亮') >= 0, '★ B8-9 Ctrl+Shift+H 是全局开关，不能写"本页"');
     truthy(welcome.indexOf('恢复<strong>全局</strong>高亮') >= 0, 'B8-9 新串应在');
-    truthy(welcome.indexOf('临时禁用本站') >= 0, '本页级仍是 Ctrl+Shift+S（原句保留）');
+    /* P3 3.4：Ctrl+Shift+S 一直是**标签页级**（关掉标签页就失效），旧文案写「本站 / 当前站」
+     * 会让人以为整站被永久关掉。两页统一说「本标签页」。 */
+    truthy(welcome.indexOf('临时禁用<strong>本标签页</strong>') >= 0,
+      'B8-9（P3 3.4）：欢迎页把 Ctrl+Shift+S 说成「本标签页」');
+    falsy(html.indexOf('恢复当前站') >= 0, '★ P3 3.4：设置页不再说「当前站」（行为是标签页级）');
 
     falsy(popup.indexOf('920×660') >= 0, '★ B8-10 popup.js 旧尺寸必须消失');
     falsy(editor.indexOf('920×660') >= 0, '★ B8-10 editor.html 旧尺寸必须消失');

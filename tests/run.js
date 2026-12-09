@@ -295,7 +295,9 @@ const specs = [
   /* 2.0.20.7 · 用户 m18169：登记号默认复制 + 深查缓存竞态 */
   './specs/req-2020207.test.js',
   /* 2.0.19.25 用户 m12696 五项：隐私弱正文不判红 / 登记号字母段与位数 / 期限归属 / 锚点方向。见 specs/m12696.test.js 头部 */
-  './specs/m12696.test.js'
+  './specs/m12696.test.js',
+  /* P3（S6）：文案单源（data-kh-copy）+ 折叠控件单源（foldControl）。见 specs/copy-single-source.test.js 头部 */
+  './specs/copy-single-source.test.js'
 ];
 
 (async () => {

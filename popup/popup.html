@@ -6,10 +6,8 @@
   <title>关键词高亮</title>
   <!--
     设计变量：
-      · components.css 里带 `@inject:tokens` 标记的 `:root` 是**构建期注入**的副本；
-      · 工作树里没有 tools/build.js（不存在该构建脚本），且该副本**已落后于**
-        tokens.css —— 缺 `--font-sans` / `--font-mono`，用 var(--font-sans) 会静默失效。
-        因此这里显式直连设计变量唯一真源 tokens.css（同 `:root` 选择器，幂等无害）。
+      · 唯一真源是 src/ui/tokens.css，这里直接 <link> 它（四个页面同款，同 `:root` 选择器幂等）；
+      · components.css **不再**内嵌令牌副本（2.0.23 删掉，见该文件头注释）；
     popup.css 里所有颜色一律引用 var(--…)，禁止硬编码色值（策划案 §5 总体风格）。
   -->
   <link rel="stylesheet" href="../src/ui/tokens.css">

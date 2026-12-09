@@ -1343,6 +1343,152 @@ if (manifest && manifest.version) {
   }
 }
 
+/* ===== 设计令牌单源（S6 · 2.0.23） ===== */
+
+/* 为什么：tokens.css 一直自称「唯一真源」，但没有任何机制阻止别人绕过它 ——
+ * components.css 内嵌了一份号称「tools/build.js 注入」的手抄副本（该脚本从未存在），
+ * 于是副本悄悄落后真源：漏了 --btn-solid-bg 等 5 个在用令牌和整个深色主题块（CONF-06）。
+ * 现在的契约：
+ *   · 页面一律 <link> tokens.css，组件层不复制令牌；
+ *   · 唯一允许的副本在 content/content.css（内容脚本无法 @import），且必须由
+ *     scripts/tokens-inject.js 从 tokens.css 的 @inject 标记块整块生成；
+ *   · 除 tokens.css 与那段生成块外，任何 CSS 里再出现令牌字面量都算违规。 */
+{
+  const problems = [];
+  let inj = null;
+  try { inj = require('./tokens-inject.js'); } catch (err) { problems.push('tokens-inject.js 读不到：' + err.message); }
+  if (inj) {
+    for (const s of inj.checkAll()) problems.push(s + '（跑 node scripts/tokens-inject.js --write）');
+  }
+  /* 令牌字面量扫描：剥掉合法的生成块，剩下的地方不许再定义令牌值。 */
+  const TOKEN_DEF = /^\s*--(?:brand|bg|card|text|border|r-|sh-|tr|fs-|lh-|z-|kh-|white|ink|overlay-|success|danger|warning|warn-|info|purple|btn-solid|font-)[A-Za-z0-9-]*\s*:/;
+  const offenders = [];
+  for (const rel of walk('.', r => r.endsWith('.css'))) {
+    if (rel === 'src/ui/tokens.css') continue;
+    let text = '';
+    try { text = read(rel); } catch (err) { continue; }
+    const blk = /\/\* @inject:tokens:start \*\/[\s\S]*?\/\* @inject:tokens:end \*\//.exec(text);
+    if (blk) text = text.replace(blk[0], '');
+    const hits = text.split('\n').filter(line => TOKEN_DEF.test(line));
+    if (hits.length) offenders.push(rel + ' ×' + hits.length);
+  }
+  if (offenders.length) problems.push('这些 CSS 自带令牌字面量（应只写 var(--token)，真源=src/ui/tokens.css）：' + offenders.join('、'));
+  let comp = '';
+  try { comp = read('src/ui/components/components.css'); } catch (err) { /* 缺文件由其它检查兜底 */ }
+  if (comp && /@inject:tokens:start/.test(comp)) problems.push('components.css 又内嵌了令牌副本（页面直连 tokens.css，不需要它）');
+  /* 面板深色：值只许落在调色板块一次，规则里一律 var(--khin-*)；与 tokens.css 同名的项值必须一致。 */
+  let note = '';
+  try { note = read('src/features/important-note.js'); } catch (err) { problems.push('important-note.js 读不到：' + err.message); }
+  if (note) {
+    const pEnd = note.indexOf('--kh-brand-soft: var(--khin-brand-soft);');
+    if (note.indexOf('/* ---------- 面板深色调色板') < 0 || pEnd < 0) problems.push('面板深色调色板块不见了（深色值必须集中在这一块）');
+    else {
+      const tail = note.slice(pEnd);
+      const dStart = tail.indexOf(':host([data-kh-theme="dark"]) .khin-panel');
+      const dEnd = tail.indexOf('.khin-wrap[hidden]');
+      const darkRegion = dStart >= 0 && dEnd > dStart ? tail.slice(dStart, dEnd) : '';
+      const hexes = darkRegion.match(/#[0-9a-fA-F]{3,8}\b/g) || [];
+      if (hexes.length) problems.push('面板深色规则里又写了 ' + hexes.length + ' 处色值（一律 var(--khin-*)，值只在调色板块落一次）：' + hexes.slice(0, 6).join(' '));
+      /* 与 tokens.css 深色块逐项比对（同名项：khin-x ↔ --x） */
+      let tokens = '';
+      try { tokens = read('src/ui/tokens.css'); } catch (err) { problems.push('tokens.css 读不到：' + err.message); }
+      const dk = /:root\[data-kh-theme="dark"\]\s*\{([\s\S]*?)\n\}/.exec(tokens);
+      const dkMap = {};
+      if (dk) {
+        const re = /--([a-z0-9-]+)\s*:\s*([^;]+);/g;
+        let m2;
+        while ((m2 = re.exec(dk[1]))) dkMap[m2[1]] = m2[2].trim();
+      }
+      const PALETTE_PAIRS = [
+        ['khin-bg', 'bg'], ['khin-bg-2', 'bg-2'], ['khin-card', 'card'], ['khin-card-2', 'card-2'],
+        ['khin-border', 'border'], ['khin-border-2', 'border-2'],
+        ['khin-text', 'text'], ['khin-text-2', 'text-2'], ['khin-text-3', 'text-3'], ['khin-text-4', 'text-4'], ['khin-text-5', 'text-5'],
+        ['khin-brand', 'brand'], ['khin-brand-2', 'brand-2'], ['khin-brand-deep', 'brand-deep'],
+        ['khin-brand-soft', 'brand-soft'], ['khin-brand-on-soft', 'brand-on-soft'],
+        ['khin-ink-on-solid', 'btn-solid-ink'], ['khin-warn-ink', 'warn-ink'], ['khin-danger-ink', 'danger-ink'], ['khin-danger-soft', 'danger-soft'],
+      ];
+      if (dk) {
+        for (const [mine, theirs] of PALETTE_PAIRS) {
+          const mv = new RegExp('--' + mine + '\\s*:\\s*([^;]+);').exec(note);
+          if (!mv) { problems.push('调色板缺 --' + mine); continue; }
+          if (!(theirs in dkMap)) { problems.push('tokens.css 深色块缺 --' + theirs + '（调色板在跟谁对齐？）'); continue; }
+          if (mv[1].trim() !== dkMap[theirs]) problems.push('深色值漂移：--' + mine + ' = ' + mv[1].trim() + '，tokens.css 深色 --' + theirs + ' = ' + dkMap[theirs]);
+        }
+      } else {
+        problems.push('tokens.css 里找不到 :root[data-kh-theme="dark"] 块');
+      }
+    }
+  }
+  if (problems.length) bad('设计令牌不是单源', problems.join('\n      '));
+  else ok('设计令牌单源（tokens.css 唯一真源，content.css 副本由脚本生成并逐字比对）');
+}
+
+/* ===== 文案与折叠单源（S6 · 2.0.23） ===== */
+
+/* 为什么："所有数据只存本地" 曾有四五种写法（其中一句还带 ✅ emoji），面板标题与灯箱按钮
+ * 写死在 important-note.js，欢迎页与设置页各写一套"展开全部"（判据一个是总条数、一个是屏幕真值）——
+ * 同一件事有两个说法，改一处漏一处（INC-03 / INC-04 / DUP-06 / DUP-07 / DUP-08）。
+ * 现在的契约：
+ *   · 用户可见措辞的机器可读副本在 src/ui/ocr-copy.js，页面只写 data-kh-copy="键"；
+ *   · 页面上出现的键必须真的定义（写错键不报错、只会静默空白）；
+ *   · 零读者的死键保持删除；
+ *   · 折叠的判据与文案在 src/ui/changelog-render.js 一处实现，两页只调不写；
+ *   · Ctrl+Shift+S 是标签页级，两页统一说"本标签页"。 */
+{
+  const problems = [];
+  const DEAD = ['minTip', 'rowsEmpty', 'riskDeep', 'riskDeepTip', 'riskScanningHead'];
+  const txt = {};
+  for (const rel of ['src/ui/ocr-copy.js', 'src/ui/changelog-render.js', 'src/features/important-note.js',
+    'options/options.html', 'options/options.js', 'welcome/welcome.html', 'welcome/welcome.js']) {
+    try { txt[rel] = read(rel); } catch (err) { problems.push(rel + ' 读不到：' + err.message); txt[rel] = ''; }
+  }
+  const ocr = txt['src/ui/ocr-copy.js'];
+  const keys = new Set();
+  {
+    /* 只在 VIEW 对象体里认键：整份文件还有 render/sentenceOf 等函数，别把它们也算成键。
+     * 键可能带引号，也可能缩进 2 或 4 格 —— 用块范围限定，不靠缩进猜。 */
+    const vStart = ocr.indexOf('const VIEW');
+    const vEnd = vStart >= 0 ? ocr.indexOf('\n  };', vStart) : -1;
+    const viewSrc = vStart >= 0 && vEnd > vStart ? ocr.slice(vStart, vEnd) : ocr;
+    const re = /^\s+(?:'([A-Za-z][A-Za-z0-9]*)'|([A-Za-z][A-Za-z0-9]*))\s*:/gm;
+    let m;
+    while ((m = re.exec(viewSrc))) keys.add(m[1] || m[2]);
+  }
+  if (!keys.has('localData')) problems.push('ocr-copy.js 缺 localData（"数据只存本地"的唯一措辞）');
+  for (const k of DEAD) {
+    if (new RegExp('\\b' + k + '\\s*:').test(ocr)) problems.push('死键 ' + k + ' 又回来了（零读者：要么删掉，要么补上真的读者）');
+  }
+  for (const rel of ['options/options.html', 'options/options.js', 'welcome/welcome.html', 'welcome/welcome.js']) {
+    const s = txt[rel];
+    if (/所有数据(仅|只)保存/.test(s)) problems.push(rel + ' 又自己写了"数据只存本地"（改走 data-kh-copy="localData"）');
+    if (/不上传任何服务器|不埋点/.test(s)) problems.push(rel + ' 的隐私措辞与单源不一致（统一到 ocr-copy.js 那句）');
+    if (/临时禁用本站|恢复当前站/.test(s)) problems.push(rel + ' 仍把 Ctrl+Shift+S 说成"本站/当前站"（它是标签页级，统一说"本标签页"）');
+  }
+  for (const rel of ['options/options.html', 'welcome/welcome.html']) {
+    const s = txt[rel];
+    const re = /data-kh-copy="([^"]+)"/g;
+    let m, n = 0;
+    while ((m = re.exec(s))) {
+      n += 1;
+      if (!keys.has(m[1])) problems.push(rel + ' 的占位键 ' + m[1] + ' 在 ocr-copy.js 里没有定义（上屏会是空白）');
+    }
+    if (!n) problems.push(rel + ' 一个 data-kh-copy 占位都没有（措辞又硬写在页面里了）');
+  }
+  if (!/src\/ui\/ocr-copy\.js/.test(txt['welcome/welcome.html'])) problems.push('欢迎页没加载 ocr-copy.js（占位会永远空着）');
+  const note = txt['src/features/important-note.js'];
+  if (!/KH\.OcrCopy\.VIEW\.panelTitle/.test(note)) problems.push('面板标题没走 ocr-copy.panelTitle（INC-04）');
+  if (/khin-header-title">重要笔记/.test(note)) problems.push('面板标题又写死在模板串里');
+  if ((note.match(/KH\.OcrCopy\.VIEW\.lb/g) || []).length < 7) problems.push('灯箱按钮文字没全部走 ocr-copy.lb*（上一张/下一张/缩小/放大/旋转/复位/打开）');
+  const wel = txt['welcome/welcome.js'], opt = txt['options/options.js'], clr = txt['src/ui/changelog-render.js'];
+  if (!/function foldControl\(box, btn, opts\)/.test(clr)) problems.push('changelog-render.js 里没有 foldControl（折叠的唯一实现）');
+  if (!/R\.foldControl\(box, btn/.test(wel)) problems.push('欢迎页没调 foldControl（又开始自己数条目了）');
+  if (/getComputedStyle/.test(wel)) problems.push('欢迎页又自己判断哪些条目被藏起来（判据只许在 changelog-render.js）');
+  if (/展开全部（/.test(wel)) problems.push('欢迎页又自己拼"展开全部（N 条）"文案');
+  if (!/mode: 'versions', total: list\.length, recent: RECENT/.test(opt)) problems.push('设置页没把 total/recent 交给 foldControl（又自己拼文案了）');
+  if (/展开全部 ' \+ list\.length/.test(opt)) problems.push('设置页又自己拼"展开全部 N 个版本"文案');
+  if (problems.length) bad('文案 / 折叠不是单源', problems.join('\n      '));
+  else ok('文案与折叠单源（措辞在 ocr-copy.js、折叠在 changelog-render.js、快捷键统一"本标签页"）');
+}
 /* ===== 站点门禁单写通道（S3 · 2.0.22） ===== */
 
 /* 为什么："关掉本站高亮"曾经有四条入口、两套存储（标签页级 session / 域名级 local），

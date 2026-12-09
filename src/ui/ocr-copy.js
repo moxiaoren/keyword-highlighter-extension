@@ -82,7 +82,8 @@
      * 措辞一律来这张表。{n} 是「重要笔记」小按钮上的条目数。可见短标签（🖼 图片）本身
      * 是缩写，完整语义挂同一元素的 title。 */
     fabLabel: '重要笔记（{n} 条）',
-    minTip: '收起为小按钮',
+    /* 面板标题也归这张表（P3 3.4）：面板里一个中文都不许自己写。 */
+    panelTitle: '重要笔记',
     /* ---- 形态只剩悬窗一种（【台账 #2】删掉 2026-11-03 的贴边条/摘要列）----
      * 用户原话：「重要笔记悬浮窗优化（还是之前说的内容过多，主次不分明，遮挡页面等问题）」。
      * 面板里一个中文都不许自己写：条数、收起、定位、复制、空态全在这里。 */
@@ -93,7 +94,6 @@
     locateTip: '在页面里定位第一个命中词',
     copyAll: '复制这几条',
     copied: '已复制',
-    rowsEmpty: '还没有笔记',
     ctxSub: '右键识别的图',
     rowCount: '{n} 处',
     /* 【2.0.8.4 需求③】浮窗单卡收起/展开：逐卡折叠，只留标签行。
@@ -171,12 +171,10 @@
   riskIconSkip: '图标未外发（内网或非 https 地址），本轮只按名称核验',
   /* 【2.0.19.17 · 用户 m09873】取到图但没能送到平台，要明说，不能让用户以为模型看过图。 */
   riskIconLost: '图标没能送到九问（上传端点不通，且不是公网地址），本轮只按名称核验',
-    riskDeep: 'AI 深查',
-    riskDeepTip: '把名称与图标交给太极AI 联网核验（会消耗额度）',
     riskAsk: '请核验「{t}」：是否蹭知名品牌，或涉及资金盘、色情低俗、诈骗、赌博等风险；若附图，也判断图标是否模仿知名应用。',
     riskBusy: '上一个问题还没答完，稍等再点。',
     riskNoPort: '面板连不上后台，重开面板再试。',
-    riskWorking: '正在联网核验…',
+    riskWorking: '正在核验…',
   /* 【2.0.17.5 · 用户 m26340】深查结论块改成「徽标 + 结论短语 + 依据」，这些是结论短语。 */
   riskHdScan: '正在核验',
   riskHdBad: '发现风险',
@@ -200,7 +198,6 @@
     riskTipCount: '共 {n} 处待处理',
     riskTipClean: '本卡没发现要处理的问题',
     riskBrandShort: '蹭「{w}」',
-    riskScanningHead: 'AI 正在核对',
     riskScanning: '名称与图标是否仿冒知名应用，并查资金盘 / 博彩 / 诈骗等',
     riskUnknownHead: 'AI 未查明',
     riskAiHead: 'AI 深查',
@@ -319,7 +316,19 @@
     paneCopy: '复制',
     paneCopied: '已复制',
     paneCopyFail: '复制失败，请手动选中文字',
-    paneLines: '共 {n} 行'
+    paneLines: '共 {n} 行',
+    /* 灯箱工具条（P3 3.4）：原本整条 bar 的中文都写死在 important-note.js 里。 */
+    lbPrev: '上一张（←）',
+    lbNext: '下一张（→）',
+    lbOut: '缩小（-）',
+    lbIn: '放大（+）',
+    lbRot: '旋转 90°（R）',
+    lbReset: '复位',
+    lbResetTip: '复位（也可双击图片）',
+    lbOpen: '在新标签页打开',
+    /* 数据去向的唯一一句话（P3 3.4）：设置页 / 欢迎页所有「只存本地」都取这一条，
+     * 不许各写一份措辞（原来有 5 种说法）。 */
+    localData: '所有数据只保存在本机浏览器（chrome.storage.local），不上传、不联网同步'
   };
 
   /** 值替换：`{k}` → `vars[k]`（缺失就留原样，便于发现占位符写错） */
@@ -364,9 +373,30 @@
     return s.slice(start, end).trim();
   }
 
+  /** 取一条文案：键不存在返回空串（漏写时上屏成空白，比 undefined 更容易被门禁抓到）。 */
+  function copyOf(key) {
+    return VIEW[key] == null ? '' : String(VIEW[key]);
+  }
+
+  /** 把 [data-kh-copy="键"] 的元素文字换成 VIEW 里那一句（页面不许再各写一份措辞）。 */
+  function hydrate(root) {
+    const doc = root || (typeof document !== 'undefined' ? document : null);
+    if (!doc || !doc.querySelectorAll) return 0;
+    const list = doc.querySelectorAll('[data-kh-copy]');
+    let n = 0;
+    for (let i = 0; i < list.length; i += 1) {
+      const el = list[i];
+      const t = copyOf(el.getAttribute('data-kh-copy'));
+      if (t) { el.textContent = t; n += 1; }
+    }
+    return n;
+  }
+
   KH.OcrCopy = {
     VIEW: VIEW,
+    hydrate: hydrate,
     render: render,
-    sentenceOf: sentenceOf
+    sentenceOf: sentenceOf,
+    copyOf: copyOf
   };
 })();
