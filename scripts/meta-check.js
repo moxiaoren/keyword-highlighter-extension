@@ -1792,6 +1792,32 @@ if (manifest && manifest.version) {
   else ok('深查 RA 作用域 + 缓存读完补跑判定（执行型回归断言）');
 }
 
+
+/* 17h. PDF 抓取只碰「自己点出来的」标签（2.0.22.6 用户 m05859）：
+ * 旧实现只要 opener 对得上 + 3 秒内就认领，用户在 9 秒窗口里自己开的页会被压后台 / 拨回原页 /
+ * 关掉。现在靠合成点击信号（kh:pdf:synth）区分「我方点击」与「用户点击」：关标签、切前台、
+ * 拨回原页三条路都先过 grabTouchable；onUpdated 不再有认领资格（更新事件也会送到早就存在的标签）。 */
+{
+  const probs = [];
+  const f = read('background/service-worker.js');
+  const spec = read('tests/specs/pdf-hit.test.js');
+  const pf = read('src/core/protocol.js');
+  if (!/PDF_GRAB_SYNTH: 'kh:pdf:synth'/.test(pf)) probs.push("protocol.js 缺 PDF_GRAB_SYNTH（'这次点击是插件合成的'唯一信号源）");
+  if (!/function grabTouchable\(st, now\) \{/.test(f)) probs.push('grabTouchable 不见了：关标签 / 切前台 / 拨回原页就没有统一闸门');
+  if (/if \(st\.click && st\.gotPdf\) closeTab\(st\.createdId\)/.test(f)) probs.push('旧的无条件关标签又回来了（用户在 9 秒窗口里自己开的 PDF 会被关）');
+  if (!/if \(grabTouchable\(st, Date\.now\(\)\)\) \{ closeTab\(st\.createdId\); backToPage\(\); \}/.test(f)) probs.push('finish 里的关标签 / 切前台没走 grabTouchable');
+  if (!/if \(!st\.click \|\| !st\.synthAt \|\| Date\.now\(\) - st\.synthAt > PDF_GRAB_TOUCH_MS\) return;/.test(f)) probs.push('restoreThenFinish 没加合成点击闸：用户自己点开的 PDF 会被拨回原页');
+  if (!/if \(id !== st\.createdId\) return;/.test(f)) probs.push('onUpdated 必须只更新已认下的标签');
+  if (/if \(!st\.createdId\) \{ if \(!isOurs\(tab\)\) return; st\.createdId = id; \}/.test(f)) probs.push('onUpdated 又在认领新标签（用户自己的页刷新一下就被当抓取产物）');
+  if (!/function pdfGrabSynth\(msg\)/.test(f) || !/\[MSG\.PDF_GRAB_SYNTH\]:/.test(f)) probs.push('后台缺 PDF_GRAB_SYNTH 的接收与接线');
+  if (!/if \(armed\) sendSynth\(\);/.test(f)) probs.push('钩子没在有标记的控件上回「这次是我点的」');
+  if (!/★ 关闭 \/ 切前台 \/ 拨回原页都只认/.test(spec)) probs.push('pdf-hit.test.js 缺「三条路都只认我方点击」的断言');
+  if (!/grabTouchable：没有我方点击信号/.test(spec)) probs.push('pdf-hit.test.js 缺 grabTouchable 执行型断言');
+  if (!/钩子只为自己合成的点击上报/.test(spec)) probs.push('pdf-hit.test.js 缺「isTrusted 用户点击不上报」的断言');
+  if (probs.length) bad('PDF 抓取可能动到用户自己的标签（抢前台 / 拨回 / 误关）', probs.join('\n      '));
+  else ok('PDF 抓取只碰自己点出来的标签（合成点击信号 + 三条路统一闸门）');
+}
+
 /* ------------------------------------------------------------------ 输出 */
 
 /* README 里的「机械红线（N 项）」必须就是本次实测条数 —— 手写数字一定会烂（票 #42）。

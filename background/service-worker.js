@@ -377,6 +377,27 @@ const PDF_GRAB_TTL = 9000;
 /* 【2.0.14.7 · B 档】点击后多久内的导航才算这次抓取的产物。太宽会把用户自己的跳转认成 PDF。 */
 const PDF_GRAB_NAV_MS = 4000;
 const PDF_HOOK_KEY = '__khPdfHook';
+/* 【2.0.22.6 · 用户 m05859】「这次点击之后多久内出现的新标签才算抓取产物」。
+ * 从钩子回报合成点击的时刻起算 1.2 秒：插件替用户点 → 页面开标签是毫秒级；
+ * 用户在这个窗口里另点一个链接的概率极低，而且他的点击钩子根本不上报（isTrusted），
+ * 进不到这条判定里。超窗一律只读地址、不关标签、不切前台。 */
+const PDF_GRAB_TOUCH_MS = 1200;
+/** 只有「自己这次合成点击之后」出现的标签才允许关标签 / 切前台 / 拨回原页（纯函数，测试直接跑）。 */
+function grabTouchable(st, now) {
+  if (!st || !st.click || !st.gotPdf) return false;
+  /* 认领期管的是「这张标签是不是我点出来的」；确实是我点出来的之后，收工就不再受那 1.2 秒限制
+   * —— 大文件解析、网络慢时结论回来得晚，也该收。 */
+  if (st.claimed) return true;
+  if (!st.synthAt) return false;
+  return (now - st.synthAt) <= PDF_GRAB_TOUCH_MS;
+}
+/** 认领新标签读地址的资格：用户自己点的（click=false）照旧旁听；钩子装上了就必须先见过我方点击。 */
+function grabMaybeClaim(st) {
+  if (!st) return false;
+  if (!st.click) return true;
+  if (!st.armed) return true;
+  return st.synthAt > 0;
+}
 function grabParamUrl(u) {
   try {
     const s = String(u == null ? '' : u);
@@ -440,6 +461,15 @@ function mainWorldPdfHook(rid, KEY, clickMode) {
       doc.dispatchEvent(new CustomEvent('kh:pdf:grabbed', { detail: JSON.stringify({ requestId: rid, url: u }) }));
     } catch (e) {}
   }
+  /* 【2.0.22.6 · 用户 m05859】「这次点击是插件合成的」—— 与地址无关的独立信号。
+   * 页面用表单 / location.href 打开 PDF 时钩子截不到地址，但这条照样发得出去；
+   * 后台据此认定「接下来 1.2 秒里出现的标签是这次点击的产物」。用户真点（isTrusted）不发。 */
+  function sendSynth() {
+    if (st.stopped) return;
+    try {
+      doc.dispatchEvent(new CustomEvent('kh:pdf:synth', { detail: JSON.stringify({ requestId: rid }) }));
+    } catch (e) {}
+  }
   /* clickMode=false（用户自己点）：**一个字节都不改页面** —— 不覆盖 window.open、不挂监听。
    * clickMode=true（插件替用户点）：只接管 window.open 一下，截到地址立刻还原。
    * 【用户实测 m05720】旧写法把 window.open 一直挂到 9 秒超时，页面自己的开窗全被吞掉；
@@ -474,9 +504,14 @@ function mainWorldPdfHook(rid, KEY, clickMode) {
        * 注意：页面若用 location.href / form 导航，没有可拦的锚点，仍走「开标签→关标签」兜底。 */
       var armed = null;
       try { armed = t.closest('[data-kh-pdf-arm]'); } catch (e2) { armed = null; }
+      /* 【2.0.22.6 · 用户 m05859】合成点击落在抓取控件上就先回「这次是我点的」。
+       * 有没有 href 都发：页面用表单 / location.href 打开、钩子截不到地址时，
+       * 后台靠这条认出产物，不会把用户在窗口里自己开的页当成抓取标签。 */
+      if (armed) sendSynth();
       if (armed && href && /^https?:/i.test(href)) { send(href); ev.preventDefault(); return; }
       var known = href && /^https?:/i.test(href) && /\.pdf(?=$|[?#&/])/i.test(href.split('#')[0]);
       if (!known) return;
+      sendSynth();
       send(href);
       ev.preventDefault();
     } catch (e) {}
@@ -536,7 +571,7 @@ const PDF_GRABS = new Map();
  * 抓取本来就是"点一下、开一个标签"的串行动作，同一页并行没有意义。 */
 const PDF_GRAB_BY_TAB = new Map();
 function openPdfGrab(tabId, requestId, clickMode, key) {
-  const st = { done: false, createdId: 0, click: !!clickMode, armAt: Date.now(), timer: null, poll: null, probed: new Set(), onCreated: null, onUpdated: null, onNav: null, onNavTarget: null, finish: null, key: String(key || ''), pageUrl: '', navPending: '', gotPdf: false };
+  const st = { done: false, createdId: 0, click: !!clickMode, armAt: Date.now(), timer: null, poll: null, probed: new Set(), onCreated: null, onUpdated: null, onNav: null, onNavTarget: null, finish: null, key: String(key || ''), pageUrl: '', navPending: '', gotPdf: false, armed: false, synthAt: 0, pendingCreated: null, claimed: false };
   /* 记住原页地址：同标签页跳转后要拨回来，也用来认出「这次导航不是本页」 */
   try {
     chrome.tabs.get(tabId, (tab) => {
@@ -588,9 +623,10 @@ function openPdfGrab(tabId, requestId, clickMode, key) {
     /* 【2.0.22.5 · 用户 m05552】没认出 PDF 就一个标签都不碰；认出来了也只关这一张。
      * 旧实现无条件关 + 无条件切回：用户在这 9 秒里自己从原页开的标签（opener 对得上）会被当成
      * 抓取产物 —— 先被压到后台，超时后又被关掉（真机 .tmp/probe-tab-hijack.cjs 复现）。 */
-    if (st.click && st.gotPdf) closeTab(st.createdId);
-    /* 没认出 PDF 时连前台都不碰：用户可能正停在他自己打开的那张页上（超时也保持不动）。 */
-    if (st.click && st.gotPdf) backToPage();
+    /* 【2.0.22.6 · 用户 m05859】关标签 / 切前台只认「自己这次合成点击之后出现」的那张（grabTouchable）。
+     * 旧口径是 click+gotPdf 就关：用户在 9 秒窗口里自己点开一个真 PDF，也会被当成抓取产物关掉。
+     * 不满足就什么都不碰 —— 宁可不关，绝不错关。 */
+    if (grabTouchable(st, Date.now())) { closeTab(st.createdId); backToPage(); }
     try { chrome.tabs.sendMessage(tabId, { type: MSG.PDF_GRAB_RESULT, requestId: requestId, url: url || '' }); } catch (e) {}
   };
   /* 只认「本页自己开出来的」标签：openerTabId 必须等于正在抓取的页面。
@@ -601,6 +637,7 @@ function openPdfGrab(tabId, requestId, clickMode, key) {
   function isOurs(tab) {
     if (!tab || tab.id == null || tab.id === tabId) return false;
     if (tab.openerTabId == null || tab.openerTabId !== tabId) return false;
+    if (!grabMaybeClaim(st)) return false;
     /* 「替用户点」的那次：只认点击之后 3 秒内出现的标签。
      * 更晚出现的是用户自己后来开的（跳转/新窗口），不能算作这次点击的产物。 */
     if (st.click && Date.now() - st.armAt > 3000) return false;
@@ -616,8 +653,17 @@ function openPdfGrab(tabId, requestId, clickMode, key) {
     headIsPdf(http).then((ok) => { if (ok) { st.gotPdf = true; if (!st.createdId) st.createdId = id; st.finish(http); } });
   }
   st.onCreated = (tab) => {
-    if (st.done || !isOurs(tab)) return;
-    if (!st.createdId) st.createdId = tab.id;
+    if (st.done) return;
+    if (!isOurs(tab)) {
+      /* 【2.0.22.6 · 用户 m05859】我方点击信号可能还在路上（跨世界消息是异步的）：先记下来，
+       * 等 pdfGrabSynth 到了再决定认不认；没等到信号就一直不认（宁可漏抓，不许错关）。 */
+      if (st.click && st.armed && !st.synthAt && tab && tab.id != null && tab.id !== tabId
+          && tab.openerTabId === tabId && Date.now() - st.armAt <= PDF_GRAB_TOUCH_MS) {
+        st.pendingCreated = { id: tab.id, at: Date.now() };
+      }
+      return;
+    }
+    if (!st.createdId) { st.createdId = tab.id; st.claimed = true; }
     if (tab.id !== st.createdId) return;
     /* 【2.0.22.5 · 用户 m05552】认领之后**不再**立刻压后台：这时候还不知道它是不是 PDF
      * （about:blank / 落地页都算），先压后台就等于「用户刚打开就被弹走」。
@@ -627,7 +673,9 @@ function openPdfGrab(tabId, requestId, clickMode, key) {
   st.onUpdated = (id, info, tab) => {
     if (st.done || id === tabId) return;
     /* 还没认领时也只接受本页发起的标签（openerTabId 对不上就跳过，见 isOurs） */
-    if (!st.createdId) { if (!isOurs(tab)) return; st.createdId = id; }
+    /* 【2.0.22.6 · 用户 m05859】只更新 onCreated 已经认下的那张：更新事件也会送到早就存在的标签
+     * （用户自己的页刷新一下也算），在这里认领会把他那张当成本次抓取产物。 */
+    if (id !== st.createdId) return;
     if (id !== st.createdId) return;
     /* 【2.0.22.5 · 用户 m05552】这里原本一认领就 update(active:false) + 把原页拉回前台（2.0.14.4）。
      * 那是「新标签一定是抓取产物」的旧假设：用户在抓取窗口里自己点开一个页（比如案例页），
@@ -650,6 +698,9 @@ function openPdfGrab(tabId, requestId, clickMode, key) {
    * 没变（服务端 Content-Disposition 直接下载）就只收地址，页面一次都不重载。 */
   function restoreThenFinish(u) {
     if (st.done || st.navPending === u) return;
+    /* 【2.0.22.6 · 用户 m05859】拨回原页动的是用户正在看的那张主标签，必须是我方合成点击引起的导航：
+     * 没有 synthAt 或已超窗（用户自己点了 PDF 链接）就整段不认，绝不把他的主页拨走。 */
+    if (!st.click || !st.synthAt || Date.now() - st.synthAt > PDF_GRAB_TOUCH_MS) return;
     st.navPending = u;
     setTimeout(() => {
       if (st.done) return;
@@ -675,6 +726,9 @@ function openPdfGrab(tabId, requestId, clickMode, key) {
   st.onNavTarget = (d) => {
     if (st.done || !d || d.sourceTabId !== tabId) return;
     if (Date.now() - st.armAt > PDF_GRAB_NAV_MS) return;
+    /* 【2.0.22.6 · 用户 m05859】新标签同样只认我方合成点击的产物：没有 synthAt / 已超窗，
+     * 说明这一下是用户自己点的（isTrusted）—— 标签留给他，地址也不当抓取结果。 */
+    if (!st.click || !st.synthAt || Date.now() - st.synthAt > PDF_GRAB_TOUCH_MS) return;
     const u = navCandidate(d.url);
     if (!u || u === st.pageUrl) return;
     headIsPdf(u).then((ok) => {
@@ -715,9 +769,10 @@ async function pdfGrab(msg, sender) {
   const clickMode = !!(msg && msg.click);
   const prev = PDF_GRABS.get(requestId);
   if (prev && prev.finish) prev.finish('');
-  openPdfGrab(tabId, requestId, clickMode, (msg && msg.key) || '');
+  const session = openPdfGrab(tabId, requestId, clickMode, (msg && msg.key) || '');
   /* 先把钩子装好再回话：内容脚本拿到 `{armed:true}` 才去点，否则仍有竞态 */
   const armed = await khPdfHookInstall(tabId, requestId, clickMode);
+  if (session) session.armed = !!armed;
   return { ok: true, armed: armed, click: clickMode, requestId: requestId };
 }
 /* 【2.0.14.7 · B 档】同标签页跳转抓到的地址要跨过一次页面重载：存 storage.session，
@@ -748,6 +803,20 @@ async function pdfStashQuery(msg) {
   const now = Date.now();
   const list = (await stashGet()).filter((x) => x && now - x.at < PDF_STASH_TTL && x.pageUrl === page);
   return { ok: true, items: list.map((x) => ({ key: x.key, url: x.url })) };
+}
+/** 【2.0.22.6 · 用户 m05859】钩子回报「插件这次合成点击落到抓取控件上了」。
+ *  只记时刻，不做任何动作；关标签 / 切前台 / 拨回原页全部以它为准。 */
+function pdfGrabSynth(msg) {
+  const requestId = String((msg && msg.requestId) || '');
+  const st = PDF_GRABS.get(requestId);
+  if (!st) return { ok: false };
+  st.synthAt = Date.now();
+  /* 信号到之前就开出来的那张（同一轮里先到的 onCreated）：只有它是在点击窗口内出现、且还没被别的会话认下，
+   * 才补认 —— 用户自己点的标签不会产生这条信号，所以永远走不到这里。 */
+  const pend = st.pendingCreated;
+  if (pend && !st.createdId && st.synthAt - pend.at <= PDF_GRAB_TOUCH_MS) { st.createdId = pend.id; st.claimed = true; }
+  st.pendingCreated = null;
+  return { ok: true };
 }
 function pdfGrabDone(msg) {
   const requestId = String((msg && msg.requestId) || '');
@@ -1007,6 +1076,7 @@ const HANDLERS = {
   /* ---- 【2026-11-18 用户口径】没有地址的 PDF 控件：点一次，把新标签的 .pdf 地址抓回来 ---- */
   [MSG.PDF_GRAB]: (msg, sender) => pdfGrab(msg, sender),
   [MSG.PDF_GRAB_DONE]: (msg) => pdfGrabDone(msg),
+  [MSG.PDF_GRAB_SYNTH]: (msg) => pdfGrabSynth(msg),
   [MSG.PDF_STASH_QUERY]: (msg) => pdfStashQuery(msg),
   [MSG.PDF_OPEN]: (msg) => pdfOpen(msg),
 

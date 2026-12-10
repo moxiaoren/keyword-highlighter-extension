@@ -296,6 +296,7 @@
       try {
         if (typeof document !== 'undefined' && document.removeEventListener) {
           document.removeEventListener('kh:pdf:grabbed', onGrab, true);
+          document.removeEventListener('kh:pdf:synth', onSynth, true);
         }
       } catch (e) {}
       if (autoPdfClicking) autoPdfClicking.delete(host);
@@ -314,6 +315,14 @@
       if (!m || m.type !== MSG.PDF_GRAB_RESULT || m.requestId !== requestId) return;
       take(m.url);
     }
+    /* 【2.0.22.6 · 用户 m05859】钩子回报「这次点击是插件合成的」（与地址无关）。
+     * 转给后台：只有它之后出现的标签才允许被关 / 被切前台；用户自己点的不上报。 */
+    function onSynth(ev) {
+      let d = ev && ev.detail;
+      if (typeof d === 'string') { try { d = JSON.parse(d); } catch (e) { d = null; } }
+      if (!d || d.requestId !== requestId) return;
+      try { rt.sendMessage({ type: MSG.PDF_GRAB_SYNTH, requestId: requestId }, () => { void rt.lastError; }); } catch (e) {}
+    }
     function onGrab(ev) {
       let d = ev && ev.detail;
       if (typeof d === 'string') { try { d = JSON.parse(d); } catch (e) { d = null; } }
@@ -324,7 +333,10 @@
     }
     try {
       rt.onMessage.addListener(onMsg);
-      if (typeof document !== 'undefined' && document.addEventListener) document.addEventListener('kh:pdf:grabbed', onGrab, true);
+      if (typeof document !== 'undefined' && document.addEventListener) {
+        document.addEventListener('kh:pdf:grabbed', onGrab, true);
+        document.addEventListener('kh:pdf:synth', onSynth, true);
+      }
       /* click=真：这次是插件替用户点控件（钩子可以拦，不产生新标签）。
        * click=假：用户自己点的，**不许影响页面自身行为** —— 钩子只旁听地址，标签照常打开、也不关。 */
       /* key 是控件令牌（autoPdfTokenKey）：同标签页跳转会把页面带走，地址得靠它跨过重载认领回来 */

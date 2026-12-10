@@ -84,18 +84,64 @@ module.exports = async function run() {
 
   /* 【2.0.22.5 · 用户 m05552】旧口径是「一开就压后台、收尾无条件切回」。
    * 真机复现（.tmp/probe-tab-hijack.cjs）：这 9 秒里用户自己从原页开的标签会被当成抓取产物
-   * —— 1.5 秒被压到后台（原页被硬拽回前台），9 秒时直接关掉。现在改成：
-   * 只有**确认是 PDF** 的那一张才关 + 才拨回前台，其余一律不碰。 */
-  await test('★ 没认出 PDF 就一张标签都不碰（抢前台 / 误关用户标签 · m05552）', () => {
+   * —— 1.5 秒被压到后台（原页被硬拽回前台），9 秒时直接关掉。2.0.22.5 改成「确认是 PDF 才关」。
+   *
+   * 【2.0.22.6 · 用户 m05859】用户追问「9 秒内操作还会不会被影响，要完全不受影响」。
+   * 真机再测发现 2.0.22.5 仍有一条窄路：用户自己点开一个**真 PDF**，opener 对得上、又在 3 秒内
+   * ⇒ 被当成抓取产物关掉。根因是插件从来没有「这次点击是我发的」这个信号。现在补上：
+   * 钩子只在自己**合成的**点击（isTrusted=false）落到抓取控件时回 MSG.PDF_GRAB_SYNTH，
+   * 后台只认信号之后 1.2 秒内出现的标签。用户真点的钩子一律不上报 ⇒ 他的标签既不关也不切。 */
+  await test('★ 关闭 / 切前台 / 拨回原页都只认「我方合成点击之后」的标签（m05859）', () => {
     const fs = require('fs');
     const path = require('path');
     const sw = fs.readFileSync(path.join(__dirname, '..', '..', 'background', 'service-worker.js'), 'utf8');
     const fn = sw.slice(sw.indexOf('function openPdfGrab'), sw.indexOf('async function pdfGrab('));
-    truthy(/if \(st\.click && st\.gotPdf\) closeTab\(st\.createdId\);/.test(fn), '★ 只有确认是 PDF 才关抓取标签');
-    truthy(/if \(st\.click && st\.gotPdf\) backToPage\(\);/.test(fn), '★ 只有确认是 PDF 才拨回前台');
+    truthy(/if \(grabTouchable\(st, Date\.now\(\)\)\) \{ closeTab\(st\.createdId\); backToPage\(\); \}/.test(fn), '★ 关标签 + 切前台必须一起过 grabTouchable');
+    falsy(/if \(st\.click && st\.gotPdf\) closeTab\(st\.createdId\);/.test(fn), '旧口径（click+gotPdf 就关）必须退场');
     falsy(/chrome\.tabs\.update\(id, \{ active: false \}\)/.test(fn), '★ 旧做法（一开就压后台）必须退场');
+    truthy(/if \(!st\.click \|\| !st\.synthAt \|\| Date\.now\(\) - st\.synthAt > PDF_GRAB_TOUCH_MS\) return;/.test(fn), 'restoreThenFinish 与 onNavTarget 各自设闸');
+    truthy(fn.indexOf('if (!grabMaybeClaim(st)) return false;') >= 0, '认领新标签也要过资格闸');
     const hits = fn.split('st.gotPdf = true').length - 1;
     truthy(hits >= 3, '三条认出 PDF 的路都要置位（直接 .pdf / HEAD 是 pdf / 标签导航），实际 ' + hits);
+  });
+
+  /* 别只测字符串：把 grabTouchable / grabMaybeClaim 的真身抽出来跑全部组合。 */
+  await test('★ grabTouchable：没有我方点击信号就绝不动标签（执行型）', () => {
+    const fs = require('fs');
+    const path = require('path');
+    const sw = fs.readFileSync(path.join(__dirname, '..', '..', 'background', 'service-worker.js'), 'utf8');
+    /* 连常量一起抽：grabTouchable 依赖 PDF_GRAB_TOUCH_MS，单独抽函数体会 undefined。 */
+    const src = sw.slice(sw.indexOf('const PDF_GRAB_TOUCH_MS'), sw.indexOf('function openPdfGrab'));
+    const M = new Function(src + '; return { grabTouchable: grabTouchable, grabMaybeClaim: grabMaybeClaim };')();
+    const mk = M.grabTouchable;
+    const base = { click: true, gotPdf: true, synthAt: 1000 };
+    truthy(mk(Object.assign({}, base), 1500) === true, '我方点击后 0.5 秒出现 ⇒ 可处置');
+    truthy(mk(Object.assign({}, base), 1000 + 1200) === true, '正好在窗口边上 ⇒ 仍可处置');
+    truthy(mk(Object.assign({}, base), 1000 + 1201) === false, '★ 超窗（用户后来自己开的）⇒ 不许动');
+    truthy(mk(Object.assign({}, base, { synthAt: 0 }), 1500) === false, '★ 没有我方点击信号 ⇒ 一律不动');
+    truthy(mk(Object.assign({}, base, { gotPdf: false }), 1500) === false, '没认出 PDF ⇒ 不动');
+    truthy(mk(Object.assign({}, base, { click: false }), 1500) === false, '用户自己点的会话 ⇒ 不动');
+    truthy(mk(null, 1500) === false, '空会话不炸');
+
+    const mk2 = M.grabMaybeClaim;
+    truthy(mk2({ click: false }) === true, '用户自己点：照旧旁听地址');
+    truthy(mk2({ click: true, armed: false }) === true, '钩子没装上：旁听（不关标签）');
+    truthy(mk2({ click: true, armed: true, synthAt: 0 }) === false, '★ 钩子装上但没见我方点击 ⇒ 用户标签，不认领');
+    truthy(mk2({ click: true, armed: true, synthAt: 5 }) === true, '钩子装上且见过我方点击 ⇒ 认领');
+  });
+
+  await test('★ 钩子只为自己合成的点击上报（isTrusted 那条早退还在）', () => {
+    const fs = require('fs');
+    const path = require('path');
+    const sw = fs.readFileSync(path.join(__dirname, '..', '..', 'background', 'service-worker.js'), 'utf8');
+    const hook = sw.slice(sw.indexOf('function mainWorldPdfHook('), sw.indexOf('function mainWorldPdfHookStop('));
+    truthy(hook.indexOf("if (!clickMode || (ev && ev.isTrusted)) return;") >= 0, '★ 用户真点的点击必须早退');
+    truthy(hook.indexOf("CustomEvent('kh:pdf:synth'") >= 0, '合成点击信号要能跨世界送出去');
+    truthy(hook.indexOf('if (armed) sendSynth();') >= 0, '落在抓取控件上的合成点击（哪怕没有 href）也要上报');
+    const fetchSrc = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'features', 'fetch.js'), 'utf8');
+    truthy(fetchSrc.indexOf("addEventListener('kh:pdf:synth'") >= 0, '内容脚本要旁听这条事件');
+    truthy(fetchSrc.indexOf('MSG.PDF_GRAB_SYNTH') >= 0, '内容脚本要把它转给后台');
+    truthy(KH.MSG.PDF_GRAB_SYNTH === 'kh:pdf:synth', '协议里要有这一条');
   });
 
   /* 别只测字符串：把 backToPage 的真身抽出来跑三种前台位置（真机踩过「用户在第三张标签上看东西」。） */
@@ -350,10 +396,12 @@ module.exports = async function run() {
     const src = fs.readFileSync(path.join(__dirname, '..', '..', 'background', 'service-worker.js'), 'utf8');
     truthy(/function isOurs\(tab\)[\s\S]{0,320}tab\.openerTabId == null \|\| tab\.openerTabId !== tabId/.test(src),
       '认领判据必须比对 openerTabId（用户自己开的标签 openerTabId 为空）');
-    truthy(/st\.onCreated = \(tab\) => \{\s*\n\s*if \(st\.done \|\| !isOurs\(tab\)\) return;/.test(src),
-      'onCreated 必须先过 isOurs，不再无条件认领第一个新标签');
-    truthy(/if \(!st\.createdId\) \{ if \(!isOurs\(tab\)\) return; st\.createdId = id; \}/.test(src),
-      'onUpdated 在未认领时也要过 isOurs');
+    truthy(/st\.onCreated = \(tab\) => \{\s*\n\s*if \(st\.done\) return;/.test(src),
+      'onCreated 先看本轮是否已收工');
+    truthy(/if \(!isOurs\(tab\)\) \{/.test(src),
+      'onCreated 认领前必须过 isOurs，不再无条件认领第一个新标签');
+    truthy(/if \(id !== st\.createdId\) return;/.test(src),
+      '★ onUpdated 只更新已认下的那张（2.0.22.6：更新事件也会送到早就存在的标签，不能在这里认领）');
     truthy(/const PDF_GRAB_BY_TAB = new Map\(\)/.test(src), '每页同时只允许一个抓取窗口');
     truthy(/prevTab\.finish\(''\)/.test(src), '★ 同一页开新窗口时要先让上一个收工（否则它抢走新标签）');
     truthy(/st\.click && Date\.now\(\) - st\.armAt > 3000/.test(src), '替用户点的那次只认 3 秒内出现的标签');
