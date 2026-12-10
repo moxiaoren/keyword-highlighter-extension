@@ -3875,7 +3875,10 @@
         + ((policyState === 'bad' || policyState === 'warn') ? 1 : 0);
       const sig = [res && res.ok ? 1 : 0, cardName, res && res.icon ? 1 : 0, titleState, iconState,
         devState, policyState, cmpBad, badCount, cached && cached.at, cached && cached.verdict,
-        cached && cached.error, checking ? 1 : 0, inflight ? 1 : 0, queuePos].join('|');
+        cached && cached.error, checking ? 1 : 0, inflight ? 1 : 0, queuePos,
+        /* 【2.0.22.4 · 用户 m05024】缓存还没读完时要进签名：loadRiskCache 的 done 会 refresh 重画，
+         * 若签名不变就会被下面的「没变化就返回」提前掐掉 —— 等读完也不会有第二次判定了。 */
+        this._riskLoading ? 1 : 0].join('|');
       if (el.getAttribute('data-kh-verdicts-sig') === sig) return;
       el.setAttribute('data-kh-verdicts-sig', sig);
       const dropAll = () => {
@@ -4109,10 +4112,56 @@
         }
       }
       /* ④ 自动深查排队：本地结论已渲染，AI 结果后到再补 —— 不阻塞看清卡片。 */
-      if (auto && key && retry && !checking && ready) this.riskEnqueue(key, cardName, res.icon, res.dev, res.pkg);
+      /* 【2.0.22.4 · 用户 m05024】判定收进 riskShouldAutoSend：原来这里只判 retry，而缓存是异步
+       * 读的，读回来之前 cached 为空 ⇒ retry 恒真 ⇒ 刷新 / 另开标签页就把查过的案例再发一次。
+       * 现在 loading 时一律不发，读完 refresh 会带着真正的缓存再判一遍。 */
+      if (this.riskShouldAutoSend({ auto: auto, key: key, ready: ready, checking: checking, loading: this._riskLoading, retry: retry })) {
+        this.riskEnqueue(key, cardName, res.icon, res.dev, res.pkg);
+      }
     },
 
     /* ---------- 自动深查：缓存 / 串行队列 / 回填（2.0.17.3 · 用户 m25410） ---------- */
+
+    /**
+     * 【2.0.22.4 · 用户 m05024】自动深查该不该为这张卡入队（纯判定，单测可直接真跑）。
+     * 关键一条：缓存异步读回来之前（loading=true）一律不发 —— 否则 cached 为空、retry 恒真，
+     * 明明查过的案例在刷新 / 另开标签页时又发一次。读完 loadRiskCache 的 done 会 refresh 重画，
+     * 那时再判一次：命中缓存就一个请求都不发。
+     */
+    riskShouldAutoSend(o) {
+      o = o || {};
+      if (!o.auto || !o.key || !o.ready) return false;
+      if (o.checking) return false;
+      if (o.loading) return false;
+      return !!o.retry;
+    },
+
+    /** 把磁盘读到的表并进内存表：同 key 取 at 新的，返回新表（不改入参）。读盘与落盘共用这一份。 */
+    mergeRiskMap(mem, disk) {
+      const out = Object.assign({}, (mem && typeof mem === 'object') ? mem : {});
+      const src = (disk && typeof disk === 'object') ? disk : {};
+      Object.keys(src).forEach((k) => {
+        const s = src[k];
+        if (!s || typeof s !== 'object') return;
+        const has = out[k];
+        if (!has || (Number(s.at) || 0) > (Number(has.at) || 0)) out[k] = s;
+      });
+      return out;
+    },
+
+    /**
+     * 【2.0.22.4 · 用户 m05024】把页面上已有的卡重跑一遍深查判定。
+     * refresh() 走到「内容没变」时不会重建卡，decorateRisk 也就不会再被调用 ——
+     * 缓存读完那一刻要补的那次判定会被整段跳过，表现为「查过了还重发 / 该查的不查」。
+     */
+    decorateRiskAll() {
+      const root = this.root;
+      if (!root || !root.querySelectorAll) return;
+      const cards = root.querySelectorAll('.khin-item');
+      for (let i = 0; i < cards.length; i++) {
+        try { this.decorateRisk(cards[i]); } catch (e) { /* 单卡失败不影响其它卡 */ }
+      }
+    },
 
     /** 首次渲染时惰性读缓存；读完重画一遍卡（此时本地结论已在，AI 结论随后补）。 */
     loadRiskCache() {
@@ -4123,13 +4172,15 @@
       if (this._riskLoading || this._riskMap) return;
       this._riskLoading = true;
       const done = (obj) => {
-        this._riskMap = Object.assign({}, obj || {});
+        /* 【2.0.22.4】按 key 合并，不整表替换：读盘这段时间里可能已经写下 pending 占位
+         * （本帧刚入队 / 另一帧写的），整表盖掉会让占位失效，下一轮又重发。 */
+        this._riskMap = this.mergeRiskMap(this._riskMap, obj || {});
         /* 【2.0.19 体检】读出来先裁一遍：过期条目本来就会重查，留着只让这个键只增不减。 */
         try {
           if (RA && typeof RA.trimCache === 'function' && RA.trimCache(this._riskMap).removed > 0) this.saveRiskCache();
         } catch (e) { /* 裁不动就按原样用 */ }
         this._riskLoading = false;
-        try { this.refresh(); } catch (e) { /* 面板已关 */ }
+        try { this.refresh(); this.decorateRiskAll(); } catch (e) { /* 面板已关 */ }
       };
       try {
         const api = (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) ? chrome.storage.local : null;
@@ -4163,13 +4214,9 @@
         if (!api) return;
         api.get('khRiskAuditV1', (v) => {
           try {
-            if (!this._riskMap) this._riskMap = {};
             const disk = (v && v.khRiskAuditV1 && typeof v.khRiskAuditV1 === 'object') ? v.khRiskAuditV1 : {};
-            Object.keys(disk).forEach((k) => {
-              const s = disk[k] || {};
-              const has = this._riskMap[k];
-              if (!has || (Number(s.at) || 0) > (Number(has.at) || 0)) this._riskMap[k] = s;
-            });
+            /* 【2.0.22.4】合并逻辑只剩 mergeRiskMap 一份（loadRiskCache 的 done 用同一份）。 */
+            this._riskMap = this.mergeRiskMap(this._riskMap, disk);
             try {
               if (RA && typeof RA.trimCache === 'function') RA.trimCache(this._riskMap);
             } catch (e) { /* 裁不动就整表写 */ }

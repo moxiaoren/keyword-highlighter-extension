@@ -108,4 +108,81 @@ module.exports = async function run() {
     truthy(/V\.riskQueuePos/.test(note), '位置要显示给用户');
     truthy(/V\.riskWaitBack/.test(note), '重开时在飞的卡要说明「不会重复发」');
   });
+
+  await test('★ 刷新 / 新标签页不重发：缓存没读回来之前一个请求都不发', () => {
+    /* 【2.0.22.4 · 用户 m05024】实测现象：同一张卡已经出了结论，刷新页面或另开标签页后又发给一次 AI。
+     * 根因：缓存是异步读的（loadRiskCache），读回来之前 cached 为空 ⇒ retry 恒真 ⇒ 入队那行照发。
+     * 2.0.20.7 把「等读完」只写进了显示变量 waiting，没写进入队条件。这里把两个纯判定抽出来真跑。 */
+    const pick = (sig) => {
+      const start = note.indexOf(sig);
+      truthy(start > 0, '必须有 ' + sig);
+      let i = note.indexOf('{', start), depth = 0, end = -1;
+      for (; i < note.length; i++) {
+        if (note[i] === '{') depth++;
+        else if (note[i] === '}') { depth--; if (depth === 0) { end = i + 1; break; } }
+      }
+      return note.slice(note.indexOf('{', start), end);
+    };
+    const should = new Function('return function anon(o)' + pick('riskShouldAutoSend(o) {'))();
+    const merge = new Function('return function anon(mem, disk)' + pick('mergeRiskMap(mem, disk) {'))();
+    const base = { auto: true, key: 'k', ready: true, checking: false, loading: false, retry: true };
+    eq(should(Object.assign({}, base, { loading: true })), false, '缓存还没读完：不许发（否则查过的也会重发）');
+    eq(should(Object.assign({}, base, { retry: false })), false, '命中缓存（retry=false）：不发');
+    eq(should(base), true, '读完确认没查过：发一次');
+    eq(should(Object.assign({}, base, { auto: false })), false, '自动深查关了：不发');
+    eq(should(Object.assign({}, base, { key: '' })), false, '没有缓存键：不发');
+    eq(should(Object.assign({}, base, { ready: false })), false, '四件套不齐：不发');
+    eq(should(Object.assign({}, base, { checking: true })), false, '已经在飞：不发');
+    eq(should(null), false, '参数缺失按不发处理');
+
+    const now = Date.now();
+    const mem = { k: { at: now, pending: true } };
+    const disk = { k: { at: now - 60000, verdict: 'ok' }, other: { at: 1, verdict: 'bad' } };
+    const m1 = merge(mem, disk);
+    eq(m1.k.pending, true, '读盘期间写下的 pending 占位不能被整表覆盖掉');
+    eq(m1.other.verdict, 'bad', '磁盘上别的结论要并进来');
+    eq(mem.k.pending, true, '不许改入参');
+    const m2 = merge({ k: { at: now - 60000, verdict: 'ok' } }, { k: { at: now, verdict: 'bad' } });
+    eq(m2.k.verdict, 'bad', '同 key 取 at 更新的那条');
+    eq(Object.keys(merge(null, null)).length, 0, '两张表都没有就是空表');
+
+    /* 接线：方法写了但入队那行不用它，等于没修。 */
+    truthy(/riskShouldAutoSend\(\{ auto: auto, key: key, ready: ready, checking: checking, loading: this\._riskLoading/.test(note), '入队判定必须走 riskShouldAutoSend 并带上 loading');
+    falsy(/if \(auto && key && retry && !checking && ready\) this\.riskEnqueue/.test(note), '旧的无条件入队必须消失');
+    truthy(/this\._riskMap = this\.mergeRiskMap\(this\._riskMap, disk\)/.test(note), '落盘也走同一份合并（不许两份实现）');
+    truthy(/this\._riskMap = this\.mergeRiskMap\(this\._riskMap, obj \|\| \{\}\)/.test(note), '读盘要合并而不是整表替换');
+  });
+
+  await test('★ 缓存读完必须补跑判定（重画命中「没变化」时也要补）', () => {
+    const pick = (sig) => {
+      const start = note.indexOf(sig);
+      truthy(start >= 0, '找不到方法：' + sig);
+      let i = note.indexOf('{', start);
+      let depth = 0;
+      let end = note.length;
+      for (; i < note.length; i++) {
+        if (note[i] === '{') depth++;
+        else if (note[i] === '}') { depth--; if (depth === 0) { end = i + 1; break; } }
+      }
+      return note.slice(note.indexOf('{', start), end);
+    };
+
+    /* 执行型：decorateRiskAll 必须把页面上每张卡都重跑一遍判定（单卡抛错不连坐）。 */
+    const all = new Function('return function anon()' + pick('decorateRiskAll() {'))();
+    const seen = [];
+    let thrown = 0;
+    const fake = {
+      root: { querySelectorAll: () => ([{ id: 1 }, { id: 2 }, { id: 3 }]) },
+      decorateRisk(el) { seen.push(el.id); if (el.id === 2) throw new Error('单卡炸了'); }
+    };
+    try { all.call(fake); } catch (e) { thrown++; }
+    eq(thrown, 0, '单卡抛错不能冒泡（否则一张坏卡会掐掉其余卡）');
+    eq(seen.join(','), '1,2,3', '三张卡都要重跑判定');
+    eq(all.call({ root: null }), undefined, '面板没 root 时安静返回');
+
+    /* 接线：读完缓存那一刻要 refresh + 补跑一遍判定。 */
+    truthy(/this\.refresh\(\); this\.decorateRiskAll\(\);/.test(note), 'loadRiskCache 读完必须补跑 decorateRiskAll');
+    /* 签名含 loading：否则「还没读完」与「读完确认没查过」两帧签名相同，会被提前退出掐掉。 */
+    truthy(/this\._riskLoading \? 1 : 0\]\.join/.test(note), '深查签名必须包含 _riskLoading');
+  });
 };

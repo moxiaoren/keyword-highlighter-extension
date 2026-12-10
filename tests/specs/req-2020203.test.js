@@ -52,7 +52,10 @@ module.exports = async function run() {
   test('★ 缺项既不入队也让徽标说明缺什么', () => {
     truthy(noteSrc.indexOf('const missNeed = [];') > 0);
     truthy(noteSrc.indexOf('const ready = !missNeed.length;') > 0);
-    truthy(noteSrc.indexOf('auto && key && retry && !checking && ready') > 0, '入队点没加 ready');
+    /* 【2.0.22.4】入队判定收进 riskShouldAutoSend（并多拦一条「缓存还没读完」），
+     * 四件套的 ready 仍必须在判定参数里。 */
+    truthy(/riskShouldAutoSend\(\{[^}]*ready: ready/.test(noteSrc), '入队点没加 ready');
+    truthy(/riskShouldAutoSend\(\{[^}]*loading: this\._riskLoading/.test(noteSrc), '入队点没等缓存读完');
     eq(noteSrc.indexOf('!checking) this.riskEnqueue(key'), -1, '旧入队点还在：缺四件套也会发');
     truthy(noteSrc.indexOf('riskNeedTitle') > 0 && noteSrc.indexOf('riskNeedPkg') > 0, '缺包名提示');
     truthy(noteSrc.indexOf('riskNeedIcon') > 0 && noteSrc.indexOf('riskNeedDev') > 0, '缺图标/开发者提示');

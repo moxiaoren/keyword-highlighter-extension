@@ -1765,9 +1765,12 @@ if (manifest && manifest.version) {
   else ok('术语与版本号格式锁（fetchRange 单名 / labelVersion 单源 / README 口径表）');
 }
 
-/* 17g. 深查缓存的作用域锁（2.0.22.2 事故）：riskEnqueue 直接引用了只存在于 decorateRisk 的 RA，
- * 真实运行时抛 ReferenceError，把「构图 → 深查入队」打断（面板空白 / 卡片半截）。源码正则断言拦不住，
- * 所以这里锁两件事：①用到 RA 的四个方法各自声明；②测试里必须有「把函数抽出来真跑一遍」的断言。 */
+/* 17g. 深查缓存的两把锁：
+ * ①作用域（2.0.22.2 事故）：riskEnqueue 直接引用了只存在于 decorateRisk 的 RA，真实运行时抛
+ *   ReferenceError，把「构图 → 深查入队」打断（面板空白 / 卡片半截）。源码正则断言拦不住，
+ *   所以要求用到 RA 的四个方法各自声明，且测试里有「把函数抽出来真跑」的断言。
+ * ②异步读缓存（2.0.22.4 用户 m05024）：缓存没读回来之前 cached 为空、retry 恒真，照旧入队就
+ *   等于「查过的案例刷新 / 另开标签页又发一次」。入队必须走 riskShouldAutoSend 并带上 loading。 */
 {
   const probs = [];
   const f = read('src/features/important-note.js');
@@ -1777,8 +1780,16 @@ if (manifest && manifest.version) {
   let spec = '';
   try { spec = read('tests/specs/risk-inflight.test.js'); } catch (e) { spec = ''; }
   if (!/riskEnqueue 真跑一次不抛/.test(spec)) probs.push('risk-inflight.test.js 缺「真跑一次不抛」的执行型断言（纯正则看不出未声明变量）');
+  if (!/if \(this\.riskShouldAutoSend\(\{[\s\S]{0,220}loading: this\._riskLoading/.test(f)) probs.push('入队判定没走 riskShouldAutoSend / 没带 loading：缓存没读回来就会重发一次');
+  if (/if \(auto && key && retry && !checking && ready\) this\.riskEnqueue/.test(f)) probs.push('旧的无条件入队又回来了（不看缓存是否读完）');
+  if (!/this\._riskMap = this\.mergeRiskMap\(this\._riskMap, obj \|\| \{\}\)/.test(f)) probs.push('读缓存必须是按 key 合并，不许整表替换（会盖掉读盘期间的 pending 占位）');
+  if (!/刷新 \/ 新标签页不重发/.test(spec)) probs.push('risk-inflight.test.js 缺「缓存没读回来之前不发」的执行型断言');
+  if (!/this\.refresh\(\); this\.decorateRiskAll\(\);/.test(f)) probs.push('读完缓存没补跑 decorateRiskAll：重画命中「内容没变」时那次入队判定会被整段跳过');
+  if (!/decorateRiskAll\(\) \{/.test(f)) probs.push('decorateRiskAll 方法不见了（补跑判定的唯一入口）');
+  if (!/this\._riskLoading \? 1 : 0\]\.join/.test(f)) probs.push('深查签名没含 _riskLoading：读完那一刻签名不变，会被「没变化就返回」提前掐掉');
+  if (!/缓存读完必须补跑判定/.test(spec)) probs.push('risk-inflight.test.js 缺「缓存读完补跑判定」的执行型断言');
   if (probs.length) bad('深查函数的作用域漂移（会以 ReferenceError 打断构图链路）', probs.join('\n      '));
-  else ok('深查 RA 作用域（四处各自声明 + 执行型回归断言）');
+  else ok('深查 RA 作用域 + 缓存读完补跑判定（执行型回归断言）');
 }
 
 /* ------------------------------------------------------------------ 输出 */
