@@ -536,7 +536,7 @@ const PDF_GRABS = new Map();
  * 抓取本来就是"点一下、开一个标签"的串行动作，同一页并行没有意义。 */
 const PDF_GRAB_BY_TAB = new Map();
 function openPdfGrab(tabId, requestId, clickMode, key) {
-  const st = { done: false, createdId: 0, click: !!clickMode, armAt: Date.now(), timer: null, poll: null, probed: new Set(), onCreated: null, onUpdated: null, onNav: null, onNavTarget: null, finish: null, key: String(key || ''), pageUrl: '', navPending: '' };
+  const st = { done: false, createdId: 0, click: !!clickMode, armAt: Date.now(), timer: null, poll: null, probed: new Set(), onCreated: null, onUpdated: null, onNav: null, onNavTarget: null, finish: null, key: String(key || ''), pageUrl: '', navPending: '', gotPdf: false };
   /* 记住原页地址：同标签页跳转后要拨回来，也用来认出「这次导航不是本页」 */
   try {
     chrome.tabs.get(tabId, (tab) => {
@@ -558,8 +558,21 @@ function openPdfGrab(tabId, requestId, clickMode, key) {
     if (!id || id === tabId) return;
     try { chrome.tabs.remove(id); } catch (e) {}
   }
+  /* 【2.0.22.5 · 用户 m05552】只在「前台本来就停在这张抓取标签上」时才把前台还给原页。
+   * 用户已经切到别的标签时不再动他 —— 旧实现无条件 activate，抓取窗口里用户点开别的页会被硬拽回原页。 */
   function backToPage() {
-    try { chrome.tabs.update(tabId, { active: true }); } catch (e) {}
+    const q = (typeof chrome !== 'undefined' && chrome.tabs && chrome.tabs.query) ? chrome.tabs.query : null;
+    if (!q) return;
+    try {
+      q({ active: true, currentWindow: true }, (list) => {
+        void chrome.runtime.lastError;
+        const cur = (list && list[0]) || null;
+        if (!cur) return;
+        if (cur.id === tabId) return;                              /* 已经在原页：不必切 */
+        if (cur.id !== st.createdId) return;                       /* 用户在别的标签上：不抢 */
+        try { chrome.tabs.update(tabId, { active: true }); } catch (e) {}
+      });
+    } catch (e) {}
   }
   st.finish = function (url) {
     if (st.done) return;
@@ -572,7 +585,12 @@ function openPdfGrab(tabId, requestId, clickMode, key) {
     /* 【2.0.14.7 · B 档】同标签页跳转时页面会被带走、内容脚本随之重载，这条结果消息没人接。
      * 地址另存一份（按控件令牌），内容脚本重新注入后自己来问。 */
     if (st.click && url && st.key && st.pageUrl) stashPdf(st.pageUrl, st.key, url);
-    if (st.click) { closeTab(st.createdId); backToPage(); }
+    /* 【2.0.22.5 · 用户 m05552】没认出 PDF 就一个标签都不碰；认出来了也只关这一张。
+     * 旧实现无条件关 + 无条件切回：用户在这 9 秒里自己从原页开的标签（opener 对得上）会被当成
+     * 抓取产物 —— 先被压到后台，超时后又被关掉（真机 .tmp/probe-tab-hijack.cjs 复现）。 */
+    if (st.click && st.gotPdf) closeTab(st.createdId);
+    /* 没认出 PDF 时连前台都不碰：用户可能正停在他自己打开的那张页上（超时也保持不动）。 */
+    if (st.click && st.gotPdf) backToPage();
     try { chrome.tabs.sendMessage(tabId, { type: MSG.PDF_GRAB_RESULT, requestId: requestId, url: url || '' }); } catch (e) {}
   };
   /* 只认「本页自己开出来的」标签：openerTabId 必须等于正在抓取的页面。
@@ -591,21 +609,19 @@ function openPdfGrab(tabId, requestId, clickMode, key) {
   function consider(id, u) {
     if (st.done || !id) return;
     const direct = pdfUrlOf(u);
-    if (direct) { if (!st.createdId) st.createdId = id; st.finish(direct); return; }
+    if (direct) { st.gotPdf = true; if (!st.createdId) st.createdId = id; st.finish(direct); return; }
     const http = /^https?:/i.test(String(u || '')) ? String(u).split('#')[0] : grabParamUrl(u);
     if (!http || st.probed.has(http)) return;
     st.probed.add(http);
-    headIsPdf(http).then((ok) => { if (ok) { if (!st.createdId) st.createdId = id; st.finish(http); } });
+    headIsPdf(http).then((ok) => { if (ok) { st.gotPdf = true; if (!st.createdId) st.createdId = id; st.finish(http); } });
   }
   st.onCreated = (tab) => {
     if (st.done || !isOurs(tab)) return;
     if (!st.createdId) st.createdId = tab.id;
     if (tab.id !== st.createdId) return;
-    /* 只有「插件替用户点」的那次才压后台：用户自己点开的标签必须正常打开（用户口径 m05354） */
-    if (st.click) {
-      try { chrome.tabs.update(tab.id, { active: false }); } catch (e) {}
-      backToPage();
-    }
+    /* 【2.0.22.5 · 用户 m05552】认领之后**不再**立刻压后台：这时候还不知道它是不是 PDF
+     * （about:blank / 落地页都算），先压后台就等于「用户刚打开就被弹走」。
+     * 真正的处理推迟到认出 PDF 的那一刻（见 finish 与 backToPage）。 */
     consider(tab.id, tab.url || tab.pendingUrl);
   };
   st.onUpdated = (id, info, tab) => {
@@ -613,13 +629,9 @@ function openPdfGrab(tabId, requestId, clickMode, key) {
     /* 还没认领时也只接受本页发起的标签（openerTabId 对不上就跳过，见 isOurs） */
     if (!st.createdId) { if (!isOurs(tab)) return; st.createdId = id; }
     if (id !== st.createdId) return;
-    /* 【2.0.14.4 · 用户 m12586】替用户点出来的标签会抢前台：一认领就压回后台，
-     * 并把前台还给原标签页。只对 click 模式这么做 —— 用户自己点开的（click=false）不许动，
-     * 那是他自己要看的标签。 */
-    if (st.click) {
-      try { chrome.tabs.update(id, { active: false }); } catch (e) {}
-      try { chrome.tabs.update(tabId, { active: true }); } catch (e) {}
-    }
+    /* 【2.0.22.5 · 用户 m05552】这里原本一认领就 update(active:false) + 把原页拉回前台（2.0.14.4）。
+     * 那是「新标签一定是抓取产物」的旧假设：用户在抓取窗口里自己点开一个页（比如案例页），
+     * 也会被压到后台、随后被关掉。现在只记录地址，确认是 PDF 之后才由 finish 收尾。 */
     consider(id, (info && info.url) || (tab && tab.url));
   };
   /* 【2.0.14.7 · 用户 m13895 B 档】两种「不产生新标签」的形态也要能拿到地址：
@@ -667,6 +679,7 @@ function openPdfGrab(tabId, requestId, clickMode, key) {
     if (!u || u === st.pageUrl) return;
     headIsPdf(u).then((ok) => {
       if (!ok || st.done) return;
+      st.gotPdf = true;
       if (!st.createdId && d.tabId != null) st.createdId = d.tabId;
       st.finish(u);
     });

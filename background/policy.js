@@ -474,11 +474,29 @@
         done = true;
         if (timer) clearTimeout(timer);
         try { tabs.onUpdated.removeListener(onUpdated); } catch (e) { /* ignore */ }
+        /* 【2.0.22.5 · 用户 m05552】这张页签是自己开的，但用户可能正好切过去看它：
+         * 关掉他正在读的页比多留一张页签更糟。所以「当前不在前台」才立刻收，
+         * 在前台就等他离开这张页签再收（最多等 5 分钟，之后留着不硬关）。 */
         if (tabId) {
+          const drop = () => {
+            try {
+              const r = tabs.remove(tabId);
+              if (r && typeof r.catch === 'function') r.catch(() => {});
+            } catch (e) { /* 已经关了 */ }
+          };
           try {
-            const r = tabs.remove(tabId);
-            if (r && typeof r.catch === 'function') r.catch(() => {});
-          } catch (e) { /* 已经关了 */ }
+            tabs.get(tabId, (tab) => {
+              void chrome.runtime.lastError;
+              if (!tab || !tab.active) { drop(); return; }
+              const onAct = (info) => {
+                if (!info || info.tabId === tabId) return;
+                try { tabs.onActivated.removeListener(onAct); } catch (e) {}
+                drop();
+              };
+              try { tabs.onActivated.addListener(onAct); } catch (e) { return; }
+              setTimeout(() => { try { tabs.onActivated.removeListener(onAct); } catch (e) {} }, 5 * 60 * 1000);
+            });
+          } catch (e) { drop(); }
         }
         resolve(out);
       };

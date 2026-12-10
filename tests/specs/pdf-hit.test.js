@@ -82,14 +82,45 @@ module.exports = async function run() {
     falsy(/void chrome\.runtime\.lastError; resolve\(true\)/.test(fn), '旧的无条件 true 应退场');
   });
 
-  await test('★ 认领的抓取标签立刻压回后台、前台还给原标签（只限替用户点的）', () => {
+  /* 【2.0.22.5 · 用户 m05552】旧口径是「一开就压后台、收尾无条件切回」。
+   * 真机复现（.tmp/probe-tab-hijack.cjs）：这 9 秒里用户自己从原页开的标签会被当成抓取产物
+   * —— 1.5 秒被压到后台（原页被硬拽回前台），9 秒时直接关掉。现在改成：
+   * 只有**确认是 PDF** 的那一张才关 + 才拨回前台，其余一律不碰。 */
+  await test('★ 没认出 PDF 就一张标签都不碰（抢前台 / 误关用户标签 · m05552）', () => {
     const fs = require('fs');
     const path = require('path');
     const sw = fs.readFileSync(path.join(__dirname, '..', '..', 'background', 'service-worker.js'), 'utf8');
     const fn = sw.slice(sw.indexOf('function openPdfGrab'), sw.indexOf('async function pdfGrab('));
-    truthy(/if \(st\.click\) \{/.test(fn), '★ 只对 click 模式动手（用户自己点开的标签不许压）');
-    truthy(/chrome\.tabs\.update\(id, \{ active: false \}\)/.test(fn), '★ 抓取标签要压后台');
-    truthy(/chrome\.tabs\.update\(tabId, \{ active: true \}\)/.test(fn), '★ 前台要还给原标签页');
+    truthy(/if \(st\.click && st\.gotPdf\) closeTab\(st\.createdId\);/.test(fn), '★ 只有确认是 PDF 才关抓取标签');
+    truthy(/if \(st\.click && st\.gotPdf\) backToPage\(\);/.test(fn), '★ 只有确认是 PDF 才拨回前台');
+    falsy(/chrome\.tabs\.update\(id, \{ active: false \}\)/.test(fn), '★ 旧做法（一开就压后台）必须退场');
+    const hits = fn.split('st.gotPdf = true').length - 1;
+    truthy(hits >= 3, '三条认出 PDF 的路都要置位（直接 .pdf / HEAD 是 pdf / 标签导航），实际 ' + hits);
+  });
+
+  /* 别只测字符串：把 backToPage 的真身抽出来跑三种前台位置（真机踩过「用户在第三张标签上看东西」。） */
+  await test('★ backToPage 只在「用户还停在抓取标签上」时才切回前台', () => {
+    const fs = require('fs');
+    const path = require('path');
+    const sw = fs.readFileSync(path.join(__dirname, '..', '..', 'background', 'service-worker.js'), 'utf8');
+    const body = sw.slice(sw.indexOf('function backToPage()'), sw.indexOf('st.finish = function'));
+    truthy(body.indexOf('cur.id !== st.createdId') >= 0, '★ 用户在别的标签上时不许抢');
+    const mk = new Function('chrome', 'tabId', 'st', body + '; return backToPage;');
+    const run = (activeId) => {
+      const calls = [];
+      const chrome = {
+        runtime: {},
+        tabs: {
+          query: (q, cb) => cb([{ id: activeId }]),
+          update: (id, info) => { calls.push([id, info.active]); }
+        }
+      };
+      mk(chrome, 1, { createdId: 5, click: true })();
+      return calls;
+    };
+    eq(run(99).length, 0, '用户切到第三个标签 ⇒ 一次 update 都不许发，实际 ' + JSON.stringify(run(99)));
+    eq(JSON.stringify(run(5)), JSON.stringify([[1, true]]), '用户还停在抓取标签 ⇒ 前台还给原标签');
+    eq(run(1).length, 0, '已经在原标签 ⇒ 不动');
   });
 
   await test('★ 替用户点的控件打了标记：主世界钩子不再只认 .pdf 后缀', () => {

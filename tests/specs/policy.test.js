@@ -450,6 +450,11 @@ module.exports = async function run() {
     truthy(/renderTab !== false/.test(src), '默认开、只有显式 false 才关');
     truthy(/openedNew/.test(src), '同一轮已经开过就不再开第二张');
     truthy(/tabs\.create\(\{ url: url, active: false \}\)/.test(src), '必须是后台标签页（active:false）');
+    /* 【2.0.22.5 · 用户 m05552】关页签前先看它是不是用户正在看的那张：
+     * 用户切过去读政策时被我们关掉，等于「误关我的标签页」。正被查看就等切走再关。 */
+    truthy(/if \(!tab \|\| !tab\.active\) \{ drop\(\); return; \}/.test(src),
+      '★ 用户正在看这张政策页时不许关，要等他切走');
+    truthy(/tabs\.onActivated\.addListener/.test(src), '★ 等切走再关＝挂一次性 onActivated');
   });
 
   /* 【2.0.22 · SEC-01】真正的入口：这个 URL 来自**被检查的页面**（隐私政策链接）。
