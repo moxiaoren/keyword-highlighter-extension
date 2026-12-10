@@ -853,15 +853,21 @@
             const q = String(scopeSearch.value == null ? '' : scopeSearch.value).trim().toLowerCase();
             const dead = imgDeadNames();
             const onlyImg = !!scopeOnlyImg.checked;
+            const picking = !scopeAll.checked;
             let hidden = 0;
             for (const b of scopeBoxes) {
               const hitQ = !q || b.name.toLowerCase().indexOf(q) >= 0;
-              const deadHide = onlyImg && !b.cb.checked && dead.indexOf(b.name) >= 0;
+              /* 【2.0.22.2 · 用户 m04343】原来只在「框没勾上」时才隐藏，可「全部字段」态所有框都是
+               * 勾上的 ⇒ 勾这开关永远没反应（实测隐藏 0 行）。现在：不限定态一律隐藏写死 #0 的字段；
+               * 挑字段态只保留**已勾选**的（否则用户看不见自己选了什么，也取消不掉）。 */
+              const deadHide = onlyImg && dead.indexOf(b.name) >= 0 && !(picking && b.cb.checked);
               if (deadHide && hitQ) hidden += 1;
               b.el.hidden = !hitQ || deadHide;
             }
             if (scopeFilterNote) {
-              scopeFilterNote.textContent = hidden ? ('已隐藏 ' + hidden + ' 个写了「#0 不要图片」的字段') : '';
+              scopeFilterNote.textContent = hidden
+                ? ('已隐藏 ' + hidden + ' 个写了「#0 不要图片」的字段')
+                : ((picking && !scopeChecked().length) ? '一个都不勾＝全部字段（不限定）' : '');
             }
           };
           const scopeChecked = () => scopeBoxes.filter((b) => b.cb.checked).map((b) => b.name);
@@ -915,23 +921,23 @@
           scopePanel.appendChild(h('div', { class: 'kh-scope-tools' }, [scopeSearch,
             h('label', { class: 'kh-scope-opt kh-scope-all' }, [scopeAll, h('span', { text: '全部字段（不限定）' })]),
             h('label', { class: 'kh-scope-opt kh-scope-onlyimg-lab', title: '勾掉可以看见全部字段（含写了 #0「不要图片」的）' }, [scopeOnlyImg, h('span', { text: '只列会出图的字段' })])]));
+          /* 【2.0.22.2】挑字段态下一个都不勾＝全部字段，这条提示常驻在面板里，不用用户猜。 */
+          scopeHint.textContent = '勾选即时生效；一个都不勾＝全部字段（不限定）';
           scopePanel.appendChild(scopeListEl);
           scopePanel.appendChild(h('div', { class: 'kh-scope-foot' }, [scopeHint, scopeFilterNote, bulkReplace, bulkAppend]));
           for (const k of known) {
             const cb = h('input', { type: 'checkbox' });
             const lab = h('label', { class: 'kh-scope-opt' }, [cb, h('span', { text: k })]);
             cb.addEventListener('change', () => {
+              /* 【2.0.22.2 · 用户 m04343】取消最后一个字段**不再弹回「全部字段」并全勾**（原来那一下
+               * 让用户没法只留两三个：一取消到底就跳回去全选）。仍然不写分支上的花活：
+               * 全都勾上时「全部字段」自动打勾（语义相同，以后新增字段仍自动生效），
+               * 但各框保持可点，不置灰 —— 用户随时还能再取消一个。 */
               const picked = scopeChecked().length;
               const allPicked = scopeBoxes.length > 0 && picked === scopeBoxes.length;
-              if (!picked || allPicked) {
-                /* 【2.0.20.1】一个都不勾 / 全都勾上 ⇒ 都回到「全部字段」（不限定），
-                 * 这样以后新增的抓取字段也自动生效。 */
-                scopeAll.checked = true;
-                refreshScopeBoxes([]);
-              } else {
-                scopeAll.checked = false;
-                for (const b of scopeBoxes) b.cb.disabled = false;
-              }
+              scopeAll.checked = allPicked;
+              for (const b of scopeBoxes) b.cb.disabled = false;
+              paintScopeList();
               if (scopeMode === 'single' && scopeTarget) scopeApply([scopeTarget], 'replace');
             });
             scopeBoxes.push({ cb: cb, name: k, el: lab });
@@ -942,12 +948,15 @@
           }
           scopeAll.addEventListener('change', () => {
             if (!scopeAll.checked) {
-              /* 【2.0.20.1】取消「全部字段」⇒ 进入挑字段状态：各字段先保持勾上（当前语义就是全都生效），
-               * 用户再取消不想要的；此时不写盘，免得点一下取消就变成显式全字段列表。 */
-              for (const b of scopeBoxes) { b.cb.disabled = false; b.cb.checked = true; }
+              /* 【2.0.22.2 · 用户 m04343】取消「全部字段」⇒ **从空白开始挑**，不再把各字段先勾满
+               * （那正是「取消全选反而变全选」的手感来源：用户得一个个去取消）。
+               * 此时不写盘：万一只是点错了，直接收起面板不会改动这一行。 */
+              for (const b of scopeBoxes) { b.cb.disabled = false; b.cb.checked = false; }
+              paintScopeList();
               return;
             }
             refreshScopeBoxes([]);
+            paintScopeList();
             if (scopeMode === 'single' && scopeTarget) scopeApply([scopeTarget], 'replace');
           });
           scopeSearch.addEventListener('input', paintScopeList);
@@ -956,12 +965,14 @@
           bulkReplace.addEventListener('click', () => {
             const list = pickedRows();
             if (!list.length) { D().toast('先勾选要改的条目'); return; }
+            if (!scopeAll.checked && !scopeChecked().length) { D().toast('先勾选要改成的字段，或勾「全部字段」'); return; }
             scopeApply(list, 'replace');
             scopePanel.hidden = true;
           });
           bulkAppend.addEventListener('click', () => {
             const list = pickedRows();
             if (!list.length) { D().toast('先勾选要改的条目'); return; }
+            if (!scopeAll.checked && !scopeChecked().length) { D().toast('先勾选要追加的字段，或勾「全部字段」'); return; }
             scopeApply(list, 'append');
             scopePanel.hidden = true;
           });
@@ -1584,6 +1595,7 @@
                 return (r) => { r.cmp = v === 'on'; if (!r.cmp) r.cmpTarget = ''; };
               });
             }
+            let scopePick = null;   /* 【2.0.22.2】批量「指向」挑了哪些字段（应用前校验用） */
             if (isKv) {
               const mark = mkItem('进表', onOff);
               appliers.push(() => {
@@ -1597,11 +1609,32 @@
                 if (v === 'keep') return null;
                 return (r) => { r.cmp = v === 'on'; if (!r.cmp) r.cmpTarget = ''; };
               });
-              const scopeK = mkItem('指向', [['keep', '不改'], ['clear', '清空指向（＝全部字段）']]);
+              /* 【2.0.22.2 · 用户 m04343】原来只有「不改 / 清空」两档，想一次把一批词指向同一个
+               * 字段只能逐条点右栏。照本文件已有的「锚点截取」三段式补上「只指向勾选的字段」，
+               * 勾选清单就地展开（与左栏批量条里的「指向…」是两条路：这里只设一个值，那里可替换/追加）。 */
+              const scopeK = mkItem('指向', [['keep', '不改'], ['clear', '清空指向（＝全部字段）'], ['set', '只指向勾选的字段']]);
+              const scChips = h('div', { class: 'kh-wb-bchips' });
+              const scBoxes = [];
+              const scNames = knownFields();
+              if (!scNames.length) {
+                scChips.appendChild(h('span', { class: 'kh-sfx-hint', text: '还没配置「抓取后续字段」，这里只能选「清空指向」。' }));
+              }
+              for (const nm of scNames) {
+                const cb = h('input', { type: 'checkbox' });
+                scBoxes.push({ cb: cb, name: nm });
+                scChips.appendChild(h('label', { class: 'kh-scope-opt' }, [cb, h('span', { text: nm })]));
+              }
+              scChips.hidden = true;
+              scopeK.extra.appendChild(scChips);
+              scopeK.sel.addEventListener('change', () => { scChips.hidden = scopeK.sel.value !== 'set'; });
+              scopePick = { sel: scopeK.sel, boxes: scBoxes };
               appliers.push(() => {
                 const v = scopeK.sel.value;
                 if (v === 'keep') return null;
-                return (r) => { r.scopes = []; };
+                if (v === 'clear') return (r) => { r.scopes = []; };
+                const picked = scBoxes.filter((b) => b.cb.checked).map((b) => b.name);
+                if (!picked.length) return null;
+                return (r) => { r.scopes = picked.slice(); };
               });
             }
 
@@ -1611,6 +1644,11 @@
             applyB.addEventListener('click', () => {
               const targets = pickedRows();
               if (!targets.length) { D().toast('先在左边勾选要一起改的行'); return; }
+              /* 「只指向勾选的字段」但一个都没勾 ⇒ 拦下来，别把这一项当成「不改」静默跳过。 */
+              if (scopePick && scopePick.sel.value === 'set' && !scopePick.boxes.some((b) => b.cb.checked)) {
+                D().toast('「指向」选了「只指向勾选的字段」，但一个字段都没勾');
+                return;
+              }
               const fns = [];
               for (let i = 0; i < appliers.length; i++) {
                 const fn = appliers[i]();

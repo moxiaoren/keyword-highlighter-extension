@@ -843,6 +843,49 @@ async function qrBytes(msg, sender) {
     if (timer) clearTimeout(timer);
   }
 }
+/* 【2.0.22.2 · 用户 m04212】深查两道闸的第二道：请求已经发出去了，结果不能在页面刷新时丢。
+ *   · 同一个 key 在飞时第二个请求直接搭同一趟 —— 两个帧/to 两处面板要同一张卡只算一次；
+ *   · 算完把结论自己写回 khRiskAuditV1 —— 页面被刷新掉、面板被关掉，重开直接读缓存。
+ * 第一道闸是页面侧的 pending 占位（important-note.js riskEnqueue），管「还没发出去」。 */
+const RISK_INFLIGHT = new Map();
+const RISK_CACHE_KEY = 'khRiskAuditV1';
+
+function persistRiskResult(key, res) {
+  if (!key || !res || !res.ok || !res.data) return;
+  try {
+    chrome.storage.local.get(RISK_CACHE_KEY, (v) => {
+      try {
+        const cur = (v && v[RISK_CACHE_KEY] && typeof v[RISK_CACHE_KEY] === 'object') ? v[RISK_CACHE_KEY] : {};
+        const entry = Object.assign({ at: Date.now(), text: String((res && res.text) || '').slice(0, 400) }, res.data);
+        const old = cur[key];
+        /* 已有更新的结论就不覆盖（另一处先写成功了）。 */
+        if (old && !old.pending && (Number(old.at) || 0) > (Number(entry.at) || 0)) return;
+        cur[key] = entry;
+        const o = {};
+        o[RISK_CACHE_KEY] = cur;
+        chrome.storage.local.set(o);
+      } catch (e) { /* 合并失败就少回填一次 */ }
+    });
+  } catch (e) { /* 落盘失败不影响本次回执 */ }
+}
+
+/** 深查入口：按 key 去重 + 完成后落盘。key 为空（老页面）时退化成直接透传。 */
+function riskScan(msg, sender) {
+  const key = String((msg && msg.key) || '');
+  if (key && RISK_INFLIGHT.has(key)) return RISK_INFLIGHT.get(key);
+  const p = self.KhAi.riskCheck({
+    title: (msg && msg.title) || '', icon: (msg && msg.icon) || '',
+    dev: (msg && msg.dev) || '', pkg: (msg && msg.pkg) || '',
+    chatId: riskChatOf(sender)
+  });
+  if (!key) return p;
+  const job = Promise.resolve(p).then((res) => { persistRiskResult(key, res); return res; });
+  RISK_INFLIGHT.set(key, job);
+  const clear = () => { if (RISK_INFLIGHT.get(key) === job) RISK_INFLIGHT.delete(key); };
+  job.then(clear, clear);
+  return job;
+}
+
 const HANDLERS = {
   [MSG.STATE_QUERY]: async (msg, sender) => {
     const got = await chrome.storage.local.get('globalEnabled');
@@ -930,7 +973,7 @@ const HANDLERS = {
   [MSG.AI_TAIJI_LOGOUT]: () => self.KhAi.taijiLogout(),
   /* 【2.0.17.3 · 用户 m25410】自动深查：一次问一张卡（不用长连接，面板随时关都不影响已发出的那条）。
    * 面板侧串行排队、结果落 chrome.storage.local；这里只负责取图标字节 + 走太极AI 联网核验。 */
-  [MSG.RISK_SCAN]: (msg, sender) => self.KhAi.riskCheck({ title: (msg && msg.title) || '', icon: (msg && msg.icon) || '', dev: (msg && msg.dev) || '', pkg: (msg && msg.pkg) || '', chatId: riskChatOf(sender) }),
+  [MSG.RISK_SCAN]: (msg, sender) => riskScan(msg || {}, sender),
   /* 【2.0.20 · 九问】设置页的「测试连接 / 端点探测」与「导出诊断」。
    * 一律读本机保存的配置，不接受页面传进来的地址（防被别的页面借去探测任意主机）。 */
   [MSG.JIUWEN_PROBE]: async () => {

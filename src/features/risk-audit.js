@@ -522,9 +522,28 @@
    * 过期的缓存不当结论用：宁可用「— 未查明」再查一次，也不拿 30 天前的判断冒充现在。
    * @returns {{title:string, icon:string, verdict:string, ai:Object|null, stale:boolean}}
    */
+  /* 【2.0.22.2 · 用户 m04212】在飞占位：请求发出时先落一条 {pending:true, at}，
+   * 面板重开 / 页面刷新时看到它就显示「核验中」而不是重发（省额度）。
+   * 90s 的 sendMessage 超时远比这个短：留 10 分钟是给「页面刷新了、后台还在算」的窗口；
+   * 过期即当作丢了，允许重新排队。 */
+  Risk.PENDING_TTL = 10 * 60 * 1000;
+
+  /** 这条在飞占位还算不算数（true = 别重发）。 */
+  Risk.pendingFresh = function (ai, now) {
+    if (!ai || !ai.pending) return false;
+    const t = Number(now) > 0 ? Number(now) : Date.now();
+    return (t - (Number(ai.at) || 0)) < Risk.PENDING_TTL;
+  };
+
   Risk.aiState = function (ai) {
-    const out = { title: 'unknown', icon: 'unknown', verdict: '', ai: ai || null, stale: false };
+    const out = { title: 'unknown', icon: 'unknown', verdict: '', ai: ai || null, stale: false, pending: false };
     if (!ai) return out;
+    if (ai.pending) {
+      out.pending = Risk.pendingFresh(ai);
+      /* 占位过期 = 当它没查过：stale 让调用方重新排队，而不是永远停在「核验中」。 */
+      if (!out.pending) out.stale = true;
+      return out;
+    }
     out.stale = !!(ai.at && (Date.now() - ai.at > Risk.AI_TTL));
     out.verdict = String(ai.verdict || '');
     const base = out.stale ? 'unknown'

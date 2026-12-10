@@ -860,6 +860,13 @@ input[type="radio"]:focus-visible {
 .kh-list-addbar .kh-list-add { flex: 1 1 auto; min-width: 0; }
 .kh-list-addbtn { flex: 0 0 auto; }
 .kh-list-ops { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+/* 【2.0.22.2 · 用户 m04343】批量条吸顶：左列 `.kh-wb-list` 自己滚（实测 517 可视 / 2808 内容），
+ * 词一多滚到底时整条批量条会跑到 top:-2094 完全不见。吸住后不论滚到哪都够得着。 */
+.kh-list-ops {
+  position: sticky; top: -6px; z-index: 4;
+  padding: 6px 0; margin-top: -6px;
+  background: var(--card);
+}
 /* ============================================================================
  * 【2026-11-14 批1】列表弹窗只改呈现（存储串、解析顺序、回写口径一律不动）：
  *   ① 头两行（快加框 + 筛选）整块吸顶，列表再长也不滚丢；
@@ -1071,6 +1078,9 @@ input[type="radio"]:focus-visible {
 .kh-wb-bhint { font-size: 12px; line-height: 1.5; color: var(--text-4); }
 .kh-wb-bgroup { padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--card-2); }
 .kh-wb-bextra { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+/* 【2.0.22.2 · 用户 m04343】批量设置里「指向 → 只指向勾选的字段」展开的字段清单 */
+.kh-wb-bchips { display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; margin-top: 4px; }
+.kh-wb-bchips[hidden] { display: none; }
 .kh-wb-bextra > [hidden] { display: none; }
 .kh-wb-bfoot { display: flex; justify-content: flex-end; gap: 8px; }
 /* 窄屏（弹窗被压到 <900px）退回上下两段，避免两列都挤成一条缝 */

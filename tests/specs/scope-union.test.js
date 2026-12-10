@@ -42,14 +42,17 @@ module.exports = async function run() {
     });
 
   suite('2.0.20.1 · 设置页「全部字段」的显示语义');
-    await test('★ 全部字段勾上 ⇒ 字段框全部显示为已勾且置灰；全勾 ⇒ 回落不限定', () => {
+    /* 【2.0.22.2 · 用户 m04343】语义变了：取消「全部字段」不再把各框勾满，而是**从空白开始挑**；
+     * 取消到 0 个也不再弹回「全部字段」（用户原话「取消勾选全部字段会默认选中全部」）。
+     * 「全部字段」态本身的显示（全勾 + 置灰）保持不变。 */
+    await test('★ 全部字段勾上 ⇒ 字段框全部显示为已勾且置灰；取消 ⇒ 从空白开始挑', () => {
       const fs = require('fs');
       const path = require('path');
       const src = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'ui', 'components', 'fields.js'), 'utf8');
       truthy(src.indexOf("b.cb.checked = all ? true : (cur.indexOf(b.name) >= 0);") >= 0, '全部字段时每个字段都显示为已勾（新增字段同理）');
       truthy(src.indexOf("b.cb.disabled = all;") >= 0, '全部字段时置灰（不能单独取消）');
-      truthy(src.indexOf("for (const b of scopeBoxes) { b.cb.disabled = false; b.cb.checked = true; }") >= 0, '取消全部字段后可挑字段');
-      truthy(src.indexOf("const allPicked = scopeBoxes.length > 0 && picked === scopeBoxes.length;") >= 0, '全都勾上 ⇒ 回落成不限定');
-      truthy(src.indexOf("refreshScopeBoxes([]);") >= 0, '回落时同步显示状态');
+      truthy(src.indexOf("for (const b of scopeBoxes) { b.cb.disabled = false; b.cb.checked = false; }") >= 0, '取消全部字段后从空白开始挑（2.0.22.2 起不再全勾）');
+      truthy(src.indexOf("const allPicked = scopeBoxes.length > 0 && picked === scopeBoxes.length;") >= 0, '全都勾上 ⇒ 「全部字段」自动打勾');
+      truthy(src.indexOf("scopeAll.checked = allPicked;") >= 0, '全勾与不限定等价，靠勾「全部字段」表达，不回弹面板');
     });
 };

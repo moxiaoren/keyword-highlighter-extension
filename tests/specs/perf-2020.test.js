@@ -36,8 +36,10 @@ module.exports = async function run() {
     const note = read('src/features/important-note.js');
     truthy(note.indexOf('const RISK_ASK_MS = 90000;') >= 0, '要有 90s 兜底');
     truthy(note.indexOf('const finish = (v) => { if (done) return; done = true; clearTimeout(timer); resolve(v); };') >= 0, '回执与兜底只能resolve一次，且要清定时器');
-    truthy(note.indexOf('后台长时间没有回执') >= 0, '超时要给用户看得懂的话');
-    truthy(note.indexOf("finish(res || { ok: false, error: '后台没有回执' });") >= 0, '正常回调也要走 finish（否则定时器不会清）');
+    truthy(note.indexOf('后台还没回执') >= 0, '超时要给用户看得懂的话');
+    truthy(note.indexOf('timeout: true') >= 0, '超时与真失败要分开（超时不写失败结论）');
+    truthy(note.indexOf("const v = res || { ok: false, error: '后台没有回执' };") >= 0, '正常回调也要有回执兜底');
+    truthy(note.indexOf('finish(v);') >= 0, '正常回调也要走 finish（否则定时器不会清）');
   });
 
   await test('OCR 发不出去也要记账：不记 failSrc 会每轮重发同一张', () => {

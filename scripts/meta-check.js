@@ -1554,7 +1554,9 @@ if (manifest && manifest.version) {
     'src/core/channel.js',
     'background/entity.js',
     'background/policy.js',
-    'background/jiuwen.js'
+    'background/jiuwen.js',
+    /* service-worker 只写一个缓存键（khRiskAuditV1 深查结论，见下面的窄断言），配置键一律 Store.patch。 */
+    'background/service-worker.js'
   ];
   const dirs = ['src', 'background', 'content', 'popup', 'options', 'offscreen'];
   const files = [];
@@ -1572,6 +1574,13 @@ if (manifest && manifest.version) {
   if (rawWriters.length) {
     problems.push('这些文件绕过 Store.patch 直接写 chrome.storage.local：' + rawWriters.join('、')
       + ' —— 配置键必须走 storage.js 的唯一信封；确实写缓存键就登记进 CACHE_WRITERS');
+  }
+  /* service-worker 的直写必须只有一处，且写的是 RISK_CACHE_KEY（深查结论缓存），不许写配置键。 */
+  const swRaw = (() => { try { return strip(read('background/service-worker.js')); } catch (err) { return ''; } })();
+  if (swRaw) {
+    const swSets = (swRaw.match(/chrome\.storage\.local\.set\(/g) || []).length;
+    if (swSets > 1) problems.push('service-worker.js 直接写 storage 有 ' + swSets + ' 处（只允许深查缓存那一处）');
+    if (swSets === 1 && swRaw.indexOf('o[RISK_CACHE_KEY] = cur;') < 0) problems.push('service-worker.js 唯一的直写必须是 RISK_CACHE_KEY 缓存键');
   }
   let storage = '';
   try { storage = strip(read('src/platform/storage.js')); } catch (err) { problems.push('storage.js 读不到：' + err.message); }

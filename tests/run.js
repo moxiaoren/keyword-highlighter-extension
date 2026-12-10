@@ -18,6 +18,10 @@ const specs = [
   /* 后缀「写法 ⇄ 解析」往返：批 2 换了面板控件，落盘语法必须一字不差 */
   './specs/suffix-roundtrip.test.js',
   './specs/important-note.test.js',
+  /* 【2.0.22.2 · 用户 m04212】深查不重复发：在飞占位 / 晚到回执 / 后台去重落盘 / 队列位置 */
+  './specs/risk-inflight.test.js',
+  /* 【2.0.22.2 · 用户 m04343】指向面板两处回弹 bug + 批量条吸顶 + 批量「指向」三档 */
+  './specs/scope-batch-ui.test.js',
   './specs/markdown.test.js',
   './specs/version.test.js',
   /* K40 三条用户实测缺陷的不变式（必须有，否则后续更新会把它们改回去） */

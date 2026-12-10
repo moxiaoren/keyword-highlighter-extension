@@ -3823,6 +3823,11 @@
       const cached = (key && this._riskMap && this._riskMap[key]) || null;
       const aiSt = RA.aiState(cached);
       const checking = !!(key && this._riskPending && this._riskPending[key]);
+      /* 【2.0.22.2 · 用户 m04212】缓存里那条「在飞占位」还在有效期内：说明是这张卡先前的请求
+       * （面板重开 / 页面刷新），这里只显示「核验中」，绝不重发。 */
+      const inflight = !!aiSt.pending;
+      /* 已入队但还没轮到它跑：显示排队位置。 */
+      const queuePos = (checking && this._riskNow !== key) ? this.riskQueuePos(key) : 0;
       const auto = !(this.cfg && this.cfg.importantNote && this.cfg.importantNote.riskAuto === false);
       /* 缓存过期 / 失败（1 小时后重试）都要重新排队；排队中不重复排。 */
       const retry = !cached || aiSt.stale || (cached.error && (Date.now() - (cached.at || 0) > 3600 * 1000));
@@ -3839,6 +3844,7 @@
        * 这时算出来的 retry 恒为真 ⇒ 明明查过也会再发一次。等读完（loadRiskCache 的 done
        * 会 refresh 重画）再决定入队，命中缓存就一个请求都不发。 */
       const waiting = !!(auto && key && retry && ready && !this._riskLoading);
+      const scanning = !!(checking || inflight || waiting);
 
       /* 行状态：paintPolicy / paintEntity / paintAuto 已把结论记在 tr[data-kh-verdict]。 */
       const vOf = (tr) => ((tr && tr.getAttribute && tr.getAttribute('data-kh-verdict')) || '');
@@ -3869,7 +3875,7 @@
         + ((policyState === 'bad' || policyState === 'warn') ? 1 : 0);
       const sig = [res && res.ok ? 1 : 0, cardName, res && res.icon ? 1 : 0, titleState, iconState,
         devState, policyState, cmpBad, badCount, cached && cached.at, cached && cached.verdict,
-        cached && cached.error, checking ? 1 : 0].join('|');
+        cached && cached.error, checking ? 1 : 0, inflight ? 1 : 0, queuePos].join('|');
       if (el.getAttribute('data-kh-verdicts-sig') === sig) return;
       el.setAttribute('data-kh-verdicts-sig', sig);
       const dropAll = () => {
@@ -3886,8 +3892,8 @@
         flag.className = 'khin-risk-flag';
         head.insertBefore(flag, head.lastElementChild);
       }
-      const flagCls = badCount > 0 ? 'is-bad' : (waiting || checking ? 'is-warn' : (titleState === 'ok' ? 'is-ok' : 'is-warn'));
-      const flagTxt = badCount > 0 ? ('⚠' + badCount) : (waiting || checking ? '…' : (titleState === 'ok' ? '✓' : '?'));
+      const flagCls = badCount > 0 ? 'is-bad' : (scanning ? 'is-warn' : (titleState === 'ok' ? 'is-ok' : 'is-warn'));
+      const flagTxt = badCount > 0 ? ('⚠' + badCount) : (scanning ? '…' : (titleState === 'ok' ? '✓' : '?'));
       if (flag.className !== 'khin-risk-flag ' + flagCls) flag.className = 'khin-risk-flag ' + flagCls;
       if (String(flag.textContent || '') !== flagTxt) flag.textContent = flagTxt;
       flag.title = String(V.riskTipPrefix || '') + '「' + cardName + '」'
@@ -3968,7 +3974,7 @@
       }
       const lineCls = (cached && !cached.error && cached.verdict)
         ? (cached.verdict === 'risky' ? 'is-bad' : (cached.verdict === 'safe' ? 'is-ok' : 'is-warn'))
-        : (checking || waiting ? 'is-scan' : 'is-unknown');
+        : (scanning ? 'is-scan' : 'is-unknown');
       if (line.className !== 'khin-ai-line ' + lineCls) line.className = 'khin-ai-line ' + lineCls;
       const badge = line.querySelector('.khin-ai-badge');
       const hdt = line.querySelector('.khin-ai-hdt');
@@ -3980,9 +3986,14 @@
       let headTxt = '';
       let bodyTxt = '';
       let tagTxt = V.riskAiHead || 'AI 深查';
-      if (checking || waiting) {
+      if (scanning) {
         headTxt = V.riskHdScan || '正在核验';
         bodyTxt = V.riskScanning || '名称与图标是否仿冒知名应用，并查资金盘 / 博彩 / 诈骗等';
+        if (inflight && !checking) {
+          bodyTxt = String(V.riskWaitBack || '已发出核验，等结果回来（不会重复发）');
+        } else if (queuePos > 0) {
+          bodyTxt = String(V.riskQueuePos || '排队第 {n} 位').replace('{n}', String(queuePos));
+        }
       } else if (cached && cached.error) {
         headTxt = V.riskHdUnknown || '未查明';
         bodyTxt = String(cached.error || '');
@@ -4162,13 +4173,29 @@
       } catch (e) { /* 读不到磁盘现值就不写 */ }
     },
 
-    riskEnqueue(key, title, icon, dev, pkg) {
+    /**
+     * 入队。front=true 时插到队首（用户点「重查」= 我要现在就看结果）。
+     * 【2.0.22.2 · 用户 m04212】发出前先落一条 pending 占位：面板被关掉 / 页面被刷新后，
+     * 重开时读到的就是它 —— 显示「核验中」，不重发、不重复消耗额度。
+     */
+    riskEnqueue(key, title, icon, dev, pkg, front) {
       if (!key) return;
       if (this._riskPending && this._riskPending[key]) return;
+      if (!this._riskMap) this._riskMap = {};
+      /* 别的帧 / 刷新前的自己已经发过，且占位还没过期：不再发。 */
+      if (RA && typeof RA.pendingFresh === 'function' && RA.pendingFresh(this._riskMap[key])) return;
       if (!this._riskQueue) this._riskQueue = [];
       if (!this._riskPending) this._riskPending = {};
       this._riskPending[key] = true;
-      this._riskQueue.push({ key: key, title: String(title || ''), icon: String(icon || ''), dev: String(dev || ''), pkg: String(pkg || '') });
+      /* 旧结论留在 prev 里：重查失败时还能退回上一次的判断（不缩水原来的承诺）。 */
+      const prev = this._riskMap[key];
+      const job = { key: key, title: String(title || ''), icon: String(icon || ''), dev: String(dev || ''), pkg: String(pkg || '') };
+      if (prev && !prev.pending) job.prev = prev;
+      else if (prev && prev.prev) job.prev = prev.prev;
+      this._riskMap[key] = { at: Date.now(), pending: true };
+      if (job.prev) this._riskMap[key].prev = job.prev;
+      this.saveRiskCache();
+      if (front) this._riskQueue.unshift(job); else this._riskQueue.push(job);
       this.riskPump();
     },
 
@@ -4176,7 +4203,7 @@
     riskRecheck(key, title, icon, dev, pkg) {
       if (!key) return;
       if (this._riskPending && this._riskPending[key]) return;   /* 已经在跑：不重复发 */
-      this.riskEnqueue(key, title, icon, dev, pkg);
+      this.riskEnqueue(key, title, icon, dev, pkg, true);         /* 插队：用户要现在看结果 */
       this.paintVerdictsAll();                                   /* 立刻切成「正在核验」 */
     },
 
@@ -4190,27 +4217,27 @@
           const ncNow = this.cfg && this.cfg.importantNote;
           if (ncNow && ncNow.riskAuto === false) { this._riskQueue = []; break; }
           const job = this._riskQueue.shift();
+          this._riskNow = job.key;
           let res = null;
-          try { res = await this.riskAsk(job); } catch (e) { res = { ok: false, error: String((e && e.message) || e) }; }
-          if (!this._riskMap) this._riskMap = {};
-          if (res && res.ok && res.data) {
-            /* 原始回执一起存：卡片的「依据」就是它，解析失败时用户也能自己看模型说了什么。 */
-            this._riskMap[job.key] = Object.assign({ at: Date.now(), text: String((res && res.text) || '').slice(0, 400) }, res.data);
-          } else {
-            this._riskMap[job.key] = { at: Date.now(), verdict: '', iconRisk: 'unknown', error: String((res && res.error) || '没拿到结论'), text: String((res && res.text) || '').slice(0, 400) };
-          }
-          if (this._riskPending) delete this._riskPending[job.key];
-          this.saveRiskCache();
-          this.paintVerdictsAll();
+          try {
+            /* 晚到的回执（90s 超时之后才回）也交给 riskSettle 落盘，别再白算一次。 */
+            res = await this.riskAsk(job, (late) => this.riskSettle(job, late, true));
+          } catch (e) { res = { ok: false, error: String((e && e.message) || e) }; }
+          this._riskNow = '';
+          this.riskSettle(job, res, false);
         }
       } finally {
+        this._riskNow = '';
         this._riskRunning = false;
       }
     },
 
-    riskAsk(job) {
-      /* 【2.0.20 · 体检 C5】后台（SW）被回收时 sendMessage 可能永远不回执：90s 兜底，
-       * 别让卡一直挂「核验中」，也别让它最后被记成结论失败并缓存一小时。 */
+    /**
+     * 发一条 RISK_SCAN。带 key 去后台：后台按 key 去重（两个帧同时要同一张只算一次），
+     * 并在算完后自己把结论写回 khRiskAuditV1 —— 页面刷新掉了也不会丢。
+     * 90s 超时只结束「这一次等待」，回调仍留着：真结果晚到会走 onLate 补进缓存。
+     */
+    riskAsk(job, onLate) {
       const RISK_ASK_MS = 90000;
       return new Promise((resolve) => {
         const api = (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.sendMessage) ? chrome.runtime : null;
@@ -4219,13 +4246,54 @@
         try {
           let done = false;
           const finish = (v) => { if (done) return; done = true; clearTimeout(timer); resolve(v); };
-          const timer = setTimeout(() => finish({ ok: false, error: '后台长时间没有回执（可能被浏览器回收了），稍后可点「重查」' }), RISK_ASK_MS);
-          api.sendMessage({ type: type, title: job.title, icon: job.icon, dev: job.dev || '', pkg: job.pkg || '' }, (res) => {
+          const timer = setTimeout(() => finish({ ok: false, timeout: true, error: '后台还没回执（可能仍在算），结果到了会自动补上' }), RISK_ASK_MS);
+          api.sendMessage({ type: type, key: job.key || '', title: job.title, icon: job.icon, dev: job.dev || '', pkg: job.pkg || '' }, (res) => {
             void (chrome.runtime && chrome.runtime.lastError);
-            finish(res || { ok: false, error: '后台没有回执' });
+            const v = res || { ok: false, error: '后台没有回执' };
+            if (done) {
+              if (typeof onLate === 'function') { try { onLate(v); } catch (e) { /* 晚到回填失败不影响其它卡 */ } }
+              return;
+            }
+            finish(v);
           });
         } catch (e) { resolve({ ok: false, error: String((e && e.message) || e) }); }
       });
+    },
+
+    /**
+     * 一条深查的落账（2.0.22.2）：正常回执、90s 超时、以及超时之后才迟到的那条都走这里。
+     * 超时 ≠ 失败：请求可能还在后台算，只刷新 pending 占位的 at，不写「失败」——
+     * 否则一次慢请求会被缓存成一小时的失败结论。
+     */
+    riskSettle(job, res, late) {
+      const key = job && job.key;
+      if (!key) return;
+      if (!this._riskMap) this._riskMap = {};
+      const prev = (this._riskMap[key] && this._riskMap[key].prev) || job.prev || null;
+      if (res && res.ok && res.data) {
+        /* 原始回执一起存：卡片的「依据」就是它，解析失败时用户也能自己看模型说了什么。 */
+        this._riskMap[key] = Object.assign({ at: Date.now(), text: String((res && res.text) || '').slice(0, 400) }, res.data);
+      } else if (res && res.timeout) {
+        this._riskMap[key] = { at: Date.now(), pending: true };
+        if (prev) this._riskMap[key].prev = prev;
+      } else if (late) {
+        /* 晚到的失败不覆盖占位：让 pending 自然过期后再重试。 */
+        return;
+      } else {
+        this._riskMap[key] = prev || { at: Date.now(), verdict: '', iconRisk: 'unknown', error: String((res && res.error) || '没拿到结论'), text: String((res && res.text) || '').slice(0, 400) };
+      }
+      if (this._riskPending) delete this._riskPending[key];
+      this.saveRiskCache();
+      this.paintVerdictsAll();
+    },
+
+    /** 这张卡在排队里排第几（1 起）；不在队列里返回 0。 */
+    riskQueuePos(key) {
+      if (!key || !this._riskQueue) return 0;
+      for (let i = 0; i < this._riskQueue.length; i++) {
+        if (this._riskQueue[i] && this._riskQueue[i].key === key) return i + 1;
+      }
+      return 0;
     },
 
     /** 结论回来后重画所有卡（按签名早退，没变的卡不会重排）。 */
@@ -6447,10 +6515,13 @@
       this.aiFiles = [];
       this.aiModels = [];
       this.aiWeb = true;
-      /* 【2.0.17.3 · 用户 m25410】自动深查的队列与在飞表：面板下线就作废（结论已落缓存，下次重排）。 */
+      /* 【2.0.17.3 · 用户 m25410】自动深查的队列与在飞表：面板下线就作废（结论已落缓存，下次重排）。
+       * 【2.0.22.2 · 用户 m04212】但磁盘里那条 pending 占位**刻意留着**：重开时靠它显示
+       * 「核验中」而不是重发；后台算完仍会把结论写回 khRiskAuditV1，刷新也不丢。 */
       this._riskQueue = [];
       this._riskPending = {};
       this._riskRunning = false;
+      this._riskNow = '';
       if (this._riskSaveTimer) { clearTimeout(this._riskSaveTimer); this._riskSaveTimer = 0; }
       /* 【2.0.20.8 · 稳定性体检】政策正文缓存/重试表随面板一起清：原来只有整页刷新才释放。 */
       this._policyCache = new Map();
