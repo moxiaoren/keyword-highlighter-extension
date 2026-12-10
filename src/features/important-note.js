@@ -4116,6 +4116,10 @@
 
     /** 首次渲染时惰性读缓存；读完重画一遍卡（此时本地结论已在，AI 结论随后补）。 */
     loadRiskCache() {
+      /* 【2.0.22.3 · 热修】RA 原本只是 decorateRisk 里的局部变量：riskEnqueue 直接引用会抛
+       * ReferenceError，把整条「构图 → 深查入队」链路打断（面板空白 / 卡片半截）。
+       * 每个用到它的方法各自取一次，别再依赖外层的 RA。 */
+      const RA = (typeof KH !== 'undefined' && KH && KH.RiskAudit) || null;
       if (this._riskLoading || this._riskMap) return;
       this._riskLoading = true;
       const done = (obj) => {
@@ -4150,6 +4154,10 @@
 
     /** 真正写盘：读磁盘现值 → 按 at 合并 → 裁上限 → 整表写。读不到就不写（宁可少回填，不覆盖别人的结论）。 */
     riskFlush() {
+      /* 【2.0.22.3 · 热修】RA 原本只是 decorateRisk 里的局部变量：riskEnqueue 直接引用会抛
+       * ReferenceError，把整条「构图 → 深查入队」链路打断（面板空白 / 卡片半截）。
+       * 每个用到它的方法各自取一次，别再依赖外层的 RA。 */
+      const RA = (typeof KH !== 'undefined' && KH && KH.RiskAudit) || null;
       try {
         const api = (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) ? chrome.storage.local : null;
         if (!api) return;
@@ -4179,6 +4187,10 @@
      * 重开时读到的就是它 —— 显示「核验中」，不重发、不重复消耗额度。
      */
     riskEnqueue(key, title, icon, dev, pkg, front) {
+      /* 【2.0.22.3 · 热修】RA 原本只是 decorateRisk 里的局部变量：riskEnqueue 直接引用会抛
+       * ReferenceError，把整条「构图 → 深查入队」链路打断（面板空白 / 卡片半截）。
+       * 每个用到它的方法各自取一次，别再依赖外层的 RA。 */
+      const RA = (typeof KH !== 'undefined' && KH && KH.RiskAudit) || null;
       if (!key) return;
       if (this._riskPending && this._riskPending[key]) return;
       if (!this._riskMap) this._riskMap = {};

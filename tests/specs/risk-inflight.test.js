@@ -49,6 +49,40 @@ module.exports = async function run() {
     truthy(/if \(front\) this\._riskQueue\.unshift\(job\); else this\._riskQueue\.push\(job\);/.test(enq), '重查要能插队');
   });
 
+  await test('★ 页面侧：riskEnqueue 真跑一次不抛（RA 只能用在声明过它的方法里）', () => {
+    /* 【2.0.22.2 事故 → 2.0.22.3 热修】riskEnqueue 里直接写了 RA.pendingFresh(...)，但 RA 只是
+     * decorateRisk 的局部变量 ⇒ 真实运行时 ReferenceError，把「构图 → 深查入队」整条链路打断
+     * （用户看到面板空白 / 卡片半截）。源码正则断言看不出来，这里把函数原样抽出来真跑一遍。 */
+    const a2 = 'riskEnqueue(key, title, icon, dev, pkg, front) {';
+    const start = note.indexOf(a2);
+    truthy(start > 0, '必须有 riskEnqueue');
+    let i = note.indexOf('{', start), depth = 0, end = -1;
+    for (; i < note.length; i++) {
+      if (note[i] === '{') depth++;
+      else if (note[i] === '}') { depth--; if (depth === 0) { end = i + 1; break; } }
+    }
+    const body = note.slice(note.indexOf('{', start), end);
+    const fn = new Function('return function anon(key, title, icon, dev, pkg, front)' + body)();
+    const fake = {
+      _riskMap: {}, _riskQueue: [], _riskPending: {},
+      saveRiskCache() { this.saved = true; }, riskPump() { this.pumped = true; },
+    };
+    let err = null;
+    try { fn.call(fake, 'k1', 'Title', 'icon', 'dev', 'pkg', false); } catch (e) { err = e; }
+    eq(err, null, 'riskEnqueue 不许抛：抛了就是有未声明的变量（历史事故：RA）');
+    eq(fake._riskMap.k1 && fake._riskMap.k1.pending, true, '发出前必须先落下 pending 占位');
+    eq(fake._riskQueue.length, 1, '要进队列');
+    eq(!!fake.saved, true, '占位要落盘（重开才能显示核验中）');
+    eq(!!fake.pumped, true, '要接着发出去');
+    /* 顺带锁住另外两个用到 RA 的方法也各自声明了它。 */
+    ['loadRiskCache() {', 'riskFlush() {'].forEach((sig) => {
+      const at = note.indexOf(sig);
+      truthy(at > 0, '必须有 ' + sig);
+      const seg = note.slice(at, at + 700);
+      truthy(/const RA = \(typeof KH !== 'undefined' && KH && KH\.RiskAudit\) \|\| null;/.test(seg), sig + ' 必须自己声明 RA');
+    });
+  });
+
   await test('★ 页面侧：超时不算失败，晚到的回执仍然落盘', () => {
     truthy(/timeout: true/.test(note), '超时要与真失败区分开');
     const ask = note.slice(note.indexOf('riskAsk(job, onLate)'), note.indexOf('riskAsk(job, onLate)') + 1700);

@@ -1765,6 +1765,22 @@ if (manifest && manifest.version) {
   else ok('术语与版本号格式锁（fetchRange 单名 / labelVersion 单源 / README 口径表）');
 }
 
+/* 17g. 深查缓存的作用域锁（2.0.22.2 事故）：riskEnqueue 直接引用了只存在于 decorateRisk 的 RA，
+ * 真实运行时抛 ReferenceError，把「构图 → 深查入队」打断（面板空白 / 卡片半截）。源码正则断言拦不住，
+ * 所以这里锁两件事：①用到 RA 的四个方法各自声明；②测试里必须有「把函数抽出来真跑一遍」的断言。 */
+{
+  const probs = [];
+  const f = read('src/features/important-note.js');
+  const declRe = /const RA = \(typeof KH !== 'undefined' && KH && KH\.RiskAudit\) \|\| null;/g;
+  const n = (f.match(declRe) || []).length;
+  if (n < 4) probs.push('important-note.js 里 RA 的声明只有 ' + n + ' 处（decorateRisk / loadRiskCache / riskFlush / riskEnqueue 各要一处）');
+  let spec = '';
+  try { spec = read('tests/specs/risk-inflight.test.js'); } catch (e) { spec = ''; }
+  if (!/riskEnqueue 真跑一次不抛/.test(spec)) probs.push('risk-inflight.test.js 缺「真跑一次不抛」的执行型断言（纯正则看不出未声明变量）');
+  if (probs.length) bad('深查函数的作用域漂移（会以 ReferenceError 打断构图链路）', probs.join('\n      '));
+  else ok('深查 RA 作用域（四处各自声明 + 执行型回归断言）');
+}
+
 /* ------------------------------------------------------------------ 输出 */
 
 /* README 里的「机械红线（N 项）」必须就是本次实测条数 —— 手写数字一定会烂（票 #42）。
