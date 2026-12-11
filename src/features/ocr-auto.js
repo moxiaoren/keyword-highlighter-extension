@@ -41,6 +41,9 @@
    *   · 中文形：`软著登字第1234567号`、`第1234567号`。
    * 纯数字、纯字母、把公司名/电话带进来的一律不算。 */
   var CODE_RE = /^(?:19|20)\d{2}[A-Z]{1,3}\d{5,10}$/;
+  /* 【2.0.22.7 · 用户 m06644】真实编号的字母段只有这几种：SR / SRA / SRD（软著）、SA（电子版权认证）、
+   * 以及单字母 S（早期电子版权认证号）。统一社会信用代码里随便一段（如 `2019MAE794185`）不满足它。 */
+  var CODE_SHAPE_LETTERS = /^(?:S|SR|SRA|SRD|SA)$/;
   var CN_CODE_RE = /^(?:软著登字第|第)\d{4,8}号$/;
   /* OCR 常把数字认成字母（0↔O、1↔I/l、5↔S、8↔B、2↔Z…）。证书图上「2026SR08464O4」只因
    * 一个 O 就整条丢掉，卡片上就没有登记号（2026-11-18 用户样图）。
@@ -100,6 +103,7 @@
         num = CONFUSE[last] + num;
       }
     }
+    if (!CODE_SHAPE_LETTERS.test(letters)) return '';
     if (!/^\d{5,10}$/.test(num)) return '';
     if (num.length > 10) num = num.slice(0, 10);
     /* 流水号多出来的位只可能是粘上的杂字：软著/认证证书都是「两位以上字母 + 7 位流水号」
@@ -109,12 +113,33 @@
     return year + letters + num;
   }
 
+  /* 【2.0.22.7 · 用户 m06644】统一社会信用代码（18 位、9 开头）里「数字 + 字母」的组合会被逐位扫描
+   * 读成编号：`91320191MAE7941B5X` → 年份 2019 + 字母 MAE + 数字 7941B5（B 被修成 8）= `2019MAE794185`。
+   * 它在证书上半部、比真正的认证号靠前，于是抢走了登记号那一行。扫描前把这类片段整段标出来跳过；
+   * 真实编号最长 16 位，不会整段落在里面。 */
+  var CREDIT_RE = /9[123][0-9A-Z]{16}/gi;
+  function creditSpans(s) {
+    var spans = [];
+    var m;
+    CREDIT_RE.lastIndex = 0;
+    while ((m = CREDIT_RE.exec(s))) spans.push([m.index, m.index + m[0].length]);
+    return spans;
+  }
+  function inSpans(spans, i) {
+    for (var k = 0; k < spans.length; k++) {
+      if (i >= spans[k][0] && i < spans[k][1]) return true;
+    }
+    return false;
+  }
+
   /* 一段文字里所有能读成登记号的位置（同一编号只留一次）。空格先去掉：竖排/被拆开的号码常带空格。 */
   function codesIn(text) {
     var out = [];
     var s = String(text == null ? '' : text).replace(/\s+/g, '');
+    var spans = creditSpans(s);
     for (var i = 0; i < s.length; i++) {
       if (!/[0-9OQDILSZAGTB]/.test(s.charAt(i))) continue;
+      if (inSpans(spans, i)) continue;
       var c = codeAt(s, i);
       if (!c || out.indexOf(c) >= 0) continue;
       out.push(c);

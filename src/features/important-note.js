@@ -525,6 +525,19 @@
     .khin-risk-flag.is-ok { color: #2e7d32; background: #e8f5e9; }
     .khin-risk-flag.is-warn { color: #b45309; background: #fef5e7; }
     .khin-risk-flag.is-bad { color: #c62828; background: #ffe9e9; }
+    /* 【2.0.22.7 · 用户 m06574】登记号核验徽标：与风险徽标同尺寸，符号仍是主编码，颜色只做冗余。
+     * 五种状态：灰=未查 / 蓝=核验中 / 绿=一致 / 黄=不一致 / 红=查不到 / 褐=未查明（未登录或服务不可用）。 */
+    .khin-reg-flag {
+      flex: 0 0 auto; font-size: 10px; font-weight: 700; line-height: 15px;
+      margin-left: 4px; padding: 0 5px; border: 0; border-radius: 8px;
+      cursor: pointer; white-space: nowrap; font-family: inherit;
+      color: #5a6572; background: #eef1f4;
+    }
+    .khin-reg-flag.is-ok { color: #2e7d32; background: #e8f5e9; }
+    .khin-reg-flag.is-warn { color: #b45309; background: #fef5e7; }
+    .khin-reg-flag.is-bad { color: #c62828; background: #ffe9e9; }
+    .khin-reg-flag.is-unknown { color: #8a6d3b; background: #f7f2e7; }
+    .khin-reg-flag.is-wait { color: #1d4ed8; background: #e8efff; }
     /* 体检条：标题 / 法人 / 隐私 三格固定顺序；通过的静音，出问题才上色，绝不被截断词。 */
     .khin-verdicts { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0 3px; }
     .khin-vd {
@@ -3761,6 +3774,9 @@
       this.decorateMerge(el, item);
       this.decorateChecks(el, item);
       decorateCopyFields(el);
+      /* 【2.0.22.7 · 用户 m06574】登记号核验：卡里出现的编号挂徽标（第一条自动、其余手动）。
+       * 徽标坏了不许连坐整张卡，单卡 try 收口。 */
+      try { if (KH.RegVerify) KH.RegVerify.decorate(el, this.cfg && this.cfg.importantNote); } catch (e) { /* 徽标不影响卡片 */ }
       this.decorateRisk(el);
       this.decorateQr(el);
       return el;
@@ -6365,6 +6381,8 @@
          * 内部按字段值签名早退，内容没变不会重画，也不会闪。 */
         this.decorateChecks(el, item);
         decorateCopyFields(el);
+        /* 【2.0.22.7】复用卡也要补核验徽标（与 decorateChecks 同理：只在新建路径挂会漏掉浮窗复用卡）。 */
+        try { if (KH.RegVerify) KH.RegVerify.decorate(el, this.cfg && this.cfg.importantNote); } catch (e) { /* 徽标不影响卡片 */ }
         this.decorateRisk(el);
         /* 【2.0.21.5 · 用户现场】二维码徽标必须跟着卡片走：真实面板卡由 renderItems 建，
          * 不走 buildCardEl（那条是死路径），漏了这一行 ⇒ 图标格永远不挂徽标。 */

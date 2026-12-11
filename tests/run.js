@@ -302,7 +302,9 @@ const specs = [
   /* 2.0.19.25 用户 m12696 五项：隐私弱正文不判红 / 登记号字母段与位数 / 期限归属 / 锚点方向。见 specs/m12696.test.js 头部 */
   './specs/m12696.test.js',
   /* P3（S6）：文案单源（data-kh-copy）+ 折叠控件单源（foldControl）。见 specs/copy-single-source.test.js 头部 */
-  './specs/copy-single-source.test.js'
+  './specs/copy-single-source.test.js',
+  /* 2.0.22.7 · 用户 m06574 / m06795：登记号核验（只走综合查询、自动查第一条、证书编号零出现）。见 specs/reg-verify.test.js 头部 */
+  './specs/reg-verify.test.js'
 ];
 
 (async () => {

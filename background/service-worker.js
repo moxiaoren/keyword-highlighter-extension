@@ -968,6 +968,182 @@ function riskScan(msg, sender) {
   return job;
 }
 
+/* ============================================================================
+ * 登记号核验（2.0.22.7 · 用户 m06574 / m06795）
+ * ----------------------------------------------------------------------------
+ * 内容脚本只发「编号 + 站点根」，这里负责三件事：找到站点登录态 → 发一次综合查询 → 回结构化结果。
+ *
+ * 为什么不把 token 交给内容脚本：token 一旦进了页面的扩展隔离世界或插件存储，就等于长期持有
+ * 别人的账号凭据。这里每次现读、用完即弃，token 只活在一次函数调用里，不落盘、不进日志。
+ *
+ * 标签页纪律（2.0.22.5 / 2.0.22.6 的教训）：没有已打开的站点标签时，自己开一张后台页读完 token
+ * 就关；关前先 `tabs.get`，用户正看着它就不关。绝不动用户自己的标签。
+ * ========================================================================= */
+const REG_VERIFY_INFLIGHT = new Map();
+const REG_SITE_DEFAULT = 'http://118.186.244.183:7280';
+const REG_TAB_WAIT_MS = 12000;
+const REG_NUM_RE = /^(?:2\d{3}SR[A-Z0-9]{4,9}|20(?:2[2-9]|[3-9]\d)SA\d{7})$/;
+
+/** 站点根：只收 http(s) 的 origin；非法或空 → 用默认值。 */
+function regBase(raw) {
+  const s = String(raw == null ? '' : raw).trim() || REG_SITE_DEFAULT;
+  try {
+    const u = new URL(s);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return '';
+    return u.origin;
+  } catch (e) { return ''; }
+}
+
+/** 站点返回 → 统一形状（纯函数，测试直接抽出来跑）。
+ *  查不到：数组里只有 {errorCode:204, publicityRegisterType:'error'}（HTTP 仍是 200）。 */
+function regParse(json) {
+  const list = Array.isArray(json) ? json
+    : (json && Array.isArray(json.result) ? json.result : (json ? [json] : []));
+  if (!list.length) return { state: 'error' };
+  const hit = list.filter((x) => x && typeof x === 'object' &&
+    x.publicityRegisterType !== 'error' && Number(x.errorCode) !== 204)[0];
+  if (!hit) {
+    const e = list[0] || {};
+    if (Number(e.errorCode) === 204 || e.publicityRegisterType === 'error') return { state: 'miss' };
+    return { state: 'error' };
+  }
+  return {
+    state: 'hit',
+    owners: String(hit.owners || ''),
+    softwareFullName: String(hit.softwareFullName || hit.softwareShortName || ''),
+    registerDate: regDate(hit.registerDate),
+    rightScope: String(hit.rightScope || ''),
+    rightObtainMode: String(hit.rightObtainMode || ''),
+    version: String(hit.version || ''),
+    registerNumber: String(hit.registerNumber || ''),
+    publicityRegisterType: String(hit.publicityRegisterType || '')
+  };
+}
+
+/** 日期归一：软著登记号是 ISO（2026-06-01），APP 认证号是中文形（2026年08月04日）。 */
+function regDate(raw) {
+  const s = String(raw == null ? '' : raw).trim();
+  if (!s) return '';
+  let m = s.match(/(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (m) return m[1] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[3]).slice(-2);
+  m = s.match(/(\d{4})年(\d{1,2})月(\d{1,2})日?/);
+  if (m) return m[1] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[3]).slice(-2);
+  return s;
+}
+
+/** 在站点页面的**页面世界**里读登录态；executeScript 会把这段函数序列化过去，不许引用外层变量。 */
+function readSiteToken() {
+  try {
+    const raw = localStorage.getItem('pro__Access-Token');
+    if (!raw) return '';
+    const o = JSON.parse(raw);
+    const v = (o && o.value) ? String(o.value) : '';
+    if (!v) return '';
+    const ex = (o && o.expire) ? Number(o.expire) : 0;
+    if (ex && ex < Date.now()) return '';
+    return v;
+  } catch (e) { return ''; }
+}
+
+async function regFindSiteTab(origin) {
+  try {
+    const list = await chrome.tabs.query({ url: origin + '/*' });
+    const t = (list || [])[0];
+    return (t && typeof t.id === 'number') ? t.id : -1;
+  } catch (e) { return -1; }
+}
+
+function regWaitComplete(tabId, timeoutMs) {
+  return new Promise((resolve) => {
+    let done = false;
+    let timer = null;
+    const finish = (ok) => {
+      if (done) return;
+      done = true;
+      try { chrome.tabs.onUpdated.removeListener(onUp); } catch (e) { /* 已移除 */ }
+      if (timer) clearTimeout(timer);
+      resolve(ok);
+    };
+    const onUp = (id, info) => { if (id === tabId && info && info.status === 'complete') finish(true); };
+    timer = setTimeout(() => finish(false), timeoutMs);
+    chrome.tabs.onUpdated.addListener(onUp);
+    chrome.tabs.get(tabId).then((t) => { if (t && t.status === 'complete') finish(true); })
+      .catch(() => finish(false));
+  });
+}
+
+async function regTokenFrom(tabId) {
+  try {
+    const out = await chrome.scripting.executeScript({
+      target: { tabId: tabId }, world: 'MAIN', func: readSiteToken
+    });
+    const first = out && out[0];
+    return String((first && first.result) || '');
+  } catch (e) { return ''; }
+}
+
+/** 只关自己开的那张；用户正看着它就不关（关前再查一次 active）。 */
+async function regDropOwnedTab(tabId) {
+  try {
+    const t = await chrome.tabs.get(tabId);
+    if (t && t.active) return;
+    await chrome.tabs.remove(tabId);
+  } catch (e) { /* 已经被关掉了 */ }
+}
+
+async function regQuery(origin, token, num) {
+  const url = origin + '/bqjc/certificate/searchTotalInfo?registerNumber=' + encodeURIComponent(num);
+  let res;
+  try {
+    res = await fetch(url, {
+      headers: { 'X-Access-Token': token, 'Accept': 'application/json' },
+      credentials: 'omit', cache: 'no-store'
+    });
+  } catch (e) { return { state: 'error' }; }
+  if (res.status === 401 || res.status === 403) return { state: 'nologin' };
+  let text = '';
+  try { text = await res.text(); } catch (e) { return { state: 'error' }; }
+  let json = null;
+  try { json = JSON.parse(text); } catch (e) { return { state: 'nologin' }; }  // 登录页是 HTML
+  if (json && json.success === false && /次数|配额|已用完/.test(String(json.message || ''))) {
+    return { state: 'error', error: 'quota' };
+  }
+  return regParse(json);
+}
+
+async function regVerify(msg) {
+  const num = String((msg && msg.num) || '').replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+  if (!REG_NUM_RE.test(num)) return { ok: false, state: 'error', error: 'bad-number' };
+  const origin = regBase(msg && msg.base);
+  if (!origin) return { ok: false, state: 'error', error: 'bad-base' };
+  const key = origin + '#' + num;
+  if (REG_VERIFY_INFLIGHT.has(key)) return REG_VERIFY_INFLIGHT.get(key);
+  const job = (async () => {
+    let tabId = await regFindSiteTab(origin);
+    let owned = false;
+    if (tabId < 0) {
+      try {
+        const t = await chrome.tabs.create({ url: origin + '/storepage/VerifyForStore', active: false });
+        tabId = (t && typeof t.id === 'number') ? t.id : -1;
+        owned = true;
+        if (tabId >= 0) await regWaitComplete(tabId, REG_TAB_WAIT_MS);
+      } catch (e) { return { ok: true, data: { state: 'error' } }; }
+    }
+    if (tabId < 0) return { ok: true, data: { state: 'error' } };
+    try {
+      const token = await regTokenFrom(tabId);
+      if (!token) return { ok: true, data: { state: 'nologin' } };
+      return { ok: true, data: await regQuery(origin, token, num) };
+    } finally {
+      if (owned) await regDropOwnedTab(tabId);
+    }
+  })();
+  REG_VERIFY_INFLIGHT.set(key, job);
+  const clear = () => { if (REG_VERIFY_INFLIGHT.get(key) === job) REG_VERIFY_INFLIGHT.delete(key); };
+  job.then(clear, clear);
+  return job;
+}
+
 const HANDLERS = {
   [MSG.STATE_QUERY]: async (msg, sender) => {
     const got = await chrome.storage.local.get('globalEnabled');
@@ -1101,6 +1277,8 @@ const HANDLERS = {
   [MSG.OCR_MODEL_DOWNLOAD]: (msg) => self.OcrHost.ask(msg),
   [MSG.OCR_MODEL_IMPORT]: (msg) => self.OcrHost.ask(msg),
   [MSG.OCR_MODEL_CLEAR]: (msg) => self.OcrHost.ask(msg),
+  /* 登记号核验：内容脚本只发编号，这里读站点登录态 + 发一次综合查询（见文件上方的 regVerify）。 */
+  [MSG.REG_VERIFY]: (msg) => regVerify(msg),
 };
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {

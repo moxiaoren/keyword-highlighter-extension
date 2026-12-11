@@ -1555,6 +1555,8 @@ if (manifest && manifest.version) {
     'background/entity.js',
     'background/policy.js',
     'background/jiuwen.js',
+    /* 登记号核验缓存（khRegVerifyV1）：编号→公开登记信息，只写缓存键，配置一律 Store.patch（见 17i）。 */
+    'src/features/reg-verify.js',
     /* service-worker 只写一个缓存键（khRiskAuditV1 深查结论，见下面的窄断言），配置键一律 Store.patch。 */
     'background/service-worker.js'
   ];
@@ -1816,6 +1818,37 @@ if (manifest && manifest.version) {
   if (!/钩子只为自己合成的点击上报/.test(spec)) probs.push('pdf-hit.test.js 缺「isTrusted 用户点击不上报」的断言');
   if (probs.length) bad('PDF 抓取可能动到用户自己的标签（抢前台 / 拨回 / 误关）', probs.join('\n      '));
   else ok('PDF 抓取只碰自己点出来的标签（合成点击信号 + 三条路统一闸门）');
+}
+
+/* 17i. 登记号核验只走「综合查询」一路（2.0.22.7 用户 m06574 / m06795）：
+ * 用户明确「不需要证书编号，第二个分页单独登记号认证号就能查」。verifySingle 那条路要证书编号、
+ * 还多扣一档配额，已经从方案与代码里删掉 —— 这条红线负责别让它偷偷回来，同时钉住三件事：
+ *   ① 只有一处发起站点请求（第二份真源＝两份配额账、两套失败口径）；
+ *   ② token 只在后台这一次调用里用，内容脚本不许碰（否则插件存储里就有登录态）；
+ *   ③ 失败不许落缓存（掉线一次把「查不到」钉 7 天，用户会以为编号是假的）。 */
+{
+  const probs = [];
+  let sw = '';
+  let rv = '';
+  try { sw = read('background/service-worker.js'); } catch (err) { probs.push('service-worker.js 读不到：' + err.message); }
+  try { rv = read('src/features/reg-verify.js'); } catch (err) { probs.push('reg-verify.js 读不到：' + err.message); }
+  const strip = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  const swC = strip(sw);
+  const rvC = strip(rv);
+  if (sw && !/searchTotalInfo/.test(swC)) probs.push('后台找不到 searchTotalInfo：核验通道整个不见了');
+  if ((swC.match(/searchTotalInfo/g) || []).length > 1) probs.push('发起查询的地方不止一处（第二份真源：配额账与失败口径会分叉）');
+  if (/verifySingle/.test(swC) || /verifySingle/.test(rvC)) probs.push('verifySingle 又回来了（用户口径：不需要证书编号）');
+  if (/certificateNum/.test(swC) || /certificateNum/.test(rvC)) probs.push('证书编号字段又回来了（registerNum + certificateNum 双必填是旧口径）');
+  if (!/X-Access-Token/.test(swC)) probs.push('后台没带 X-Access-Token：核验会一直 401');
+  if (/pro__Access-Token/.test(rvC)) probs.push('内容脚本里出现了 token 键：登录态不许进页面侧');
+  if (!/if \(isFirst && auto\)/.test(rvC)) probs.push('自动核验不再只查第一条（多编号卡会一次扣多次配额）');
+  if (!/cacheable\(entry\.state\)/.test(rvC) || !/state === 'hit' \|\| state === 'miss'/.test(rv)) probs.push('失败态没有拦在缓存外（nologin/error 落盘会把「查不到」钉住）');
+  if (!/if \(t && t\.active\) return;/.test(swC)) probs.push('关自己开的标签前没看 active：用户正在看那张页会被关（2.0.22.5/2.0.22.6 同一课）');
+  const spec = (() => { try { return read('tests/specs/reg-verify.test.js'); } catch (err) { return ''; } })();
+  if (!/唯一查询通道是 searchTotalInfo/.test(spec)) probs.push('缺「单通道 + 证书编号零出现」的断言');
+  if (!/nologin 不落缓存/.test(spec)) probs.push('缺「失败不缓存」的断言');
+  if (probs.length) bad('登记号核验可能走错通道 / 漏登录态 / 误扣配额', probs.join('\n      '));
+  else ok('登记号核验单通道（只走综合查询、token 不进页面、失败不缓存）');
 }
 
 /* ------------------------------------------------------------------ 输出 */
