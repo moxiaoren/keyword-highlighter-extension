@@ -251,6 +251,12 @@
   regVerifyOwners: '官方著作权人',
   regVerifyOff: '自动核验已关（点徽标可手动查）',
   regVerifyRecheck: '重查',
+  /* 【2.0.22.9 · P1-3】图片识别进度（面板顶部一行）：{done}/{total} 是"已识别/本页共几张"。 */
+  ocrProgBusy: '图片识别 {done}/{total}',
+  ocrProgFail: '有 {failed} 张识别失败（共 {total} 张）',
+  ocrProgTip: '本页图片识别进度；全部识别完这一行自动消失',
+  ocrProgStop: '全部取消',
+  ocrProgStopTip: '放弃还没识别完的图（已经识别出来的保留）',
   qrClose: '关闭',
   riskWhyTip: '展开判断细节与信源',
   riskWhyDetail: '细节',

@@ -1881,6 +1881,56 @@ if (manifest && manifest.version) {
   else ok('OCR 多遍扫描受预算约束（按档记账 + 救援档全标 + 到量重建引擎）');
 }
 
+/* 17k. P1：队列上限 / 全局进度与整体取消 / 面板预热 / 空闲回收双通道（2.0.22.9 用户 m07931）：
+ * 真机闭环读数（.tmp/probe-warm.log）：24 张连续识别中引擎在 ROW 3/6/10/14/18/22 被销毁重建，
+ * 对应"累计识别耗时破 60 s"，重建两三次之间没有尖峰 ⇒ P0-3 是真生效的，不是靠单测推断。
+ * 这条红线钉住：①队列有上限且超限如实回 busy；②空闲回收有"用前判超龄"第二通道（定时器会被节流）；
+ * ③预热先查模型缓存（打开面板绝不偷下 6.27MB）；④进度/取消有真实调用点与文案；
+ * ⑤不许为了这件事新增 alarms 权限。 */
+{
+  const probs = [];
+  let oc = '', img = '', note = '', cfg = '', sw = '', prot = '', man = '', runjs = '';
+  try { oc = read('offscreen/ocr.js'); } catch (err) { probs.push('offscreen/ocr.js 读不到：' + err.message); }
+  try { img = read('src/features/img-ocr.js'); } catch (err) { probs.push('src/features/img-ocr.js 读不到：' + err.message); }
+  try { note = read('src/features/important-note.js'); } catch (err) { probs.push('important-note.js 读不到：' + err.message); }
+  try { cfg = read('src/core/config.js'); } catch (err) { probs.push('config.js 读不到：' + err.message); }
+  try { sw = read('background/service-worker.js'); } catch (err) { probs.push('service-worker.js 读不到：' + err.message); }
+  try { prot = read('src/core/protocol.js'); } catch (err) { probs.push('protocol.js 读不到：' + err.message); }
+  try { man = read('manifest.json'); } catch (err) { probs.push('manifest.json 读不到：' + err.message); }
+  try { runjs = read('tests/run.js'); } catch (err) { probs.push('tests/run.js 读不到：' + err.message); }
+  const strip = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  const OC = strip(oc), IMG = strip(img), NOTE = strip(note), CFG = strip(cfg), SW = strip(sw), PROT = strip(prot);
+  /* ① 队列上限 */
+  if (!/const QUEUE_MAX = 12;/.test(OC)) probs.push('offscreen 队列上限不见了（一张 20 图的卡会把队列堆到几十条）');
+  if (!/if \(queue\.length >= QUEUE_MAX\) return false;/.test(OC)) probs.push('队列满了没有如实回 false');
+  if (!/if \(!accepted\) \{/.test(OC) || !/code: 'busy'/.test(OC)) probs.push('超限没回 busy（静默丢会让面板永远停在"排队中"）');
+  /* ② 空闲回收第二通道 */
+  if (!/const IDLE_MS = 60000;/.test(OC)) probs.push('空闲时长不是 60 s（隐藏文档的定时器会被节流，90 s 实测拖到两三分钟）');
+  if (!/let ppocrLastUseAt = 0;/.test(OC)) probs.push('没有"最后一次使用时刻"，用前判超龄的第二通道就没了');
+  if (!/Date\.now\(\) - ppocrLastUseAt > IDLE_MS/.test(OC)) probs.push('getPpocr 没在使用前判超龄（定时器被节流时这是唯一靠得住的闸）');
+  if (!/if \(!queue\.length && ppocr\) touchPpocr\(\);/.test(OC)) probs.push('队排空后没重新起算空闲（会从"识别开始前"算，少算十几秒）');
+  if (/"alarms"/.test(man)) probs.push('为了空闲回收加了 alarms 权限 —— 会触发权限六项硬闸，且本机实测不需要');
+  /* ③ 预热：先查缓存，没齐不许下 */
+  if (!/OCR_WARM: 'kh:ocr:warm'/.test(PROT)) probs.push('protocol 里没有 OCR_WARM（字面量散落各处就不算唯一真源）');
+  if (!/async function warmPpocr\(\)/.test(OC)) probs.push('offscreen 没有预热实现');
+  if (!/const ready = slots\.length > 0 && slots\.every/.test(OC)) probs.push('预热没有逐件确认 cached —— 打开面板会偷下 6.27MB');
+  if (!/skipped: 'models-missing'/.test(OC)) probs.push('模型没齐时没如实回 skipped（假装预热成功会误导排查）');
+  if (!/if \(msg\.type === MSG\.OCR_WARM\) return settle\(warmPpocr\(\)\);/.test(OC)) probs.push('OCR_WARM 没有 offscreen 分支');
+  if (!/\[MSG\.OCR_WARM\]: \(\) => self\.OcrHost\.warm\(\)/.test(SW)) probs.push('service worker 没登记 OCR_WARM');
+  if (!/ocrWarm: true,/.test(CFG)) probs.push('配置没有 ocrWarm 默认值（预热开关只能靠读它）');
+  if (!/_ocrWarmSent/.test(NOTE) || !/MSG\.OCR_WARM/.test(NOTE)) probs.push('面板没真的发预热（写了方法没人调用）');
+  /* ④ 进度与取消 */
+  if (!/progress\(\) \{/.test(IMG)) probs.push('ImgOcr 没有 progress()（面板无法显示"完成 n/共 N"）');
+  if (!/cancelAll\(\) \{/.test(IMG)) probs.push('ImgOcr 没有 cancelAll()（用户没法整体取消）');
+  if (!/it\.why = 'cancelled';/.test(IMG)) probs.push('取消没标 why=cancelled（会冒充识别失败）');
+  if (!/type: MSG\.OCR_CANCEL, pageId: PAGE_ID/.test(IMG)) probs.push('取消没按 pageId 通知后台（同 tabId 的上一页会被误伤）');
+  if (!/syncOcrProgress\(\)/.test(NOTE)) probs.push('面板没调用进度同步');
+  /* ⑤ 测试登记（没登记就根本不跑） */
+  if (!/ocr-p1\.test\.js/.test(runjs)) probs.push('tests/run.js 没登记 ocr-p1.test.js（写了也不会跑）');
+  if (probs.length) bad('P1 的队列/预热/空闲回收可能又回退（越用越卡 / 打开面板偷下模型 / 取消了没生效）', probs.join('\n      '));
+  else ok('P1 落地（队列上限 12 + busy · 空闲双通道不靠 alarms · 预热先查缓存 · 进度与整体取消有调用点）');
+}
+
 /* ------------------------------------------------------------------ 输出 */
 
 /* README 里的「机械红线（N 项）」必须就是本次实测条数 —— 手写数字一定会烂（票 #42）。

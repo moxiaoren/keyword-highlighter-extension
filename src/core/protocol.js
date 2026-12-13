@@ -163,6 +163,12 @@
     OCR_MODEL_IMPORT: 'kh:ocr:modelImport',     // 手动导入单件（离线；base64 传字节）
     OCR_MODEL_CLEAR: 'kh:ocr:modelClear',       // 清除模型缓存（清掉后主引擎需重新下载/导入）
     OCR_PROGRESS: 'kh:ocr:progress',        // 进度（语言包/模型下载各阶段 / 排队情况）
+    /* 【2.0.22.9 · 可观测】只读诊断：引擎在不在 / 队列长度 / 累计用量（warm）。
+     * 真机核对"第 N 次解码之后是否真的重建引擎"用；不碰引擎、不产生副作用。 */
+    OCR_DEBUG: 'kh:ocr:debug',
+  /* 【2.0.22.9 · P1-2】面板预热：只把引擎建起来，不识别任何图（省掉首张图 6–10 秒的建引擎等待）。
+   * offscreen 收到先查模型缓存，三件没齐就跳过 —— 预热绝不顺手下载 6.27MB。 */
+  OCR_WARM: 'kh:ocr:warm',
     /* ---- pdf（PDF 文本抽取）----
      * 为什么复用 OCR 这条三段中转：`fetch` + 解压 + 解析都要在**扩展自己的页面**里跑
      * （内容脚本受页面 CSP 约束，service worker 30s 会被杀），offscreen 文档已经是那个地方。

@@ -37,6 +37,8 @@ const PLACEHOLDERS = ['n', 'host', 'matched', 'd', 'w', 'tag',
   'words',
   /* 【2.0.18 · 用户 m24795】卡内风险初筛：{tag}=敏感类别、{w}=命中的词、{t}=要核验的应用名 */
   'tag', 'w', 't',
+  /* 【2.0.22.9 · P1-3】面板图片识别进度条：{done}/{total}=完成数与总数、{failed}=失败数 */
+  'done', 'total', 'failed',
   ];
 
 module.exports = async function run() {

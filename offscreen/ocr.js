@@ -57,7 +57,11 @@
   /** 识别前的最长边上限（表格截图通常 <1000px；再大只是白烧 CPU） */
   const MAX_EDGE = 1600;
   /** 空闲多久销毁引擎（worker 常驻约几十 MB，闲着就该还回去） */
-  const IDLE_MS = 90000;
+  /* 【2.0.22.9 · P1-1】空闲销毁时长。原来 90 秒，但 offscreen 是**不可见文档**，Chrome 对
+   * 不可见文档的定时器按约「1 次/分钟」节流 —— 真机实测空闲 100 秒引擎仍在（定时器还没轮到）。
+   * 降到 60 秒、并配一条「下次要用之前判超龄」的第二通道（见 getPpocr），
+   * 这样"人走了"和"人回来了"两侧都有闸，不新增任何权限。 */
+  const IDLE_MS = 60000;
   /** 单个语言集合的建引擎超时 */
   const CREATE_TIMEOUT_MS = 90000;
 
@@ -481,6 +485,26 @@
     return out;
   }
 
+  /**
+   * 【2.0.22.9 · P1-2】面板预热：把主引擎建起来，但**不识别任何图**。
+   * 关键约束：只有三件模型都已在本地缓存时才预热 —— 否则 getPpocr() 会顺手去下 6.27MB，
+   * 用户只是打开一下面板就吃流量，不可接受。跳过时如实回 skipped 原因。
+   */
+  async function warmPpocr() {
+    const st = await modelState();
+    const slots = Object.keys(st.files || {});
+    const ready = slots.length > 0 && slots.every((k) => st.files[k] && st.files[k].cached);
+    if (!ready) return { ok: false, skipped: 'models-missing', cachedBytes: st.cachedBytes, totalBytes: st.totalBytes };
+    if (ppocr) { touchPpocr(); return { ok: true, reused: true }; }
+    const t0 = performance.now();
+    try {
+      await getPpocr();
+      return { ok: true, reused: false, ms: Math.round(performance.now() - t0) };
+    } catch (e) {
+      return { ok: false, error: String((e && e.message) || e) };
+    }
+  }
+
   /** 下载三件（`force` = 先清缓存再下）。逐件卡 sha256 + 字节数，任何一件不过就整组失败、不写半套。 */
   async function downloadModels(force) {
     const m = await getModelManifest();
@@ -532,6 +556,9 @@
   }
 
   let ppocr = null;            // { svc, timer }
+  /* 【2.0.22.9 · P1-1】最后一次被使用（或建立）的时刻：空闲销毁的**第二通道**靠它判超龄。
+   * 为什么不用 timer 自己算：timer 在隐藏文档里被节流，回调时刻不可信。 */
+  let ppocrLastUseAt = 0;
   let ppocrCreating = null;    // 建引擎中的 promise（并发请求共用一次创建）
 
   /**
@@ -554,6 +581,7 @@
   }
 
   function touchPpocr() {
+    ppocrLastUseAt = Date.now();
     if (!ppocr) return;
     clearTimeout(ppocr.timer);
     ppocr.timer = setTimeout(() => { destroyPpocr(); }, IDLE_MS);
@@ -563,6 +591,7 @@
     if (!ppocr) return;
     const e = ppocr;
     ppocr = null;
+    ppocrLastUseAt = 0;
     clearTimeout(e.timer);
     /* 【2.0.22.8】重建后用量从零开始，否则下一次任务会被立刻判定"又该重建了"。 */
     ppocrLoad.decodes = 0; ppocrLoad.ms = 0; ppocrLoad.jobs = 0;
@@ -570,7 +599,17 @@
   }
 
   async function getPpocr() {
-    if (ppocr) { touchPpocr(); return ppocr.svc; }
+    if (ppocr) {
+      /* 【2.0.22.9 · P1-1】第二通道：空闲销毁的定时器被节流时，**用之前**补一刀。
+       * 超龄的引擎处于漂移态（40 张实测后 5 张均 14.9 s vs 前 5 张 11.3 s），
+       * 继续用它比重新建一个更慢；用户的等待时间就多这一次引擎建立。 */
+      if (ppocrLastUseAt && Date.now() - ppocrLastUseAt > IDLE_MS) {
+        try { await destroyPpocr(); } catch (e) { /* 销毁失败就继续用旧的，不影响本次识别 */ }
+      } else {
+        touchPpocr();
+        return ppocr.svc;
+      }
+    }
     if (ppocrCreating) return ppocrCreating;
     ppocrCreating = (async () => {
       try {
@@ -1975,6 +2014,9 @@
   /* ---------------- 串行队列 ---------------- */
 
   const queue = [];
+  /* 【2.0.22.9 · P1-3】排队上限：内容脚本侧只有「在飞 4 条」的额度，这里再兜一层队列上限。
+   * 否则一张卡片带 20 张图会把队列堆到几十条——用户既没有进度感，也没法整体取消。 */
+  const QUEUE_MAX = 12;
   let draining = false;
   /* 【2.0.12.10 性能·旧页拖累】正在跑的那一条 + 已取消的 requestId。
    * 用户口径：识别只该服务**当前标签页当前页面**。取消（页面导航/关闭、标签页关掉）时
@@ -1989,9 +2031,12 @@
   }
 
   function enqueue(job) {
+    /* 满了如实回 false（调用方回 `busy`），**不静默丢弃** */
+    if (queue.length >= QUEUE_MAX) return false;
     if (job.tabId != null) queue.push(job);
     else queue.unshift(job);          // 无标签页来源（设置页自检）优先
     drain();
+    return true;
   }
 
   /** 给了 pageId 就只撤那一页；同 tabId 的上一页/下一页不许互相误伤（真机踩到过） */
@@ -2049,6 +2094,9 @@
           try { await destroyPpocr(); } catch (e) { /* 销毁失败就继续用旧引擎 */ }
         }
       }
+      /* 【2.0.22.9 · P1-1】队排空了：从"最后一张真的识别完"重新起算空闲 ——
+       * runJob 内部那次 touchPpocr 在识别开始前，直接用它计时会少算十几秒。 */
+      if (!queue.length && ppocr) touchPpocr();
     } finally {
       draining = false;
     }
@@ -2862,13 +2910,18 @@
     };
 
     if (msg.type === MSG.OCR_IMAGE) {
-      enqueue({
+      const accepted = enqueue({
         requestId: msg.requestId, tabId: msg.tabId, pageId: (msg.pageId || ''),
         src: msg.src, dataUrl: msg.dataUrl, keyword: msg.keyword,
         /* 引擎由 background 注入（#16 D-16.1：内容脚本不传）。缺失时 `chooseEngine` 会如实回
          * `missing-engine` —— 我们**不猜**，猜错了就是"用户以为在用主引擎、其实一直在用兜底"。 */
         engine: msg.engine
       });
+      if (!accepted) {
+        /* 队列满：走 settle 的失败路径（post OCR_RESULT ⇒ background 按 requestId 投回发起方），
+         * 内容脚本据此提示「排队已满」——绝不静默丢弃。 */
+        return settle(Promise.reject(Object.assign(new Error('识别队列已满（当前 ' + queue.length + ' 张在等）'), { code: 'busy' })));
+      }
       /* 图片任务是"排进队列"：**不能**在这里 post 回执 —— background 收到回执就把它当成
        * 最终结果（并且把 requestId 的路由记录删掉），真正的识别结果随后到达时就无处可送了。
        * 所以这条只 sendResponse，最终结果由 runJob 单独 post。 */
@@ -2901,6 +2954,10 @@
     if (msg.type === MSG.OCR_MODEL_DOWNLOAD) return settle(downloadModels(msg.force));
     if (msg.type === MSG.OCR_MODEL_IMPORT) return settle(importModel(msg.slot, msg.base64, { name: msg.name }));
     if (msg.type === MSG.OCR_MODEL_CLEAR) return settle(clearModels(msg.slots));
+    /* 【2.0.22.9 · P1】只读诊断：把内部状态（引擎/队列/累计用量 warm）原样交出去。
+     * 走标准 settle ⇒ 回执经 background 的 rpcPending 兑现，设置页/测量脚本都能读到。 */
+    if (msg.type === MSG.OCR_DEBUG) return settle(Promise.resolve({ debug: self.__khOcrDebug() }));
+  if (msg.type === MSG.OCR_WARM) return settle(warmPpocr());
     return false;
   });
 })();

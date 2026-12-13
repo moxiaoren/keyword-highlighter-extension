@@ -304,7 +304,10 @@ const specs = [
   /* P3（S6）：文案单源（data-kh-copy）+ 折叠控件单源（foldControl）。见 specs/copy-single-source.test.js 头部 */
   './specs/copy-single-source.test.js',
   /* 2.0.22.7 · 用户 m06574 / m06795：登记号核验（只走综合查询、自动查第一条、证书编号零出现）。见 specs/reg-verify.test.js 头部 */
-  './specs/reg-verify.test.js'
+  './specs/reg-verify.test.js',
+  /* 2.0.22.9 · 用户 m07931：P1 队列上限 / 全局进度与整体取消 / 面板预热 / 空闲回收双通道。
+   * 口径与真机读数见 specs/ocr-p1.test.js 头部 */
+  './specs/ocr-p1.test.js'
 ];
 
 (async () => {

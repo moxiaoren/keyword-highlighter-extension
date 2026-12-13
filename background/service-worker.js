@@ -1277,6 +1277,10 @@ const HANDLERS = {
   [MSG.OCR_MODEL_DOWNLOAD]: (msg) => self.OcrHost.ask(msg),
   [MSG.OCR_MODEL_IMPORT]: (msg) => self.OcrHost.ask(msg),
   [MSG.OCR_MODEL_CLEAR]: (msg) => self.OcrHost.ask(msg),
+  /* 只读诊断：引擎/队列/累计用量（真机核对"是否真的重建"用；不碰引擎） */
+  [MSG.OCR_DEBUG]: () => self.OcrHost.debug(),
+  /* 面板预热：开面板就把引擎建好，省掉首张图的建引擎等待（见 offscreen 的 warmPpocr） */
+  [MSG.OCR_WARM]: () => self.OcrHost.warm(),
   /* 登记号核验：内容脚本只发编号，这里读站点登录态 + 发一次综合查询（见文件上方的 regVerify）。 */
   [MSG.REG_VERIFY]: (msg) => regVerify(msg),
 };

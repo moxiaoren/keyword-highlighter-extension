@@ -334,6 +334,8 @@
     :host([data-kh-theme="dark"]) .khin-header-title,
     :host([data-kh-theme="dark"]) .khin-header-count { color: var(--khin-brand-on-soft); }
     :host([data-kh-theme="dark"]) .khin-header-count { background: var(--khin-brand-soft); }
+  :host([data-kh-theme="dark"]) .khin-ocrprog { background: rgba(47,111,181,.22); color: var(--khin-brand-on-soft); }
+  :host([data-kh-theme="dark"]) .khin-ocrprog-stop { color: var(--khin-brand-on-soft); }
     :host([data-kh-theme="dark"]) .khin-header-btn { color: var(--khin-text-4); }
     :host([data-kh-theme="dark"]) .khin-header-btn:hover { color: var(--khin-text); background: var(--khin-hover-on-dark); }
     :host([data-kh-theme="dark"]) .khin-notebar { color: var(--khin-text); }
@@ -449,7 +451,22 @@
      * T29 / F4.5：本行 + 题头箭头 + 空说明行 + 耗时徽标四处同批改。 */
     .khin-notebar .khin-notearrow { margin-left: auto; color: #64748b; font-size: 12px; }
     /* 正文至少留得住一行（用户 2026-10-07 的"被挤没"就是缩到 0 了）—— 再多交给它自己滚 */
-    .khin-body { flex: 1 1 auto; min-height: 60px; overflow-y: auto; padding: 6px 0; }
+    /* 【2.0.22.9 · P1-3】图片识别进度：一行小字 + 「全部取消」。只在还有图在排队/失败时出现，
+   * 全部识别完自动消失 —— 常驻一句"已完成 8/8"是纯噪声。 */
+  .khin-ocrprog {
+    display: flex; align-items: center; gap: 6px;
+    margin: 0 10px 2px; padding: 3px 8px;
+    font-size: 11px; line-height: 1.5; color: #2f6fb5;
+    background: #eef4fc; border-radius: 6px;
+  }
+  .khin-ocrprog[hidden] { display: none; }
+  .khin-ocrprog-text { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .khin-ocrprog-stop {
+    flex: 0 0 auto; border: 0; background: transparent; cursor: pointer; padding: 0 2px;
+    font-size: 11px; color: #2f6fb5; text-decoration: underline;
+  }
+  .khin-ocrprog-stop:hover { color: #1b4f8a; }
+  .khin-body { flex: 1 1 auto; min-height: 60px; overflow-y: auto; padding: 6px 0; }
     .khin-body.khin-collapsed { display: none; }
     /* 【2.0.14 需求二】重要笔记分页（默认关；开着才有这些节点）。
      * 分页条放在 .khin-body 外面 —— 放里面会被卡片一起滚走。
@@ -3713,12 +3730,75 @@
       }
       this.applyImgMarks();
       this.renderCtxCard();
+      /* 【2.0.22.9 · P1-2】面板一打开就预热引擎（只建引擎、不识别）—— 首张图的等待里少掉 6–10 秒建引擎。
+       * 每个面板实例只发一次；模型没就位时 offscreen 会直接跳过（绝不顺手下载 6.27MB）。 */
+      if (!this._ocrWarmSent && !(this.cfg && this.cfg.importantNote && this.cfg.importantNote.ocrWarm === false)) {
+        this._ocrWarmSent = true;
+        try { chrome.runtime.sendMessage({ type: MSG.OCR_WARM }, () => { void chrome.runtime.lastError; }); } catch (e) { /* 预热失败不影响识别 */ }
+      }
+      /* 图上每变一次状态（排队→识别中→完成/失败）都把顶部进度同步一次 */
+      this.syncOcrProgress();
       /* OCR 状态变化走这条（没有新增定时器）：识别结果一回来就重落核对结论 */
       if (!this.items.length && !this.ctxItems().length) this.hide();
       else this.show();
     },
 
 
+
+    /**
+     * 【2.0.22.9 · P1-3】面板顶部那行「图片识别 n/N」。
+     * 数据只从 `KH.ImgOcr.progress()` 拿（分类只写那一处，面板与回归读同一份）。三种显示：
+     *  · 还有图在跑 → 「图片识别 3/8」+「全部取消」；
+     *  · 跑完了但有失败 → 「有 2 张识别失败（共 8 张）」；
+     *  · 全部成功 → 整行隐藏（常驻一句"已完成 8/8"是纯噪声）。
+     * 不新建任何定时器：只在 render / renderImg（识别状态变化）时同步一次。
+     */
+    syncOcrProgress() {
+      const el = this.ocrProgEl;
+      if (!el) return;
+      let p = null;
+      try {
+        p = (KH.ImgOcr && typeof KH.ImgOcr.progress === 'function') ? KH.ImgOcr.progress() : null;
+      } catch (e) { p = null; }
+      if (!p || !p.total) { el.hidden = true; return; }
+      const V = (KH.OcrCopy && KH.OcrCopy.VIEW) || {};
+      const running = p.pending > 0;
+      if (!running && !p.failed) { el.hidden = true; return; }
+      el.hidden = false;
+      const busy = String(V.ocrProgBusy || '图片识别 {done}/{total}');
+      const failTxt = String(V.ocrProgFail || '有 {failed} 张识别失败（共 {total} 张）');
+      const label = (running ? busy : failTxt)
+        .replace('{done}', String(p.done))
+        .replace('{failed}', String(p.failed))
+        .replace('{total}', String(p.total));
+      el.title = String(V.ocrProgTip || '');
+      /* 复用已有节点：识别每变一次都会走这里，重建 DOM 会让按钮闪一下、还会丢焦点 */
+      const prev = el.firstElementChild;
+      if (prev && prev.className === 'khin-ocrprog-text') {
+        prev.textContent = label;
+        const old = el.querySelector('.khin-ocrprog-stop');
+        if (old) old.hidden = !running;
+        return;
+      }
+      el.textContent = '';
+      /* 用 div 而不是 span：仓库红线禁止在高亮路径里造 span（`document.createElement('span')` 是拆包文本的标志），
+       * 这条规则是全局正则，不细分会话 —— 改结构省得给高亮实现留假红灯。 */
+      const labelEl = document.createElement('div');
+      labelEl.className = 'khin-ocrprog-text';
+      labelEl.textContent = label;
+      el.appendChild(labelEl);
+      const stop = document.createElement('button');
+      stop.type = 'button';
+      stop.className = 'khin-ocrprog-stop';
+      stop.textContent = String(V.ocrProgStop || '全部取消');
+      stop.title = String(V.ocrProgStopTip || '');
+      stop.hidden = !running;
+      stop.addEventListener('click', (e) => {
+        e.stopPropagation();
+        try { if (KH.ImgOcr && typeof KH.ImgOcr.cancelAll === 'function') KH.ImgOcr.cancelAll(); } catch (err) { /* 面板已关：忽略 */ }
+      });
+      el.appendChild(stop);
+    },
 
     /** 一张卡「画出来是什么样」的签名：正文没变的卡就原地留用（见 `renderItems`）。 */
     cardSig(spec) {
@@ -5123,6 +5203,8 @@
               /* 【2.0.14 需求二】分页条（默认关；开着且有 2 页以上才显示）。放在 body 外面，
                * 否则卡片一滚它就跟着滚走。 */
               '<div class="khin-ptabs" role="tablist" hidden></div>' +
+              /* 【2.0.22.9 · P1-3】图片识别进度条：只在有图在排队/失败时露出（见 syncOcrProgress） */
+              '<div class="khin-ocrprog" hidden></div>' +
               '<div class="khin-body" id="khin-note-body"></div>' +
             '</div>' +
             '<div class="khin-ai" hidden></div>' +
@@ -5147,6 +5229,7 @@
         }
         playEnter(this.panelEl);   // 【2.0.8.14 需求②】入场动画只播这一次
         this.bodyEl = this.root.querySelector('.khin-body');
+        this.ocrProgEl = this.root.querySelector('.khin-ocrprog');
         this.countEl = this.root.querySelector('.khin-header-count');
         this.noteBarEl = this.root.querySelector('.khin-notebar');
         this.noteCountEl = this.root.querySelector('.khin-notecount');
@@ -5219,6 +5302,7 @@
       this.renderItems();
       /* 命中红框跟着卡片一起重建：卡片是整体换新的，标记必须在这一趟重算（旧框也在这趟摘掉） */
       this.applyImgMarks();
+      this.syncOcrProgress();
       /* 【2.0.8.4 需求④】页签/对话面也跟着落（外壳刚建好时必须补这一次） */
       this.syncTab();
     },

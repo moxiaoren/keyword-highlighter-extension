@@ -417,6 +417,10 @@ const JOB_ABS_MAX_MS = 240000;      // 绝对上限：进度也救不回来的�
     ask: ask,
     submitImage: submitImage,
     submitPdf: submitPdf,
+    /** 只读诊断：转给 offscreen 取 `__khOcrDebug()`（引擎/队列/累计用量） */
+    debug: () => ask({ type: MSG.OCR_DEBUG }),
+    /** 面板预热：只建引擎、不识别（模型没就位时 offscreen 自己跳过） */
+    warm: () => ask({ type: MSG.OCR_WARM }),
     onOffscreenMessage: onOffscreenMessage,
     cancelTab: cancelTab,
     /** 引擎配置读取（单点；单测直接喂假 storage 调它） */

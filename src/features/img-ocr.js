@@ -2553,6 +2553,53 @@
   KH.ImgOcr = {
     items: allItems,
     /**
+     * 【2.0.22.9 · P1-3】本页图片识别的整体进度（面板据此显示「完成 n / 共 N」）。
+     * 只数用户在面板上看得见的条目：`items`（扫描链）+ `manual`（右键），与 `allItems` 同源。
+     * 为什么不让面板自己遍历 `items()` 分类：条目有 `idle/pending/done/fail/blocked` 五态、
+     * PDF 还多一层 —— 分类只写这一处，面板与回归测试读同一份。
+     * @returns {{total:number, done:number, pending:number, failed:number, blocked:number}}
+     */
+    progress() {
+      const p = { total: 0, done: 0, pending: 0, failed: 0, blocked: 0 };
+      for (const it of allItems()) {
+        if (!it) continue;
+        p.total += 1;
+        if (it.state === 'done') p.done += 1;
+        else if (it.state === 'pending' || it.state === 'idle') p.pending += 1;
+        else if (it.state === 'fail') p.failed += 1;
+        else p.blocked += 1;
+      }
+      return p;
+    },
+    /**
+     * 【2.0.22.9 · P1-3】放弃这一页还没跑完的图（面板上那枚「全部取消」）。
+     * 三件事，缺一不可：
+     *  ① 把排队/在途条目如实标成「已取消」（`why:'cancelled'`，**不冒充"识别失败"**）；
+     *  ② 归还全部额度 —— 不还的话这一页的 `MAX_INFLIGHT` 会被永久占死，之后每张图都不再发；
+     *  ③ 告诉后台按 `pageId` 撤任务 —— 只撤**这一页**（B → A 同一个 tabId，见 `cancelTab` 注释）。
+     * @returns {number} 被取消的条目数
+     */
+    cancelAll() {
+      const now = Date.now();
+      let n = 0;
+      for (const it of allItems()) {
+        if (!it) continue;
+        if (it.state !== 'pending' && it.state !== 'idle') continue;
+        it.state = 'fail';
+        it.why = 'cancelled';
+        it.error = '已取消';
+        it.canceledAt = now;
+        n += 1;
+      }
+      /* 额度与在途集必须整批清：`releaseHold` 是幂等的，重复调用不会把账减成负数 */
+      for (const t of Array.from(held.keys())) releaseHold(t);
+      awaitingId = 0;
+      inflight.clear();
+      try { chrome.runtime.sendMessage({ type: MSG.OCR_CANCEL, pageId: PAGE_ID }); } catch (e) { /* 后台不在：忽略 */ }
+      if (n) notify();
+      return n;
+    },
+    /**
      * 关掉右键那张「截图」卡（2.0.2.16 需求⑦）：把这些手动条目整批丢掉。
      * 只清 `manual`，**不动 `textCache`** —— 用户说的是"这张卡不再显示"，不是"忘掉识别结果"；
      * 同一张图之后再右键仍然命中缓存，不必重跑引擎。`notify()` 会让面板重画那张卡（没有条目就不画）。
