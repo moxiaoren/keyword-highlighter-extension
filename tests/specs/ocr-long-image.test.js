@@ -224,13 +224,16 @@ module.exports = async function run() {
     truthy(P.scaleFor(48, 20) > 1, '过小的块仍要放大（沿用 TARGET_H 的口径）');
   });
 
-  await test('★ 2.0.4 需求③：小图一律 2× 重采（角标十来像素高 ⇒ det 读成「29」）', () => {
+  await test('★ 2.0.22.8：小图不再无条件 2×（实测是负收益）——改成「失败才救援」', () => {
     const P = loadOffscreen({ lines: () => null }).self.__khOcrPure;
-    /* 用户报的那张：395×700 的缩略图，左上角「2026」只有十来像素高，1:1 送进去只认成「29」 */
-    eq(P.scaleFor(395, 700), 2, '★ 小图必须放大再识别：瓶颈是每行在像素上的绝对高度（DENSE_RESCALE 处已诊断过）');
-    eq(P.scaleFor(800, 400), 2, '800 是边界（放宽到 MAX_EDGE=1600 以内）');
-    eq(P.scaleFor(801, 400), 1, '超过 800 就仍 1:1 —— 否则放大后越过 MAX_EDGE 那道墙');
+    /* 真机数据（docs/2026-12-13-性能稳定与占用-策划案.md §P0-2）：同一张证书 720×500
+     * （2× ⇒ 1440×1000）识别 10.3 s / conf 72；压到 1200×833 直接 1:1 只要 5.2 s / conf 77
+     * —— 无条件放大既慢又更不准。小图不会因此没人管：整帧读到 0 行时仍走 DENSE_RESCALE 救援档。 */
+    eq(P.scaleFor(395, 700), 1, '★ 小图回归 1:1（过去一律 2×）；救援交给"整帧 0 行才重采"那条路');
+    eq(P.scaleFor(800, 400), 1, '800 边界不再放大');
+    eq(P.scaleFor(801, 400), 1, '超过 800 本来就不放大（回归闸）');
     eq(P.scaleFor(1080, 1600), 1, '长图的块仍不放大（回归闸）');
+    falsy(/if \(max <= SMALL_EDGE\) return 2;/.test(read('offscreen/ocr.js')), '★ 无条件 2× 那行必须消失（meta-check 17h 同口径）');
   });
 
   await test('★ 2.0.4 需求③：非文字被认成文字（短且低分）必须丢掉，正常短词不误伤', () => {
@@ -1233,11 +1236,51 @@ module.exports = async function run() {
   await test('★ 2.0.16 分级：极小图（图标/角标）不跑试转、整帧重采、±倾斜重扫', () => {
     const src = read('offscreen/ocr.js');
     truthy(/const TINY_EDGE = 160;/.test(src), 'TINY_EDGE 必须存在且 = 160：真机 64×64 图标实测 921 ms / 7 次解码 / 0 行，全花在「倒置/歪斜文档」的重活上');
-    truthy(/const tiny = Math\.max\(orig\.w \|\| 0, orig\.h \|\| 0\) <= TINY_EDGE;/.test(src), 'tiny 必须按**原图**最长边判定（被 scaleFor 放大 2× 的小图仍算小图）');
-    truthy(/if \(base\.stat\.lines === 0 && !tiny\) \{/.test(src), '整帧 3× 重采对极小图是白扫（64px 放大到 192px 仍然糊）');
+    truthy(/const tiny = Math\.max\(orig\.w \|\| 0, orig\.h \|\| 0\) <= TINY_EDGE;/.test(src), 'tiny 必须按**原图**最长边判定（不再有"小图被 scaleFor 放大"这回事）');
+    truthy(/if \(base\.stat\.lines === 0 && !tiny && budgetOk\(1\)\) \{/.test(src), '整帧 3× 重采对极小图是白扫（64px 放大到 192px 仍然糊），且必须先过救援预算');
     truthy(/if \(baseNeeds && !tiny\) \{/.test(src), '试转对极小图是白扫（3 次整帧识别）');
     truthy(/const tiltWorth = !tiny && \(baseNeeds \|\| hitsOf\(base\.lines\) === 0\);/.test(src), '±倾斜两遍重扫只在「需要」时跑：极小图 / 首遍已命中关键词 都不跑');
     truthy(/if \(est && tiltWorth\) \{/.test(src), '估出来的角度照报（orientation.tilt 是观测值），但只有 tiltWorth 时才真去转+重扫');
+  });
+  /* ---------- 2.0.22.8 · P0：多遍扫描预算 + 引擎用量重建（用户 m07128 的"越用越卡"） ---------- */
+  await test('★ 2.0.22.8 · P0-1：救援档总预算（档数 + 12s 超时）真的会拦，且如实标记', () => {
+    const src = read('offscreen/ocr.js');
+    /* `budget` / `budgetOk` 是 runJob 的闭包，只能把那段源码原样抽出来真跑 —— 正则匹配拦不住
+     * "写了个 budget 但没人用"（2.0.22.2 的事故就是这么漏过去的）。 */
+    const i0 = src.indexOf('const budget = { maxRescue:');
+    const i1 = src.indexOf('async function scanFrame(', i0);
+    truthy(i0 > 0 && i1 > i0, '必须能定位到 budget 块（在 scanFrame 之前）');
+    const block = src.slice(i0, i1);
+    const mk = (now, t1) => new Function('t1', 'performance', block + '; return { budget: budget, budgetOk: budgetOk };')(t1, { now: function () { return now; } });
+    const fresh = mk(1000, 1000);
+    eq(fresh.budget.maxRescue, 4, '默认 4 档（首遍全空：整帧重采 1 + 三方向试转 3）');
+    eq(fresh.budgetOk(1), true, '第一档必须放行');
+    fresh.budget.rescue = 4;
+    eq(fresh.budgetOk(1), false, '★ 档数用尽 ⇒ 拦');
+    eq(fresh.budget.hit, true, '被拦必须标记，回执才能如实说"提前收手"');
+    const late = mk(20000, 1000);
+    eq(late.budgetOk(1), false, '★ 超时（12 s）⇒ 档数还有也不能再扫');
+    eq(late.budget.hit, true);
+    truthy(/if \(rescue\) budget\.rescue \+= 1;/.test(src), '记账必须按「档」而不是按块（按块会让 5 条横带一档吃光预算）');
+  });
+
+  await test('★ 2.0.22.8 · P0-1/P0-3：回执带预算读数；引擎到量在任务空档重建', async () => {
+    const env = loadOffscreen({ lines: () => ({ conf: 92, lines: [{ t: '供应商 甲', conf: 92, y: 20 }] }) });
+    env.job({ type: MSG.OCR_IMAGE, requestId: 'rb', tabId: 7, keyword: '供应商', dataUrl: 'data:,W=900;H=600' });
+    const res = await env.result('rb');
+    eq(res.ok, true);
+    truthy(res.scans && typeof res.scans === 'object', '★ 回执必须带 scans（面板/探针据此知道"这结果试过几遍"）');
+    truthy(res.scans.used >= 1, 'used = 本任务总识别次数（含首遍）');
+    eq(res.scans.max, 4, '上限如实上报');
+    eq(typeof res.scans.hit, 'boolean');
+    const src = read('offscreen/ocr.js');
+    truthy(/scanFrame\(deg, false, undefined, null, true\)/.test(src), '★ 试转每一遍都必须标成救援档，否则预算永远不消耗');
+    truthy(/scanFrame\(0, false, DENSE_RESCALE, null, true\)/.test(src), '整帧重采也必须标救援档');
+    truthy(/if \(shouldRebuildPpocr\(\)\) \{/.test(src), '★ drain 必须在任务空档按用量重建引擎');
+    truthy(/PPOCR_REBUILD_DECODES = 20/.test(src), '阈值：20 次解码');
+    truthy(/PPOCR_REBUILD_MS = 60000/.test(src), '阈值：累计识别 60 s');
+    truthy(/ppocrLoad\.decodes = 0; ppocrLoad\.ms = 0; ppocrLoad\.jobs = 0;/.test(src), '重建后用量必须归零，否则下一条任务会被立刻再判一次重建');
+    truthy(/warm: \{/.test(src), '__khOcrDebug() 必须暴露 warm 读数（真机核对"第 20 张之后是否真重建"）');
   });
 };
 
