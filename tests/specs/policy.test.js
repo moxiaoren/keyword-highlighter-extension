@@ -130,6 +130,63 @@ module.exports = async function run() {
     truthy(text.indexOf('请开启脚本') < 0, 'noscript 不算正文');
   });
 
+  await test('★ 2.0.22.10 · 正文全是脚本中文串时，字数再多也要去读渲染后的页面（takeaway 案例）', async () => {
+    /* 真机 takeaway：<div id="app"></div> + Nuxt 数据负载，抓回 6364 字脚本噪声，
+     * 主标题「简单团商家端」与开发者都不在里面；旧逻辑因为「超过 STRONG_TEXT 3000 字」拒绝深读 ⇒ 永远判「不一致」。 */
+    const lines = [];
+    for (let i = 0; i < 90; i++) {
+      lines.push('"s' + i + '":"我们重视您的个人信息与隐私保护，本政策说明收集范围、使用目的、保存期限、共享情形、注销渠道与投诉方式第' + i + '段。"');
+    }
+    const html = '<html><head><title>简单团</title></head><body><div id="app"></div></body>'
+      + '<script>window.__NUXT__={' + lines.join(',') + '}</script></html>';
+    const rendered = '简单团商家端隐私政策\n开发者：柬单点（厦门）信息科技有限公司\n'
+      + '本政策说明个人信息处理规则与用户权利，含收集范围、使用目的、保存期限、共享情形、注销渠道与投诉方式。';
+    const stub = renderTabStub(rendered, 'https://takeaway.test/page/NewCoupon.html');
+    const { Policy } = loadPolicy(page(html), { tabs: stub.tabs, scripting: stub.scripting });
+    const r = await Policy.fetchText('https://takeaway.test/page/NewCoupon.html', { hints: ['简单团商家端', '柬单点（厦门）信息科技有限公司'] });
+    truthy(r.ok, '渲染后应该读到正文：' + JSON.stringify({ len: r.len, reason: r.reason, via: r.via }));
+    eq(r.via, 'tab-new', '脚本噪声不够，必须开标签页读渲染后的正文');
+    truthy(r.text.indexOf('简单团商家端') >= 0, '脚本噪声里的碎片不能代替真正文');
+  });
+
+  await test('★ 2.0.22.9 · 截断切进 script 时，未闭合块必须整段砍掉（frizdza 案例：4 万字全是 base64 噪声）', () => {
+    const { Policy } = loadPolicy(async () => { throw new Error('不该联网'); });
+    /* 真机那页 681284 字节，MAX_HTML 40 万字正好切在 <script> 里、没有闭合标签；
+     * 旧实现把成对 <script>...</script> 删干净，未闭合的那段却原样留下 ⇒ base64/JS 成了「正文」。 */
+    const html = '<html><body><p>北京某某科技有限公司隐私政策</p>'
+      + '<script>var icon="data:image/png;base64,' + 'AAAA'.repeat(6000);
+    const text = Policy.stripHtml(html);
+    truthy(text.indexOf('北京某某科技有限公司') >= 0, '正文要保住');
+    falsy(/AAAA/.test(text), '未闭合 script 里的 base64 不许进正文');
+    truthy(text.length < 4000, '正文长度应该只剩真正文，实际 ' + text.length);
+  });
+
+  await test('★ 2.0.22.10 · 截断落在标签属性里时，整段属性（base64 图标）不许当正文（frizdza 第二种形态）', () => {
+    const { Policy } = loadPolicy(async () => { throw new Error('不该联网'); });
+    /* 真机那页：<link rel="icon" href="data:image/png;base64,<几十万字符>"> 且截断点正好在属性中间。
+     * 旧实现删标签靠 /<[^>]+>/，属性没有 '>' 就永远匹不到 ⇒ 12 万字符 base64 成了「正文」。 */
+    const html = '<html><head><title>警哨隐私协议</title><link rel="icon" href="data:image/png;base64,'
+      + 'B'.repeat(500000);
+    const text = Policy.stripHtml(html);
+    truthy(text.indexOf('警哨隐私协议') >= 0, '标题要保住');
+    falsy(/BBBB/.test(text), '残标签里的 base64 不许进正文');
+    truthy(text.length < 200, '正文只剩标题，实际 ' + text.length);
+  });
+
+  await test('★ 2.0.22.9 · 抓取被截断时回执带 truncated，判定层据此不下「不一致」（frizdza / takeaway）', async () => {
+    const head = '<p>' + '本政策说明个人信息处理规则与用户权利，含收集范围与保存期限。'.repeat(30) + '</p>';
+    const html = '<html><body>' + head + '<script>var big="' + 'A'.repeat(420000) + '";</script></body></html>';
+    const { Policy } = loadPolicy(page(html));
+    const r = await Policy.fetchText('https://frizdza.test/pp.html');
+    truthy(r.ok, '正文够长，应当算抓到：' + JSON.stringify({ len: r.len, reason: r.reason }));
+    eq(r.truncated, true, 'HTML 超过 MAX_HTML 必须标记 truncated');
+    truthy(r.text.indexOf('个人信息处理规则') >= 0, '正文要回来');
+    falsy(/AAAA/.test(r.text), '截断切进 script 的噪声不许进正文');
+    /* 再抓一次命中缓存，truncated 标记不能丢（否则第二次又判「不一致」） */
+    const r2 = await Policy.fetchText('https://frizdza.test/pp.html');
+    eq(r2.truncated, true, '缓存命中也要带 truncated');
+  });
+
   suite('policy · fetchText（后台代抓，CORS 只有后台发得出去）');
 
   await test('抓回网页正文：返回 ok / 正文含关键词 / 第二次走缓存不再联网', async () => {

@@ -46,7 +46,10 @@
   /* 【2.0.15 · P1】单条正文上限 12 万字 → 4 万字：判定政策正文 4 万字足够，
    * 80 条 × 12 万字 ≈ 9.6MB 会顶到 storage 配额，一旦写不进去，
    * 同一个 storage.local 里的**用户配置**也会跟着写失败。 */
-  const MAX_TEXT = 40000;
+  /* 【2.0.22.9 · 用户 m08372】4 万字 → 12 万字：政策正文常常 3–8 万字，4 万字会把
+   * 「生效日期/开发者名称」这类靠后的段落截掉，判成「正文里没有」。缓存总量仍由
+   * MAX_CACHE_BYTES(2MB) 兜底淘汰，单条上限放宽不会顶爆 storage。 */
+  const MAX_TEXT = 120000;
   /* 整份缓存的字节预算（按 JSON 长度估）：超了就从最旧的开始淘汰。 */
   const MAX_CACHE_BYTES = 2 * 1024 * 1024;
   /* 用户浏览时顺手抄下的正文（via='open'）只留 24 小时：它是页面瞬时快照，
@@ -118,13 +121,45 @@
       });
   }
 
+  /**
+   * 【2.0.22.9 · 用户 m08372】截断 HTML 时不许切在 <script>/<style> 中间。
+   * 切在中间 ⇒ 没有闭合标签 ⇒ stripHtml 的成对删除失效 ⇒ 剩下的 JS/CSS 被当成正文
+   * （实测 frizdza 68 万字节的页面就死在这里）。这里把截断点回退到这个块的开头。
+   */
+  function clipHtml(s, max) {
+    const str = String(s || "");
+    if (str.length <= max) return str;
+    let cut = str.slice(0, max);
+    /* 【2.0.22.10】截断点可能落在某个标签的属性里：frizdza 那页是
+     * <link rel="icon" href="data:image/png;base64,… 这种几十万字符的属性，
+     * 没有 '>' ⇒ stripHtml 的「删标签」匹不到，整段 base64 就变成「正文」。先退到这个标签开头。 */
+    const lt = cut.lastIndexOf("<");
+    if (lt >= 0 && cut.indexOf(">", lt) < 0) cut = cut.slice(0, lt);
+    const lastOpen = Math.max(cut.lastIndexOf("<script"), cut.lastIndexOf("<style"));
+    if (lastOpen >= 0) {
+      const tail = cut.slice(lastOpen);
+      const m = /^\s*<(script|style)\b[^>]*>/.exec(tail);
+      const closeTag = m ? "</" + m[1] + ">" : "";
+      if (closeTag && tail.indexOf(closeTag) < 0) cut = cut.slice(0, lastOpen);
+    }
+    return cut;
+  }
   /** HTML → 可读文字：先摘掉不参与正文的节点，再把块级标签换成换行（行内标签直接去掉）。 */
   Policy.stripHtml = function (html) {
     let s = String(html || '');
     /* 注释 / 脚本 / 样式 / noscript / 模板 / svg：内容一律不是「正文」 */
     s = s.replace(/<!--[\s\S]*?-->/g, ' ');
+    /* 【2.0.22.9 · 用户 m08372 案例】顺序不能反：先砍「未闭合的脚本/样式」到结尾，再删成对块。
+     * 反过来时「删开标签」那步会把 <script> 本身吃掉，未闭合块就再也认不出来（frizdza 4 万字 base64）。 */
+    s = s.replace(/<(script|style|noscript|template)\b[^>]*>(?:(?!<\/\1\s*>)[\s\S])*$/i, ' ');
     s = s.replace(/<(script|style|noscript|template|svg|iframe)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, ' ');
     s = s.replace(/<(script|style|noscript|template|svg|iframe)\b[^>]*\/?>/gi, ' ');
+    /* 【2.0.22.10】截断落在属性中间时，末尾这个残标签没有 '>'，上面的删标签匹不到 ⇒ 连同后面的字节一起丢掉。 */
+    s = s.replace(/<[^<>]*$/, ' ');
+    /* 【2.0.22.9 · 用户 m08372 案例】HTML 被 MAX_HTML 截断时，末尾那个 <script> 没有闭合标签：
+     * 上面那条「成对删除」匹配不到，下面这条「删开标签」只删了标签本身 ⇒ **整段 JS 变成正文**。
+     * 实测 frizdza 就是这样：40 万字里 39.98 万是 base64/JS，真正的中文正文被 MAX_TEXT 挤出局，
+     * 于是「抓了 4 万字却说没有标题和开发者」。未闭合的脚本/样式一律砍到结尾。 */
     /* 块级与换行标签：留一个换行，避免相邻两段粘成一个词 */
     s = s.replace(/<\s*(br|hr)\s*\/?>/gi, '\n');
     s = s.replace(/<\/\s*(p|div|li|tr|h[1-6]|section|article|header|footer|table|thead|tbody|blockquote|pre|dd|dt|ul|ol)\s*>/gi, '\n');
@@ -349,7 +384,8 @@
       if (!res || !res.ok) throw new Error('HTTP ' + (res ? res.status : '?'));
       const type = String((res.headers && res.headers.get && res.headers.get('content-type')) || '').toLowerCase();
       const raw = await readBody(res, type);
-      return { type: type, html: String(raw || '').slice(0, MAX_HTML) };
+      const full = String(raw || '');
+      return { type: type, html: clipHtml(full, MAX_HTML), htmlClipped: full.length > MAX_HTML };
     }).catch((err) => {
       if (timer) clearTimeout(timer);
       const aborted = err && (err.name === 'AbortError' || /aborted/i.test(String(err.message || '')));
@@ -465,10 +501,15 @@
       let timer = 0;
       let attempts = 0;
       let best = '';
-      const MAX_EMPTY = 9;      // complete 之后正文还是空的：脚本可能还在跑，多等几拍
-      const MAX_PARTIAL = 3;    // 有字但缺目标词：只再补几拍
+      /* 【2.0.22.10 · takeaway 案例】Nuxt/Vue 站点首帧是空壳，水合完成要 5–10 秒；原来 9 拍 ×700ms ≈ 6.3 秒
+       * 就收手，正好卡在水合之前，读到的只有未渲染的空 body。放宽到 16 拍 ≈ 11 秒。 */
+      const MAX_EMPTY = 16;     // complete 之后正文还是空的：脚本可能还在跑，多等几拍
+      const MAX_PARTIAL = 4;    // 有字但缺目标词：只再补几拍
       const INTERVAL = 700;
-      const deadline = Date.now() + 12000;
+      /* 【2.0.22.9 · 用户 m08372】12 秒对「慢站 + 首帧空壳 + 脚本渲染」偏紧：coolpet/lynkco
+       * 这类站点在真机上是 9–14 秒才出正文，12 秒就判死会把能读的读成读不到。放宽到 20 秒。 */
+      const TAB_DEADLINE_MS = 20000;
+      const deadline = Date.now() + TAB_DEADLINE_MS;
       const finish = (out) => {
         if (done) return;
         done = true;
@@ -507,7 +548,9 @@
           finish({ ok: true, text: best.slice(0, MAX_TEXT), len: best.length });
           return;
         }
-        finish({ ok: false, reason: '后台标签页打开后也没读到正文（可能需要登录，或正文是图片/PDF）' });
+        /* 【2.0.22.10 · lynkco 案例】页面能打开、也等够了时间，body 里一个字都没有 ——
+         * 这跟「打不开」「超时」是两回事：多半要在 APP 内打开或先登录。说清楚，别让人以为是抓取失败。 */
+        finish({ ok: false, blank: true, reason: '页面在浏览器里打开了，但一个字也没有（可能要在 APP 内打开，或需要登录）' });
       };
       const grab = () => {
         if (done) return;
@@ -515,7 +558,15 @@
         try {
           p = scripting.executeScript({
             target: { tabId: tabId },
-            func: function () { return (document.body && document.body.innerText) || ''; }
+            func: function () {
+              /* body 可能是空壳（SPA 把内容挂在 documentElement 上），空时往下退一层。
+               * 【2.0.22.10 · takeaway 案例】不许退到 textContent：Nuxt 把 window.__NUXT__ 塞在 body 末尾，
+               * textContent 会把这 6 千多字 JS 当正文（innerText 是 0），于是「渲染后读到的」全是脚本噪声、
+               * 长度还比真正文 5396 字长 ⇒ 只留最长那条的策略把它当成了结果。 */
+              const b = document.body;
+              const d = document.documentElement;
+              return (b && b.innerText) || (d && d.innerText) || '';
+            }
           });
         } catch (e) {
           finish({ ok: false, reason: '后台标签页读取失败：' + String((e && e.message) || e) });
@@ -556,7 +607,7 @@
         finish({ ok: false, reason: '监听标签页失败：' + String((e && e.message) || e) });
         return;
       }
-      timer = setTimeout(() => finish({ ok: false, reason: '后台标签页 12 秒没加载完' }), 12000);
+      timer = setTimeout(() => finish({ ok: false, reason: '后台标签页 20 秒没加载完' }), TAB_DEADLINE_MS);
       try {
         const created = tabs.create({ url: url, active: false });
         Promise.resolve(created).then((tab) => {
@@ -886,7 +937,7 @@
       const needMore = hints.length > 0 && !covers(hit.text || '', hints);
       /* 页面可能更新了：缓存正文没覆盖目标词时，10 分钟后重抓一次；期间先用旧正文（仍然比卡片值强）。 */
       if (!needMore || (now - hit.at) < RETRY_MS) {
-        return { ok: true, text: hit.text || '', len: hit.len || 0, reason: '', cached: true, url: u, via: hit.via || 'fetch' };
+        return { ok: true, text: hit.text || '', len: hit.len || 0, reason: '', cached: true, url: u, via: hit.via || 'fetch', truncated: !!hit.truncated };
       }
     } else if (hit && hit.at && !hit.ok && (now - hit.at) < TTL_FAIL_MS) {
       /* 【2.0.14.6 · 真机验收发现】失败缓存不许盖住「用户已经按提示打开了那一页」：
@@ -899,6 +950,13 @@
 
     let html = '';
     let text = '';
+    /* 【2.0.22.9 · 用户 m08372】正文是否被上限截断过：截断就意味着「找不到某个词」不能当
+     * 「没有这个内容」来判，调用方据此改判「暂时判不了」。 */
+    let clipped = false;
+    /* 【2.0.22.10 · 用户 m08372 takeaway 案例】正文主要来自 <script> 里的中文串（Nuxt/Vue 的数据负载）时，
+     * 它是「片段」不是文章：字数很多也照样缺标题/开发者。这种「字数够了但像脚本」的情况必须继续深读，
+     * 否则永远停在 6364 字的脚本噪声上判「不一致」。 */
+    let scriptChars = 0;
     let directErr = '';
     let hardReason = '';
     let via = 'fetch';
@@ -934,6 +992,7 @@
       tried.push(cu);
       try {
         const p = await getPage(cu);
+        if (p.htmlClipped) clipped = true;
         const isText = p.type.indexOf('text/plain') >= 0;
         const isJson = /json/i.test(p.type);
         const isHtml = !p.type || p.type.indexOf('html') >= 0;
@@ -945,7 +1004,7 @@
         /* 正文全写在 <script> 里的站（dengban）：脚本里的中文串并入正文。 */
         if (isHtml || unwrapped) {
           const extra = scriptStrings(srcHtml);
-          if (extra) body += '\n' + extra;
+          if (extra) { body += '\n' + extra; scriptChars = Math.max(scriptChars, extra.length); }
         }
         body = body.slice(0, MAX_TEXT);
         if (p.type.indexOf('pdf') >= 0) {
@@ -974,7 +1033,11 @@
     const missHints = () => hints.length > 0 && !covers(text, hints);
     /* 「正文已经够长、只是缺个提示词」不再升级：卡片标题有错别字（红蜻挺/红蜻蜓）也会走到这里，
      * 而这时静态 HTML 里其实已经有整篇政策 —— 去开标签页纯属自找错误页。 */
-    const needDeep = () => !hardReason && (thin() || (missHints() && (flatLen() < STRONG_TEXT || paramDriven(html, pageUrl))));
+    /* 【2.0.22.10】正文主要来自脚本中文串时（Nuxt/Vue 数据负载），字数再多也是碎片：
+     * takeaway 就是 6364 字脚本噪声、缺标题与开发者，却因为「超过 3000 字」拒绝深读，永远判「不一致」。
+     * 这种「字多但像脚本」的情况必须继续升级到渲染后读取。 */
+    const scriptHeavy = () => scriptChars > 0 && scriptChars >= flatLen() * 0.6;
+    const needDeep = () => !hardReason && (thin() || (missHints() && (flatLen() < STRONG_TEXT || paramDriven(html, pageUrl) || scriptHeavy())));
 
     /* 【2.0.14 方案 C】浏览器把 http 升级成 https、停在「不支持安全连接」错误页时，
      * 后台标签页一个字的正文都读不到（错误页注入不了，扩展也点不了它）。
@@ -1016,6 +1079,13 @@
         if (tab.opened) openedNew = true;
         /* 只有「设置里关了」才是用户要处理的事；这一轮已经开过一张而不再开，不必打扰他。 */
         if (tab.noTab && !allowNew && !tabNote) tabNote = tab.reason;
+        /* 【2.0.22.9 · 用户 m08372】标签页读失败的原因以前被整个丢掉：用户只看到「页面里没读到正文」，
+         * 分不清是「后台标签页打开后正文为空」还是「标签页没建起来」。现在如实带上。 */
+        if (!tab.ok && !tab.noTab && tab.reason && !tabNote) {
+      /* 【2.0.22.9】只在「真的去读了、但没读到」时说；浏览器不支持 / 监听都没装上属于环境问题，
+       * 拼进用户提示只会稀释真正的原因（单测桩环境正好会撞上这种）。 */
+      if (!/不支持|监听标签页失败|没建起来/.test(tab.reason)) tabNote = '自动读正文没成：' + tab.reason;
+    }
         if (tab.ok) {
           /* 渲染后的正文常常比静态模板「短」却才有真内容：命中目标词优先，长度只作次要判据。 */
           const tabCovers = hints.length > 0 && covers(tab.text, hints);
@@ -1075,11 +1145,11 @@
       if (tried.length > 1) bits.push('试过的地址：' + tried.join('、'));
       out = { ok: false, reason: bits.join('；') };
     } else {
-      out = { ok: true, text: text, len: text.length };
+      out = { ok: true, text: text, len: text.length, truncated: !!(clipped || text.length >= MAX_TEXT) };
     }
 
     /* 成功时两个协议键都写：卡里链接这次写 http、下次写 https 时不必再抓一遍。 */
-    const entry = { at: Date.now(), ok: !!out.ok, text: out.text || '', len: out.len || 0, reason: out.reason || '', via: via };
+    const entry = { at: Date.now(), ok: !!out.ok, text: out.text || '', len: out.len || 0, reason: out.reason || '', via: via, truncated: !!out.truncated };
     cache[u] = entry;
     if (out.ok && alt && alt !== u) cache[alt] = Object.assign({}, entry);
     saveCache(cache);

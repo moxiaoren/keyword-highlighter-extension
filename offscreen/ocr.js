@@ -2018,6 +2018,8 @@
    * 否则一张卡片带 20 张图会把队列堆到几十条——用户既没有进度感，也没法整体取消。 */
   const QUEUE_MAX = 12;
   let draining = false;
+  /* 【2.0.22.9 · P2-2】上一单结束时刻（诊断读数；`lastJobEndAt` 与当前时间差 = 空闲了多久）。 */
+  let lastJobEndAt = 0;
   /* 【2.0.12.10 性能·旧页拖累】正在跑的那一条 + 已取消的 requestId。
    * 用户口径：识别只该服务**当前标签页当前页面**。取消（页面导航/关闭、标签页关掉）时
    * 既摘掉排队中的，也把在跑的那条记进来 —— `runJob` 在每个块、每个方向、每个密排档之前
@@ -2088,6 +2090,7 @@
         /* 排到它时页面已经走了 ⇒ 一次都不跑（省掉整张图的所有遍数） */
         if (isAborted(job.requestId)) { ABORTED.delete(job.requestId); continue; }
         await runJob(job);
+        lastJobEndAt = Date.now();
         /* 【2.0.22.8 · P0-3】任务空档按用量重建引擎（下一条任务会自然重建，用户只多等一次
          * 引擎建立时间，换来的是"第 40 张和第 1 张一样快"）。销毁失败不影响后续任务。 */
         if (shouldRebuildPpocr()) {
@@ -2683,7 +2686,9 @@
         /* 【T51】本任务的整图解码次数（长图 7 块原本 = 1 次量尺寸 + 7 次逐块 = 8）。 */
         decodes: decodeCount - decBefore,
         queueMs: Math.round(t1 - t0), ocrMs: Math.round(performance.now() - t1),
-        totalMs: Math.round(performance.now() - t0)
+        totalMs: Math.round(performance.now() - t0),
+        /* 【2.0.22.9 · P2-1】页面主线程那次 canvas 编码的耗时与体积（0/0 = 不是 blob 图路径）。 */
+        encodeMs: Number(job.encodeMs) || 0, encodeBytes: Number(job.encodeBytes) || 0
       };
       /* 【2.0.2.4 需求②】成完之后才进缓存：失败的结果不缓存（否则一次网络抖动会被记住）。
        * `cached` 字段只在命中那笔加，缓存里的这份保持"原始识别"的样子。
@@ -2866,7 +2871,14 @@
     engine: engine ? { key: engine.key, langs: engine.langs } : null,
     creating: !!creating,
     queue: queue.length,
+    queueMax: QUEUE_MAX,
     draining: draining,
+    /* 【2.0.22.9 · P2-2】按 P2 策划案的验收口径补齐可观测读数：
+     * `resultCacheSize` = 结果缓存条数、`lastJobEndAt` = 上一单结束时刻（空闲判定用）、
+     * `decodesSinceWarm` = 本引擎自建立/重建以来累计解码数（≈0 说明刚重建过）。 */
+    resultCacheSize: resultCache.size,
+    lastJobEndAt: lastJobEndAt,
+    decodesSinceWarm: ppocrLoad.decodes,
     /* 【T51】本 offscreen 文档累计的 `createImageBitmap` 次数（每次 OCR 任务的 +N 见回执 `decodes`）。 */
     decodes: decodeCount,
     langs: (engine && engine.langs) || [],
@@ -2913,6 +2925,8 @@
       const accepted = enqueue({
         requestId: msg.requestId, tabId: msg.tabId, pageId: (msg.pageId || ''),
         src: msg.src, dataUrl: msg.dataUrl, keyword: msg.keyword,
+        /* 【2.0.22.9 · P2-1】内容脚本在页面主线程上编码 blob 图花了多久（0 = 不是画布路） */
+        encodeMs: Number(msg.encodeMs) || 0, encodeBytes: Number(msg.encodeBytes) || 0,
         /* 引擎由 background 注入（#16 D-16.1：内容脚本不传）。缺失时 `chooseEngine` 会如实回
          * `missing-engine` —— 我们**不猜**，猜错了就是"用户以为在用主引擎、其实一直在用兜底"。 */
         engine: msg.engine

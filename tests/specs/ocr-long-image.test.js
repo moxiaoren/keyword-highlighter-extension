@@ -1282,6 +1282,22 @@ module.exports = async function run() {
     truthy(/ppocrLoad\.decodes = 0; ppocrLoad\.ms = 0; ppocrLoad\.jobs = 0;/.test(src), '重建后用量必须归零，否则下一条任务会被立刻再判一次重建');
     truthy(/warm: \{/.test(src), '__khOcrDebug() 必须暴露 warm 读数（真机核对"第 20 张之后是否真重建"）');
   });
+
+  /* ---------- 2.0.22.9 · P2：编码读数与诊断字段要真的流过来（不只写在源码里） ---------- */
+  await test('★ 2.0.22.9 · P2-1/P2-2：编码耗时随回执回来、诊断口能读队列/缓存/空闲时长', async () => {
+    const env = loadOffscreen({ lines: () => ({ conf: 92, lines: [{ t: '供应商 甲', conf: 92, y: 20 }] }) });
+    env.job({ type: MSG.OCR_IMAGE, requestId: 'rEnc', tabId: 7, keyword: '供应商', dataUrl: 'data:,W=900;H=600', encodeMs: 137, encodeBytes: 51234 });
+    const res = await env.result('rEnc');
+    eq(res.ok, true);
+    eq(res.encodeMs, 137, '★ blob 图的页面编码耗时必须回到回执（真机上它发生在主线程，是卡顿来源）');
+    eq(res.encodeBytes, 51234, '编码后的字节数也要回来（体积回归靠它）');
+    await new Promise((r) => setTimeout(r, 20));
+    const dbg = env.self.__khOcrDebug();
+    eq(dbg.queueMax, 12, '诊断口要报队列上限');
+    truthy(typeof dbg.resultCacheSize === 'number' && dbg.resultCacheSize >= 0, '要报结果缓存条数');
+    truthy(typeof dbg.lastJobEndAt === 'number' && dbg.lastJobEndAt > 0, '★ 要报上一单结束时刻（真机据此判断空闲了多久还没销毁）');
+    eq(typeof dbg.decodesSinceWarm, 'number', '要报距上次重建的解码数');
+  });
 };
 
 /** 小工具：数一下数组里等于某值的元素（读起来比 filter().length 顺） */

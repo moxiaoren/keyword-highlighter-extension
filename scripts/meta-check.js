@@ -1931,6 +1931,61 @@ if (manifest && manifest.version) {
   else ok('P1 落地（队列上限 12 + busy · 空闲双通道不靠 alarms · 预热先查缓存 · 进度与整体取消有调用点）');
 }
 
+/* 17l. P2 + 隐私政策截断误判（2.0.22.9 用户 m08372）：
+ * 真机证据（.tmp/probe-policy-ext.log）：frizdza 页面 68 万字节，MAX_HTML 40 万字正好切在 <script> 里、
+ * 没有闭合标签 ⇒ 旧 stripHtml 的「成对删除」匹配不到、「删开标签」又把 <script> 本身吃掉 ⇒
+ * 39.98 万字 base64/JS 被当正文，真正的中文正文被 MAX_TEXT 4 万字挤出局 —— 于是「抓了 4 万字却说没有标题和开发者」。
+ * 另一个方向：抓到的正文被截断时不许下「不一致」的结论（没抓全就不能断言没有）。
+ * 这条红线钉住：①未闭合 script 必须整段砍掉，且顺序在「删开标签」之前；②正文上限 12 万字且 truncated 一路到判定层；
+ * ③标签页读取放宽到 20 秒并对空 body 兜底；④blob 图编码改 JPEG（PNG 实测 159.6 ms / 2.04 MB）；
+ * ⑤onChange 可注销、manual 有上限、面板刷新合并到一帧。 */
+{
+  const probs = [];
+  let pol = '', img = '', note = '', oc = '';
+  try { pol = read('background/policy.js'); } catch (err) { probs.push('background/policy.js 读不到：' + err.message); }
+  try { img = read('src/features/img-ocr.js'); } catch (err) { probs.push('src/features/img-ocr.js 读不到：' + err.message); }
+  try { note = read('src/features/important-note.js'); } catch (err) { probs.push('important-note.js 读不到：' + err.message); }
+  try { oc = read('offscreen/ocr.js'); } catch (err) { probs.push('offscreen/ocr.js 读不到：' + err.message); }
+  const strip = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  const POL = strip(pol), IMG = strip(img), NOTE = strip(note), OC = strip(oc);
+  /* ① 截断切进 script：两条都在，且顺序对 */
+  if (!/<(script|style|noscript|template)\b[^>]*>(?:(?!<\/\1\s*>)[\s\S])*$/i.test(POL)) probs.push('未闭合 script/style 的兜底不见了 —— 截断后又会出现 4 万字 base64 当正文');
+  const iCut = POL.indexOf('(?:(?!<\\/\\1\\s*>)[\\s\\S])*$');
+  const iPair = POL.indexOf('[\\s\\S]*?<\\/\\1\\s*>/gi');
+  if (iCut > 0 && iPair > 0 && iCut > iPair) probs.push('未闭合块的兜底排在「成对删除」之后 —— 那时 <script> 已被删掉，永远匹配不到（frizdza 就是这么错的）');
+  /* ② 正文上限与 truncated 接线 */
+  if (!/const MAX_TEXT = 120000;/.test(POL)) probs.push('正文上限不是 12 万字（4 万字会把长政策的标题/开发者也截掉）');
+  if (!/truncated: !!\(clipped \|\| text\.length >= MAX_TEXT\)/.test(POL)) probs.push('抓取成功时没标记 truncated —— 判定层无从知道「没抓全」');
+  if (!/truncated: !!hit\.truncated/.test(POL)) probs.push('缓存命中丢了 truncated（第二次判定又会冤枉成「不一致」）');
+  if (!/const TAB_DEADLINE_MS = 20000;/.test(POL)) probs.push('后台标签页上限不是 20 秒（慢站 9–14 秒才出正文，12 秒会判死）');
+  if (!/document\.documentElement/.test(POL) || !/d && d\.innerText/.test(POL)) probs.push('body 为空时没退到 documentElement（SPA 空壳读不到正文）');
+  if (!/<\[\^<>\]\*\$/.test(POL)) probs.push('没有丢掉「截断在属性中间」的残标签（base64 图标会变成正文）');
+  if (!/const lt = cut\.lastIndexOf\("<"\)/.test(POL) || !/cut\.indexOf\(">", lt\) < 0/.test(POL)) probs.push('clipHtml 没退到未闭合标签的开头');
+  if (!/const truncated = !!\(got && got\.ok && got\.truncated\);/.test(NOTE)) probs.push('判定层没接 truncated');
+  if (!/const weakBody = !v\.ok && \(truncated \|\| \(!\(got && got\.ok\) && bodyLen < 400\)\)/.test(NOTE)) probs.push('截断时仍会下「不一致」的结论（没抓全就不能断言没有）');
+  /* ③ blob 图编码 */
+  if (!/const CANVAS_MIME = 'image\/jpeg';/.test(IMG)) probs.push('blob 图又改回 PNG 了（实测 159.6 ms / 2.04 MB，主线程卡顿）');
+  if (/toDataURL\('image\/png'\)/.test(IMG)) probs.push('canvasDataUrl 里还有 PNG 调用');
+  if (!/const CANVAS_QUALITY = 0\.92;/.test(IMG)) probs.push('JPEG 质量常量不见了');
+  if (!/const CANVAS_MAX_EDGE = 1600;/.test(IMG)) probs.push('编码上限没与 offscreen 的 MAX_EDGE 对齐（1200 会先压小，识别更差）');
+  if (!/encodeMs: \(lastEncode && lastEncode\.ms\) \|\| 0/.test(IMG)) probs.push('编码耗时没进请求（卡在哪一步查不到）');
+  /* ④ 监听不涨 + 表有上限 */
+  if (!/listeners\.splice\(i, 1\)/.test(IMG)) probs.push('onChange 不返回注销函数（重载面板后旧回调还在被叫）');
+  if (!/const MANUAL_MAX = 100;/.test(IMG)) probs.push('manual 表没有上限（长会话只涨不降）');
+  if (!/if \(manual\.size > MANUAL_MAX\) \{/.test(IMG)) probs.push('manual 超限没淘汰');
+  /* ⑤ 诊断读数与面板合并 */
+  if (!/queueMax: QUEUE_MAX/.test(OC) || !/resultCacheSize: resultCache\.size/.test(OC)) probs.push('诊断口缺队列/缓存读数');
+  if (!/lastJobEndAt: lastJobEndAt/.test(OC) || !/decodesSinceWarm: ppocrLoad\.decodes/.test(OC)) probs.push('诊断口缺空闲时长/距上次重建的解码数（卡死排查只能靠猜）');
+  if (!/function scheduleOcrFlush\(\)/.test(NOTE) || !/requestAnimationFrame\(flushOcrChanges\)/.test(NOTE)) probs.push('面板刷新又变回每条回执全量重算');
+  if (/b && b\.textContent/.test(POL)) probs.push('标签页读取又退到 textContent（Nuxt 的 window.__NUXT__ 会被当成正文）');
+  if (!/const MAX_EMPTY = 16;/.test(POL)) probs.push('空壳等待拍数不是 16（水合要 5–10 秒，9 拍会提前收手）');
+  if (!/blank: true/.test(POL)) probs.push('空白页没和「打不开」区分开（用户分不清是 APP 内才能看还是抓取失败）');
+  if (!/const scriptHeavy = \(\) => scriptChars > 0 && scriptChars >= flatLen\(\) \* 0\.6;/.test(POL)) probs.push('脚本中文串占多数时不再深读（takeaway 会停在 6364 字噪声上判「不一致」）');
+  if (!/if \(extra\) \{ body \+= '\\n' \+ extra; scriptChars = Math\.max\(scriptChars, extra\.length\); \}/.test(POL)) probs.push('没统计脚本串占比，scriptHeavy 永远是 0');
+  if (probs.length) bad('隐私政策仍会误判 / OCR 编码与观测可能回退', probs.join('\n      '));
+  else ok('隐私政策截断不再误判（未闭合块先砍 + truncated 降级）；P2 落地（JPEG 编码 / 可注销监听 / 有上限表 / 诊断读数 / 面板合并刷新）');
+}
+
 /* ------------------------------------------------------------------ 输出 */
 
 /* README 里的「机械红线（N 项）」必须就是本次实测条数 —— 手写数字一定会烂（票 #42）。

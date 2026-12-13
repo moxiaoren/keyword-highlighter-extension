@@ -4596,7 +4596,7 @@
           'tab-new+api': '后台标签页读到的正文（读完已关）+ 同源接口数据'
         };
         sourceLine = '正文来源：' + (viaText[got.via] || '隐私政策链接抓回的正文')
-          + '（' + flatLen(body) + ' 字' + (got.cached ? '，缓存' : '') + '）';
+          + '（' + flatLen(body) + ' 字' + (got.cached ? '，缓存' : '') + (got.truncated ? '，已截断' : '') + '）';
       } else if (got && !got.ok) {
         sourceLine = '正文来源：卡片抓取值（' + flatLen(cardBody) + ' 字）；链接正文没抓到（' + (got.reason || '未知原因') + '）';
       } else if (src) {
@@ -4653,7 +4653,10 @@
       const bodyLen = flatLen(body);
       /* 弱正文只降结论、不吞小标：「开」「名」仍要挂出来（用户需要知道是谁没在正文里找到），
        * 只是结论从「不一致」改成「暂时判不了」，不能因为正文可能不全就假装这一行没校验过。 */
-      const weakBody = !v.ok && !(got && got.ok) && bodyLen < 400;
+      /* 【2.0.22.9 · 用户 m08372】正文撞到上限被截断时也不算数：截掉的那截里可能就是标题/开发者，
+       * 这时判「不一致」就是冤枉（frizdza 案例：39.98 万字是 base64/JS 噪声，正文在第 4 万字之后）。 */
+      const truncated = !!(got && got.ok && got.truncated);
+      const weakBody = !v.ok && (truncated || (!(got && got.ok) && bodyLen < 400));
       const lines = [];
       /* 小标横排放在同一个容器里（见 CSS 注释）：容器绝对定位、不参与排版，
        * 「名」「开」从左到右依次排开，需要时直接压在标题文字尾部。 */
@@ -4691,7 +4694,9 @@
       /* 【T6】悬停最多三句：结论 → 逐项依据（压成一行）→ 比对口径。 */
       const miss = (v.missing || []).map((k) => labelOf[k] || k);
       const tipHead = weakBody
-        ? ('暂时判不了（正文只有 ' + bodyLen + ' 字，多半是卡片上的摘要，不是政策正文；正文没抓全时不下「不一致」的结论，可点这条链接在浏览器里打开一次再点重试）')
+        ? (truncated
+          ? ('暂时判不了（正文超过抓取上限、已被截断，截掉的部分没参与比对；没抓全时不下「不一致」的结论，可点这条链接在浏览器里打开一次再点重试）')
+          : ('暂时判不了（正文只有 ' + bodyLen + ' 字，多半是卡片上的摘要，不是政策正文；正文没抓全时不下「不一致」的结论，可点这条链接在浏览器里打开一次再点重试）'))
         : (v.ok
           ? (v.paramUsed ? '一致（正文是通用模板，主体名取自链接参数）' : '一致（主标题 / 开发者 / 链接 都在正文里）')
           : '不一致（有项没对上）');
@@ -7305,17 +7310,43 @@
       ].join(':')).join(';');
     } catch (e) { return ''; }
   }
+  /* 【2.0.22.9 · P2-3】每条 OCR 回执都全量重画：40 张图的场景里 `renderImg` + `ocrNoteSig`
+   * （遍历所有条目拼串）+ `refresh` 会在同一帧里被叫几十次，长任务叠起来就是卡顿。
+   * 现在只置脏、用 rAF 合并到下一帧画一次；同一帧内来多少条结果都只画一遍。 */
+  let ocrDirty = false;
+  let ocrRaf = 0;
+  let ocrRafTimer = false;
+  function flushOcrChanges() {
+    ocrRaf = 0;
+    if (!ocrDirty) return;
+    ocrDirty = false;
+    panel.renderImg();
+    const sig = ocrNoteSig();
+    if (sig !== ocrNoteSigSeen) {
+      ocrNoteSigSeen = sig;
+      if (panel.host) panel.refresh();     // OCR 行可能刚补进抓取字段表
+    }
+    const h = document.getElementById(LIGHTBOX_ID);
+    if (h && typeof h._apply === 'function') h._apply();
+  }
+  function scheduleOcrFlush() {
+    ocrDirty = true;
+    if (ocrRaf) return;
+    if (typeof requestAnimationFrame === 'function') {
+      ocrRafTimer = false;
+      ocrRaf = requestAnimationFrame(flushOcrChanges);
+    } else {
+      ocrRafTimer = true;
+      ocrRaf = setTimeout(flushOcrChanges, 16);
+    }
+  }
   if (KH.ImgOcr && typeof KH.ImgOcr.onChange === 'function') {
-    KH.ImgOcr.onChange(() => {
-      panel.renderImg();
-      const sig = ocrNoteSig();
-      if (sig !== ocrNoteSigSeen) {
-        ocrNoteSigSeen = sig;
-        if (panel.host) panel.refresh();     // OCR 行可能刚补进抓取字段表
-      }
-      const h = document.getElementById(LIGHTBOX_ID);
-      if (h && typeof h._apply === 'function') h._apply();
-    });
+    /* 【2.0.22.9 · P2-2】`onChange` 现在返回注销函数：本模块是单例、注册一次，但要拿住它，
+     * 页面卸载时能真正摘掉（旧实现只 push 不 pop，重载页面后旧回调仍在 notify 里被唤醒）。 */
+    const offOcr = KH.ImgOcr.onChange(scheduleOcrFlush);
+    if (typeof offOcr === 'function' && typeof window !== 'undefined') {
+      window.addEventListener('pagehide', offOcr, { once: true });
+    }
   }
 
   /* 【用户 m07376 问题二】后台查到了晚到的法人结果 ⇒ 先把值塞进面板缓存，再重画一次。

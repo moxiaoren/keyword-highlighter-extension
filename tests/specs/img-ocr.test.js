@@ -699,12 +699,14 @@ module.exports = async function run() {
    */
   suite('右键任意图 OCR：结果进图片模块（2.0.1.17）');
 
-  await test('★ 右键识别的回执 ⇒ 当场建条目并常显（面板默认视图必须露出来）', () => {
+  await test('★ 右键识别的回执 ⇒ 当场建条目并常显（面板默认视图必须露出来）', async () => {
     KH.features.get('img-ocr').clear(null, { reason: 'destroy' });
     O._onResult({
       requestId: 'imgCtx-1', ok: true, via: 'contextMenu', src: 'https://cdn.example.com/a.png',
       text: '华为技术有限公司', confidence: 97, ocrMs: 1200
     });
+    /* 2.0.22.9：面板刷新合并到下一帧（rAF / 16ms 兜底），等一帧再读卡片 */
+    await new Promise((r) => setTimeout(r, 40));
     const items = O.items();
     eq(items.length, 1, '右键识别的结果要变成一条条目（否则用户什么都看不到）');
     const it = items[0];

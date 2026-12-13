@@ -285,9 +285,13 @@ module.exports = async function run() {
      * 根因：KH.ImgOcr.onChange 只调了 panel.renderImg()，卡是 renderItems() 里 append 的，
      * 不跟着重建就永远等下一次页面变动。2.0.2.15 把刷新统一落在 renderImg() 里。 */
     const src = read('src/features/important-note.js');
+    /* 2.0.22.9：回调改走 rAF 合并（scheduleOcrFlush），真正刷新在 flushOcrChanges 里 */
     const at = src.lastIndexOf('KH.ImgOcr.onChange(');
     const cb = src.slice(at, at + 300);
-    truthy(cb.indexOf('panel.renderImg()') >= 0, '识别状态变化要刷新面板');
+    truthy(cb.indexOf('scheduleOcrFlush') >= 0, '识别状态变化要登记刷新');
+    const flushAt = src.indexOf('function flushOcrChanges()');
+    truthy(flushAt > 0 && src.slice(flushAt, flushAt + 700).indexOf('panel.renderImg()') >= 0,
+      '合并到一帧后仍要真正刷新面板');
     truthy(/renderImg\(\)\s*\{[\s\S]{0,900}?renderCtxCard\(\)/.test(src), 'renderImg 里要重建那张卡');
     truthy(/renderCtxCard\(\)\s*\{[\s\S]{0,500}?removeChild/.test(src), '重建前先摘掉旧节点（不叠卡）');
     /* 2.0.4 需求④ 起「建卡 + 记 ctxEl + 落位」收在 renderCtxCard 一处（renderItems 循环后调它，

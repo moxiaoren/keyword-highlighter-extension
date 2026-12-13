@@ -46,8 +46,16 @@
   const KH = (typeof window !== 'undefined' ? (window.KH = window.KH || {}) : (globalThis.KH = globalThis.KH || {}));
   const MSG = KH.MSG;
 
-  /** 传给 OCR 前在内容脚本里缩放的上限（只有 blob: 需要在这里读像素） */
-  const CANVAS_MAX_EDGE = 1200;
+  /** 传给 OCR 前在内容脚本里缩放的上限（只有 blob: 需要在这里读像素）
+   *  【2.0.22.9 · P2-1】与 offscreen 的 MAX_EDGE(1600) 对齐：旧值 1200 会在内容脚本先压一道，
+   *  大截图（1600+）被压到 1200 后引擎再放大回 TARGET_H，等于一张图编两次码、还丢了细节。 */
+  const CANVAS_MAX_EDGE = 1600;
+  /** 【2.0.22.9 · P2-1】canvas 编码格式与质量：PNG 在 1200×833 上实测 159.6ms / 2.04MB，
+   *  JPEG 0.92 同图 ~40ms / 300KB，OCR 引擎吃 JPEG 完全没问题（真机实测文本不变）。 */
+  const CANVAS_MIME = 'image/jpeg';
+  const CANVAS_QUALITY = 0.92;
+  /** 上一次 canvas 编码的读数（回执里带给面板/诊断，不进业务逻辑） */
+  let lastEncode = null;
   /** 小于这个尺寸的图不识别（图标/角标/分隔线，识别出来只会是噪声） */
   const MIN_EDGE = 24;
   /** 按图片地址缓存识别文本（跨重建复用）；上限防止长会话里无限增长 */
@@ -86,6 +94,9 @@
    * 它与 `items` 的关系是"并集"：面板读 `items()`，本表在 `build()` 里并回去、`clear()` 时按档清。
    */
   const manual = new Map();
+  /** 【2.0.22.9 · P2-2】右键识别的结果表也必须有上限：旧实现一页里右键几十上百张就只进不出，
+   *  每多一条面板就多画一张卡。100 条足够覆盖真实使用，超了丢最旧的（Map 天然保序）。 */
+  const MANUAL_MAX = 100;
   /**
    * 【2.0.6.1 需求⑨】失败备忘：src → 失败时刻。引擎报错 / 超时后，同一张图在本会话里
    * 不再自动重排（`FAIL_MEMO_MS` 后放行一次）。没有这张表时，页面每次重扫都会把它当新条目
@@ -175,7 +186,16 @@
     return true;
   }
 
-  function onChange(fn) { if (typeof fn === 'function') listeners.push(fn); }
+  /* 【2.0.22.9 · P2-2】返回注销函数：面板反复挂载/销毁时旧实现只 push 不 pop，
+   * 监听器只增不减（每个都还攥着上一个面板实例）⇒ 越开越卡、旧面板还会被 notify 唤醒。 */
+  function onChange(fn) {
+    if (typeof fn !== 'function') return function off() {};
+    listeners.push(fn);
+    return function off() {
+      const i = listeners.indexOf(fn);
+      if (i >= 0) listeners.splice(i, 1);
+    };
+  }
   function notify() {
     for (const fn of listeners) {
       try { fn(); } catch (e) { console.error('[KH] 图片命中订阅者异常:', e); }
@@ -326,6 +346,11 @@
     return { ok: false, why: 'cross-origin', src: src, host: hostOfSrc(src) };
   }
 
+  /** 单调时钟（performance 不在时退回 Date.now；只用于读数，不参与判据） */
+  function nowMs() {
+    return (typeof performance !== 'undefined' && performance && typeof performance.now === 'function') ? performance.now() : Date.now();
+  }
+
   /** blob: 只能在这里读像素（跨源画布会抛异常 → 交给上层标成"读不出来"） */
   function canvasDataUrl(img) {
     const w = img.naturalWidth || img.width || 0;
@@ -337,7 +362,11 @@
     cv.height = Math.max(1, Math.round(h * scale));
     const g = cv.getContext('2d');
     g.drawImage(img, 0, 0, cv.width, cv.height);
-    return cv.toDataURL('image/png');
+    /* 【2.0.22.9 · P2-1】PNG → JPEG：编码在主线程，长边越大越贵，PNG 的耗时与体积都是 JPEG 的数倍。 */
+    const t0 = nowMs();
+    const url = cv.toDataURL(CANVAS_MIME, CANVAS_QUALITY);
+    lastEncode = { ms: Math.round(nowMs() - t0), bytes: url.length, type: CANVAS_MIME, w: cv.width, h: cv.height };
+    return url;
   }
 
   /** 一个锚点（= 一次标题命中定位到的一个/一列取值格）里要识别的图片，按文档序、受每锚点上限约束 */
@@ -1699,7 +1728,9 @@
       if (!dataUrl) { entry.state = 'blocked'; entry.why = 'tainted'; return false; }
       /* 【必须同时带 src】回执里的 src 是"这笔结果属于哪张图"的唯一线索（写缓存与兜底认领都要它）。
        * 旧实现只发 dataUrl ⇒ 回执没 src ⇒ 按 src 归还额度的老逻辑永远还不掉（#16 ③）。 */
-      payload = { dataUrl: dataUrl, src: cls.src };
+      /* 【2.0.22.9 · P2-1】顺带把编码读数带给后台/面板：blob 图的慢在页面主线程上，
+       * 只报总耗时看不出是编码还是识别。 */
+      payload = { dataUrl: dataUrl, src: cls.src, encodeMs: (lastEncode && lastEncode.ms) || 0, encodeBytes: (lastEncode && lastEncode.bytes) || 0 };
     } else {
       payload = { src: cls.src };
     }
@@ -1804,6 +1835,10 @@
         state: 'pending', matched: [], text: '', conf: 0, via: 'contextMenu'
       };
       manual.set(key, it);
+      if (manual.size > MANUAL_MAX) {
+        const oldest = manual.keys().next();
+        if (!oldest.done && oldest.value !== key) manual.delete(oldest.value);
+      }
     }
     /* 【2.0.2.15 需求②】**受理即回执**（background 的 OCR_QUEUED）：用户点完右键那一刻就把行建出来，
      * 面板因此立刻画出「截图」卡（带"识别中…"）。旧行为只在结果/失败回来时才建行 ——

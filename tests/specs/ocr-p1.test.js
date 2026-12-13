@@ -94,4 +94,45 @@ module.exports = async function run() {
     truthy(/\[MSG\.OCR_DEBUG\]: \(\) => self\.OcrHost\.debug\(\)/.test(sw), 'SW 必须登记 debug 处理器');
     truthy(/warm: \{/.test(off), '__khOcrDebug 必须带 warm 累计用量（P0-3 的现场读数就靠它）');
   });
+
+  /* ---------------- 2.0.22.9 · P2：编码 / 缓存与可观测 / 面板刷新节流 ---------------- */
+  await test('★ P2-1：blob 图改用 JPEG 且不再预放大到 1200 —— 主线程编码是卡顿来源', () => {
+    truthy(/const CANVAS_MAX_EDGE = 1600;/.test(img), '编码上限要与 offscreen 的 MAX_EDGE 对齐（1200 会先把图压小，识别反而更差）');
+    truthy(/const CANVAS_MIME = 'image\/jpeg';/.test(img), '★ 不许再用 image/png：实测 1200×833 的 PNG 编码 159.6ms / 2.04MB');
+    truthy(/const CANVAS_QUALITY = 0\.92;/.test(img), '质量 0.92（策划案口径，文本截图肉眼无损）');
+    falsy(/toDataURL\('image\/png'\)/.test(img), 'canvasDataUrl 里不许残留 PNG 调用');
+    truthy(/let lastEncode = null;/.test(img), '编码读次要存下来（回执与探针都读它）');
+    truthy(/lastEncode = \{ ms:/.test(img), '要记 {ms, bytes, type, w, h}');
+    truthy(/encodeMs: \(lastEncode && lastEncode\.ms\) \|\| 0/.test(img), '★ blob 图必须把编码耗时带进请求（否则卡在哪一步永远查不到）');
+    truthy(/encodeBytes: \(lastEncode && lastEncode\.bytes\) \|\| 0/.test(img), '编码后的字节数也要带（体积回归靠它）');
+  });
+
+  await test('★ P2-2：onChange 能注销、manual 表有上限 —— 挂载/卸载 50 次不许涨监听', () => {
+    eq(typeof O.onChange, 'function', 'onChange 必须对外暴露（面板靠它订阅）');
+    const off1 = O.onChange(() => {});
+    eq(typeof off1, 'function', '★ onChange 必须返回注销函数（旧实现只 push 不 pop，面板重载后旧回调还在被叫）');
+    truthy(/listeners\.splice\(i, 1\)/.test(img), '注销必须真的从 listeners 里摘掉');
+    off1();
+    truthy(/const MANUAL_MAX = 100;/.test(img), 'manual（右键条目）必须有上限，否则长会话里只涨不降');
+    truthy(/if \(manual\.size > MANUAL_MAX\) \{/.test(img), '超限就要淘汰（否则只涨不降）');
+    truthy(/const oldest = manual\.keys\(\)\.next\(\);/.test(img), '淘汰顺序按插入序：取 Map 的第一条（天然有序）');
+    truthy(/if \(!oldest\.done && oldest\.value !== key\) manual\.delete\(oldest\.value\);/.test(img), '不许把刚写进去的那条自己删掉');
+  });
+
+  await test('★ P2-2：诊断口能说清为什么卡（队列上限 / 结果缓存 / 上一单何时结束 / 预热用了几次解码）', () => {
+    truthy(/queueMax: QUEUE_MAX/.test(off), '要报队列上限（对照 queue.length 才知道是不是在堆）');
+    truthy(/resultCacheSize: resultCache\.size/.test(off), '要报结果缓存条数（上限 64，堆满后命中率掉）');
+    truthy(/lastJobEndAt: lastJobEndAt/.test(off), '要报上一单结束时刻（now 减它 = 空闲了多久）');
+    truthy(/decodesSinceWarm: ppocrLoad\.decodes/.test(off), '要报距上次重建用了几次解码（P0-3 阈值是 20）');
+    truthy(/let lastJobEndAt = 0;/.test(off) && /lastJobEndAt = Date\.now\(\);/.test(off), '这个读数必须真的被写');
+  });
+
+  await test('★ P2-3：面板刷新合并到一帧（rAF），不再每条回执都全量重算', () => {
+    truthy(/function scheduleOcrFlush\(\)/.test(note), '要有置脏 + 预约一帧的入口');
+    truthy(/function flushOcrChanges\(\)/.test(note), '真正刷新收在一处');
+    truthy(/ocrRaf = requestAnimationFrame\(flushOcrChanges\)/.test(note), '优先 rAF（与浏览器绘制同节拍）');
+    truthy(/ocrRaf = setTimeout\(flushOcrChanges, 16\)/.test(note), '没有 rAF 的环境要有 16ms 兜底（单测与老浏览器）');
+    truthy(/if \(ocrRaf\) return;/.test(note), '同一帧内只排一次（这是合并的关键）');
+    truthy(/addEventListener\('pagehide', offOcr/.test(note), '页面卸载要把订阅摘掉');
+  });
 };
