@@ -541,6 +541,18 @@
    */
   const session = { engine: '', reason: '' };
 
+  /* 【2.0.22.8 · P0-3】引擎累计用量。连续使用会漂移（40 张同批真机实测：前 5 张均 11.3 s、
+   * 后 5 张均 14.9 s，而 JS 堆增量为 0 ⇒ 压力在 WASM 侧而不是 JS 对象）。到量后**在任务空档**
+   * 主动重建引擎，把漂移截断在阈值内；空闲销毁（`IDLE_MS`）那条路在隐藏文档里会被节流，
+   * 所以用量触发是真正生效的那道闸。 */
+  const PPOCR_REBUILD_DECODES = 20;
+  const PPOCR_REBUILD_MS = 60000;
+  const ppocrLoad = { decodes: 0, ms: 0, jobs: 0 };
+  function shouldRebuildPpocr() {
+    if (!ppocr) return false;
+    return ppocrLoad.decodes >= PPOCR_REBUILD_DECODES || ppocrLoad.ms >= PPOCR_REBUILD_MS;
+  }
+
   function touchPpocr() {
     if (!ppocr) return;
     clearTimeout(ppocr.timer);
@@ -552,6 +564,8 @@
     const e = ppocr;
     ppocr = null;
     clearTimeout(e.timer);
+    /* 【2.0.22.8】重建后用量从零开始，否则下一次任务会被立刻判定"又该重建了"。 */
+    ppocrLoad.decodes = 0; ppocrLoad.ms = 0; ppocrLoad.jobs = 0;
     try { await e.svc.destroy(); } catch (err) { /* 销毁失败无所谓 */ }
   }
 
@@ -943,7 +957,11 @@
     const max = Math.max(W, Hh);
     if (max > MAX_EDGE) return MAX_EDGE / max;
     if (Hh < TARGET_H) return Math.min(MAX_SCALE, TARGET_H / Hh);
-    if (max <= SMALL_EDGE) return 2;
+    /* 【2.0.22.8 · 用户 m07128 P0-2】原来的"小图一律 2×"那行已删除：
+     * 真机实测同一张证书 720×500（2× ⇒ 1440×1000）识别 10.3 s / conf 72，压到 1200×833
+     * 直接 1:1 只要 5.2 s / conf 77 —— 小图无条件放大是**负收益**（更慢、还更不准）。
+     * 小图并非放弃：整帧读到 0 行时仍会走 `DENSE_RESCALE` 救援档（见 `scanFrame` 之后那段），
+     * 只是把"每次 2×"改成"失败才救"。数据见 docs/2026-12-13-性能稳定与占用-策划案.md §P0-2。 */
     return 1;
   }
 
@@ -2025,6 +2043,11 @@
         /* 排到它时页面已经走了 ⇒ 一次都不跑（省掉整张图的所有遍数） */
         if (isAborted(job.requestId)) { ABORTED.delete(job.requestId); continue; }
         await runJob(job);
+        /* 【2.0.22.8 · P0-3】任务空档按用量重建引擎（下一条任务会自然重建，用户只多等一次
+         * 引擎建立时间，换来的是"第 40 张和第 1 张一样快"）。销毁失败不影响后续任务。 */
+        if (shouldRebuildPpocr()) {
+          try { await destroyPpocr(); } catch (e) { /* 销毁失败就继续用旧引擎 */ }
+        }
       }
     } finally {
       draining = false;
@@ -2108,6 +2131,27 @@
        * 【但它真的花钱】加密档重试的闸门就是这个数（`=== 0` 才从粗到细再跑）⇒
        * 判据口径必须与内容侧一致：**两侧都剔空白**（见 `countHits`，2.0.2.4 需求③）。 */
       const hitsOf = (lines) => countHits(lines, job.keyword);
+      /* 【2.0.22.8 · P0-1】救援档的**总预算**：整帧重采 / 密排切带 / 试转 / 倾斜纠正过去各自独立触发、
+       * 没有任何上限 —— 真机实测同一张 675×900 表格图 `decodes=5` 要 24–29 秒，而 `decodes=1`
+       * 的同类只要 5–13 秒（成本由**扫描遍数**决定，不由图大小决定）。
+       * 这里给"救援"单独记账（首遍不计入）：档数用完或超时就不再往下试，回执如实带 `scans.hit`。
+       * 改法与数据见 docs/2026-12-13-性能稳定与占用-策划案.md §P0-1。 */
+      /* `maxRescue` = 救援**档**数（一次 `scanFrame` 算一档，不是按块算）：默认 4 档正好覆盖
+       * "首遍全空 ⇒ 整帧重采 1 + 三个方向试转 3"（倒置图必须三个方向都试过，见
+       * tests/specs/ocr-long-image.test.js 的 r3 用例）；有字但零命中的图实际最多用
+       * "切带 2–3 档 + 倾斜 1 档"，同样落在 4 档之内。 */
+      const budget = { maxRescue: 4, deadline: t1 + 12000, used: 0, rescue: 0, hit: false, baseMs: 0 };
+      function budgetOk(n) {
+        const want = Math.max(1, n || 1);
+        if (budget.rescue + want > budget.maxRescue) { budget.hit = true; return false; }
+        const now = performance.now();
+        if (now >= budget.deadline) { budget.hit = true; return false; }
+        /* 【2.0.22.8 · P0-1 第二道闸】耗时预估：首遍自己就慢的图（675×900 表格图首遍 ~7 s），
+         * 再救援一档只会把单张拖到 14–22 s。用首遍耗时当"这一档大概要多久"的估计，
+         * 留 20% 余量 —— 慢图直接收手，快图（缩略图 / 密排小图首遍 1–2 s）照常救援。 */
+        if (budget.baseMs && now + budget.baseMs * 0.8 > budget.deadline) { budget.hit = true; return false; }
+        return true;
+      }
       /* 【按「行」过滤 + 按位置排序（K66）】整张海报丢给引擎时，照片与装饰图形会产生大量垃圾"行"
        * （用户看到的 `Tory` / `rr i` / `Ve` 就是这些）。tesseract 每条行都带**置信度与坐标**，
        * 于是这里做三件事，把面板里的文本收拾成"人能读的样子"：
@@ -2323,7 +2367,7 @@
        * 长图/转 180° 那种图白烧一倍时间，还是认不出来（D-14.3 明确删除）。
        * 每块识别完回一次 progress，面板才能说"识别中 3/6，已命中 2 处"。
        */
-      async function scanFrame(deg, tell, k, plan) {
+      async function scanFrame(deg, tell, k, plan, rescue) {
         const f0 = await frameFor(deg);
         /* `plan` = 换一套切块计划再扫这一帧（S3-⑥ 密排切带用 `bandPlan`）。
          * **不改进缓存里的帧**（`frames` 复用同一对象），否则切带那次会把整图计划顶掉。 */
@@ -2375,6 +2419,7 @@
               return isFinite(v) && v >= lo && v <= hi;
             });
             if (!bear) continue;                       // 这一块本来就空 ⇒ 不重采
+            if (!budgetOk(1)) break;                      // 【2.0.22.8】旁证重采也算救援档
             tried += 1;
             try {
               const again = await chunkFor(f, i, DENSE_RESCALE);
@@ -2389,6 +2434,13 @@
             } catch (e) { /* 重采失败就用首遍结果，不拖垮整帧 */ }
           }
         }
+        /* 【2.0.22.8 · P0-1】预算记账：`used` 记本帧真正的识别次数（含块级旁证重采，供回执展示）；
+         * `rescue` 记**救援档数**（一次调用算一档，不按块算 —— 否则 5 条横带一档就把预算吃光，
+         * 而它跟"多扫了一遍整图"不是一个量级的钱）。首遍不计入 rescue。 */
+        budget.used += passes;
+        if (rescue) budget.rescue += 1;
+        /* 首遍耗时（救援档的耗时估计基准；只记第一次） */
+        if (!rescue && !budget.baseMs) budget.baseMs = Math.round(performance.now() - t1);
         return {
           deg: deg, lines: lines, plan: f.plan, passes: passes, psm: psm, pre0: pre0,
           stat: {
@@ -2419,11 +2471,11 @@
        *   ② `denseBanded`   = 密排切带 —— 触发条件是"**当前关键词**零命中"，是给这个词挑的档 ⇒ 不给别的词放行。 */
       let denseRescaled = false;
       let denseBanded = false;
-      if (base.stat.lines === 0 && !tiny) {
+      if (base.stat.lines === 0 && !tiny && budgetOk(1)) {
         throwIfAborted();                   // 整帧放大重采 = 再扫一遍整张图，先看还要不要
         denseRescaled = true;
         try {
-          const s2 = await scanFrame(0, false, DENSE_RESCALE);
+          const s2 = await scanFrame(0, false, DENSE_RESCALE, null, true);
           if (picksBetter(s2.stat, base.stat, hitsOf(s2.lines), hitsOf(base.lines))) { base = s2; chosen = s2; }
         } catch (e) { /* 放大失败就用原结果，不许拖垮首遍 */ }
       }
@@ -2445,8 +2497,9 @@
         denseBanded = true;
         for (const plan of denseBandPlans(orig.w, orig.h)) {
           if (hitsOf(base.lines) > 0) break;              // 上一档已经命中 ⇒ 不再加密
+          if (!budgetOk(1)) break;                        // 【2.0.22.8】预算用尽 ⇒ 不再加密
           try {
-            const s3 = await scanFrame(0, false, 1, plan);
+            const s3 = await scanFrame(0, false, 1, plan, true);
             if (picksBetter(s3.stat, base.stat, hitsOf(s3.lines), hitsOf(base.lines))) { base = s3; chosen = s3; }
           } catch (e) { /* 切带失败就用原结果 */ }
         }
@@ -2468,8 +2521,9 @@
           const tries = rotationsFor(base.stat);          // 首遍全空 ⇒ 3 遍，否则 2 遍
           for (let i = 0; i < tries; i++) {
             const deg = ROT_ORDER[i];
+            if (!budgetOk(1)) break;                      // 【2.0.22.8】试转是单遍最贵的一档
             let s = null;
-            try { s = await scanFrame(deg, false); } catch (e) { s = null; }   // 试转失败不拖垮首遍结果
+            try { s = await scanFrame(deg, false, undefined, null, true); } catch (e) { s = null; }   // 试转失败不拖垮首遍结果
             orientation.tried += 1;
             if (!s) continue;
             scans[deg] = s;
@@ -2496,7 +2550,8 @@
           tiltDeg = est;
           if (est && tiltWorth) {
             for (const d2 of [est, -est]) {
-              const s2 = await scanFrame(d2, false);
+              if (!budgetOk(1)) break;                    // 【2.0.22.8】纠正那两遍同样受预算约束
+              const s2 = await scanFrame(d2, false, undefined, null, true);
               orientation.tried += 1;
               if (s2) { scans[d2] = s2; cands.push({ deg: d2, lines: s2.stat.lines, conf: s2.stat.conf }); }
             }
@@ -2534,6 +2589,12 @@
         lines: finalLines.length, rawLines: chosen.stat.rawLines,
         conf: chosen.stat.conf, truncated: cov.truncated, suspicious: orientation.suspicious
       });
+      /* 【2.0.22.8 · P0-3】把本任务的解码数与识别耗时记到引擎账上（`drain` 据此重建）。 */
+      if (kind === ENGINE_PPOCR) {
+        ppocrLoad.decodes += (decodeCount - decBefore);
+        ppocrLoad.ms += Math.round(performance.now() - t1);
+        ppocrLoad.jobs += 1;
+      }
       const payload = {
         ok: true,
         /* 【不变量 6】回执必须带**实际**用了哪个引擎 + 回落原因（`engineReason` 空 = 没回落）。
@@ -2546,6 +2607,9 @@
         w: orig.w, h: orig.h,
         scaled: !!(chosen.pre0 && chosen.pre0.scaled),
         psm: chosen.psm, passes: chosen.passes,
+        /* 【2.0.22.8 · P0-1】预算读数：`used` = 本任务总扫描遍数（含首遍），`rescue` = 救援档用掉多少，
+         * `hit` = 是否因档数 / 12 s 超时提前收手（true 时结果可能比"全都试一遍"少几行，如实上报）。 */
+        scans: { used: budget.used, rescue: budget.rescue, max: budget.maxRescue, hit: budget.hit, baseMs: budget.baseMs },
         pre: (chosen.pre0 && chosen.pre0.pre) || {},
         bands: cov.usedChunks,
         /* 【第 4 项】跨块去重读数（additive）：合并了几条、配对的 |Δy|/|Δx| 上界各是多少。
@@ -2761,6 +2825,11 @@
     /** 主引擎（PP-OCR）与会话级回落状态（S2）：`session.reason` 非空 = 本次会话已回落 */
     ppocr: !!ppocr,
     ppocrCreating: !!ppocrCreating,
+    /* 【2.0.22.8 · P0-3】引擎累计用量与重建阈值（真机核对"第 20 张之后是否真的重建"用）。 */
+    warm: {
+      decodes: ppocrLoad.decodes, ms: ppocrLoad.ms, jobs: ppocrLoad.jobs,
+      rebuildDecodes: PPOCR_REBUILD_DECODES, rebuildMs: PPOCR_REBUILD_MS
+    },
     session: { engine: session.engine, reason: session.reason }
   });
 

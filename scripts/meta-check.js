@@ -1851,6 +1851,36 @@ if (manifest && manifest.version) {
   else ok('登记号核验单通道（只走综合查询、token 不进页面、失败不缓存）');
 }
 
+/* 17j. OCR 多遍扫描预算 + 引擎用量重建（2.0.22.8 用户 m07128「越用越卡」）：
+ * 单张成本由"扫了几遍"决定（真机 decodes=5 ⇒ 24–29 s，decodes=1 ⇒ 5–13 s）；小图无条件 2× 是
+ * 负收益（10.3 s/conf 72 对 5.2 s/conf 77）；40 张连续使用漂移 +32% 而 JS 堆增量为 0。
+ * 这条红线钉住：①小图不再无条件放大（只看**去注释后**的代码，注释里提旧行不算）；
+ * ②四个救援档的调用点都标 rescue；③预算按「档」记账；④drain 里按用量重建且重建后归零；
+ * ⑤有执行型断言（正则拦不住"写了预算没人用"——2.0.22.2 的事故就是这么漏过去的）。 */
+{
+  const probs = [];
+  let oc = '';
+  try { oc = read('offscreen/ocr.js'); } catch (err) { probs.push('offscreen/ocr.js 读不到：' + err.message); }
+  const strip = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  const C = strip(oc);
+  if (/if \(max <= SMALL_EDGE\) return 2;/.test(C)) probs.push('小图无条件 2× 又回来了（实测更慢且更不准，见策划案 §P0-2）');
+  if (!/const budget = \{ maxRescue: 4, deadline: t1 \+ 12000/.test(C)) probs.push('救援预算块不见了（档数 4 + 12 s 超时）');
+  if (!/if \(rescue\) budget\.rescue \+= 1;/.test(C)) probs.push('预算记账必须按「档」而不是按块（按块会让 5 条横带一档吃光预算）');
+  const rescues = (C.match(/scanFrame\([^)]*true\)/g) || []).length;
+  if (rescues < 4) probs.push('救援档调用点只有 ' + rescues + ' 处（整帧重采 / 切带 / 试转 / 倾斜共 4 处）—— 有档没标 rescue 就绕过了预算');
+  if (!/if \(base\.stat\.lines === 0 && !tiny && budgetOk\(1\)\) \{/.test(C)) probs.push('整帧重采没先过 budgetOk');
+  if (!/if \(!budgetOk\(1\)\) break;/.test(C)) probs.push('切带 / 试转 / 倾斜循环没挡预算');
+  if (!/if \(shouldRebuildPpocr\(\)\) \{/.test(C)) probs.push('drain 里没有按用量重建（漂移遏制只剩会被节流的 setTimeout）');
+  if (!/ppocrLoad\.decodes = 0; ppocrLoad\.ms = 0; ppocrLoad\.jobs = 0;/.test(C)) probs.push('重建后用量没归零：下一条任务会被立刻再判一次重建');
+  if (!/warm: \{/.test(C)) probs.push('__khOcrDebug 缺 warm 读数');
+  if (!/scans: \{ used: budget\.used/.test(C)) probs.push('回执没带 scans（面板/探针无法知道"试了几遍、是否提前收手"）');
+  const spec = (() => { try { return read('tests/specs/ocr-long-image.test.js'); } catch (err) { return ''; } })();
+  if (!/P0-1：救援档总预算（档数 \+ 12s 超时）真的会拦/.test(spec)) probs.push('缺 budgetOk 的执行型断言');
+  if (!/P0-1\/P0-3：回执带预算读数/.test(spec)) probs.push('缺「scans 回执 + 引擎重建接线」的断言');
+  if (probs.length) bad('OCR 多遍扫描可能又失控（单张变慢 / 越用越卡）', probs.join('\n      '));
+  else ok('OCR 多遍扫描受预算约束（按档记账 + 救援档全标 + 到量重建引擎）');
+}
+
 /* ------------------------------------------------------------------ 输出 */
 
 /* README 里的「机械红线（N 项）」必须就是本次实测条数 —— 手写数字一定会烂（票 #42）。
