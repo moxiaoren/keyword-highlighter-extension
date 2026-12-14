@@ -1172,11 +1172,11 @@ module.exports = async function runContent(ctx) {
     eq(r.minOpacity, 1, '面板不透明度全程应为 1，实际最小 ' + r.minOpacity);
   });
 
-  await test('★ 表格宽度按内容收缩（不再无条件撑满面板宽度）', async () => {
-    /* 用户实测："重要笔记展示时，表格总宽度总是等于重要笔记宽度。这不符合观看习惯，
-     * 改成最适合的宽度，避免明明就一列，结果宽度上还是填满了重要笔记。"
-     * 实现：`.kh-table { width: auto; max-width: 100% }`（内容短就窄；内容长仍撑满后换行、不溢出）。
-     * 这里用「包名」那张**内容很短**的仅抓取表来量；所有表都只要求"不溢出容器"。 */
+  await test('★ 卡片内表格自动填满可用宽度（短表不再按内容收缩）', async () => {
+    /* 2026-12-14 用户新口径（取代早先的按内容收缩）：
+     * "卡片里面的表格做成自动填满卡片宽度吧。还是有很多宽度富裕，但是标题展示不全的问题。"
+     * 实现：`.kh-table { width: 100%; max-width: 100% }`（短表也铺满；内容长在格内换行、不溢出）。
+     * 这里用「包名」那张**内容很短**的仅抓取表来量；所有表都要求铺满且不溢出。 */
     await fresh('list.html');
     const r = await page.evaluate(() => {
       const host = document.getElementById('kh-important-note-host');
@@ -1184,7 +1184,7 @@ module.exports = async function runContent(ctx) {
       const box = (el) => { const b = el.getBoundingClientRect(); return { w: Math.round(b.width) }; };
       const out = [];
       for (const t of host.shadowRoot.querySelectorAll('table.kh-table')) {
-        const holder = t.closest('.khin-item-body') || t.parentElement;
+        const holder = t.parentElement;
         out.push({
           text: (t.innerText || '').replace(/\s+/g, ' ').slice(0, 30),
           src: t.classList.contains('kh-table-fetch') ? 'fetch' : 'md',
@@ -1200,9 +1200,9 @@ module.exports = async function runContent(ctx) {
     }
     const short = r.tables.filter((x) => /包名/.test(x.text))[0];
     truthy(short, '应能找到内容很短的「包名」抓取表，实际 ' + JSON.stringify(r.tables.map((x) => x.text)));
-    truthy(short.t.w < short.holder.w - 8,
-      '内容短的表必须**按内容收缩**，不该总等于面板宽度（用户实测要求）：表=' + short.t.w + ' 容器=' + short.holder.w);
-    await shot(page, '22-table-shrink');
+    truthy(short.t.w >= short.holder.w - 1,
+      '内容短的抓取表也必须自动填满父容器宽度（用户 2026-12-14 新口径）：表=' + short.t.w + ' 容器=' + short.holder.w);
+    await shot(page, '22-table-fill');
   });
 
   await test('★ 默认宽度不遮挡标题列（360px → 200px → 2.0.1.15 起 250px；期望值取自真源，不写死）', async () => {

@@ -833,10 +833,11 @@
     /* 【2.0.16.2 · 用户 m18606】PDF 的「读失败」同样不许借用绿框，单列灰虚线一态。 */
     .khin-pdf.khin-pdffail { box-shadow: inset 0 0 0 2px #9ca3af; color: #4b5563; border: 1px dashed #9ca3af; }
     /* 抓取后续字段渲染的多行表格：**所有**单元格保留换行（v1.8.3）
-     * 宽度（v1.99.99.11 用户实测要求）：**按内容收缩**，不再无条件 width:100%。
-     *   用户原话："表格总宽度总是等于重要笔记宽度…避免明明就一列，结果宽度上还是填满了重要笔记"。
-     *   width:auto + max-width:100% = 内容短就窄（贴合观看习惯），内容长仍撑到容器宽度后换行、不溢出。 */
-    .kh-table { border-collapse: collapse; margin-top: 4px; width: auto; max-width: 100%; }
+     * 宽度（2026-12-14 用户新口径，取代 v1.99.99.11 的按内容收缩）：
+     *   卡片里的表格自动填满卡片可用宽度，不再留下右侧大片空白。
+     *   width:100% + max-width:100% = 短表也铺满，长内容在格内换行、不溢出。
+     *   标题格是否封顶由 fitLabelCaps 按「真实标题在整表里有没有被裁」逐表决定。 */
+    .kh-table { border-collapse: collapse; margin-top: 4px; width: 100%; max-width: 100%; }
     .kh-table td {
       border: 1px solid #d3dae3; padding: 3px 8px; font-size: var(--kh-note-fs, 11px); line-height: 1.5;
       background: #fff; text-align: left; vertical-align: middle;
@@ -849,7 +850,7 @@
       /* 【2.0.21.1】320px 默认宽下，自动布局会把 4 字字段名压成每行 1 字；
          字段名按整词不折行（keep-all，不是 nowrap —— 单元格仍须允许换行），
          把压缩让给右侧值列（值列本来就可换行）。 */
-      word-break: keep-all; width: 6.5em;
+      word-break: keep-all; width: var(--kh-lbt-cellw, 6.5em);
     }
     /* 【2.0.8.8 需求②】隐私政策行的小徽标：「名」=主标题、「开」=开发者，看它们在不在这段
      * 隐私政策正文里（用户原话：「在标题单元格插入“名”，“开”的小图标」）。
@@ -916,6 +917,7 @@
      * 结论：inline 档盒子（不抬最小宽度、不加换行）+ max-width 设上限 + max-height 裁到一行。 */
     .kh-table .kh-table-label .kh-lbt {
       display: inline-block; max-width: var(--kh-lbt-maxw, 8em); max-height: 1.5em;
+      white-space: var(--kh-lbt-ws, normal);
       overflow: hidden; vertical-align: bottom;
     }
     /* 【2.0.8.8 需求④】内容格「不完整展示」（抓取字段后缀写一个波浪号）：折成 3 行，悬停 title 读全文。
@@ -937,24 +939,22 @@
       display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1;
       overflow: hidden; text-overflow: ellipsis;
     }
-    /* 【2.0.20.4 · 用户 m17402 ①】值格被收成一行时给一个复制按钮：抄的是 data-khfull 里的**完整值**
-       （屏幕上那一行带省略号，直接选中复制会丢后半段）。只在真的收成一行时出现，没裁的格子不占版面。 */
-    .kh-table td.kh-val-copy-host { position: relative; }
-    .kh-table .kh-val-copy {
-      position: absolute; right: 3px; bottom: 2px; z-index: 4;
-      padding: 0 4px; border-radius: 3px; border: 1px solid var(--kh-brand-soft, #eaf1fb);
-      background: var(--kh-bg, #fff); color: var(--kh-brand, #2563eb);
-      font-size: 10px; line-height: 13px; cursor: pointer;
-      /* 【2.0.20.8 · 用户 m18375】默认隐身，鼠标移到这一格（或键盘 Tab 进这一格）才出现 —— 免得挡住值。
-       * 只是显示时机变了：复制到的内容、按钮文字、data-kh-done 反馈都不变。 */
-      opacity: 0; pointer-events: none; transition: opacity .12s ease;
+    /* 【2026-12-14 用户口径】复制不再叠按钮（按钮会盖住窄格里的值）：
+     * 直接点值本身复制完整值（data-khfull 优先），不用先悬停找复制入口。
+     * 键盘可用 Enter / 空格触发；可点区域带 data-kh-clickcopy，反馈只用单元格底色闪一下，不新增任何遮挡层。 */
+    .kh-table td.kh-val-copy-host,
+    .kh-table .kh-val-box[data-kh-clickcopy="1"],
+    .kh-table .kh-auto-v[data-kh-clickcopy="1"] { cursor: copy; }
+    .kh-table .kh-val-box[data-kh-clickcopy="1"],
+    .kh-table .kh-auto-v[data-kh-clickcopy="1"] { border-radius: 3px; transition: background-color .12s ease, box-shadow .12s ease; }
+    .kh-table td.kh-val-copy-host:hover,
+    .kh-table .kh-val-box[data-kh-clickcopy="1"]:hover,
+    .kh-table .kh-auto-v[data-kh-clickcopy="1"]:hover { background-color: var(--kh-brand-soft, #eaf1fb); }
+    .kh-table td[data-kh-copied="1"],
+    .kh-table .kh-val-box[data-kh-copied="1"],
+    .kh-table .kh-auto-v[data-kh-copied="1"] {
+      background-color: #eefbf1; box-shadow: inset 0 0 0 1px #cfe8d3;
     }
-    .kh-table td.kh-val-copy-host:hover .kh-val-copy,
-    .kh-table td.kh-val-copy-host:focus-within .kh-val-copy,
-    .kh-table .kh-val-copy:focus-visible,
-    .kh-table .kh-val-copy[data-kh-done="1"] { opacity: .92; pointer-events: auto; }
-    .kh-table .kh-val-copy:hover { opacity: 1; }
-    .kh-table .kh-val-copy[data-kh-done="1"] { color: #2e7d32; border-color: #cfe8d3; }
     /* 【2.0.8.12 需求①】抓取字段做成链接时的样式：跟正文同字号，只加下划线暗示可点。 */
     .kh-table .kh-val-link { color: #1a73e8; text-decoration: underline; text-underline-offset: 2px; }
     .kh-table .kh-val-link:hover { color: #0b57d0; }
@@ -1899,37 +1899,74 @@
     return String((el && el.textContent) || '');
   }
 
-  function syncValCopy(el, need) {
-    /* 【2.0.20.6 · 用户 m17994】口径就一条：值盒（`.kh-val-box`）只在「只展示一行」时才生成，
-     * 所以走到这里的值**一律**挂复制按钮 —— 值很短、一个字都没省略也要有复制入口。
-     * need 形参保留只为兼容旧调用，不再参与判定。 */
-    need = true;
-    const td = (el && el.closest && el.closest('td')) || (el && el.parentElement);
-    if (!td || typeof td.appendChild !== 'function') return;
-    let btn = td.querySelector ? td.querySelector('.kh-val-copy') : null;
+  /** 复制成功的无遮挡反馈：只让被点的值/格底色闪绿 1.2s，不往格子里塞任何按钮或浮层。 */
+  function flashCopyDone(el) {
+    if (!el || typeof el.setAttribute !== 'function') return;
+    if (el.__khCopyTimer) clearTimeout(el.__khCopyTimer);
+    el.setAttribute('data-kh-copied', '1');
+    el.__khCopyTimer = setTimeout(() => {
+      el.removeAttribute('data-kh-copied');
+      delete el.__khCopyTimer;
+    }, 1200);
+  }
+
+  /** 点内容直接复制（2026-12-14 用户口径，取代绝对定位的 .kh-val-copy 按钮以免遮挡）。
+   *  - 只认真正的值区域：按钮（含登记号核验徽标）、折叠 summary、表单控件都放行原行为；
+   *  - 配了单行展示（~）又配了链接（*）的字段：普通左键仍复制全文；Ctrl/⌘ + 点击按链接打开，
+   *    中键也保留浏览器的新标签行为。只对单行值盒里的 <a> 这样处理，不影响其他链接字段；
+   *  - 键盘 Tab 到值上按 Enter / 空格也能复制；右键与带修饰键的点击不抢；
+   *  - 用户已经拖选了文字时不自动复制，保留手动选中复制的习惯。 */
+  function ensureDirectCopy(el, getText) {
+    if (!el || typeof el.addEventListener !== 'function' || el.__khDirectCopy) return el;
+    el.__khDirectCopy = true;
     const vv = (KH.OcrCopy && KH.OcrCopy.VIEW) || {};
-    if (!btn) {
-      btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'kh-val-copy';
-      btn.addEventListener('click', (ev) => {
-        if (ev && ev.stopPropagation) ev.stopPropagation();
-        copyToClipboard(valFullTextOf(el), btn).then((ok) => {
-          if (!ok) return;
-          btn.textContent = vv.valCopied || '已复制';
-          btn.setAttribute('data-kh-done', '1');
-          setTimeout(() => {
-            btn.textContent = vv.valCopy || '复制';
-            btn.removeAttribute('data-kh-done');
-          }, 1200);
-        });
-      });
-      td.appendChild(btn);
-      if (td.classList) td.classList.add('kh-val-copy-host');
+    if (typeof el.setAttribute === 'function') {
+      el.setAttribute('data-kh-clickcopy', '1');
+      if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '0');
+      if (el.tagName !== 'TD' && !el.hasAttribute('role')) el.setAttribute('role', 'button');
+      if (!el.hasAttribute('title')) el.setAttribute('title', vv.valClickCopy || '点击复制');
+      if (!el.hasAttribute('aria-label')) el.setAttribute('aria-label', vv.valClickCopy || '点击复制');
     }
-    btn.hidden = false;
-    if (!btn.getAttribute || btn.getAttribute('data-kh-done') !== '1') btn.textContent = vv.valCopy || '复制';
-    btn.title = vv.valCopyTip || '';
+    const interactive = 'a,button,input,textarea,select,details,summary,label,[role="button"],.khin-reg-flag,.kh-verdict,.kh-val-copy';
+    const act = (ev) => {
+      if (!ev) return;
+      if (ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey) return;
+      const target = ev.target && ev.target.nodeType === 1 ? ev.target : null;
+      let insideLink = false;
+      if (target && target !== el) {
+        for (let x = target; x && x !== el; x = x.parentElement || x.host) {
+          if (x.nodeType === 1 && typeof x.matches === 'function' && x.matches(interactive)) {
+            /* ~* 同时配置：单行盒内的链接在普通左键下让位给复制；带修饰键的点击在上面已放行。 */
+            if (x.tagName === 'A') { insideLink = true; break; }
+            return;
+          }
+        }
+      }
+      if (ev.type === 'click') {
+        const sel = (typeof window !== 'undefined' && window.getSelection) ? window.getSelection() : null;
+        if (sel && sel.rangeCount && !sel.isCollapsed && String(sel.toString() || '').trim()) return;
+      }
+      const txt = String(getText() == null ? '' : getText()).trim();
+      if (!txt) return;
+      if (ev.type === 'click' && insideLink && ev.preventDefault) ev.preventDefault();
+      if (ev.stopPropagation) ev.stopPropagation();
+      copyToClipboard(txt, el).then((ok) => { if (ok) flashCopyDone(el); });
+    };
+    el.addEventListener('click', act);
+    el.addEventListener('keydown', (ev) => {
+      if (!ev || (ev.key !== 'Enter' && ev.key !== ' ' && ev.key !== 'Spacebar')) return;
+      if (ev.target && ev.target !== el) return;
+      if (ev.preventDefault) ev.preventDefault();
+      act(ev);
+    });
+    return el;
+  }
+
+  function syncValCopy(el, need) {
+    /* 值盒存在就支持点值复制（不论有没有被收成一行、有没有省略）。
+     * 旧名字保留给既有调用方/导出；不再生成按钮，need 只为兼容旧签名。 */
+    need = true;
+    ensureDirectCopy(el, () => valFullTextOf(el));
   }
 
   /* 【2.0.20.7 · 用户 m18169 ①】自动抓取进表的「登记号」默认带复制按钮（其他字段不加）：
@@ -1938,51 +1975,24 @@
   const FIELD_COPY_LABELS = ['登记号'];
 
   function fieldCopyText(td) {
-    /* 【2.0.20.8 · 用户 m18954】值格里有我们自己挂的复制按钮，它的文字不能进值：
-     * cellValue 已按类名剥一遍，这里再按按钮当前文案兜一次（防「已复制」这类中间态）。 */
+    /* 值格里可能挂着核验徽标等自有 UI：先克隆并剥掉，避免把徽标文字拼进登记号；
+     * cellValue 仍优先取 data-khfull，兼容「只显示一行 / 最多 N 字」的完整值。 */
+    let src = td;
+    if (td && typeof td.cloneNode === 'function') {
+      src = td.cloneNode(true);
+      if (src.querySelectorAll) {
+        const ui = src.querySelectorAll('button, .khin-reg-flag, .kh-val-copy, .kh-verdict, .kh-policy-flag, .kh-evidence, .kh-table-more, .kh-val-suspect, .kh-auto-kids');
+        for (let i = ui.length - 1; i >= 0; i -= 1) if (ui[i].parentNode) ui[i].parentNode.removeChild(ui[i]);
+      }
+    }
     const S = (typeof KH !== 'undefined' && KH && KH.Compare && KH.Compare.Sources) || null;
     if (S && typeof S.cellValue === 'function') {
       try {
-        const v = String(S.cellValue(td) || '').trim();
+        const v = String(S.cellValue(src) || '').trim();
         if (v) return v;
       } catch (e) { /* 取不到就退回可见文字 */ }
     }
-    let v = String((td && td.textContent) || '').trim();
-    const btn = td && td.querySelector ? td.querySelector('.kh-val-copy') : null;
-    if (btn) {
-      const t = String(btn.textContent || '');
-      if (t && v.slice(-t.length) === t) v = v.slice(0, -t.length).trim();
-    }
-    return v;
-  }
-
-  function ensureCopyBtn(td, getText) {
-    if (!td || typeof td.appendChild !== 'function') return null;
-    const vv = (KH.OcrCopy && KH.OcrCopy.VIEW) || {};
-    let btn = td.querySelector ? td.querySelector('.kh-val-copy') : null;
-    if (!btn) {
-      btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'kh-val-copy';
-      btn.addEventListener('click', (ev) => {
-        if (ev && ev.stopPropagation) ev.stopPropagation();
-        copyToClipboard(String(getText() || ''), btn).then((ok) => {
-          if (!ok) return;
-          btn.textContent = vv.valCopied || '已复制';
-          btn.setAttribute('data-kh-done', '1');
-          setTimeout(() => {
-            btn.textContent = vv.valCopy || '复制';
-            btn.removeAttribute('data-kh-done');
-          }, 1200);
-        });
-      });
-      td.appendChild(btn);
-      if (td.classList) td.classList.add('kh-val-copy-host');
-    }
-    btn.hidden = false;
-    if (!btn.getAttribute || btn.getAttribute('data-kh-done') !== '1') btn.textContent = vv.valCopy || '复制';
-    btn.title = vv.valCopyTip || '';
-    return btn;
+    return String((src && src.textContent) || '').trim();
   }
 
   function decorateCopyFields(root) {
@@ -2000,8 +2010,24 @@
         }
         if (!label) label = String((tds[0] && tds[0].textContent) || '').trim();
         if (FIELD_COPY_LABELS.indexOf(label) < 0) continue;
-        ensureCopyBtn(tds[1], () => fieldCopyText(tds[1]));
+        const td = tds[1];
+        const box = td.querySelector ? td.querySelector('.kh-val-box') : null;
+        if (box) ensureDirectCopy(box, () => fieldCopyText(td));
+        else {
+          if (td.classList) td.classList.add('kh-val-copy-host');
+          ensureDirectCopy(td, () => fieldCopyText(td));
+        }
       }
+    }
+    /* 自动抓取进表的登记号是父字段 td 里的 .kh-auto-kv 子项，不是独立 tr：
+     * 点这一项的值（.kh-auto-v）直接复制纯登记号；截图、其他字段、折叠摘要、核验徽标各管各的。 */
+    const kvs = root.querySelectorAll('.kh-auto-kv');
+    for (let i = 0; i < kvs.length; i += 1) {
+      const k = kvs[i].querySelector ? kvs[i].querySelector('.kh-auto-k') : null;
+      const v = kvs[i].querySelector ? kvs[i].querySelector('.kh-auto-v') : null;
+      const label = String((k && k.textContent) || '').replace(/\s+/g, '');
+      if (!v || FIELD_COPY_LABELS.indexOf(label) < 0) continue;
+      ensureDirectCopy(v, () => fieldCopyText(v));
     }
   }
 
@@ -2038,10 +2064,14 @@
     }
   }
   /** 下一帧再量（卡片刚插进 DOM，样式与换行还没落定；双 rAF 是稳妥写法）。 */
-  /** 【2.0.20.4 · 用户 m17402 ②】标题格的 `max-width: 8em` 是**无条件封顶**，不是「挤了才封」：
-   *  表格本身比容器窄得多时，长标题照样被切 —— 用户报的「宽度够的时候也缩略展示」。
-   *  逐表实测：先松掉封顶量自然宽度，装得下就保持松开（完整显示），装不下再恢复封顶。
-   *  整表共用一个变量，所以改的是表格节点而不是每个标题格。 */
+  /** 标题列按「内容优先」分配宽度（2026-12-14 用户口径）：
+   *  表格始终 width:100% 填满卡片；宽度够时标题单行完整显示，不够时收窄标题列，把至少 60% 留给内容格。
+   *  旧实现只松 .kh-lbt 的 max-width，父格 width:6.5em 仍把标题挤成两行；而且把上一次写下的 none
+   *  当成「原值」，面板拖窄重算时再也收不回来。现在每次都从自然态重新量，不保存/恢复推测的旧值。
+   *  ① 探测态：标题不换行、不限宽、列宽 auto，量出每个标题的真实单行宽度与边框/内边距开销。
+   *  ② 决策：标题列预算 = 40% 可用宽度（内容保底 60%）；自然宽度放得进预算就整列给足，否则收到预算并单行裁切。
+   *  ③ 窄面板容器查询会把行改成上下两行（display:grid），此时标题独占一行，按整行宽度判断，不套 40% 预算。
+   *  整张表共用列宽；统一先写探测态、再统一读、最后统一写回，避免逐表读写造成布局抖动。 */
   function fitLabelCaps(root) {
     if (!root || !root.querySelectorAll) return;
     const tables = root.querySelectorAll('table.kh-table');
@@ -2052,21 +2082,73 @@
       const box = tb.parentElement;
       const avail = box && typeof box.clientWidth === 'number' ? box.clientWidth : 0;
       if (!avail) continue;                        // 未挂载/量不出宽度：一个像素都不改
-      const had = tb.style.getPropertyValue ? tb.style.getPropertyValue('--kh-lbt-maxw') : '';
-      jobs.push({ tb: tb, avail: avail, had: had });
+      const win = (tb.ownerDocument && tb.ownerDocument.defaultView)
+        || (typeof window !== 'undefined' ? window : null);
+      const gcs = win && win.getComputedStyle ? (el) => win.getComputedStyle(el) : null;
+      const tr = typeof tb.querySelector === 'function' ? tb.querySelector('tr') : null;
+      const stacked = !!(gcs && tr && gcs(tr).display === 'grid');
+      jobs.push({ tb: tb, avail: avail, gcs: gcs, stacked: stacked });
     }
     if (!jobs.length) return;
-    /* 【2.0.20.8 · 性能体检】批处理：先把所有表松封顶（纯写），再统一读宽度，最后统一写回。
-     * 逐表「写样式 → 同步读布局」会让浏览器每张表强制重排一次（layout thrash）。 */
-    for (let i = 0; i < jobs.length; i += 1) jobs[i].tb.style.setProperty('--kh-lbt-maxw', 'none');
     for (let i = 0; i < jobs.length; i += 1) {
-      try { jobs[i].need = jobs[i].tb.getBoundingClientRect().width; } catch (e) { jobs[i].need = 0; }
+      const st = jobs[i].tb.style;
+      st.setProperty('--kh-lbt-maxw', 'none');
+      st.setProperty('--kh-lbt-ws', 'nowrap');
+      st.setProperty('--kh-lbt-cellw', 'auto');
     }
     for (let i = 0; i < jobs.length; i += 1) {
       const j = jobs[i];
-      if (j.need && j.need <= j.avail + 0.5) continue;   // 放开封顶也装得下 ⇒ 保持完整
-      if (j.had) j.tb.style.setProperty('--kh-lbt-maxw', j.had);
-      else if (j.tb.style.removeProperty) j.tb.style.removeProperty('--kh-lbt-maxw');
+      j.natural = 0;
+      j.overhead = 0;
+      j.clipped = false;
+      try {
+        const labels = typeof j.tb.querySelectorAll === 'function'
+          ? j.tb.querySelectorAll('.kh-table-label .kh-lbt') : [];
+        for (let k = 0; k < labels.length; k += 1) {
+          const r = labels[k].getBoundingClientRect ? labels[k].getBoundingClientRect() : null;
+          if (r && r.width > j.natural) j.natural = r.width;
+        }
+        const firstTd = typeof j.tb.querySelector === 'function' ? j.tb.querySelector('.kh-table-label') : null;
+        const cs = j.gcs && firstTd ? j.gcs(firstTd) : null;
+        if (cs) {
+          const px = (v) => { const n = parseFloat(v); return isFinite(n) ? n : 0; };
+          /* 边框折叠时两格共用一条线，按左右各一条计会多 1px；宁可多留 1px 给分隔线，也不抠内容列。 */
+          j.overhead = px(cs.paddingLeft) + px(cs.paddingRight) + px(cs.borderLeftWidth) + px(cs.borderRightWidth);
+        }
+        /* 没有标题的表格或纯 mock：保留旧的整表溢出判据，避免把未知当成「装得下」。 */
+        if (!labels.length || !j.gcs) {
+          const tw = j.tb.getBoundingClientRect ? j.tb.getBoundingClientRect().width : 0;
+          j.clipped = tw > j.avail + 0.5;
+        }
+      } catch (e) { j.clipped = true; }
+    }
+    for (let i = 0; i < jobs.length; i += 1) {
+      const j = jobs[i];
+      const st = j.tb.style;
+      if (!j.gcs) {
+        /* 单测里的极简 mock 没有真实布局：只要表格没溢出就保持放宽，溢出则给一个确定的上限。 */
+        if (j.clipped) {
+          st.setProperty('--kh-lbt-cellw', 'auto');
+          st.setProperty('--kh-lbt-ws', 'normal');
+          st.setProperty('--kh-lbt-maxw', '8em');
+        }
+        continue;
+      }
+      const need = Math.ceil(j.natural + j.overhead);
+      /* 上下两行时标题不占内容列宽度，整行可用；并排两列时为内容保底 60%。 */
+      const budget = j.stacked ? j.avail : Math.floor(j.avail * 0.4);
+      const full = need <= budget;
+      if (j.stacked) {
+        st.setProperty('--kh-lbt-cellw', 'auto');
+        st.setProperty('--kh-lbt-ws', full ? 'nowrap' : 'normal');
+        st.setProperty('--kh-lbt-maxw', full ? 'none' : Math.max(0, budget - j.overhead) + 'px');
+      } else {
+        const width = full ? need : Math.max(1, budget);
+        st.setProperty('--kh-lbt-cellw', width + 'px');
+        st.setProperty('--kh-lbt-ws', full ? 'nowrap' : 'normal');
+        st.setProperty('--kh-lbt-maxw', full ? 'none' : Math.max(0, width - j.overhead) + 'px');
+      }
+      j.decided = true;
     }
   }
 
@@ -5363,6 +5445,10 @@
             if (w > 0 && Math.abs(w - this._lastPanelW) > 1) {
               this._lastPanelW = w;
               this.root.style.setProperty('--khin-panel-w', w + 'px');
+              /* 用户拖动面板宽度后，标题列预算与内容裁切都要按新宽度重算；
+                 只改 CSS 变量会让上一次的列宽/单行判定停在旧面板尺寸。 */
+              scheduleFit(this.root);
+              scheduleClip(this.root);
             }
           });
           this.resizeObs.observe(this.panelEl);
@@ -7618,6 +7704,7 @@
     _fitLabelCaps: fitLabelCaps,
   _decorateCopyFields: decorateCopyFields,
     _syncValCopy: syncValCopy,
+    _clipValueBoxes: clipValueBoxes,
     /* 【2.0.20.4】灯箱入口导出给单测：钉住「关掉再开，滚轮/load/resize 仍在」这条回归。 */
     openLightbox,
 

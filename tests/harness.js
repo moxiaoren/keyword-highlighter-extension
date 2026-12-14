@@ -211,6 +211,11 @@ class ShimElement {
     }
     return null;
   }
+  /* 浏览器原生 Element.matches：产品代码用它判断点击是否落在按钮/徽标等交互元素上。
+   * 假 DOM 之前只有 closest，导致这类守卫在单测里静默失效。 */
+  matches(sel) {
+    return this._matchesSelector(this, sel);
+  }
   querySelectorAll(sel) {
     const out = [];
     const groups = String(sel).split(',').map(s => s.trim()).filter(Boolean);

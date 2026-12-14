@@ -98,7 +98,76 @@ module.exports = async function run() {
     truthy(blind.map['--kh-lbt-maxw'] === undefined, '量不出宽度时一个像素都不改');
   });
 
-  await test('单行值格：复制按钮抄的是完整值，不是带省略号那行', async () => {
+  /* 【2026-12-14 · 用户 m03135】宽度够时标题完整；不富裕时优先内容格。
+   * 这里用真实量纲 mock（自然标题宽 + 边框内边距开销）走「先量、再按预算分配」的新算法。 */
+  const mkLayoutTable = (avail, natural, stacked) => {
+    const map = {};
+    const style = {
+      setProperty: (k, v) => { map[k] = String(v); },
+      getPropertyValue: (k) => map[k] || '',
+      removeProperty: (k) => { delete map[k]; },
+    };
+    const td = {
+      __cs: { paddingLeft: '8px', paddingRight: '8px', borderLeftWidth: '1px', borderRightWidth: '1px' },
+    };
+    const tr = { __cs: { display: stacked ? 'grid' : 'table-row' } };
+    const label = { getBoundingClientRect: () => ({ width: natural }) };
+    const tb = {
+      style, map,
+      parentElement: { clientWidth: avail },
+      ownerDocument: { defaultView: { getComputedStyle: (el) => el.__cs } },
+      querySelector: (sel) => (sel === 'tr' ? tr : (sel === '.kh-table-label' ? td : null)),
+      querySelectorAll: (sel) => (sel === '.kh-table-label .kh-lbt' ? [label] : []),
+      getBoundingClientRect: () => ({ width: avail }),
+    };
+    return tb;
+  };
+
+  await test('标题列：宽度够时按标题实际需要给足，不够时保留内容六成', async () => {
+    const wide = mkLayoutTable(444, 104, false);
+    KH.ImportantNote._fitLabelCaps({ querySelectorAll: () => [wide] });
+    eq(wide.map['--kh-lbt-maxw'], 'none', '九字标题在 444px 可用宽度下不受 8em 旧上限约束');
+    eq(wide.map['--kh-lbt-ws'], 'nowrap', '完整展示时标题不换行');
+    eq(wide.map['--kh-lbt-cellw'], '122px', '列宽 = 标题自然宽 104 + 边框内边距 18');
+
+    const tight = mkLayoutTable(284, 104, false);
+    KH.ImportantNote._fitLabelCaps({ querySelectorAll: () => [tight] });
+    eq(tight.map['--kh-lbt-cellw'], '113px', '284px 的可用宽度下标题列最多拿 40%（向下取整）');
+    eq(tight.map['--kh-lbt-maxw'], '95px', '标题文字可用宽 = 列预算 113 - 单元格开销 18');
+    eq(tight.map['--kh-lbt-ws'], 'normal', '预算不够时允许换行后被单行限高裁切，不撑破表格');
+    truthy((284 - 113) / 284 >= 0.6, '内容列保底 60%');
+
+    const stacked = mkLayoutTable(224, 196, true);
+    KH.ImportantNote._fitLabelCaps({ querySelectorAll: () => [stacked] });
+    eq(stacked.map['--kh-lbt-cellw'], 'auto', '上下两行时标题独占整行，不固定列宽');
+    eq(stacked.map['--kh-lbt-maxw'], 'none', '窄面板上下两行时 17 字标题也能完整显示');
+  });
+
+  await test('标题列：面板拖宽拖窄每次重算，不把上次的 none 当原值', async () => {
+    const tb = mkLayoutTable(444, 104, false);
+    const root = { querySelectorAll: () => [tb] };
+    KH.ImportantNote._fitLabelCaps(root);
+    eq(tb.map['--kh-lbt-maxw'], 'none', '先处于宽面板的完整显示态');
+    tb.parentElement.clientWidth = 284;
+    KH.ImportantNote._fitLabelCaps(root);
+    eq(tb.map['--kh-lbt-maxw'], '95px', '拖窄后必须真正收回封顶');
+    eq(tb.map['--kh-lbt-cellw'], '113px', '拖窄后标题列重新按 40% 预算分配');
+    tb.parentElement.clientWidth = 444;
+    KH.ImportantNote._fitLabelCaps(root);
+    eq(tb.map['--kh-lbt-maxw'], 'none', '再次拖宽又能完整显示');
+    eq(tb.map['--kh-lbt-cellw'], '122px', '再次拖宽列宽重新跟随标题');
+  });
+
+  await test('契约：ResizeObserver 宽度变化后重跑标题预算与内容裁切', async () => {
+    const src = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'features', 'important-note.js'), 'utf8');
+    const at = src.indexOf('this.resizeObs = new ResizeObserver');
+    truthy(at >= 0, '面板保留了 ResizeObserver');
+    const block = src.slice(at, at + 1300);
+    truthy(block.includes('scheduleFit(this.root);'), '拖动面板后要重算标题列宽');
+    truthy(block.includes('scheduleClip(this.root);'), '拖动面板后要重算值格裁切');
+  });
+
+  await test('单行值格：点内容直接复制完整值，不生成遮挡按钮', async () => {
     const td = doc.createElement('td');
     const box = doc.createElement('div');
     box.className = 'kh-val-box kh-val-tight';
@@ -114,31 +183,33 @@ module.exports = async function run() {
     } catch (e) { swapped = false; }
     try {
       KH.ImportantNote._syncValCopy(box, true);
-      const btn = td.querySelector('.kh-val-copy');
-      truthy(btn, '收成一行时挂出复制按钮');
-      eq(btn.hidden, false, '按钮可见');
+      eq(td.querySelector('.kh-val-copy'), null, '不再生成绝对定位的复制按钮');
+      truthy(box.getAttribute('data-kh-clickcopy'), '值盒本身成为可点击复制区域');
+      eq(box.getAttribute('role'), 'button', '键盘/读屏可识别为按钮语义');
       if (swapped) {
-        btn.dispatchEvent({ type: 'click' });
+        box.dispatchEvent({ type: 'click', target: box, stopPropagation() {} });
         await new Promise((r) => setTimeout(r, 0));
         eq(copied, '深圳市万象租科技有限公司', '复制的是 data-khfull 的完整值');
-        eq(btn.getAttribute('data-kh-done'), '1', '点完给一个已复制回执');
+        eq(box.getAttribute('data-kh-copied'), '1', '点完给一个已复制回执');
       }
-      /* 【2.0.20.6 · m17994】勾了「只展示一行」就一律有按钮，不再看有没有被省略。 */
+      /* 【2.0.20.6 · m17994】勾了「只展示一行」就一律可复制，不再看有没有被省略。 */
       KH.ImportantNote._syncValCopy(box, false);
-      eq(btn.hidden, false, '值盒存在（勾了单行展示）就一直显示按钮');
+      truthy(box.getAttribute('data-kh-clickcopy'), '值盒存在（勾了单行展示）就一直可点复制');
     } finally {
       try { global.navigator = realNav; } catch (e) { /* 保留桩也不影响后续用例 */ }
     }
   });
 
-  await test('契约：先放宽标题再量值格，复制按钮样式齐全', async () => {
+  await test('契约：先放宽标题再量值格，复制改用无遮挡的点击内容', async () => {
     const src = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'features', 'important-note.js'), 'utf8');
     truthy(src.indexOf('fitLabelCaps(clipRoot);') >= 0, '渲染后要调一次 fitLabelCaps');
     truthy(src.indexOf('fitLabelCaps(clipRoot);') < src.indexOf('clipValueBoxes(clipRoot);'),
       '顺序：先定标题宽度，再量值格要不要收行');
-    truthy(src.indexOf('.kh-table .kh-val-copy {') >= 0, '复制按钮有样式');
-    truthy(src.indexOf('td.kh-val-copy-host') >= 0, '值格要能绝对定位按钮');
-    truthy(src.indexOf('syncValCopy(el, need);') >= 0, '量完就同步按钮可见性');
+    truthy(src.indexOf('function ensureDirectCopy(el, getText)') >= 0, '要有直接点内容复制的绑定器');
+    truthy(src.indexOf('td.kh-val-copy-host') >= 0, '登记号值格要标可复制光标');
+    truthy(src.indexOf('data-kh-clickcopy') >= 0, '可复制区域带语义标记');
+    truthy(src.indexOf('syncValCopy(el, need);') >= 0, '量完就同步可复制状态');
+    eq(src.indexOf("btn.className = 'kh-val-copy'"), -1, '不再创建覆盖在值上的复制按钮');
     truthy(src.indexOf("el.getAttribute('data-khfull')") >= 0, '复制取完整值，不取可见文本');
   });
 

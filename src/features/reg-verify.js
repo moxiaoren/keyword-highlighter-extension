@@ -260,37 +260,78 @@
       const label = String(tds[0].textContent || '').replace(/\s+/g, '');
       return /著作权人|版权人|权利人/.test(label) && !/登记号|认证号/.test(label);
     });
-    if (!ownerRows.length) return false;
+    /* 2.0.22.11 修复：优化⑤后著作权人可能是来源图片下的自动子项，不再是 tr。
+     * 官方命中同样要覆盖它，否则卡片里仍是可能识别错的 OCR 值。 */
+    const autoOwners = Array.prototype.slice.call(table.querySelectorAll('.kh-auto-kids .kh-auto-kv')).filter(function (kv) {
+      const k = kv.querySelector('.kh-auto-k');
+      const label = String((k && k.textContent) || '').replace(/\s+/g, '');
+      return /著作权人|版权人|权利人/.test(label) && !/登记号|认证号/.test(label);
+    });
+    if (!ownerRows.length && !autoOwners.length) return false;
     /* 上一次覆盖出来的续行先删掉，避免重复刷新越拆越多。 */
-    for (let i = 0; i < all.length; i++) {
-      if (all[i].getAttribute && all[i].getAttribute('data-kh-official-owner') === '1') {
-        if (all[i].parentNode) all[i].parentNode.removeChild(all[i]);
+    const oldOfficial = Array.prototype.slice.call(table.querySelectorAll('[data-kh-official-owner="1"]'));
+    for (let i = 0; i < oldOfficial.length; i++) {
+      if (oldOfficial[i].parentNode) oldOfficial[i].parentNode.removeChild(oldOfficial[i]);
+    }
+    let changed = false;
+    if (ownerRows.length) {
+      const live = ownerRows.filter(function (tr) { return tr.parentNode; });
+      if (!live.length) return false;
+      const template = live[0];
+      const tbody = template.parentNode;
+      let anchor = template;
+      for (let i = 1; i < live.length; i++) {
+        if (live[i].parentNode) live[i].parentNode.removeChild(live[i]);
       }
-    }
-    const live = ownerRows.filter(function (tr) { return tr.parentNode; });
-    if (!live.length) return false;
-    const template = live[0];
-    const tbody = template.parentNode;
-    let anchor = template;
-    for (let i = 1; i < live.length; i++) {
-      if (live[i].parentNode) live[i].parentNode.removeChild(live[i]);
-    }
-    for (let i = 0; i < owners.length; i++) {
-      let row = template;
-      if (i > 0) {
-        row = template.cloneNode(true);
-        row.setAttribute('data-kh-official-owner', '1');
-        if (anchor.nextSibling) tbody.insertBefore(row, anchor.nextSibling);
-        else tbody.appendChild(row);
+      for (let i = 0; i < owners.length; i++) {
+        let row = template;
+        if (i > 0) {
+          row = template.cloneNode(true);
+          row.setAttribute('data-kh-official-owner', '1');
+          if (anchor.nextSibling) tbody.insertBefore(row, anchor.nextSibling);
+          else tbody.appendChild(row);
+        }
+        const tds = row.querySelectorAll('td');
+        writeCellValue(tds[1], owners[i]);
+        /* 旧 OCR 比对留下的徽标 / 底色不再可信，先清掉；登记号核验徽标在另一个格子里，
+         * 但若同一行也挂着就保留它（applyOfficialOwners 不碰登记号格）。 */
+        cleanStaleMarks(tds[1]);
+        anchor = row;
       }
-      const tds = row.querySelectorAll('td');
-      writeCellValue(tds[1], owners[i]);
-      /* 旧 OCR 比对留下的徽标 / 底色不再可信，先清掉；登记号核验徽标在另一个格子里，
-       * 但若同一行也挂着就保留它（applyOfficialOwners 不碰登记号格）。 */
-      cleanStaleMarks(tds[1]);
-      anchor = row;
+      changed = true;
     }
-    return true;
+    if (autoOwners.length) {
+      const live = autoOwners.filter(function (kv) { return kv.parentNode; });
+      const template = live[0];
+      if (!template) return changed;
+      const list = template.parentNode;
+      let anchor = template;
+      for (let i = 1; i < live.length; i++) {
+        if (live[i].parentNode) live[i].parentNode.removeChild(live[i]);
+      }
+      for (let i = 0; i < owners.length; i++) {
+        let row = template;
+        if (i > 0) {
+          row = template.cloneNode(true);
+          row.setAttribute('data-kh-official-owner', '1');
+          if (anchor.nextSibling) list.insertBefore(row, anchor.nextSibling);
+          else list.appendChild(row);
+        }
+        const val = row.querySelector('.kh-auto-v');
+        if (val) {
+          val.textContent = owners[i];
+          cleanStaleMarks(val);
+        }
+        anchor = row;
+      }
+      /* 自动识别 N 项的计数跟着当前真实子项走（多主体拆行后 +1）。 */
+      let details = template.parentNode;
+      while (details && !(details.classList && details.classList.contains('kh-auto-kids'))) details = details.parentNode;
+      const count = details && details.querySelector('.kh-auto-count');
+      if (count) count.textContent = String(details.querySelectorAll('.kh-auto-kv').length) + ' 项';
+      changed = true;
+    }
+    return changed;
   }
 
   function writeCellValue(td, text) {
@@ -372,6 +413,20 @@
       const nums = findNums(cellText(tds[1]));
       if (!nums.length) continue;
       regRows.push({ td: tds[1], num: nums[0] });
+    }
+    /* 2.0.22.11 修复：登记号/认证号作为自动抓取子项时，继续绑同一套核验徽标。
+     * 它们不是独立 tr，之前只扫 tr 会漏掉，表现为登记号只剩纯文字、点不了核验。 */
+    const autoKvs = table.querySelectorAll('.kh-auto-kids .kh-auto-kv');
+    for (let i = 0; i < autoKvs.length; i++) {
+      const kv = autoKvs[i];
+      const k = kv.querySelector('.kh-auto-k');
+      const v = kv.querySelector('.kh-auto-v');
+      if (!k || !v) continue;
+      const label = String(k.textContent || '').replace(/\s+/g, '');
+      if (!/登记号|认证号/.test(label) || /证书号/.test(label)) continue;
+      const nums = findNums(cellText(v));
+      if (!nums.length) continue;
+      regRows.push({ td: v, num: nums[0] });
     }
     if (!regRows.length) return 0;
     for (let k = 0; k < regRows.length; k++) {
