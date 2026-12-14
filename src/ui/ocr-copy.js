@@ -249,6 +249,7 @@
   regVerifyOwnerDiff: '著作权人不一致',
   regVerifyOwnerDiffTip: '卡片里写的著作权人与官方登记的不一致',
   regVerifyOwners: '官方著作权人',
+  regVerifyReplaced: '著作权人已按官方登记信息覆盖',
   regVerifyOff: '自动核验已关（点徽标可手动查）',
   regVerifyRecheck: '重查',
   /* 【2.0.22.9 · P1-3】图片识别进度（面板顶部一行）：{done}/{total} 是"已识别/本页共几张"。 */

@@ -2130,7 +2130,6 @@
   function renderPinOrder() {
     const sel = $('pf-notePinOrder');
     const caps = $('pin-caps');
-    $('pin-max').textContent = KH.Config.NOTE_PIN_MAX;    // 上限只有 NOTE_PIN_MAX 一处，标签里的数字也从它来
     const cur = KH.Config.pinOrderKeys((cfg.importantNote || {}).pinOrder);
     const live = (cfg.keywords || []).filter((kw) => kw && kw.enabled !== false);
     const byId = new Map();
@@ -2206,6 +2205,7 @@
     $('pf-notePaged').checked = !!(cfg.importantNote || {}).pagedTabs;
     /* 【2.0.15 · 问题②】同法人校验回显（默认关）。 */
     $('pf-noteEntityCheck').checked = !!(cfg.importantNote || {}).entityCheck;
+        $('pf-noteEquityCheck').checked = (cfg.importantNote || {}).equityCheck === true;
     /* 【2.0.19】两条通道开关回显：只有明确的 false 算关，缺键按开。 */
     const ech = (cfg.importantNote || {}).entityChannels || {};
     [['sogou', 'pf-ent-sogou'], ['ai', 'pf-ent-ai']].forEach((pair) => {
@@ -2653,6 +2653,9 @@
     await saveNested({ importantNote: { entityCheck: $('pf-noteEntityCheck').checked === true } });
     syncEntityChannelBoxes();
   });
+  $('pf-noteEquityCheck').addEventListener('change', async () => {
+    await saveNested({ importantNote: { equityCheck: $('pf-noteEquityCheck').checked === true } });
+  });
 
   /* 【2.0.19】两条法人通道单独开关：关掉的通道后台不发请求、也不计入「等齐」。
    * 存储侧只做一层合并 ⇒ entityChannels 必须整份写（两把开关一起带上）。
@@ -2981,7 +2984,7 @@
   });
 
   /* 置顶排序（2.0.2.6 需求②）：**选中即追加到末位**（顺序 = 选择先后），要换位置先 ✕ 掉再选。
-   * 口径（trim / 丢空 / 去重 / 最多 3 个）只由 `KH.Config.normalizePinOrder` 一处判，这里不抄。
+   * 口径（trim / 丢空 / 去重，不限数量）只由 `KH.Config.normalizePinOrder` 一处判，这里不抄。
    * 落盘走嵌套子键 `importantNote.pinOrder`（不新增顶层键 ⇒ 导出/导入、字段单源、UI_ONLY_KEYS 都不用动）。 */
   $('pf-notePinOrder').addEventListener('change', async () => {
     const sel = $('pf-notePinOrder');
@@ -2989,10 +2992,6 @@
     sel.value = '';                                  // 选完立刻回到占位项（它是个"添加"动作，不是"当前值"）
     if (!id) return;
     const cur = KH.Config.pinOrderKeys((cfg.importantNote || {}).pinOrder);
-    if (cur.length >= KH.Config.NOTE_PIN_MAX) {
-      D.toast('最多置顶 ' + KH.Config.NOTE_PIN_MAX + ' 个，先取消一个再选', 'error');
-      return;
-    }
     await saveNested({ importantNote: { pinOrder: KH.Config.normalizePinOrder(cur.concat([id])) } });
   });
 

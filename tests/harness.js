@@ -125,6 +125,20 @@ class ShimElement {
     return n;
   }
   replaceChild(n, old) { const i = this.childNodes.indexOf(old); if (i >= 0) { this.childNodes[i] = n; n.parentNode = this; old.parentNode = null; } return old; }
+  /* 补 cloneNode(true)：官方著作权人覆盖需要克隆「著作权人」行来拆成多行。
+   * 真实 DOM 原生支持；垫片缺它会让单测报 template.cloneNode is not a function。 */
+  cloneNode(deep) {
+    const c = new ShimElement(this.tagName, Object.assign({}, this.attributes));
+    c._class = this._class;
+    c.style = { _p: Object.assign({}, this.style && this.style._p), setProperty(k, v) { this._p[k] = v; }, getPropertyValue(k) { return this._p[k] || ''; } };
+    if (deep) {
+      for (const ch of this.childNodes) {
+        if (ch.nodeType === 3) c.appendChild(new ShimText(ch.nodeValue));
+        else if (ch.cloneNode) c.appendChild(ch.cloneNode(true));
+      }
+    }
+    return c;
+  }
   setAttribute(k, v) { this.attributes[k] = String(v); }
   getAttribute(k) { return (k in this.attributes) ? this.attributes[k] : null; }
   hasAttribute(k) { return k in this.attributes; }

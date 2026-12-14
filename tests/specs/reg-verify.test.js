@@ -77,14 +77,52 @@ module.exports = async function run() {
     eq(R.compareOwners('', 'A公司').state, 'unknown', '官方没主体就比不了');
   });
 
-  await test('★ 徽标结论：查到且一致=ok，不一致=warn，查不到=miss，未登录=未查明', () => {
-    eq(R.verdictOf({ state: 'hit', owners: 'A公司' }, 'A公司').state, 'ok');
-    eq(R.verdictOf({ state: 'hit', owners: 'A公司' }, 'B公司').state, 'warn');
-    eq(R.verdictOf({ state: 'hit', owners: 'A公司' }, '').state, 'ok', '只能确认编号存在');
+  await test('★ 徽标结论：命中即 ok，不再拿官方著作权人与 OCR 卡片值比对', () => {
+    eq(R.verdictOf({ state: 'hit', owners: 'A公司' }).state, 'ok');
+    eq(R.verdictOf({ state: 'hit', owners: 'A公司' }).state, 'ok', 'OCR 值不参与结论');
     eq(R.verdictOf({ state: 'miss' }, 'A公司').state, 'miss');
     eq(R.verdictOf({ state: 'nologin' }, 'A公司').state, 'nologin');
     eq(R.verdictOf({ state: 'error' }, 'A公司').state, 'unknown');
     eq(R.verdictOf(null, 'A公司').state, 'unknown');
+  });
+
+  await test('★ 原始值读取：卡片里追加的「✓ 一致」等徽标绝不进入著作权人', () => {
+    const card = H.el('div', {}, []);
+    card.innerHTML = '<table class="kh-table-fetch"><tbody>' +
+      '<tr><td>著作权人</td><td><div class="kh-val-box" data-khfull="河北广播电视台">河北广播电视台</div><button class="khin-reg-flag">✓ 一致</button></td></tr>' +
+      '</tbody></table>';
+    const td = card.querySelectorAll('td')[1];
+    eq(R.cellText(td), '河北广播电视台', '带 data-khfull 时取原始值');
+    td.removeAttribute('data-khfull'); td.querySelector('.kh-val-box').removeAttribute('data-khfull');
+    eq(R.cellText(td), '河北广播电视台', '无 data-khfull 时也要剥掉徽标文字');
+    /* 【2.0.22.11 · 优化⑤】未裁切的值格没有 data-khfull，里面还挂着自动子项：
+     * 父字段取值必须剥掉 .kh-auto-kids，不能把子项的「自动识别 / 登记号 / 编号」拼进来。 */
+    td.insertAdjacentHTML('beforeend',
+      '<details class="kh-auto-kids" open><summary>自动识别 1 项</summary>' +
+      '<div class="kh-auto-kv"><span class="kh-auto-k">登记号</span><span class="kh-auto-v">2025SA0239675</span></div></details>');
+    eq(R.cellText(td), '河北广播电视台', '无 data-khfull 时也要剥掉自动子项文字');
+  });
+
+  await test('★ 官方覆盖：命中后直接覆盖著作权人；多个著作权人拆成同一标题、不同内容的多行', () => {
+    const card = H.el('div', {}, []);
+    card.innerHTML = '<table class="kh-table-fetch"><tbody>' +
+      '<tr><td class="kh-table-label">著作权人</td><td><div class="kh-val-box" data-khfull="河北广播?">河北广播?</div><span class="kh-verdict">! 不一致</span></td></tr>' +
+      '<tr><td class="kh-table-label">登记号</td><td><div class="kh-val-box" data-khfull="2025SA0239675">2025SA0239675</div><button class="khin-reg-flag">核验</button></td></tr>' +
+      '</tbody></table>';
+    const entry = { state: 'hit', owners: '河北广播电视台、河北广电传媒集团', softwareFullName: '黄时新闻' };
+    eq(R.verdictOf(entry).state, 'ok');
+    truthy(R.applyOfficialOwners(card, entry));
+    let rows = card.querySelectorAll('tbody tr');
+    eq(rows.length, 3, '著作权人两行 + 登记号一行');
+    eq(rows[0].querySelectorAll('td')[0].textContent, '著作权人');
+    eq(rows[1].querySelectorAll('td')[0].textContent, '著作权人', '续行标题单元格与首行相同');
+    eq(rows[0].querySelectorAll('td')[1].textContent, '河北广播电视台', '原 OCR 错值被官方值覆盖');
+    eq(rows[1].querySelectorAll('td')[1].textContent, '河北广电传媒集团');
+    eq(rows[0].querySelectorAll('.kh-verdict').length, 0, '旧 OCR 不一致徽标要清掉');
+    /* 幂等：重复刷新不越拆越多 */
+    truthy(R.applyOfficialOwners(card, entry));
+    eq(card.querySelectorAll('tbody tr').length, 3, '重复覆盖保持两行著作权人');
+    falsy(R.applyOfficialOwners(card, { state: 'miss' }), '未命中时绝不覆盖 OCR 值');
   });
 
   await test('★ check：同一编号在飞只发一次，命中缓存不再发，nologin 不落缓存', async () => {

@@ -388,14 +388,14 @@
            上限 / 去重由 options.js 调 KH.Config.normalizePinOrder 一处判。 -->
       <div class="kh-form-row">
         <div class="kh-form-fld kh-pin-fld">
-          <label class="kh-fld-label" for="pf-notePinOrder">置顶排序（最多 <span id="pin-max">3</span> 个）</label>
+          <label class="kh-fld-label" for="pf-notePinOrder">置顶排序（不限数量；面板内可拖动调整顺序）</label>
           <div class="kh-pin-box">
             <div class="kh-lbl-preview" id="pin-caps"></div>
             <select class="kh-input" id="pf-notePinOrder"></select>
           </div>
         </div>
       </div>
-      <p class="kh-muted">命中的卡片按上面胶囊里的先后固定排在面板最前，其余卡片保持原顺序；同一个词只能置顶一次，按选择的先后排序（要换位置先取消、再重选）。</p>
+      <p class="kh-muted">命中的卡片按上面胶囊里的先后固定排在面板最前，其余卡片保持原顺序；同一个词只能置顶一次。也可以直接在重要笔记面板的置顶卡片上拖动左侧手柄（⋮⋮）调整顺序，松开后自动保存。</p>
       <!-- 【2.0.14 需求二】重要笔记分页：默认关 = 与旧版逐字节一致（一条长列表）。
            开着时面板顶部多一排页签：置顶 → 各分组（按配置里分组的先后）→ 未分组；
            置顶卡只出现在置顶页，不重复。 -->
@@ -407,6 +407,8 @@
         <h3 class="kh-sub">自动核对（可选，涉及联网）</h3>
         <label class="kh-check"><input type="checkbox" id="pf-noteEntityCheck"> 同法人校验（开发者与核准主体的法定代表人是否一致）</label>
         <p class="kh-muted">这是<strong>总闸</strong>：关着时下面两条渠道都不跑，也不联网；打开后才去查两边的法定代表人，并在面板标「同法人 / 不同法人 / 未查明」。</p>
+          <label class="kh-check"><input type="checkbox" id="pf-noteEquityCheck"> 股权关联参考（默认关闭；开启后仅在法人不同时用太极AI 推断是否互相控股或同受一家公司控股。纯 AI 推断、非工商登记，只作附加提示，不改变同法人校验的结论与颜色）</label>
+        <p class="kh-muted">股权关联<strong>仅由太极AI 推断，不是工商登记查询</strong>，面板会明确标注「AI 推断，仅供参考」；拿不准时标「未查明」，不改底色。需要在下面开启太极AI 渠道。</p>
 
         <div class="kh-ent-head">
           <h4 class="kh-ent-title">查询渠道 <span class="kh-ent-sum" id="ent-ch-summary">—</span></h4>

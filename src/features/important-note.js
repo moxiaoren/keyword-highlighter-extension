@@ -555,6 +555,15 @@
     .khin-reg-flag.is-bad { color: #c62828; background: #ffe9e9; }
     .khin-reg-flag.is-unknown { color: #8a6d3b; background: #f7f2e7; }
     .khin-reg-flag.is-wait { color: #1d4ed8; background: #e8efff; }
+    /* 2.0.22.11：置顶卡片拖动排序手柄（仅置顶页/置顶卡出现）。 */
+    .khin-pin-grip {
+      flex: 0 0 auto; margin-left: 4px; padding: 0 3px; border: 0; border-radius: 4px; background: none;
+      color: #8a94a6; font: inherit; font-size: 13px; line-height: 16px; cursor: grab;
+      user-select: none; -webkit-user-select: none;
+    }
+    .khin-pin-grip:hover { color: #2563eb; background: #e8efff; }
+    .khin-pin-grip.is-dragging { cursor: grabbing; color: #2563eb; background: #dbeafe; }
+    .khin-item.is-pin-drop { box-shadow: inset 0 2px 0 #2563eb; }
     /* 体检条：标题 / 法人 / 隐私 三格固定顺序；通过的静音，出问题才上色，绝不被截断词。 */
     .khin-verdicts { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0 3px; }
     .khin-vd {
@@ -634,6 +643,29 @@
     .khin-item.khin-folded .khin-item-note { display: none; }
     /* [2.0.8.7 口径 A1] 合并行并进「进表」那张表：靠一条虚线分隔，不再另起一张表 */
     .kh-table-fetch tr.kh-merge-first > td { border-top: 1px dashed #dbe2ec; }
+    /* 【2.0.22.11 · 用户优化五】自动抓取的值跟随来源图片，作为父字段下的可折叠子项。 */
+    .kh-auto-kids {
+      margin: 5px 0 1px; padding: 4px 6px 5px; border: 1px solid #dbe6f3; border-radius: 5px;
+      background: #f6f9fd; color: #43506a; font-size: 10px; line-height: 15px; text-align: left;
+    }
+    .kh-auto-kids > summary {
+      display: flex; align-items: center; gap: 4px; cursor: pointer; list-style: none;
+      color: #2f6fb5; font-size: 10px; line-height: 16px; user-select: none;
+    }
+    .kh-auto-kids > summary::-webkit-details-marker { display: none; }
+    .kh-auto-kids > summary::before {
+      content: '▸'; flex: 0 0 auto; color: #6b8fc2; font-size: 9px; transition: transform .12s ease;
+    }
+    .kh-auto-kids[open] > summary::before { transform: rotate(90deg); }
+    .kh-auto-title { font-weight: 600; }
+    .kh-auto-count { color: #7b8aa3; }
+    .kh-auto-list {
+      margin-top: 3px; padding-top: 4px; border-top: 1px dashed #d5e2f1;
+      display: flex; flex-direction: column; gap: 3px;
+    }
+    .kh-auto-kv { display: flex; align-items: flex-start; gap: 5px; min-width: 0; }
+    .kh-auto-k { flex: 0 0 auto; max-width: 76px; color: #64748b; word-break: break-word; }
+    .kh-auto-v { flex: 1 1 auto; min-width: 0; color: #1f2937; font-weight: 500; word-break: break-word; user-select: text; }
     /* 【2.0.8.18 需求②·P1】两路值不一致的行：左侧 3px 警示条 + 淡底 + 值尾一个圆点感叹号。
      * 只用 CSS 伪元素做记号（不进 textContent ⇒ 复制/导出拿到的还是干净的值）。
      * 颜色沿用设置页警告色（#b45309 / #fef5e7），与现有卡片底色同明度，不抢命中词的蓝。 */
@@ -2208,6 +2240,20 @@
           y: Math.min(limY, Math.max(-limY, ty))
         };
       };
+      /* 2.0.22.11：只更新图片的平移/缩放变换。拖动图片、滚轮缩放、旋转时不再跑整段 apply()，
+       * 避免每次 pointermove 都重画右侧 OCR 正文与重设全文栏尺寸 —— 那会把 OCR 容器的滚动位置
+       * 顶回顶部（用户现场：拖动图片偶发引起 OCR 结果容器滚动）。 */
+      const paintTransform = () => {
+        const tx0 = host._tx || 0, ty0 = host._ty || 0;
+        const s = host._scale || 1, rot = host._rot || 0;
+        img.style.transform = 'translate(' + tx0 + 'px, ' + ty0 + 'px) scale(' + s + ') rotate(' + rot + 'deg)';
+        const p = clampPan(tx0, ty0);
+        host._tx = p.x;
+        host._ty = p.y;
+        if (p.x !== tx0 || p.y !== ty0) {
+          img.style.transform = 'translate(' + p.x + 'px, ' + p.y + 'px) scale(' + s + ') rotate(' + rot + 'deg)';
+        }
+      };
       /* 【2.0.16.8 · m21072】打开大图时**让开面板**：用户要一边看大图、一边对面板里的重要笔记，
        * 容器盖在面板上就等于把参照物挡掉了。做法：量面板实测矩形，把舞台挪到面板另一侧的空档里
        * （宽屏才并排；窄屏直接居中覆盖 —— 硬挤会把图压成一条）。面板可能在左也可能在右（可拖），
@@ -2271,6 +2317,10 @@
         const g = host._gallery || [];
         const i = host._idx || 0;
         const cur = g[i];
+        /* 同一张图内刷新（OCR 回填等）保留 OCR 正文的滚动位置；翻到另一张图才回到顶部。 */
+        const sideKey = String((cur && cur.src) || '');
+        const keepSideScroll = (host._sideKey === sideKey) ? (sideText.scrollTop || 0) : 0;
+        host._sideKey = sideKey;
         /* 【2.0.6.5 需求②】PDF 条目没有可显示的页面（用户口径：无需展示 pdf 源文件），
          * 舞台换成占位牌，全文与命中仍然走右侧那一栏 —— 与图片共用同一套灯箱。 */
         const isPdf = !!(cur && cur.pdf);
@@ -2345,6 +2395,7 @@
           paintHits(sideText, full, (cur && cur.hits) || []);
         }
         if (pdfTip) sideText.textContent = pdfTip;
+        if (keepSideScroll) sideText.scrollTop = keepSideScroll;
         sideLines.textContent = full ? KH.OcrCopy.render(KH.OcrCopy.VIEW.paneLines, { n: full.split(/\r?\n/).length }) : '';
         sideCopy.hidden = !full;            /* 没有 OCR 文本 ⇒ 按钮不出现（不是置灰） */
         box.classList.toggle('kh-lb-has-side', !!full || !!pdfTip);
@@ -2368,15 +2419,7 @@
          * getBoundingClientRect，顺序反了它拿到的就是上一次留下的尺寸 —— 从 4× 缩回 1× 时会按
          * 旧的大盒算出很大的边界，平移量原样留下，用户看到的就是"缩回来后图飞出去"（要等下一次
          * apply() 才收回）。夹紧若真的改了值才写第二次；没夹紧就不多写一次 style。 */
-        const tx0 = host._tx || 0, ty0 = host._ty || 0;
-        const s = host._scale || 1, rot = host._rot || 0;
-        img.style.transform = 'translate(' + tx0 + 'px, ' + ty0 + 'px) scale(' + s + ') rotate(' + rot + 'deg)';
-        const p = clampPan(tx0, ty0);
-        host._tx = p.x;
-        host._ty = p.y;
-        if (p.x !== tx0 || p.y !== ty0) {
-          img.style.transform = 'translate(' + p.x + 'px, ' + p.y + 'px) scale(' + s + ') rotate(' + rot + 'deg)';
-        }
+        paintTransform();
       };
       const step = (d) => {
         const g = host._gallery || [];
@@ -2388,10 +2431,10 @@
       const zoom = (f) => {
         const s = Math.min(LIGHTBOX_ZOOM_MAX, Math.max(LIGHTBOX_ZOOM_MIN, (host._scale || 1) * f));
         host._scale = Math.round(s * 1000) / 1000;
-        apply();
+        paintTransform();
       };
-      const rotate = () => { host._rot = ((host._rot || 0) + 90) % 360; apply(); };
-      const resetView = () => { host._scale = 1; host._rot = 0; host._tx = 0; host._ty = 0; apply(); };
+      const rotate = () => { host._rot = ((host._rot || 0) + 90) % 360; paintTransform(); };
+      const resetView = () => { host._scale = 1; host._rot = 0; host._tx = 0; host._ty = 0; paintTransform(); };
 
       /* 默认停靠（2.0.2.1 需求 4）：**大图右侧并排展示**。
        *   · 首选位 = 图右缘 + 12 间隙 + 48 导航 + 12 间隙 ⇒ 落在导航**外侧**那条空档里，
@@ -2488,6 +2531,9 @@
       track(img, 'load', () => {
         if (!box.hidden && !side.hidden && !host._sideMoved) dockSide();
       });
+      /* 2.0.22.11：禁止浏览器原生图片拖拽（原生拖动会触发拖影并让指针下的滚动容器自动滚动）。 */
+      img.setAttribute('draggable', 'false');
+      track(img, 'dragstart', (e) => { e.preventDefault(); e.stopPropagation(); });
       /* 开灯箱期间改窗口大小也要跟手（2.0.2.2 需求 1；原「下版本修复预录」那一条）——不然浮层停在
        * 旧视口坐标上，窗口一变小整条可能偏出视野。两条限制缺一不可：
        *   · 浮层藏着（眼睛收起）时不摆，免得再展开时跳一下；
@@ -2632,7 +2678,7 @@
         e.preventDefault();
         host._tx = drag.tx + dx;
         host._ty = drag.ty + dy;
-        apply();
+        paintTransform();
       });
       const endDrag = () => {
         if (!drag) return;
@@ -3081,6 +3127,15 @@
     parsePins(cfg) {
       const raw = cfg && cfg.importantNote ? cfg.importantNote.pinOrder : '';
       return KH.Config.pinOrderKeys(raw);
+    },
+
+    /** 2.0.22.11：拖动排序纯函数。把 from 位置的一项移到 to 位置，返回新数组（越界原样拷贝）。 */
+    reorderPins(pins, from, to) {
+      const next = (pins || []).slice();
+      if (from < 0 || to < 0 || from >= next.length || to >= next.length || from === to) return next;
+      const moved = next.splice(from, 1)[0];
+      next.splice(to, 0, moved);
+      return next;
     },
 
     /**
@@ -4630,8 +4685,15 @@
         setVerdictMark(tr, 'unknown', tip);
         return;
       }
-      tintRow(tr, v.ok ? KH.Compare.COLOR_OK : KH.Compare.COLOR_BAD);
       const labelOf = { title: '主标题', dev: '开发者', content: '隐私政策链接' };
+      /* 【2026-12-14 · 优化六】正文没抓全（未回来 / 失败 / 过短 / 截断）时一律只给「暂时判不了」，
+       * 不再因为「已经把卡片摘要当成正文」就下「不一致」。 */
+      const bodyLen = flatLen(body);
+      const truncated = !!(got && got.ok && got.truncated);
+      const weakBody = !v.ok && (truncated || !(got && got.ok) || bodyLen < 400);
+      /* 【2026-12-14 · 优化六】正文没抓全时是「暂时判不了」：不能再先涂成红/绿。
+       * 未查明一律不涂色，只挂「？」与说明文字。 */
+      tintRow(tr, weakBody ? '' : (v.ok ? KH.Compare.COLOR_OK : KH.Compare.COLOR_BAD));
       const lineOf = (it) => {
         const name = labelOf[it.key] || it.key;
         const needle = String(it.needle || '').replace(/\s+/g, ' ').trim();
@@ -4644,19 +4706,18 @@
             : ('：在隐私政策正文里找到了' + (it.mode === 4
               ? '（正文写法差 1 个字，多为 OCR / 录入误差）'
               : (it.mode >= 2 ? '（写法略有差异，已按同一主体匹配）' : ''))))
-          : '：正文里没有这段文字';
+          : (weakBody
+            ? '：暂时没在正文里找到（正文可能没抓全，不据此判不一致）'
+            : '：正文里没有这段文字');
         return name + '「' + shown + '」' + tail;
       };
       /* 【2.0.19.25 · 用户 m12696】卡片那一格只有 94 字时（多半是摘要 / 按钮文字，不是政策正文），
        * 链接正文又没抓到 ⇒ 三项必然「正文里没有」，据此判红等于冤枉。改成「暂时判不了」。
        * 正文真抓到（got.ok）时照常判；正文超过 400 字也照常判 —— 长到那个量级基本就是正文了。 */
-      const bodyLen = flatLen(body);
       /* 弱正文只降结论、不吞小标：「开」「名」仍要挂出来（用户需要知道是谁没在正文里找到），
        * 只是结论从「不一致」改成「暂时判不了」，不能因为正文可能不全就假装这一行没校验过。 */
       /* 【2.0.22.9 · 用户 m08372】正文撞到上限被截断时也不算数：截掉的那截里可能就是标题/开发者，
        * 这时判「不一致」就是冤枉（frizdza 案例：39.98 万字是 base64/JS 噪声，正文在第 4 万字之后）。 */
-      const truncated = !!(got && got.ok && got.truncated);
-      const weakBody = !v.ok && (truncated || (!(got && got.ok) && bodyLen < 400));
       const lines = [];
       /* 小标横排放在同一个容器里（见 CSS 注释）：容器绝对定位、不参与排版，
        * 「名」「开」从左到右依次排开，需要时直接压在标题文字尾部。 */
@@ -4755,8 +4816,10 @@
         pending.delete(url);
         const cache = this._policyCache || (this._policyCache = new Map());
         const r = (res && res.ok)
-          ? { ok: true, text: String(res.text || ''), len: res.len || String(res.text || '').replace(/\s+/g, '').length, reason: '', cached: !!res.cached, at: Date.now() }
-          : { ok: false, text: '', len: 0, reason: String((res && res.reason) || '后台没有回执'), at: Date.now() };
+          ? { ok: true, text: String(res.text || ''), len: res.len || String(res.text || '').replace(/\s+/g, '').length, reason: '', cached: !!res.cached,
+              via: String(res.via || 'fetch'), truncated: !!res.truncated, url: String(res.url || url), at: Date.now() }
+          : { ok: false, text: '', len: 0, reason: String((res && res.reason) || '后台没有回执'),
+              via: String((res && res.via) || 'fetch'), truncated: !!(res && res.truncated), url: String((res && res.url) || url), at: Date.now() };
         cache.set(url, r);
         /* 【2.0.20.8 · 稳定性体检】正文最长 40000 字/条，Map 原来无上限 ⇒ 几十张卡的页面常驻几 MB。
          * 只留最近 20 条（Map 迭代顺序就是插入顺序，超了删最早的那条）。 */
@@ -4860,29 +4923,56 @@
         };
         const sides = '开发者「' + dev + '」→ ' + (reps[0] || '未查到法人') + srcMark(sides0[0]) + why(sides0[0])
           + '；核准主体「' + ent + '」→ ' + (reps[1] || '未查到法人') + srcMark(sides0[1]) + why(sides0[1]);
-        if (verdict === 'unknown') {
-          /* 不改底色，但原因要说得清：【台账 #8】等满 20 秒没回执 = 超时（可以等会儿再看），
-           * 其余才是「未查明」。两种情况以前都只写「未查明」，用户分不出该重试还是该放弃。 */
-          const tip = (timedOut
-            ? '同法人校验：超时（20 秒没有回执）\n' + sides
-            : '同法人校验：无法核实（法人未查到）\n' + sides)
-            + '\n稍后重新打开这张卡会自动重查。';
+
+        const finish = (rel) => {
+          if (el && el.isConnected === false) return;
+          if (table && table.isConnected === false) return;
+          /* 【2026-12-14 · 优化四 + 用户补充】股权关联只能由 AI 推断，不是工商登记事实：
+           * 默认关闭；即使用户主动开启，结果也只写进悬停说明，绝不覆盖原判定、颜色、勾叉，
+           * 不参与风险计分，不影响任何现有功能。 */
+          if (rel && rel.ok && rel.relation === 'related') {
+            const relLine = '股权关联参考（AI 推断，非工商登记，仅作附加提示，不改变上述同法人判定）：' + String(rel.label || '存在直接控股关联')
+              + (rel.reason ? '；依据：' + String(rel.reason) : '');
+            finish({ ok: true, relation: 'none', label: rel.label, reason: rel.reason, note: relLine });
+            return;
+          }
+          if (verdict === 'unknown') {
+            /* 不改底色，但原因要说得清：【台账 #8】等满 20 秒没回执 = 超时（可以等会儿再看），
+             * 其余才是「未查明」。两种情况以前都只写「未查明」，用户分不出该重试还是该放弃。 */
+            const tip = (timedOut
+              ? '同法人校验：超时（20 秒没有回执）\n' + sides
+              : '同法人校验：无法核实（法人未查到）\n' + sides)
+              + '\n稍后重新打开这张卡会自动重查。';
+            setCheckTip(devTr, tip);
+            setCheckTip(entTr, tip);
+            /* 【台账 #5】未查明是独立的第三态：不涂色，但必须带标记与文案。 */
+            setVerdictMark(devTr, timedOut ? 'timeout' : 'unknown', tip);
+            setVerdictMark(entTr, timedOut ? 'timeout' : 'unknown', tip);
+            return;
+          }
+          const color = verdict === 'same' ? KH.Compare.COLOR_OK : KH.Compare.COLOR_BAD;
+          tintRow(devTr, color);
+          tintRow(entTr, color);
+          let relNote = '';
+          if (verdict !== 'same' && rel && rel.ok && rel.relation === 'none') {
+            if (rel.note) relNote = '\n' + rel.note;
+            else relNote = '\n股权关联核验：未发现直接控股关系（AI 推断，仅供参考，非工商登记）';
+          } else if (verdict !== 'same' && rel && rel.ok && rel.relation === 'unknown') {
+            relNote = '\n股权关联核验：未能判断是否存在直接控股关系（AI 推断未确定，不改判为关联）';
+          }
+          const tip = '同法人校验：' + (verdict === 'same' ? '同一主体（同一个法定代表人）' : '不是同一主体（法人不同）')
+            + relNote + '\n' + sides;
           setCheckTip(devTr, tip);
           setCheckTip(entTr, tip);
-          /* 【台账 #5】未查明是独立的第三态：不涂色，但必须带标记与文案。 */
-          setVerdictMark(devTr, timedOut ? 'timeout' : 'unknown', tip);
-          setVerdictMark(entTr, timedOut ? 'timeout' : 'unknown', tip);
-          return;
+          setVerdictMark(devTr, verdict, tip);
+          setVerdictMark(entTr, verdict, tip);
+        };
+
+        if (verdict !== 'same' && nc.equityCheck === true && typeof this.lookupRelation === 'function') {
+          this.lookupRelation(dev, ent).then((rel) => finish(rel && rel.ok ? rel : null)).catch(() => finish(null));
+        } else {
+          finish(null);
         }
-        const color = verdict === 'same' ? KH.Compare.COLOR_OK : KH.Compare.COLOR_BAD;
-        tintRow(devTr, color);
-        tintRow(entTr, color);
-        const tip = '同法人校验：' + (verdict === 'same' ? '同一主体（同一个法定代表人）' : '不是同一主体（法人不同）')
-          + '\n' + sides;
-        setCheckTip(devTr, tip);
-        setCheckTip(entTr, tip);
-        setVerdictMark(devTr, verdict, tip);
-        setVerdictMark(entTr, verdict, tip);
       }).catch(() => {
         /* 查询失败 = 未查明：不涂色，但要留标记与说明（不然失败和「没校验」长得一样）。 */
         /* 走到这里说明 Promise 链自己出错了，拿不到每一侧的结果：不能引用 then 里的 `sides`（越作用域）。 */
@@ -4948,6 +5038,51 @@
             finish(rep, false, why, (res && res.source) || '');
           });
         } catch (e) { finish(''); }
+      });
+    },
+
+    /**
+     * 【2026-12-14 · 优化四】查开发者与核准主体的直接控股关联（后台仅走太极AI 推断）。
+     * 拿不准/失败/超时一律 ok:false，由 paintEntity 保持原本的同法人结论，不猜。
+     */
+    lookupRelation(a, b) {
+      const A = String(a || '').trim();
+      const B = String(b || '').trim();
+      if (!A || !B) return Promise.resolve({ ok: false, error: '公司名为空' });
+      this._relCache = this._relCache || new Map();
+      const key = [A, B].sort().join('\u0001');
+      if (this._relCache.has(key)) return Promise.resolve(this._relCache.get(key));
+      return new Promise((resolve) => {
+        let settled = false;
+        let timer = 0;
+        const finish = (v) => {
+          if (settled) return;
+          settled = true;
+          if (timer) { clearTimeout(timer); timer = 0; }
+          const out = v && typeof v === 'object' ? v : { ok: false, error: '没有结论' };
+          if (out.ok && out.relation) {
+            this._relCache.set(key, out);
+            if (this._relCache.size > 200) {
+              const first = this._relCache.keys().next();
+              if (!first.done) this._relCache.delete(first.value);
+            }
+          }
+          resolve(out);
+        };
+        /* 后台 AI 推断最多 10 秒；这里留 12 秒，超时就不下股权结论。 */
+        const waitMs = Number(this._relTimeoutMs) > 0 ? Number(this._relTimeoutMs) : 12000;
+        timer = setTimeout(() => finish({ ok: false, error: '超时' }), waitMs);
+        let api = null;
+        try { api = (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.sendMessage) ? chrome : null; } catch (e) { api = null; }
+        if (!api) { finish({ ok: false, error: '后台通道没接通' }); return; }
+        const MSG = (KH && KH.MSG) || {};
+        try {
+          api.runtime.sendMessage({ type: MSG.RELATION_LOOKUP, a: A, b: B }, (res) => {
+            if (api.runtime.lastError) { finish({ ok: false, error: api.runtime.lastError.message || '后台通道没接通' }); return; }
+            if (!res || !res.ok) { finish({ ok: false, error: String((res && res.error) || '') }); return; }
+            finish(res);
+          });
+        } catch (e) { finish({ ok: false, error: '查询失败' }); }
       });
     },
 
@@ -6378,6 +6513,95 @@
       this.bodyEl.hidden = !(this.items.length || this.ctxEl);
     },
 
+    /* 2.0.22.11：置顶顺序拖动落盘。只改 importantNote.pinOrder，其余嵌套键原样合并。 */
+    async savePinOrder(keys) {
+      const order = KH.Config.normalizePinOrder(keys);
+      if (!this.cfg) this.cfg = {};
+      if (!this.cfg.importantNote) this.cfg.importantNote = {};
+      this.cfg.importantNote.pinOrder = order;
+      this.pinSig = '';
+      const S = KH.Store;
+      if (S && typeof S.patch === 'function') {
+        try {
+          await S.patch({ importantNote: Object.assign({}, this.cfg.importantNote, { pinOrder: order }) });
+        } catch (e) { return; }
+      }
+      try { this.refresh(); } catch (e) { /* 存储订阅也会触发热更新 */ }
+    },
+    clearPinDragMarks() {
+      if (!this.bodyEl || !this.bodyEl.querySelectorAll) return;
+      const marked = this.bodyEl.querySelectorAll('.khin-item.is-pin-drop');
+      for (let i = 0; i < marked.length; i++) marked[i].classList.remove('is-pin-drop');
+    },
+    /* 置顶卡加拖动手柄；拖到另一张置顶卡上松开 → 按新顺序重写 pinOrder。 */
+    applyPinDrag(el, item, pins) {
+      const rank = pinRankOf(item, pins);
+      const panel = this;
+      const headEl = el.firstElementChild;
+      let grip = el.querySelector('.khin-pin-grip');
+      if (rank < 0) {
+        if (grip && grip.parentNode) grip.parentNode.removeChild(grip);
+        el.classList.remove('khin-pin-draggable');
+        return;
+      }
+      if (!headEl) return;
+      if (!grip) {
+        grip = document.createElement('button');
+        grip.type = 'button';
+        grip.className = 'khin-pin-grip';
+        grip.textContent = '⋮⋮';
+        grip.setAttribute('draggable', 'true');
+        grip.title = '拖动调整置顶顺序';
+        grip.setAttribute('aria-label', '拖动调整置顶顺序');
+        const closeBtn = headEl.querySelector('.khin-item-close');
+        if (closeBtn) headEl.insertBefore(grip, closeBtn); else headEl.appendChild(grip);
+      }
+      el.classList.add('khin-pin-draggable');
+      grip.ondragstart = function (e) {
+        e.stopPropagation();
+        panel._pinDragRank = rank;
+        panel._pinDragEl = el;
+        grip.classList.add('is-dragging');
+        try { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(rank)); } catch (e2) { /* 部分环境没有 dataTransfer */ }
+      };
+      grip.ondragend = function () {
+        grip.classList.remove('is-dragging');
+        panel.clearPinDragMarks();
+        panel._pinDragRank = -1;
+        panel._pinDragEl = null;
+      };
+      if (!el.__khinPinDragBound) {
+        el.__khinPinDragBound = true;
+        el.addEventListener('dragover', function (e) {
+          if (panel._pinDragRank < 0 || !panel._pinDragEl || panel._pinDragEl === el) return;
+          e.preventDefault();
+          if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+          panel.clearPinDragMarks();
+          el.classList.add('is-pin-drop');
+        });
+        el.addEventListener('dragleave', function () { el.classList.remove('is-pin-drop'); });
+        el.addEventListener('drop', function (e) {
+          if (panel._pinDragRank < 0) return;
+          e.preventDefault();
+          e.stopPropagation();
+          const itemNow = el.__khinPinItem;
+          const pinsNow = el.__khinPinPins || [];
+          const to = pinRankOf(itemNow, pinsNow);
+          const from = panel._pinDragRank;
+          const srcEl = panel._pinDragEl;
+          panel.clearPinDragMarks();
+          panel._pinDragRank = -1;
+          panel._pinDragEl = null;
+          if (srcEl && srcEl.__khinGrip) srcEl.__khinGrip.classList.remove('is-dragging');
+          if (from < 0 || to < 0 || from === to) return;
+          panel.savePinOrder(head.reorderPins(pinsNow, from, to));
+        });
+      }
+      el.__khinPinItem = item;
+      el.__khinPinPins = pins;
+      el.__khinGrip = grip;
+    },
+
     renderItems() {
       if (!this.bodyEl) return;
       const doc = document;
@@ -6395,7 +6619,7 @@
        * 开着时只把当前页的卡挂进 DOM —— 别的页不挂，clipValueBoxes 量到的就都是可见卡，
        * 不会因为隐藏页宽度为 0 把内容误收成一行。 */
       const paging = !!(this.cfg && this.cfg.importantNote && this.cfg.importantNote.pagedTabs);
-      const pins = paging ? head.parsePins(this.cfg) : [];
+      const pins = head.parsePins(this.cfg);
       this.pages = paging ? buildPages(this.items, pins, !!this.ctxEl) : [];
       if (paging) {
         const keys = this.pages.map((p) => p.key);
@@ -6461,6 +6685,8 @@
         styleOf(el, item);
         /* 【2.0.8.4 需求③】收起态每轮都对一遍：复用旧卡时也要跟上（新建卡则补上初始箭头）。 */
         this.applyCardCollapsed(el, item);
+        /* 【2.0.22.11】置顶卡拖动排序：置顶卡挂手柄，其余卡片不挂。 */
+        this.applyPinDrag(el, item, pins);
         /* 【2.0.8.6 需求①】合并行也每轮对一遍：字段值可能后到（异步抓取/OCR），
          * 幂等实现（先摘旧的再贴），不会叠行。 */
         this.decorateMerge(el, item);

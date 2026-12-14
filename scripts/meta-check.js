@@ -1962,7 +1962,7 @@ if (manifest && manifest.version) {
   if (!/<\[\^<>\]\*\$/.test(POL)) probs.push('没有丢掉「截断在属性中间」的残标签（base64 图标会变成正文）');
   if (!/const lt = cut\.lastIndexOf\("<"\)/.test(POL) || !/cut\.indexOf\(">", lt\) < 0/.test(POL)) probs.push('clipHtml 没退到未闭合标签的开头');
   if (!/const truncated = !!\(got && got\.ok && got\.truncated\);/.test(NOTE)) probs.push('判定层没接 truncated');
-  if (!/const weakBody = !v\.ok && \(truncated \|\| \(!\(got && got\.ok\) && bodyLen < 400\)\)/.test(NOTE)) probs.push('截断时仍会下「不一致」的结论（没抓全就不能断言没有）');
+      if (!/const weakBody = !v\.ok && \(truncated \|\| !\(got && got\.ok\) \|\| bodyLen < 400\)/.test(NOTE)) probs.push('截断时仍会下「不一致」的结论（没抓全就不能断言没有）');
   /* ③ blob 图编码 */
   if (!/const CANVAS_MIME = 'image\/jpeg';/.test(IMG)) probs.push('blob 图又改回 PNG 了（实测 159.6 ms / 2.04 MB，主线程卡顿）');
   if (/toDataURL\('image\/png'\)/.test(IMG)) probs.push('canvasDataUrl 里还有 PNG 调用');

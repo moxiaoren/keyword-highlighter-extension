@@ -591,16 +591,16 @@ module.exports = async function run() {
     /* 求值顺序（lead 追加要求）：clampPan 读的是**活的** getBoundingClientRect ⇒ 必须先把本次
      * 缩放/旋转写进 transform、再夹紧。顺序反了它拿到的是上一次留下的尺寸 —— 从 4× 缩回 1× 时
      * 按旧的大盒算出很大的边界，平移量原样留下（用户看到"缩回来图飞出去"），要等下次 apply 才收回。 */
-    const ap = (src.match(/const apply = \(\) => \{[\s\S]*?\n      \};/) || [''])[0];
-    truthy(ap.length > 0, '要有 apply 本体（没匹配到说明它被重写了）');
+    const ap = (src.match(/const paintTransform = \(\) => \{[\s\S]*?\n      \};/) || [''])[0];
+    truthy(ap.length > 0, '要有 paintTransform 本体（apply 末尾调用它来写 transform 并夹紧）');
     const firstTransform = ap.indexOf('img.style.transform');
     const clampCall = ap.indexOf('clampPan(');
     truthy(firstTransform >= 0 && clampCall > firstTransform,
-      'apply 里必须"先写 transform 再 clampPan"（否则按上一次的盒算边界）');
+      'paintTransform 里必须"先写 transform 再 clampPan"（否则按上一次的盒算边界）');
     /* 反向守卫（可判定，不是永远为真）：被夹紧时要写第二次 transform ⇒ apply 体内恰好两次赋值；
      * 旧顺序只有一次赋值 ⇒ 这条会红。且第二次必须在"确实被夹紧"的条件里，不夹紧不许写。 */
     eq((ap.match(/img\.style\.transform/g) || []).length, 2,
-      'apply 体内 img.style.transform 必须恰好两次（首次无条件、第二次只在被夹紧时）');
+      'paintTransform 体内 img.style.transform 必须恰好两次（首次无条件、第二次只在被夹紧时）');
     truthy(/if \(p\.x !== tx0 \|\| p\.y !== ty0\) \{[\s\S]{0,240}?img\.style\.transform/.test(ap),
       '第二次赋值必须在"确实被夹紧"的条件分支里（不夹紧时不许多写一次 style）');
   });
@@ -873,7 +873,7 @@ module.exports = async function run() {
    *   那条端到端钉住；这里钉面板侧：同一张图（同 `src`）的多条命中并成一行，**每个关键词
    *   各占一行命中词块**，不许把命中词丢掉、也不许把两个词的关键词头糊成一个。
    * ================================================================== */
-  suite('important-note · 置顶排序：解析口径（最多 3 个 / 分隔符 / 去空去重 / 坏值不抛）');
+  suite('important-note · 置顶排序：解析口径（不限数量 / 分隔符 / 去空去重 / 坏值不抛）');
 
   const cfgPin = (v) => ({ importantNote: { pinOrder: v } });
 
@@ -888,9 +888,10 @@ module.exports = async function run() {
     H.deepEq(head.parsePins(cfgPin('甲，,、乙')), ['甲', '乙']);
   });
 
-  await test('★ 超过 3 项只取前 3（"最多 3 个"由代码判，不靠用户自觉）', () => {
-    H.deepEq(head.parsePins(cfgPin('a,b,c,d,e')), ['a', 'b', 'c']);
-    H.deepEq(head.parsePins(cfgPin(['a', 'b', 'c', 'd'])), ['a', 'b', 'c'], '数组形态同样截断');
+  await test('★ 2.0.22.11 放开数量限制：超过 3 项全部保留', () => {
+    H.deepEq(head.parsePins(cfgPin('a,b,c,d,e')), ['a', 'b', 'c', 'd', 'e']);
+    H.deepEq(head.parsePins(cfgPin(['a', 'b', 'c', 'd'])), ['a', 'b', 'c', 'd'], '数组形态同样不截断');
+    eq(KH.Config.NOTE_PIN_MAX, Infinity, '常量不再限制为 3');
   });
 
   await test('★ 去重按首次出现（匹配不区分大小写 ⇒ 去重也必须不区分，否则同一个词占两格）', () => {
@@ -952,8 +953,18 @@ module.exports = async function run() {
       '两词卡命中更靠前的下标 ⇒ 排在单词卡前面');
   });
 
-  await test('★ 超过 3 项：第 4 项不生效（前 3 条才置顶）', () => {
+  await test('★ 超过 3 项：第 4 项及以后同样生效', () => {
     eq(kwOrder(head.sortByPins(fiveCards(), pin('戊, 丁, 丙, 甲'))), '戊丁丙甲乙');
+    eq(kwOrder(head.sortByPins(fiveCards(), pin('戊, 丁, 丙, 乙, 甲'))), '戊丁丙乙甲');
+  });
+
+  await test('★ 拖动排序纯函数：任意方向移动一项，其余顺序不变；越界返回新数组', () => {
+    const src = ['a', 'b', 'c', 'd', 'e'];
+    H.deepEq(head.reorderPins(src, 0, 2), ['b', 'c', 'a', 'd', 'e'], '第 1 项拖到第 3 位');
+    H.deepEq(head.reorderPins(src, 4, 1), ['a', 'e', 'b', 'c', 'd'], '末项拖到第 2 位');
+    H.deepEq(head.reorderPins(src, 9, 1), src, '越界不动');
+    H.deepEq(src, ['a', 'b', 'c', 'd', 'e'], '不改入参');
+    truthy(head.reorderPins(src, 1, 1) !== src, '始终返回新数组');
   });
 
   await test('★ 大小写与首尾空白容错（中文无感，英文大小写混写很常见）', () => {
@@ -1050,8 +1061,8 @@ module.exports = async function run() {
     truthy(/renderPinOrder\(\)/.test(js), '候选与胶囊必须在 renderAll 里重建（关键词增删改后要跟着变）');
     truthy(/disabled: taken/.test(js) && /const taken = cur\.some\(/.test(js),
       '★ 已置顶的不再出现在候选里（同一个词只能占一个位次；要换位置先 ✕ 掉再选）');
-    truthy(js.indexOf("$('pin-max').textContent = KH.Config.NOTE_PIN_MAX") >= 0,
-      '标签里的「最多 N 个」必须从 NOTE_PIN_MAX 注入（不许有第二份 3）');
+    truthy(js.indexOf('NOTE_PIN_MAX') < 0, '设置页不再保留截断上限检查');
+    truthy(fs.readFileSync(path.join(ROOT, 'options/options.html'), 'utf8').indexOf('不限数量') >= 0, '设置页文案明确不限数量');
     /* 【2.0.2.7】胶囊骨架**只有一份**（fields.js 的 labelChip）—— 这里曾照抄过一份，
      * 于是改结构要改两处、漏一处的表现是"设置页的胶囊长得不一样" */
     truthy(/ui\.Fields\.labelChip\(\{/.test(js), '★ 胶囊骨架必须走共享工厂 ui.Fields.labelChip（不许在这里手抄第二份）');
@@ -1233,7 +1244,8 @@ module.exports = async function run() {
     const flags = policyTr.querySelectorAll('.kh-policy-flag');
     eq(flags.map((f) => f.textContent).join(''), '开', '只给没找到的「开发者」挂小标');
     truthy(flags[0].classList.contains('is-miss'), '缺项小标是 miss 态（橙色）');
-    eq(policyTr.querySelectorAll('td')[0].style.background, '#fdf3d7', '有缺 ⇒ 行底色仍是浅黄');
+    /* 【2.0.22.11 · 优化六】正文只有卡片摘要、未抓全 ⇒ 只能判「暂时判不了」，不涂黄/红/绿。 */
+    eq(policyTr.querySelectorAll('td')[0].style.background, '', '正文没抓全 ⇒ 不涂底色，避免被当成已判不一致');
   });
 
   await test('字段名一律走 labelText / fieldKeysOf（徽标与合并标签不许污染 readFields / rowOfField）', () => {
@@ -1806,6 +1818,16 @@ module.exports = async function run() {
     falsy(src.indexOf('tapX') >= 0, '旧的落点翻页要删干净');
     /* 拖动必须过阈值才生效：否则手抖一下就把单击吃掉。 */
     truthy(src.indexOf('if (!drag.moved && Math.abs(dx) + Math.abs(dy) < PRESS_SLOP) return;') >= 0, '小于阈值的移动不算拖动');
+    /* 2.0.22.11：拖动只重算 transform，不重画 OCR 正文/全文栏，且禁止原生图片拖拽。 */
+    truthy(/const paintTransform = \(\) => \{[\s\S]*?img\.style\.transform/.test(src), '要有只更新图片变换的轻量函数');
+    truthy(/if \(keepSideScroll\) sideText\.scrollTop = keepSideScroll;[\s\S]{0,3200}?paintTransform\(\);\s*\};/.test(src), 'apply() 末尾复用它');
+    truthy(/host\._tx = drag\.tx \+ dx;[\s\S]{0,200}?host\._ty = drag\.ty \+ dy;[\s\S]{0,200}?paintTransform\(\);/.test(src),
+      '★ pointermove 拖动只调 paintTransform，不再调用整段 apply()');
+    truthy(src.indexOf("img.setAttribute('draggable', 'false')") >= 0, '大图要显式禁止原生拖拽');
+    truthy(/track\(img, 'dragstart', \(e\) => \{ e\.preventDefault\(\); e\.stopPropagation\(\); \}\);/.test(src),
+      '原生 dragstart 必须被拦掉');
+    truthy(/keepSideScroll = \(host\._sideKey === sideKey\) \? \(sideText\.scrollTop \|\| 0\) : 0/.test(src),
+      '同一张图刷新时保留 OCR 正文滚动位置');
   });
 
   await test('★ 2.0.19.20/21 依据可收起、深查可重查（热区已随 2.0.19.21 删除）', async () => {

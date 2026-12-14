@@ -84,6 +84,9 @@
      * 通道顺序（2.0.19 起）：搜狗移动版企业卡（纯 fetch、约 1 秒）→ 太极AI 推断（可选）；
      * 都失败就标「未查明」（面板不改底色），绝不猜一个法人。 */
     ENTITY_LOOKUP: 'kh:entity:lookup',
+    /* 【2026-12-14 · 优化四】直接控股关联核验（仅太极AI 推断，面板明确标注来源）。
+     * payload: { a, b } → { ok:true, relation:'related'|'none'|'unknown', type, label, reason, source:'ai', inferred:true } */
+    RELATION_LOOKUP: 'kh:entity:relation',
   /* 【用户 m07376 问题二】法人查询**晚到**的结果：面板 20 秒等不到就先按「超时」收口，
    * 但后台那条查询还在跑（联网通道可能要十几秒）。查到了不能只落缓存 ——
    * 得回推给发起查询的那个标签页，让面板就地补上结论，用户不必重新打开卡片。 */

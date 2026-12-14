@@ -684,7 +684,11 @@
       let v = v0;
       try { k = decodeURIComponent(k0); } catch (e) { /* 原样 */ }
       try { v = decodeURIComponent(v0.replace(/\+/g, ' ')); } catch (e) { /* 原样 */ }
-      const nk = String(k).toLowerCase().replace(/[_\-\s]/g, '');
+      let nk = String(k).toLowerCase().replace(/[_\-\s]/g, '');
+      /* 【2026-12-14 · 优化六】玉林隐私页的真实参数是 siteId；用户复制来的链接里
+       * 大写 I 常被 OCR/手敲成小写 l（sitelD），页面脚本因此取到空 siteId、只显示
+       * 通用模板。只对这一处已知混淆做别名归一，其余参数名仍严格同名匹配。 */
+      if (nk === 'siteld') nk = 'siteid';
       if (nk && !Object.prototype.hasOwnProperty.call(out, nk)) out[nk] = v;
     }
     return out;
@@ -702,10 +706,10 @@
     return ok ? s : null;
   }
 
-  /** 从 HTML 里认接口路径（只要 `/api/...`，带不带查询串都行），最多 6 条。 */
+  /** 从 HTML / 同源脚本里认接口路径（`/api/...`、`/json/...`，含 `${var}` 模板），最多 6 条。 */
   function apiCandidates(html, params) {
     const out = [];
-    const re = /\/api\/[A-Za-z0-9_\-\/.]*(?:\?[^"'`\s<>\\]*)?/g;
+    const re = /(?:\/api\/|\/json\/)[A-Za-z0-9_\-\/.${}]*(?:\?[^"'`\s<>\\]*)?/g;
     let m;
     let guard = 0;
     while ((m = re.exec(String(html || ''))) !== null && guard++ < 4000) {
@@ -835,6 +839,30 @@
       } catch (e) { /* 单个 iframe 拉不到不影响主结论 */ }
     }
     return parts.join('\n');
+  }
+
+  /**
+   * 同源外链脚本里的中文数据串（例如隐私页把所有主体信息放在 app.js 的
+   * `yinsiMap[603] = { appName, company }` 里，再由 onload 写进页面）。
+   * 静态抓 HTML 时这类数据天然不在正文里；只在外链脚本同源、且当前还缺目标词时读，
+   * 不跨站、不执行脚本，只抽字符串字面量。
+   */
+  async function externalScriptStrings(html, pageUrl, hints) {
+    const list = scriptSources(html, pageUrl, 3);
+    if (!list.length) return '';
+    const parts = [];
+    for (let i = 0; i < list.length; i++) {
+      try {
+        const page = await getPage(list[i]);
+        let js = String(page.html || '');
+        if (!js) continue;
+        if (js.length > 900000) js = js.slice(0, 900000);
+        const got = scriptStrings('<script>' + js + '</script>');
+        if (got) parts.push(got);
+        if (hints.length && covers(parts.join('\n'), hints)) break;
+      } catch (e) { /* 单个脚本拉不到不影响主结论 */ }
+    }
+    return parts.join('\n').slice(0, 40000);
   }
 
   /** 页面里外链的 JS（同源、.js 结尾、最多 n 个）：打包文件名常带 hash，只能从 HTML 里现读。 */
@@ -1005,6 +1033,11 @@
         if (isHtml || unwrapped) {
           const extra = scriptStrings(srcHtml);
           if (extra) { body += '\n' + extra; scriptChars = Math.max(scriptChars, extra.length); }
+          /* 主体信息也可能在同源外链数据脚本里（遂宁新闻 app.js 的 yinsiMap）：还缺目标词时并入。 */
+          if (hints.length && !covers(body, hints)) {
+            const linked = await externalScriptStrings(srcHtml, cu, hints);
+            if (linked) { body += '\n' + linked; scriptChars = Math.max(scriptChars, linked.length); }
+          }
         }
         body = body.slice(0, MAX_TEXT);
         if (p.type.indexOf('pdf') >= 0) {

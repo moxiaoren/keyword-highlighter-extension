@@ -1216,6 +1216,9 @@ const HANDLERS = {
     return p;
   },
 
+  /* ---- 【2026-12-14 · 优化四】开发者 ↔ 核准主体的直接控股关联（仅太极AI 推断，不是工商登记查询）---- */
+  [MSG.RELATION_LOOKUP]: (msg) => self.KH.Entity.relationLookup(msg || {}),
+
   /* ---- 【2.0.8.15 需求①】隐私政策链接正文（用户口径：打开链接明明有，判定却说没有）----
    * 内容脚本里的 fetch 按页面来源走 CORS，政策站点不会放行；这里用扩展来源抓 + 7 天缓存，
    * 只回 HTML 正文文字，抓不到就 `{ok:false, reason}`，面板退回卡片抓取值并写明原因。 */
@@ -1476,4 +1479,3 @@ chrome.storage.onChanged.addListener((changes, area) => {
    * 徽标由浏览器记着，但扩展重载/升级后可能与真实禁用表脱节。 */
   await syncAllTabBadges();
 })();
-

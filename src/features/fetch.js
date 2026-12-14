@@ -2306,7 +2306,11 @@
           grid = true;
         }
       }
-      return { label: m.label, textLines, grid, rows: m.rows || [], opt: opt, budget: budget, ocr: !!m.ocr };
+      return {
+        label: m.label, textLines, grid, rows: m.rows || [], opt: opt, budget: budget, ocr: !!m.ocr,
+        /* 【2.0.22.11 · 用户优化五】结构化自动行保留来源图片地址：渲染时挂到该图片所在的父行下。 */
+        auto: !!m.auto, sourceSrc: String(m.sourceSrc || '')
+      };
     });
 
     /* 【2.0.2.17 需求②】同一张卡片（同一块）里，**内容完全一致**的字段合并成一列：
@@ -2359,6 +2363,66 @@
       if (!byContent.has(csig)) byContent.set(csig, it);
       merged.push(it);
     }
+
+    /* 【2.0.22.11 · 用户优化五】自动抓取进表的值跟随它的来源图片：
+     * 例如「登记号」从 APP 电子版权证书那张图识别出来，就挂在该图片所在的字段格
+     * 底下，作为可展开/收纳的子项，而不是平铺在整张表末尾。
+     * 找不到来源图片（没有 src、或图片被字段的 #图 / #0 策略隐藏）时保持原来的平铺行，
+     * 宁可维持旧布局，也不把识别结果弄丢。 */
+    const normSrcKey = (s) => {
+      let raw = String(s == null ? '' : s).trim();
+      if (!raw) return '';
+      try { raw = decodeURIComponent(raw); } catch (e) { /* 保留原串 */ }
+      try {
+        const base = (typeof location !== 'undefined' && location && location.href) || 'https://kh.invalid/';
+        raw = new URL(raw, base).href;
+      } catch (e) { /* 保留原串 */ }
+      return raw.split('#')[0];
+    };
+    const autoBySrc = new Map();
+    for (const it of merged) {
+      if (!it.auto) continue;
+      const k = normSrcKey(it.sourceSrc);
+      if (!k) continue;
+      let arr = autoBySrc.get(k);
+      if (!arr) { arr = []; autoBySrc.set(k, arr); }
+      arr.push(it);
+    }
+    const consumedAuto = new Set();
+    const IMG_CHILD_RE = new RegExp('\u0001KHIMG\u0001[^|]*\\|([^\u0001]*)\u0001ENDIMG\u0001', 'g');
+    const autoKidsHtml = (list) => {
+      if (!list || !list.length) return '';
+      const rowsHtml = list.map((it) => {
+        const cell = (it.rows && it.rows[0] && it.rows[0][0] && it.rows[0][0].t);
+        const valEsc = escHtml(String(cell == null ? '' : cell))
+          + suspectTag(it);
+        return '<div class="kh-auto-kv"><span class="kh-auto-k">' + escHtml(it.label) + '</span>'
+          + '<span class="kh-auto-v">' + valEsc + '</span></div>';
+      }).join('');
+      return '<details class="kh-auto-kids" open><summary><span class="kh-auto-title">自动识别</span>'
+        + '<span class="kh-auto-count">' + list.length + ' 项</span></summary>'
+        + '<div class="kh-auto-list">' + rowsHtml + '</div></details>';
+    };
+    const autoKidsFor = (shown) => {
+      if (!autoBySrc.size) return '';
+      const s = String(shown == null ? '' : shown);
+      if (s.indexOf('\u0001KHIMG\u0001') < 0) return '';
+      const picked = [];
+      IMG_CHILD_RE.lastIndex = 0;
+      let m;
+      while ((m = IMG_CHILD_RE.exec(s))) {
+        let u = '';
+        try { u = decodeURIComponent(m[1]); } catch (e) { u = m[1]; }
+        const list = autoBySrc.get(normSrcKey(u));
+        if (!list) continue;
+        for (const it of list) {
+          if (consumedAuto.has(it)) continue;
+          consumedAuto.add(it);
+          picked.push(it);
+        }
+      }
+      return picked.length ? autoKidsHtml(picked) : '';
+    };
 
     /* 【2.0.2.17 需求①】字段名格**只放名字**：后缀（`#图3` / `#0` / `!` / `^高价` / `%4` …）是抓取口径，
      * 属于设置页的事；塞进笔记里既占宽度又要用户去猜。编辑器的胶囊预览里照旧看得到后缀。
@@ -2435,11 +2499,12 @@
        * 判断「看得见的不等于全文」，否则「前 N 字 + …」常常不满一行，卡片侧量不出溢出就不挂按钮。 */
       return '<div class="kh-val-box"' + (cut ? ' data-khtrunc="1"' : '') + ' data-khfull="' + escHtml(full) + '" title="' + escHtml(full) + '">' + body + '</div>';
     };
-    const valCell = (it, attrs, raw) =>
-      '<td' + (attrs || '') + (clipOn(it) ? ' class="kh-val-clip"' : '') + '>' + valInner(it, raw) + '</td>';
+    const valCell = (it, attrs, raw, extra) =>
+      '<td' + (attrs || '') + (clipOn(it) ? ' class="kh-val-clip"' : '') + '>' + valInner(it, raw) + (extra || '') + '</td>';
 
     let body = '';
     for (const it of merged) {
+      if (it.auto && consumedAuto.has(it)) continue;
       if (it.grid) {
         const total = it.rows.length;
         /* 该字段里是否有图片：决定"纯数字格"要不要当噪音去掉（见下） */
@@ -2461,12 +2526,12 @@
             if (fieldHasImg && !/\u0001KHIMG\u0001/.test(String(c.t)) && /^\s*\d+\s*$/.test(String(c.t))) val = '';
             /* 判空只看**最终写入的 val**（已过 applyImgPolicy + 上面的纯数字抑制）—— 本格只算一次 */
             if (String(val).trim()) anyVal = true;
-            cells += valCell(it, attrs, val);
+            cells += valCell(it, attrs, val, autoKidsFor(val));
           }
           buf += '<tr>' + (firstInBlock && it.label != null ? labelHtml(it, ' rowspan="' + total + '"') : '') + cells + '</tr>';
           firstInBlock = false;
         }
-        /* 值格全空 ⇒ 连 label 表头一起不渲染（空卡片形态②） */
+    /* 值格全空 ⇒ 连 label 表头一起不渲染（空卡片形态②） */
         if (!anyVal) continue;
         body += buf;
         continue;
@@ -2526,14 +2591,14 @@
             if (!cap) {
               // ④ 无二级标题：内容跨「二级标题 + 内容」两列
               buf += '<tr>' + labelCell() +
-                valCell(it, ' colspan="' + afterLabelColspan + '"', s.lines[i]) + '</tr>';
+                valCell(it, ' colspan="' + afterLabelColspan + '"', s.lines[i], autoKidsFor(s.lines[i])) + '</tr>';
             } else if (i === 0) {
               // ③ 首行：二级标题 rowspan + 内容
               buf += '<tr>' + labelCell() +
-                '<td rowspan="' + n + '">' + escHtml(cap) + '</td>' + valCell(it, '', s.lines[i]) + '</tr>';
+                '<td rowspan="' + n + '">' + escHtml(cap) + '</td>' + valCell(it, '', s.lines[i], autoKidsFor(s.lines[i])) + '</tr>';
             } else {
               // ③ 续行：只写内容格（第 1、2 列已被两个 rowspan 占住）
-              buf += '<tr>' + valCell(it, '', s.lines[i]) + '</tr>';
+              buf += '<tr>' + valCell(it, '', s.lines[i], autoKidsFor(s.lines[i])) + '</tr>';
             }
           }
         }
@@ -2564,10 +2629,16 @@
     const fetched = extractCached(textNode, rawLabels, scope, box);
     /* 【2.0.16.6】`suspect` / `suspectTip` 由 `ocrExtraRows` 挂在行上（非枚举，只在运行期）：
      * 渲染层据此标「⚠」，值本身一个字不改。 */
-    const extraItems = (extras || []).map((e) => ({
-      label: e && e.label, rows: [[{ t: e && e.value }]], opt: null, ocr: true,
-      suspect: !!(e && e.suspect), suspectTip: String((e && e.suspectTip) || '')
-    }));
+    const extraItems = (extras || []).map((e) => {
+      const from = (e && e.from) || null;
+      const isAuto = !!(from && from.kind === 'auto');
+      return {
+        label: e && e.label, rows: [[{ t: e && e.value }]], opt: null, ocr: true,
+        suspect: !!(e && e.suspect), suspectTip: String((e && e.suspectTip) || ''),
+        /* 【2.0.22.11 · 用户优化五】自动抽取行带来源图片，渲染时挂到来源图片的父项下。 */
+        auto: isAuto, sourceSrc: isAuto ? String(from.src || '') : ''
+      };
+    });
     if (!fetched.length && !extraItems.length) return null;
     const optOf = {};
     for (const it of parseLabels(rawLabels)) optOf[it.label] = it;

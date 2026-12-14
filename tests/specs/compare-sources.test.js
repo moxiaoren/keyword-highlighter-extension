@@ -74,6 +74,23 @@ module.exports = async function run() {
       eq(f.policy, 'https://oanew.xdtzjt.cn:3102/public/privacy-policy', '裁切只裁显示，取值必须是全文');
     });
 
+    test('★ 2.0.22.11 自动抓取子项挂在图片值格内：取父字段值时剥掉子项文本，不把登记号等读成父字段值', () => {
+      const src = 'https://img.example.com/app-cert.png';
+      const ph = '\u0001KHIMG\u0001' + encodeURIComponent('APP电子版权证书') + '|' + encodeURIComponent(src) + '\u0001ENDIMG\u0001';
+      const d = H.el('div', {}, []);
+      d.innerHTML = KH.Fetch.rowsToTableHtml([
+        { label: '截图', rows: [[{ t: '见图' + ph }]], opt: null, ocr: false },
+        { label: '登记号', rows: [[{ t: '2025SA0239675' }]], opt: null, ocr: true, auto: true, sourceSrc: src }
+      ]);
+      const t = tableOf(d);
+      const trs = t.querySelectorAll('tr');
+      const tds = trs[0].querySelectorAll('td');
+      truthy(String(tds[1].textContent || '').indexOf('2025SA0239675') >= 0, '子项确实渲染在父值格内');
+      eq(S.cellValue(tds[1]).indexOf('登记号'), -1, '父值里不许混入自动子项标签：' + S.cellValue(tds[1]));
+      eq(S.cellValue(tds[1]).indexOf('2025SA0239675'), -1, '父值里不许混入自动子项值');
+      eq(S.readFields(t).dev, '', '读取器仍可运行且不把登记号误认成开发者');
+    });
+
     test('field：行在值空也算 found（区分「没这一行」与「这一行是空的」）', () => {
       const d = card('<table class="kh-table-fetch"><tbody>' +
         '<tr><td class="kh-table-label">开发者</td><td></td></tr>' +

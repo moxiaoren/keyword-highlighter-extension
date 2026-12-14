@@ -296,7 +296,7 @@ module.exports = async function run() {
     truthy(/renderCtxCard\(\)\s*\{[\s\S]{0,500}?removeChild/.test(src), '重建前先摘掉旧节点（不叠卡）');
     /* 2.0.4 需求④ 起「建卡 + 记 ctxEl + 落位」收在 renderCtxCard 一处（renderItems 循环后调它，
      * 它自带签名闸）。契约不变：整块重建时新卡仍要记到 ctxEl，否则下次摘不到。 */
-    truthy(/renderItems\(\)\s*\{[\s\S]{0,6000}?this\.renderCtxCard\(\);/.test(src),
+    truthy(/renderItems\(\)\s*\{[\s\S]{0,10000}?this\.renderCtxCard\(\);/.test(src),
       '整块重建时也要把新卡记到 ctxEl（现在由 renderCtxCard 统一建卡）');
     truthy(/renderCtxCard\(\)\s*\{[\s\S]{0,900}?this\.ctxEl = this\.ctxCard\(document\)/.test(src),
       'ctxEl 的赋值点必须在 renderCtxCard 里（唯一实现）');

@@ -786,5 +786,50 @@
     return { ok: true, rep: rep };
   };
 
+  /**
+   * 【2026-12-14 · 优化四】股权关联核验（仅 AI 推断，不是工商登记查询）。
+   * 只在两边不是同一法定代表人时由 entity.js 兜底调用；模型拿不准必须回 unknown，
+   * 面板会明确标注「AI 推断，仅供参考」，不把推断冒充官方股权数据。
+   */
+  const RELATION_PROMPT = [
+    '你是企业股权关系核验助手。根据你已知的公开工商信息，判断 A、B 两家公司是否存在直接控股关联：',
+    'mutual = 双方相互持股/互相控股；same-controller = 双方被同一家公司或同一实际控制人控股；',
+    'holding = A 直接控股 B；subsidiary = B 直接控股 A；none = 你明确知道不存在上述直接控股关联；',
+    'unknown = 你无法确认其中任一家公司的股权结构，或没有把握。',
+    '只输出一行 JSON，不要 markdown、不要解释：{"relation":"mutual|same-controller|holding|subsidiary|none|unknown","reason":"不超过40字的依据"}。',
+    '不确定时必须输出 unknown，禁止凭公司名相似猜测，也禁止编造股东名称或持股比例。'
+  ].join('\n');
+
+  /** 严格解析股权关系 JSON；不能解析或不在枚举里一律 unknown。 */
+  T.parseRelation = function (reply) {
+    const raw = String(reply || '');
+    const m = raw.match(/\{[\s\S]*\}/);
+    let obj = null;
+    if (m) { try { obj = JSON.parse(m[0]); } catch (e) { obj = null; } }
+    const rel = String((obj && obj.relation) || '').toLowerCase();
+    const allowed = { mutual: 1, 'same-controller': 1, holding: 1, subsidiary: 1, none: 1, unknown: 1 };
+    if (!allowed[rel]) return { relation: 'unknown', reason: '' };
+    const reason = (obj && obj.reason) ? String(obj.reason).replace(/\s+/g, ' ').trim().slice(0, 80) : '';
+    return { relation: rel, reason: reason };
+  };
+
+  T.relationOf = async function (a, b, timeoutMs) {
+    const A = String(a || '').trim();
+    const B = String(b || '').trim();
+    if (!A || !B) return { ok: false, error: '公司名为空' };
+    const ai = await readAi();
+    if (!ai || ai.enabled === false) return { ok: false, error: 'AI 助手已关闭' };
+    const res = await T.chat({
+      messages: [
+        { role: 'system', content: RELATION_PROMPT },
+        { role: 'user', content: 'A：' + A + '\nB：' + B }
+      ],
+      timeoutMs: Number(timeoutMs) > 0 ? Number(timeoutMs) : 12000
+    });
+    if (!res || !res.ok) return { ok: false, error: (res && res.error) || 'AI 没返回' };
+    const got = T.parseRelation(res.text);
+    return { ok: true, relation: got.relation, reason: got.reason, source: 'ai', inferred: true };
+  };
+
   self.KhTaiji = T;
 })();

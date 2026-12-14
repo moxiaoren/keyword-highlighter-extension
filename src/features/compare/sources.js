@@ -125,7 +125,7 @@
     /* 【2.0.20.8 · 用户 m18954】复制按钮是 append 到值格里的，它的「复制 / 已复制」若不在剥离清单里，
      * 就会被当成值的一部分（用户粘贴出来是「2026SR1068812复制」）。 */
     const boxes = td.querySelectorAll
-      ? td.querySelectorAll('.kh-evidence, .kh-verdict, .kh-policy-flag, .kh-table-more, .kh-val-copy')
+      ? td.querySelectorAll('.kh-evidence, .kh-verdict, .kh-policy-flag, .kh-table-more, .kh-val-copy, .kh-auto-kids')
       : [];
     for (let i = boxes.length - 1; i >= 0; i -= 1) {
       const t = String(boxes[i].textContent || '');

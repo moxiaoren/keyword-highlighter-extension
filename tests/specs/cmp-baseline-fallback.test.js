@@ -55,6 +55,21 @@ module.exports = async function run() {
     } finally { drop(a); drop(b); }
   });
 
+  test('★ 2.0.22.11 优化⑤：无 data-khfull 时父字段基准不混入自动子项文字', () => {
+    const box = mount('<table class="kh-table-fetch"><tbody>' +
+      '<tr><td class="kh-table-label">截图</td><td><button id="cmp-anchor">查看</button></td></tr>' +
+      '<tr><td class="kh-table-label">登记号</td>' +
+      '<td>2025SA0239675<details class="kh-auto-kids" open><summary>自动识别 1 项</summary>' +
+      '<div class="kh-auto-kv"><span class="kh-auto-k">子项编号</span><span class="kh-auto-v">9999SR0000001</span></div></details>' +
+      '<span class="kh-verdict">✓ 一致</span></td></tr>' +
+      '</tbody></table>');
+    try {
+      const anchor = box.querySelector('#cmp-anchor');
+      const reqs = O.cmpReqs({ meta: { imgOcrNeed: '登记号#比' } }, '截图', anchor, '');
+      eq(valsOf(reqs, '登记号')[0], '2025SA0239675', '父字段基准只能是父值本身');
+    } finally { drop(box); }
+  });
+
   test('★ ghost 候选行与锚点自己那一行都不算基准', () => {
     const box = mount('<table class="kh-table-fetch"><tbody>' +
       '<tr data-kh-ghost="1"><td class="kh-table-label">登记号</td><td>草稿值-0000</td></tr>' +

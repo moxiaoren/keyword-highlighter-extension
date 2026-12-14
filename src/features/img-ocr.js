@@ -1063,9 +1063,18 @@
         if (!lab) continue;
         if (lab !== want && !(want.length >= 2 && lab.indexOf(want) === 0)) continue;
         /* 【2.0.19.8 · 用户 m05608】被「只显示一行」裁过的值格，textContent 是残句；
-         * 完整值在 data-khfull 上，基准必须用完整的那个。 */
-        const fullEl = cells[1].querySelector ? cells[1].querySelector('[data-khfull]') : null;
-        const v = String((fullEl && fullEl.getAttribute('data-khfull')) || cells[1].textContent || '').trim();
+         * 完整值在 data-khfull 上，基准必须用完整的那个。
+         * 【2.0.22.11 · 优化⑤】父字段的值格里还挂着 `.kh-auto-kids` 自动子项；
+         * 未裁切时没有 data-khfull，直接读 textContent 会把子项拼进父字段值。
+         * 与 Sources.readFields / risk-audit 同一口径走 Sources.cellValue； */
+        const Sources = KH.Compare && KH.Compare.Sources;
+        let v = '';
+        if (Sources && typeof Sources.cellValue === 'function') {
+          v = String(Sources.cellValue(cells[1]) || '').trim();
+        } else {
+          const fullEl = cells[1].querySelector ? cells[1].querySelector('[data-khfull]') : null;
+          v = String((fullEl && fullEl.getAttribute('data-khfull')) || cells[1].textContent || '').trim();
+        }
         if (!v || v.length < NEED_MIN_LEN || v.indexOf('\u0001') >= 0) continue;
         if (out.indexOf(v) < 0) out.push(v);
         if (out.length >= 6) break;

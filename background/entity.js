@@ -548,6 +548,96 @@
   /* AI 兜底同样单测要直接打（不必真连站点）。 */
   Entity.fromAi = fromAi;
 
+  /* ---------------- 【2026-12-14 · 优化四】股权直接关联（仅太极AI推断） ---------------- */
+  const REL_CACHE_KEY = 'khEntityRelationCacheV1';
+  const REL_TTL_MS = 24 * 3600 * 1000;
+  const REL_TO_STATE = {
+    mutual: { relation: 'related', label: '双方相互持股 / 互相控股' },
+    'same-controller': { relation: 'related', label: '双方被同一家公司或同一实际控制人控股' },
+    holding: { relation: 'related', label: 'A 直接控股 B' },
+    subsidiary: { relation: 'related', label: 'B 直接控股 A' },
+    none: { relation: 'none', label: '未发现直接控股关系' },
+    unknown: { relation: 'unknown', label: '未能判断' }
+  };
+  Entity.REL_TO_STATE = REL_TO_STATE;
+
+  async function readRelCache() {
+    try {
+      const o = await chrome.storage.local.get(REL_CACHE_KEY);
+      const map = o && o[REL_CACHE_KEY];
+      if (!map || typeof map !== 'object') return {};
+      const now = Date.now();
+      let dirty = false;
+      for (const k of Object.keys(map)) {
+        if (!map[k] || (now - (map[k].at || 0)) >= REL_TTL_MS) { delete map[k]; dirty = true; }
+      }
+      if (dirty) { try { await chrome.storage.local.set({ [REL_CACHE_KEY]: map }); } catch (e2) {} }
+      return map;
+    } catch (e) { return {}; }
+  }
+
+  async function writeRelCache(map) {
+    try {
+      const keys = Object.keys(map);
+      if (keys.length > MAX_ENTRIES) {
+        keys.sort((a, b) => (map[a].at || 0) - (map[b].at || 0));
+        for (let i = 0; i < keys.length - MAX_ENTRIES; i++) delete map[keys[i]];
+      }
+      await chrome.storage.local.set({ [REL_CACHE_KEY]: map });
+    } catch (e) { /* 写缓存失败不影响本次结果 */ }
+  }
+
+  async function fromAiRelation(a, b) {
+    try {
+      const got = await self.KH.Config.load();
+      const ai = ((got && got.config) || got || {}).ai || {};
+      if (ai.channel && ai.channel !== 'taiji') {
+        throw new Error('当前不是太极AI 通道，股权关联核验不走公网 AI（需要时请到设置页切回太极AI）');
+      }
+    } catch (e) {
+      if (e && e.message && e.message.indexOf('当前不是太极AI') === 0) throw e;
+    }
+    const T = self.KhTaiji;
+    if (!T || typeof T.relationOf !== 'function') throw new Error('太极AI 通道没加载');
+    const res = await T.relationOf(a, b, AI_FALLBACK_MS + 2000);
+    if (!res || !res.ok) throw new Error((res && res.error) || 'AI 没有给出关联结论');
+    const one = REL_TO_STATE[res.relation] || REL_TO_STATE.unknown;
+    return { relation: one.relation, type: res.relation || 'unknown', label: one.label, reason: String(res.reason || ''), source: 'ai', inferred: true };
+  }
+
+  /**
+   * 查两家公司的直接控股关联。仅 AI 推断（source:'ai', inferred:true），不是工商登记结果。
+   * @param {{a:string,b:string}} msg
+   */
+  Entity.relationLookup = async function (msg) {
+    const a = String((msg && msg.a) || '').trim();
+    const b = String((msg && msg.b) || '').trim();
+    if (!a || !b) return { ok: false, error: '公司名为空' };
+    if (normName(a) === normName(b)) {
+      return { ok: true, relation: 'related', type: 'same-controller', label: '同一主体', reason: '公司名称归一后相同', source: 'name', inferred: false };
+    }
+    const key = [normName(a), normName(b)].sort().join('\u0001');
+    const cache = await readRelCache();
+    const hit = cache[key];
+    if (hit && hit.relation && (Date.now() - (hit.at || 0)) < REL_TTL_MS) {
+      return { ok: true, relation: hit.relation, type: hit.type || '', label: hit.label || '', reason: hit.reason || '', source: hit.source || 'ai', inferred: true, cached: true };
+    }
+    const chans = await readChannels();
+    if (!chans.ai) return { ok: false, error: '太极AI 通道已关闭（股权关联核验仅支持太极AI 推断）' };
+    let out;
+    try {
+      out = await fromAiRelation(a, b);
+    } catch (err) {
+      return { ok: false, error: String((err && err.message) || err) };
+    }
+    if (out.relation !== 'unknown') {
+      cache[key] = { relation: out.relation, type: out.type, label: out.label, reason: out.reason, source: 'ai', at: Date.now() };
+      await writeRelCache(cache);
+    }
+    return Object.assign({ ok: true }, out);
+  };
+  Entity.fromAiRelation = fromAiRelation;
+
   self.KH = self.KH || {};
   self.KH.Entity = Entity;
 })();

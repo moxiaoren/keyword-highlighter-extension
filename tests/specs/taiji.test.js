@@ -696,5 +696,26 @@ module.exports = async function run() {
     falsy(res.ok, '400 不算成功');
     truthy(String(res.error).indexOf('用户内容 是必填项') >= 0, '必须透出站点原话，否则用户只看到 code=3：' + res.error);
   });
-};
 
+  await test('★ 优化四 · 股权关系解析：合法枚举原样收，乱答 / 非枚举一律 unknown', async () => {
+    const h = loadTaiji();
+    eq(h.T.parseRelation('{"relation":"same-controller","reason":"同受甲集团控股"}').relation, 'same-controller');
+    eq(h.T.parseRelation('```json\n{"relation":"mutual","reason":"交叉持股"}\n```').relation, 'mutual');
+    eq(h.T.parseRelation('{"relation":"none","reason":""}').relation, 'none');
+    eq(h.T.parseRelation('{"relation":"related","reason":"猜的"}').relation, 'unknown', '不在枚举里的关系不能放行');
+    eq(h.T.parseRelation('我觉得它们是关联公司').relation, 'unknown', '不是 JSON 就不能当成有关联');
+    eq(h.T.parseRelation('{"relation":"holding"}').reason, '');
+    eq(h.T.parseRelation('{"relation":"subsidiary","reason":"子公司"}').relation, 'subsidiary');
+  });
+
+  await test('★ 优化四 · relationOf 调模型并返回 AI 推断标记', async () => {
+    const h = loadTaiji();
+    h.T.chat = async () => ({ ok: true, text: '{"relation":"holding","reason":"A 控股 B"}' });
+    const res = await h.T.relationOf('甲公司', '乙公司', 100);
+    eq(res.ok, true);
+    eq(res.relation, 'holding');
+    eq(res.source, 'ai');
+    eq(res.inferred, true);
+    truthy(res.reason.indexOf('A 控股 B') >= 0);
+  });
+};

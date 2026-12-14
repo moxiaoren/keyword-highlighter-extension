@@ -136,16 +136,23 @@
     res.state = (res.miss.length || res.extra.length) ? 'diff' : 'same';
     return res;
   }
-  /* 一条缓存/回包 + 卡片上的著作权人文字 → 徽标该显示什么。纯函数，测试直接跑它。 */
-  function verdictOf(entry, ownerText) {
+  /* 一条缓存/回包 → 登记号徽标该显示什么。纯函数，测试直接跑它。
+   * 2.0.22.11：不再拿官方著作权人和卡片 OCR 值比较——OCR 本来就可能错，
+   * 命中后以官方登记信息为准覆盖卡片里的著作权人；这里只判断「登记号是否核验到」。 */
+  function verdictOf(entry) {
     const st = (entry && entry.state) || '';
     if (st === 'miss') return { state: 'miss', cmp: null };
     if (st === 'nologin') return { state: 'nologin', cmp: null };
     if (st !== 'hit') return { state: 'unknown', cmp: null };
-    const cmp = compareOwners(entry.owners, ownerText);
-    if (cmp.state === 'same') return { state: 'ok', cmp: cmp };
-    if (cmp.state === 'diff') return { state: 'warn', cmp: cmp };
-    return { state: 'ok', cmp: cmp };   // 官方没主体 / 卡片没那一行：只能确认「编号存在」
+    return { state: 'ok', cmp: null };
+  }
+
+  /* 官方名单拆成可展示的原始文本，保留括号与空格，只按分隔符拆。 */
+  function splitOwners(s) {
+    return String(s == null ? '' : s)
+      .split(/[、,，;；\n]+/)
+      .map(function (x) { return x.replace(/\s+/g, ' ').trim(); })
+      .filter(Boolean);
   }
 
   /* ---------------- 与后台通信 ---------------- */
@@ -218,27 +225,103 @@
       if (entry.registerDate) L.push('登记日期：' + entry.registerDate);
       if (entry.rightScope) L.push('权利范围：' + entry.rightScope);
       if (entry.version) L.push('版本：' + entry.version);
-      if (cmp && cmp.state === 'same') L.push(V.regVerifyOwnerHit || '著作权人一致');
-      if (cmp && cmp.state === 'diff') {
-        /* 两个值不进 VIEW 文案表：那里只放固定措辞（占位符白名单是门禁），细节在这儿拼。 */
-        L.push((V.regVerifyOwnerDiff || '著作权人不一致')
-          + '：官方「' + cmp.official.join('、') + '」，卡片「' + cmp.ours.join('、') + '」');
-      }
-      if (cmp && cmp.state === 'ours-empty') L.push(V.regVerifyNoOwner || '卡片里没有著作权人');
+      if (entry.owners) L.push(V.regVerifyReplaced || '著作权人已按官方登记信息覆盖');
     }
     if (entry && entry.at) L.push('核验于 ' + new Date(entry.at).toLocaleString());
     return L.join('\n');
   }
 
-  function paint(badge, num, entry, ownerText) {
-    const vd = verdictOf(entry, ownerText);
+  function paint(badge, num, entry, card) {
+    const vd = verdictOf(entry);
     const st = vd.state;
     badge.textContent = badgeText(st);
     badge.className = 'khin-reg-flag ' + (CLS[st] || '');
     badge.setAttribute('data-kh-reg-state', st);
     badge.title = tipFor(num, entry, st, vd.cmp);
     badge.setAttribute('data-kh-reg-num', num);
+    if (entry && entry.state === 'hit' && entry.owners && card) {
+      try { applyOfficialOwners(card, entry); } catch (e) { /* 覆盖失败不影响编号核验徽标 */ }
+    }
     return st;
+  }
+
+  /* 2.0.22.11：官方著作权人覆盖卡片值。多个著作权人拆成「标题单元格相同、内容单元格不同」的多行。
+   * 只读原始值（data-khfull / 去掉附加徽标后的文本），绝不把「✓ 一致」这类 UI 文案当 OCR 结果。 */
+  function applyOfficialOwners(card, entry) {
+    if (!card || !entry || entry.state !== 'hit') return false;
+    const owners = splitOwners(entry.owners);
+    if (!owners.length) return false;
+    const table = card.querySelector('table.kh-table-fetch');
+    if (!table) return false;
+    const all = Array.prototype.slice.call(table.querySelectorAll('tr'));
+    const ownerRows = all.filter(function (tr) {
+      const tds = tr.querySelectorAll('td');
+      if (tds.length < 2) return false;
+      const label = String(tds[0].textContent || '').replace(/\s+/g, '');
+      return /著作权人|版权人|权利人/.test(label) && !/登记号|认证号/.test(label);
+    });
+    if (!ownerRows.length) return false;
+    /* 上一次覆盖出来的续行先删掉，避免重复刷新越拆越多。 */
+    for (let i = 0; i < all.length; i++) {
+      if (all[i].getAttribute && all[i].getAttribute('data-kh-official-owner') === '1') {
+        if (all[i].parentNode) all[i].parentNode.removeChild(all[i]);
+      }
+    }
+    const live = ownerRows.filter(function (tr) { return tr.parentNode; });
+    if (!live.length) return false;
+    const template = live[0];
+    const tbody = template.parentNode;
+    let anchor = template;
+    for (let i = 1; i < live.length; i++) {
+      if (live[i].parentNode) live[i].parentNode.removeChild(live[i]);
+    }
+    for (let i = 0; i < owners.length; i++) {
+      let row = template;
+      if (i > 0) {
+        row = template.cloneNode(true);
+        row.setAttribute('data-kh-official-owner', '1');
+        if (anchor.nextSibling) tbody.insertBefore(row, anchor.nextSibling);
+        else tbody.appendChild(row);
+      }
+      const tds = row.querySelectorAll('td');
+      writeCellValue(tds[1], owners[i]);
+      /* 旧 OCR 比对留下的徽标 / 底色不再可信，先清掉；登记号核验徽标在另一个格子里，
+       * 但若同一行也挂着就保留它（applyOfficialOwners 不碰登记号格）。 */
+      cleanStaleMarks(tds[1]);
+      anchor = row;
+    }
+    return true;
+  }
+
+  function writeCellValue(td, text) {
+    if (!td) return;
+    const box = td.querySelector('.kh-val-box');
+    if (box) {
+      box.textContent = text;
+      box.setAttribute('data-khfull', text);
+      box.setAttribute('title', text);
+      box.removeAttribute('data-khtrunc');
+      return;
+    }
+    /* 没有 .kh-val-box（老笔记 / 纯文本格）：只清掉附加 UI，再写入官方值。 */
+    const kids = Array.prototype.slice.call(td.querySelectorAll('*'));
+    for (let i = 0; i < kids.length; i++) {
+      const k = kids[i];
+      if (!k.parentNode) continue;
+      if (k.classList && (k.classList.contains('khin-reg-flag') || k.classList.contains('kh-verdict') ||
+        k.classList.contains('kh-policy-flag') || k.classList.contains('kh-evidence') ||
+        k.classList.contains('kh-val-copy') || k.classList.contains('kh-table-more'))) k.parentNode.removeChild(k);
+    }
+    td.textContent = text;
+  }
+
+  function cleanStaleMarks(td) {
+    if (!td) return;
+    const stale = Array.prototype.slice.call(td.querySelectorAll('.kh-verdict, .kh-policy-flag, .kh-evidence, .kh-val-suspect'));
+    for (let i = 0; i < stale.length; i++) {
+      if (stale[i].parentNode) stale[i].parentNode.removeChild(stale[i]);
+    }
+    td.removeAttribute('data-kh-auto-sig');
   }
 
   function ensureBadge(td, num) {
@@ -256,7 +339,20 @@
   /* 取一格的值：与登记号行同一套「剥掉判定小标/复制按钮」的做法，避免把按钮文字拼进编号。 */
   function cellText(td) {
     if (!td) return '';
-    const full = td.getAttribute('data-khfull') || td.textContent || '';
+    /* 优先取原始完整值（data-khfull 在值格或内层 .kh-val-box 上），它不含后来追加的徽标/按钮。 */
+    let full = td.getAttribute && td.getAttribute('data-khfull');
+    if (full == null && td.querySelector) {
+      const box = td.querySelector('.kh-val-box');
+      if (box) full = box.getAttribute('data-khfull');
+    }
+    if (full == null) {
+      const clone = td.cloneNode ? td.cloneNode(true) : null;
+      if (clone && clone.querySelectorAll) {
+        const ui = clone.querySelectorAll('.khin-reg-flag, .kh-verdict, .kh-policy-flag, .kh-evidence, .kh-val-copy, .kh-table-more, .kh-val-suspect, .kh-auto-kids');
+        for (let i = 0; i < ui.length; i++) if (ui[i].parentNode) ui[i].parentNode.removeChild(ui[i]);
+      }
+      full = (clone || td).textContent || '';
+    }
     return String(full).replace(/代复制|已复制|复制/g, ' ').trim();
   }
 
@@ -291,7 +387,7 @@
         badge.setAttribute('data-kh-reg-state', 'wait');
         badge.title = tipFor(item.num, null, 'wait', null);
         check(item.num, base, !!force).then(function (entry) {
-          paint(badge, item.num, entry, ownerText);
+            paint(badge, item.num, entry, card);
         });
       };
       badge.onclick = function (ev) {
@@ -302,16 +398,16 @@
       /* 只自动查第一条；其余显示「核验」等用户点（点一下扣一次配额）。 */
       if (isFirst && auto) {
         const known = store[item.num];
-        if (isFresh(known, Date.now())) paint(badge, item.num, known, ownerText);
+        if (isFresh(known, Date.now())) paint(badge, item.num, known, card);
         else run(false);
       } else if (isFresh(store[item.num], Date.now())) {
-        paint(badge, item.num, store[item.num], ownerText);
+        paint(badge, item.num, store[item.num], card);
       }
       loadCache().then(function () {
         /* 缓存读完再补画一次（与深查 2.0.22.4 同一课：读完前不判定「没查过」）。 */
         if (badge.getAttribute('data-kh-reg-state') === 'wait') return;
         const e = store[item.num];
-        if (isFresh(e, Date.now())) paint(badge, item.num, e, ownerText);
+        if (isFresh(e, Date.now())) paint(badge, item.num, e, card);
       });
     }
     return regRows.length;
@@ -348,6 +444,9 @@
     ownerList: ownerList,
     compareOwners: compareOwners,
     verdictOf: verdictOf,
+    splitOwners: splitOwners,
+    applyOfficialOwners: applyOfficialOwners,
+    cellText: cellText,
     check: check,
     decorate: decorate
   };

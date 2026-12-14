@@ -1731,4 +1731,65 @@ module.exports = async function run() {
     truthy(shou.indexOf('被授权方为沈阳喜焱') >= 0, '整句仍是值：' + shou);
   });
 
+  /* 【2.0.22.11 · 用户优化五】自动抓取进表的值跟随来源图片，作为该图片父项下的可展开/收纳子项。 */
+  suite('fetch · 自动抓取进表的子项跟随来源图片（2.0.22.11）');
+
+  const autoPh = (s) => '\u0001KHIMG\u0001' + encodeURIComponent('APP电子版权证书')
+    + '|' + encodeURIComponent(s) + '\u0001ENDIMG\u0001';
+  const autoParent = (src) => ({ label: '截图', rows: [[{ t: '见图' + autoPh(src) }]], opt: null, ocr: false });
+  const autoRow = (src, label, value) => ({
+    label: label || '登记号', rows: [[{ t: value || '2025SA0239675' }]], opt: null, ocr: true,
+    auto: true, sourceSrc: src
+  });
+
+  await test('★ 来源图片匹配：自动行挂在图片父项的详情容器里，不再平铺成顶层字段', () => {
+    const src = 'https://img.example.com/app-cert.png';
+    const html = F.rowsToTableHtml([autoParent(src), autoRow(src)]);
+    truthy(html.indexOf('<details class="kh-auto-kids" open>') >= 0, '要有可折叠子项容器：' + html);
+    truthy(html.indexOf('<span class="kh-auto-title">自动识别</span>') >= 0, '容器要有标题');
+    truthy(html.indexOf('<span class="kh-auto-count">1 项</span>') >= 0, '容器要有数量');
+    truthy(html.indexOf('<span class="kh-auto-k">登记号</span>') >= 0, '子项标签在');
+    truthy(html.indexOf('<span class="kh-auto-v">2025SA0239675</span>') >= 0, '子项值在');
+    eq((html.match(/class="kh-table-label"/g) || []).length, 1, '登记号不再占一个顶层字段行');
+    const p = html.indexOf('见图'), d = html.indexOf('kh-auto-kids'), v = html.indexOf('2025SA0239675');
+    truthy(p >= 0 && d > p && v > d, '子项排在图片父项之后、同一值格内：' + html);
+  });
+
+  await test('★ 来源地址带锚点/相对写法仍能匹配到父项', () => {
+    const src = 'https://img.example.com/app-cert.png';
+    const html = F.rowsToTableHtml([autoParent(src), autoRow(src + '#zoom')]);
+    truthy(html.indexOf('kh-auto-kids') >= 0, '去掉 # 后同源：' + html);
+    eq((html.match(/class="kh-table-label"/g) || []).length, 1, '不重复平铺');
+  });
+
+  await test('找不到来源图（无 src / 不匹配 / 图片被 #0 隐藏）⇒ 保持原来的平铺行，识别结果不许丢', () => {
+    const src = 'https://img.example.com/app-cert.png';
+    const orphanSrc = F.rowsToTableHtml([autoParent(src), autoRow('https://img.example.com/other.png')]);
+    eq((orphanSrc.match(/class="kh-table-label"/g) || []).length, 2, '不匹配时仍为两行');
+    eq(orphanSrc.indexOf('kh-auto-kids'), -1, '不匹配时不挂子项');
+    truthy(orphanSrc.indexOf('2025SA0239675') >= 0, '值仍在');
+    const noSrc = F.rowsToTableHtml([autoParent(src), autoRow('')]);
+    eq((noSrc.match(/class="kh-table-label"/g) || []).length, 2, '无 src 时平铺');
+    truthy(noSrc.indexOf('2025SA0239675') >= 0, '无 src 也不丢值');
+    const hiddenParent = { label: '截图', rows: [[{ t: '见图' + autoPh(src) }]], opt: { noImg: true }, ocr: false };
+    const hidden = F.rowsToTableHtml([hiddenParent, autoRow(src)]);
+    truthy(hidden.indexOf('2025SA0239675') >= 0, '图片被隐藏时值仍保留');
+    eq(hidden.indexOf('kh-auto-kids'), -1, '图片被隐藏后没有父项可挂，退回平铺');
+  });
+
+  await test('多条自动行按来源图片各自归属；值做 HTML 转义', () => {
+    const src1 = 'https://img.example.com/a.png';
+    const src2 = 'https://img.example.com/b.png';
+    const html = F.rowsToTableHtml([
+      { label: '截图', rows: [[{ t: autoPh(src1) + autoPh(src2) }]], opt: null, ocr: false },
+      autoRow(src1, '登记号', '2025SA0239675'),
+      autoRow(src2, '著作权人', '<河北广播电视台>')
+    ]);
+    truthy(html.indexOf('kh-auto-kids') >= 0, '有子项容器');
+    truthy(html.indexOf('2 项') >= 0, '两行都挂在同一父项下：' + html);
+    truthy(html.indexOf('&lt;河北广播电视台&gt;') >= 0, '自动值按 HTML 转义');
+    falsy(html.indexOf('<河北广播电视台>') >= 0, '不允许原样塞标签');
+    eq((html.match(/class="kh-table-label"/g) || []).length, 1, '两条自动行都不再顶层平铺');
+  });
+
 };

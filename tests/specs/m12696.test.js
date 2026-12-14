@@ -58,8 +58,9 @@ module.exports = async function run() {
       const src = read('src/features/important-note.js');
       /* 2.0.22.9：截断（truncated）也算「没抓全」，同一条规则一起降级 */
       truthy(src.indexOf('const truncated = !!(got && got.ok && got.truncated);') >= 0, '要认出「被截断」');
-      truthy(src.indexOf('const weakBody = !v.ok && (truncated || (!(got && got.ok) && bodyLen < 400));') >= 0,
-        '正文只有卡片摘要或已被截断时不许判「不一致」');
+      truthy(src.indexOf('const bodyLen = flatLen(body);') >= 0, '要按归一后的正文字数判断是否抓全');
+      truthy(src.indexOf('const weakBody = !v.ok && (truncated || !(got && got.ok) || bodyLen < 400);') >= 0,
+        '正文是卡片摘要 / 没抓全 / 已被截断时不许判「不一致」');
       truthy(src.indexOf("'暂时判不了（正文只有 ' + bodyLen") >= 0, '结论要写清是暂时判不了');
       truthy(src.indexOf("setVerdictMark(tr, weakBody ? 'unknown'") >= 0, '徽标跟结论一致（未查明）');
       /* 关键回归：早期版本在这里 return，把小标一起吞了 —— 「开」还在，用户才知道是谁没找到。 */
