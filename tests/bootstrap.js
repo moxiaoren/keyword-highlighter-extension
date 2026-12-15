@@ -9,6 +9,16 @@
 'use strict';
 const H = require('./harness');
 
+/* 内容脚本真实会发给后台的类型白名单（不是把协议里的所有常量都放进来：
+ * 后台→内容脚本的广播不应由内容脚本发出）。新增发送方时必须先在这里登记，
+ * 否则测试装置直接抛错——绝不让拼错类型/陌生命令被假回执悄悄放行。 */
+const CONTENT_OUTBOUND_TYPES = new Set([
+  'kh:ocr:image', 'kh:ocr:pdf', 'kh:ocr:cancel', 'kh:ocr:warm',
+  'kh:qr:bytes', 'kh:ai:taijiModels', 'kh:ai:openOptions', 'kh:ai:riskScan',
+  'kh:reg:verify', 'kh:policy:text', 'kh:entity:lookup', 'kh:entity:relation',
+  'kh:pdf:grab', 'kh:pdf:grabDone', 'kh:pdf:synth', 'kh:pdf:stashQuery', 'kh:pdf:bytes'
+]);
+
 /** 内存版 chrome.storage.local（spec 可直接读写 global.__MEM__ 造/查数据） */
 function installChrome() {
   const mem = {};
@@ -43,6 +53,10 @@ function installChrome() {
        * `sendMessage` 照真机形状**同步回调 `{requestId}`**（真机 background 也会立刻回执），
        * 否则 `awaitingId` 会一直涨、额度提前用光，测出来的并发上限就不是 4 了。 */
       sendMessage(msg, cb) {
+        const type = msg && msg.type;
+        if (!CONTENT_OUTBOUND_TYPES.has(type)) {
+          throw new Error('bootstrap: 未登记的 content→background 消息类型 ' + JSON.stringify(type) + '，拒绝默认成功回执');
+        }
         sent.push(msg);
         const requestId = 'r' + sent.length;
         if (typeof cb === 'function') cb({ requestId: requestId });

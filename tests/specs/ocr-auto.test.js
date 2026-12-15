@@ -630,4 +630,52 @@ module.exports = async function run() {
     eq(A.rowsFor({ state: 'done', label: '授权书', src: 'a.png', text: AUTH }, { allowTerm: false }).length, 0, '已识别的授权书同样不产出任何授权元信息');
     eq(A.rowsFor({ state: 'done', label: '授权书', src: 'a.png', text: AUTH }, { allowTerm: true }).map((r) => r.label).join(','), '授权期限', '显式开启才产出期限');
   });
+
+  await test('★ T-03 真实模型黄金输入：APP 证书 → 著作权人与认证号（不捏造 OCR 文本）', () => {
+    const real = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'fixtures', 'ocr-real-ocr-app.json'), 'utf8'));
+    eq(real.engine, 'ppocr', '黄金输入来自真实 PP-OCR 回执');
+    truthy(real.lineList.length >= 30, '真实回执保留逐行识别与坐标');
+    eq(real.lineList.map((l) => l.t).join('\n'), real.text, 'lineList 与原样 text 对得上');
+    const rows = A.rowsFor({ state: 'done', label: 'APP 电子版权认证证书', src: 'app.png', text: real.text, lineList: real.lineList }, { allowTerm: true });
+    eq(map(rows)['著作权人'], '南京大耳狗科技有限公司', '官方登记主体自动进表');
+    eq(map(rows)['登记号'], '2026SA0129087', '认证号别被证书号/软著号抢走');
+    eq(rows.filter((r) => !/^(著作权人|登记号)$/.test(r.label)).length, 0, '普通证书只出这两个结构化字段');
+  });
+
+  await test('★ T-03 真实模型黄金输入：软著证书 → 著作权人与登记号（不依赖伪造回执）', () => {
+    const real = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'fixtures', 'ocr-real-ocr-soft.json'), 'utf8'));
+    eq(real.engine, 'ppocr', '黄金输入来自真实 PP-OCR 回执');
+    truthy(real.lineList.length >= 15, '真实回执保留逐行识别与坐标');
+    eq(real.lineList.map((l) => l.t).join('\n'), real.text, 'lineList 与原样 text 对得上');
+    const rows = A.rowsFor({ state: 'done', label: '计算机软件著作权登记证书', src: 'soft.png', text: real.text, lineList: real.lineList }, { allowTerm: true });
+    eq(map(rows)['著作权人'], '厦门众创指购科技股份有限公司');
+    eq(map(rows)['登记号'], '2025SR1291477');
+    eq(rows.length, 2, '软著证书只出主体与登记号');
+  });
+
+  await test('★ T-03 真实模型黄金输入：授权书期限受 #期 入口控制并统一成「至 yyyy-mm-dd」', () => {
+    const real = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'fixtures', 'ocr-real-ocr-auth.json'), 'utf8'));
+    eq(real.engine, 'ppocr', '黄金输入来自真实 PP-OCR 回执');
+    truthy(real.lineList.length >= 20, '真实回执保留逐行识别与坐标');
+    eq(real.lineList.map((l) => l.t).join('\n'), real.text, 'lineList 与原样 text 对得上');
+    const it = { state: 'done', label: '授权书', src: 'auth.png', text: real.text, lineList: real.lineList };
+    const on = A.rowsFor(it, { allowTerm: true });
+    eq(on.length, 1, '开启后才产出期限');
+    eq(on[0].label, '授权期限');
+    eq(A.termEnd(on[0].value), '至 2028-08-31', '真实授权书终期统一格式');
+    eq(on[0].doc, 'auth');
+    eq(A.rowsFor(it, { allowTerm: false }).length, 0, '未配置 #期：真实回执也不能自动抓期限');
+  });
+
+  await test('★ T-03 消息装置只对登记过的后台请求给回执，未知/拼错类型直接失败', () => {
+    const before = (global.__OCR_SENT__ || []).length;
+    let boom = '';
+    try { chrome.runtime.sendMessage({ type: 'kh:ocr:unknown', src: 'x.png' }); } catch (e) { boom = String(e.message || e); }
+    truthy(/未登记的 content→background 消息类型/.test(boom), '未知消息必须抛错而不是伪装成功：' + boom);
+    eq((global.__OCR_SENT__ || []).length, before, '被拒绝的请求不进入已发送记录');
+    let ok = null, cbReply = null;
+    try { ok = chrome.runtime.sendMessage({ type: KH.MSG.OCR_IMAGE, src: 'x.png' }, (res) => { cbReply = res; }); } catch (e) { ok = 'unexpected:' + e.message; }
+    truthy(ok === 'r' + (before + 1) && cbReply && cbReply.requestId === ok, '已登记的真实类型仍按真机形状回 requestId：' + JSON.stringify({ ok, cbReply }));
+    eq((global.__OCR_SENT__ || []).length, before + 1, '合法请求正常记录一次');
+  });
 };

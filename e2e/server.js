@@ -5,7 +5,9 @@ const fs = require('fs');
 const path = require('path');
 
 const ROOT = path.join(__dirname, 'fixtures');
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png',
+  /* T-03：真实软著素材是 jpg；没有 MIME 时 Chromium 可能把它当二进制不交给 OCR。 */
+  '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg' };
 
 function start(port) {
   return new Promise((resolve) => {
