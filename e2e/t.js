@@ -140,6 +140,14 @@ function report(title) {
     for (const f of results.failures) console.log('  ✗ [' + f.group + '] ' + f.name + '\n      ' + f.message);
     process.exitCode = 1;
   }
+  if (results.pass <= 0) {
+    console.log('\n✗ 空跑：本次实际执行并通过的断言为 0，不能当作回归通过。');
+    process.exitCode = 1;
+  }
+  if (onlyGroup && process.env.KH_RELEASE_GATE === '1') {
+    console.log('\n✗ 发版门禁不接受 --only 定点过滤。');
+    process.exitCode = 1;
+  }
   console.log('截图目录：' + path.relative(process.cwd(), OUT));
   return results.fail === 0;
 }

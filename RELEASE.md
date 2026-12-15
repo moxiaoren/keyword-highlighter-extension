@@ -211,7 +211,7 @@ node scripts/release.js --promote --key D:\path\key.pem
 
 ```bash
 node scripts/bump-version.js beta       # 2.1.0 → 2.1.0.1（只动第四位；每轮测试版都做一次）
-node scripts/release-beta.js            # 可选：先 --skip-e2e 应急跳过真机回归
+node scripts/release-beta.js            # 注意：真浏览器全量回归是发版必过项；仅应急可显式加 --allow-non-green（发布说明标非绿灯）
 node scripts/publish-gh.js --beta-only --skip-assets
 ```
 

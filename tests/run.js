@@ -318,12 +318,29 @@ const specs = [
   './specs/site-gate.test.js'
 ];
 
+/* A-01：清单仍是显式顺序（历史执行顺序可读），但目录里新增的 spec 自动追加，
+ * 并在执行时核对每个文件至少通过 1 例——遗漏登记不再等于静默不跑。 */
+const specDir = path.join(__dirname, 'specs');
+const listed = new Set(specs.map((s) => path.basename(s)));
+for (const file of fs.readdirSync(specDir).filter((f) => /\.test\.js$/.test(f)).sort()) {
+  if (!listed.has(file)) {
+    specs.push('./specs/' + file);
+    console.log('  [auto] 自动纳入未显式登记的 spec：' + file);
+  }
+}
+
 (async () => {
   const TIMING = process.env.KH_TIMING === '1';
   for (const rel of specs) {
     const t0 = Date.now();
+    const before = H.stats();
     try {
       await require(rel)();
+      const after = H.stats();
+      if (after.pass - before.pass <= 0) {
+        console.error('\n✗ ' + rel + ' 实际通过 0 例（空文件/全部跳过/未注册测试）');
+        process.exitCode = 1;
+      }
       if (TIMING) console.error('  [timing] ' + String(Date.now() - t0).padStart(7) + 'ms  ' + rel);
     } catch (err) {
       console.error('\n✗ 加载 ' + rel + ' 失败：' + (err && err.message));

@@ -46,8 +46,13 @@ const EXCLUDE_TOKEN_RE = /(^|[._-])gh[_.-]?token|token.*\.txt$|^\.env/i;
  * （旧版本这里没有任何参数解析，release-beta.js 传进来的 --skip-gates 被静默忽略 —— 已修） */
 const ARGV = process.argv.slice(2);
 const SKIP_GATES = ARGV.indexOf('--skip-gates') >= 0;   // 应急：连 meta-check / 单测 / integrity 一起跳过
-const SKIP_E2E = ARGV.indexOf('--skip-e2e') >= 0;       // 应急：只跳真浏览器回归
+const ALLOW_NON_GREEN = ARGV.indexOf('--allow-non-green') >= 0; // 唯一应急放行：非完整绿灯，须写入发布说明
 const FORCE_FULL = ARGV.indexOf('--full') >= 0;         // 不信影响面结论时：强制全跑真浏览器回归
+const RELEASE_GATE = require('./release-gate');
+if (ARGV.indexOf('--skip-e2e') >= 0) {
+  console.error('\n✗ --skip-e2e 已删除：真浏览器回归是发版必过项。确需应急请显式使用 --allow-non-green，并在发布说明保留非绿灯标记。');
+  process.exit(1);
+}
 
 /* ---------------- 体积预算（B5，2026-11-01） ----------------
  * 为什么要有：2.0.8 的解压包 20.6 MB，其中 `vendor/` 占 18 MB、ORT wasm 单文件 14.2 MB（占 69%）。
@@ -202,6 +207,7 @@ function runGate(scriptPath, args, cwd) {
   try { fs.rmSync(outFile, { force: true }); fs.rmSync(errFile, { force: true }); } catch (e) { /* 清理失败不影响出包 */ }
   if (out) process.stdout.write(out);
   if (err) process.stderr.write(err);
+  runGate.last = { out, status: r.status, signal: r.signal, error: r.error || null };
   if (r.error) throw r.error;
   if (r.status !== 0) throw new Error(scriptPath + ' 退出码 ' + r.status);
   return out;
@@ -228,15 +234,20 @@ function regressionLine() {
    * 任一层没跑（数 0 / 标题缺失 / --skip-e2e）就**整项不写**，不写 0 冒充结果。 */
   const mC = GATE.e2e.match(/内容层真浏览器测试[\s\S]*?通过 (\d+) · 失败 \d+/);
   const mU = GATE.e2e.match(/UI 层真浏览器测试[\s\S]*?通过 (\d+) · 失败 \d+/);
-  if (mC && mU) {
-    const c = Number(mC[1]);
-    const u = Number(mU[1]);
-    if (c > 0 && u > 0) parts.push('真浏览器回归 **内容层 ' + c + ' + UI 层 ' + u + '**');
+  const c = mC ? Number(mC[1]) : 0;
+  const u = mU ? Number(mU[1]) : 0;
+  if (c > 0 || u > 0) {
+    const layers = [];
+    if (c > 0) layers.push('内容层 ' + c);
+    if (u > 0) layers.push('UI 层 ' + u);
+    parts.push('真浏览器回归 **' + layers.join(' + ') + '**' + (E2E_VERDICT.emergency ? '（应急非绿灯）' : ''));
   }
 
   if (!parts.length) return null;
   return '【回归】' + parts.join(' · ') + '（本次打包实测，未跑到的项不列）';
 }
+
+let E2E_VERDICT = { ok: false, emergency: false, problems: [] };
 
 function main() {
   console.log('=== 交付前自检 ===\n');
@@ -285,27 +296,26 @@ function main() {
    *      site 站点门禁 / ui 管理端 / data 数据层），再交给 e2e 按方面裁组；
    *      只动测试/脚本/文档 → none（不跑浏览器层）；
    *      **拿不准一律 all**（未知文件 / 影响面大的文件 / 没有基线）。--full 可强制全跑。 */
-  let e2eSelector = '--aspects=all';        // 传给 _e2e/run.js 的**选择器片段**（区域 / 方面 / 全量）
-  if (!SKIP_E2E) {
+  /* 影响面裁组只服务开发期定点回归；发版固定跑两层全量，不能拿局部层冒充发布绿灯。 */
+  const e2eSelector = '--aspects=all';
+  if (ALLOW_NON_GREEN) console.error('\n⚠️ --allow-non-green：允许门禁非绿灯继续出包；这不会被记成完整通过。');
+  {
     console.log('\n=== 变更影响面（scripts/impact.js）===');
     try {
       console.log(execFileSync(process.execPath, [path.join(ROOT, 'scripts/impact.js')], { encoding: 'utf8', cwd: ROOT }).trim());
       /* `--areas` 输出三级结论的"选择器片段"：`--areas=a,b` / `--aspects=x,y` / `--aspects=all` / `none`。
        * 三级顺序（区域 → 方面 → 全量）与区域表都在 scripts/regression-areas.js（单一真源）。 */
-      const sel = execFileSync(process.execPath, [path.join(ROOT, 'scripts/impact.js'), '--areas'], { encoding: 'utf8', cwd: ROOT }).trim();
-      e2eSelector = sel || '--aspects=all';
+      execFileSync(process.execPath, [path.join(ROOT, 'scripts/impact.js'), '--areas'], { encoding: 'utf8', cwd: ROOT }).trim();
     } catch (e) {
       console.error('⚠️ 影响面分析失败，保守按全量处理：' + (e && e.message));
       e2eSelector = '--aspects=all';
     }
-    if (FORCE_FULL) { console.log('\n--full：忽略影响面结论，强制全跑'); e2eSelector = '--aspects=all'; }
+    if (FORCE_FULL) console.log('\n--full：强制全跑（发版本来就固定全量）');
   }
 
-  if (SKIP_E2E) {
-    console.error('\n⚠️ --skip-e2e：已跳过真浏览器回归（这一步本应必过）');
-  } else if (e2eSelector === 'none') {
-    console.log('\n本次变更不涉及交付行为（none）→ 跳过真浏览器回归。');
-  } else {
+  let e2eMissing = '';
+  let e2eExit = 0;
+  {
     /* 双路径：仓内 `e2e/`（2026-11-01 起，CI 与干净检出都靠它）**优先**；
      * 老工作区根的 `_e2e/` 作回退（那边的探针脚本不进仓）。
      * 判据不只看 run.js 在不在，还要看依赖装没装（`playwright-core` 不进仓）：
@@ -321,19 +331,31 @@ function main() {
     const e2eRun = e2eDir ? path.join(e2eDir, 'run.js') : path.join(e2eCands[0], 'run.js');
     console.log('\n=== 真浏览器回归（' + e2eRun + ' ' + e2eSelector + '）===');
     if (!e2eDir) {
-      console.error('⚠️ 真机装置不可用（试过 ' + e2eCands.join(' 与 ') +
-        '：要么没有 run.js，要么没装 playwright-core —— 仓内先 `cd e2e && npm i`），跳过真浏览器回归（这一步本应必过）');
+      e2eMissing = '真机装置不可用（试过 ' + e2eCands.join(' 与 ') +
+        '：要么没有 run.js，要么没装 playwright-core）';
     } else if (!findBrowser()) {
-      console.error('⚠️ 本机找不到 Edge/Chrome，跳过真浏览器回归（这一步本应必过）');
+      e2eMissing = '本机找不到 Edge/Chrome，真浏览器回归未执行';
     } else {
       try {
+        process.env.KH_RELEASE_GATE = '1';
         GATE.e2e = runGate(e2eRun, [e2eSelector], e2eDir);
       } catch (err) {
-        console.error('\n✗ 真浏览器回归失败，禁止打包（确有急事可加 --skip-e2e，但请把它当红灯对待）。');
-        process.exit(1);
+        if (runGate.last) { GATE.e2e = runGate.last.out || ''; e2eExit = runGate.last.status; }
+        e2eMissing = '真浏览器回归失败：' + (err && err.message);
+      } finally {
+        delete process.env.KH_RELEASE_GATE;
       }
     }
   }
+  E2E_VERDICT = RELEASE_GATE.judgeReleaseE2E(GATE.e2e, {
+    allowNonGreen: ALLOW_NON_GREEN, exitCode: e2eExit, missingReason: e2eMissing
+  });
+  if (!E2E_VERDICT.ok && !ALLOW_NON_GREEN) {
+    console.error('\n✗ 发版真机门禁未通过，禁止打包：\n   - ' + E2E_VERDICT.problems.join('\n   - '));
+    console.error('   修好并重跑全量回归；确需应急只能用 --allow-non-green，并在发布说明保留非绿灯标记。');
+    process.exit(1);
+  }
+  if (E2E_VERDICT.emergency) console.error('\n✗ ' + RELEASE_GATE.emergencyNotice(E2E_VERDICT));
 
   // ③ 暂存到 dist/stage-build/<PREFIX>/… 再压缩（避免 tar 的路径前缀问题）
   //    注意：暂存目录**不能**叫 `_stage` —— `_` 开头在扩展目录里是 Chromium 保留名，
@@ -414,6 +436,9 @@ function main() {
         if (regression) notes = notes ? regression + '\n\n' + notes : regression;
       }
     } catch (e) { notes = ''; }
+    if (E2E_VERDICT.emergency) {
+      notes = RELEASE_GATE.emergencyNotice(E2E_VERDICT) + (notes ? '\n\n' + notes : '');
+    }
     const BASE = 'https://moxiaoren.github.io/keyword-highlighter-extension';
     const latest = {
       version: VERSION,
@@ -448,7 +473,7 @@ function main() {
   /* ④ 出包成功后，把当前状态记为**影响面基线**（scripts/impact.js 下次据此算范围）。
    *    刻意不在 --skip-gates / --skip-e2e 的应急运行时写：否则会把"没验过的改动"
    *    记成基线，下次就被判成"无改动"而跳过回归 —— 那等于把应急开关变成永久豁免。 */
-  if (!SKIP_GATES && !SKIP_E2E) {
+  if (!SKIP_GATES && E2E_VERDICT.ok) {
     try {
       execFileSync(process.execPath, [path.join(ROOT, 'scripts/impact.js'), '--write-baseline'], { stdio: 'inherit', cwd: ROOT });
     } catch (e) {

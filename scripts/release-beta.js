@@ -36,7 +36,11 @@ const REL = path.join(ROOT, 'release');
 const BASE = 'https://moxiaoren.github.io/keyword-highlighter-extension';
 const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.json'), 'utf8')).version;
 const SKIP_GATES = process.argv.indexOf('--skip-gates') >= 0;
-const SKIP_E2E = process.argv.indexOf('--skip-e2e') >= 0;   // 透传给 package.js（跳过真浏览器回归，应急）
+const ALLOW_NON_GREEN = process.argv.indexOf('--allow-non-green') >= 0; // 唯一应急放行，写进非绿灯说明
+if (process.argv.indexOf('--skip-e2e') >= 0) {
+  console.error('\n✗ --skip-e2e 已删除：改用 --allow-non-green（会在发布说明醒目标明未过门禁）。');
+  process.exit(1);
+}
 const TAG = 'v' + VERSION;   // 文件名里已有 beta，别重复
 
 const KEY = path.join(REL, 'key-beta.pem');
@@ -154,8 +158,8 @@ function makeZip(dir, zipOut) {
   {
     const pkgArgs = [];
     if (SKIP_GATES) pkgArgs.push('--skip-gates');
-    if (SKIP_E2E) pkgArgs.push('--skip-e2e');
-    log('\n[1] 门禁 + 打包（复用 package.js）' + (SKIP_E2E ? '（跳过真机 e2e）' : ''));
+    if (ALLOW_NON_GREEN) pkgArgs.push('--allow-non-green');
+    log('\n[1] 门禁 + 打包（复用 package.js）' + (ALLOW_NON_GREEN ? '（⚠ 应急非绿灯）' : ''));
     execFileSync(process.execPath, [path.join(ROOT, 'scripts/package.js'), ...pkgArgs], { cwd: ROOT, stdio: 'inherit' });
   }
   const srcZip = path.join(ROOT, 'dist', 'keyword-highlighter-v' + VERSION + '.zip');
