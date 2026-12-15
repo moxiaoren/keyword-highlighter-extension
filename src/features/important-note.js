@@ -3297,20 +3297,10 @@
      */
     sortByPins(items, pins) {
       const list = (items || []).slice();
-      const order = (pins || []).map((p) => tagText(p).toLowerCase());
+      const order = KH.Config.pinOrderKeys(pins);
       if (!order.length) return list;
-      const rankOf = (it) => {
-        let best = order.length;
-        const consider = (v) => {
-          const k = tagText(v).toLowerCase();
-          if (!k) return;
-          const i = order.indexOf(k);
-          if (i >= 0 && i < best) best = i;
-        };
-        for (const e of (it && it.entries) || []) consider(e && e.kw);
-        for (const p of (it && it.pinIds) || []) consider(p);
-        return best;
-      };
+      /* A-04：匹配口径只有 KH.Config.pinRankOf 一份；这里只负责按位次稳定排序。 */
+      const rankOf = (it) => { const r = KH.Config.pinRankOf(it, order); return r < 0 ? order.length : r; };
       return list.sort((a, b) => rankOf(a) - rankOf(b));
     }
   };
@@ -3493,20 +3483,9 @@
   }
 
   /** 一张卡在分页视图里被置顶到第几位（-1 = 没置顶）。
-   * 匹配口径与 head.sortByPins 完全一致（关键词文本 + 规则 id 两路），只是这里要下标不要排序。 */
+   * A-04：直接复用单一匹配口径 KH.Config.pinRankOf；本文件不再维护第三份 rank 实现。 */
   function pinRankOf(item, pins) {
-    const order = (pins || []).map((p) => tagText(p).toLowerCase());
-    if (!order.length) return -1;
-    let best = -1;
-    const consider = (v) => {
-      const k = tagText(v).toLowerCase();
-      if (!k) return;
-      const i = order.indexOf(k);
-      if (i >= 0 && (best < 0 || i < best)) best = i;
-    };
-    for (const e of (item && item.entries) || []) consider(e && e.kw);
-    for (const p of (item && item.pinIds) || []) consider(p);
-    return best;
+    return KH.Config.pinRankOf(item, pins);
   }
 
   /** 页表：置顶页（有置顶卡才出）→ 各分组页（按首次出现顺序，不是字典序）→ 未分组页（恒最后）。

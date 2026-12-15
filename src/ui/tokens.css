@@ -188,14 +188,14 @@
   --sh-lg: 0 10px 30px rgba(0, 0, 0, .5);
 }
 
-/* @inject:tokens:end */
-
 /* ---- 排版单源：四端 body 统一使用，禁止各自写 font-family ---- */
 :root {
   --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue',
                Arial, 'PingFang SC', 'Microsoft YaHei', sans-serif;
   --font-mono: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
 }
+
+/* @inject:tokens:end */
 
 /* ---- 批次九死代码扫描：`.kh-visually-hidden`（无障碍隐藏基元，9 行）已删除 ——
  * 全库（含 tests / _e2e / options / popup / welcome / content）零引用，没有任何元素带这个类。

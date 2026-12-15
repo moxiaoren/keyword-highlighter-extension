@@ -1059,8 +1059,8 @@ module.exports = async function run() {
     truthy(/saveNested\(\{ importantNote: \{ pinOrder: KH\.Config\.normalizePinOrder\(cur\.filter/.test(js),
       '胶囊上的 ✕ 也要走同一个归一函数回来');
     truthy(/renderPinOrder\(\)/.test(js), '候选与胶囊必须在 renderAll 里重建（关键词增删改后要跟着变）');
-    truthy(/disabled: taken/.test(js) && /const taken = cur\.some\(/.test(js),
-      '★ 已置顶的不再出现在候选里（同一个词只能占一个位次；要换位置先 ✕ 掉再选）');
+    truthy(/disabled: taken/.test(js) && /const taken = KH\.Config\.pinRankOf\(pinItem\(kw\), cur\) >= 0/.test(js),
+      '★ 已置顶的不再出现在候选里；A-04 起判定只走共享 pinRankOf，不再由设置页另写比较');
     truthy(js.indexOf('NOTE_PIN_MAX') < 0, '设置页不再保留截断上限检查');
     truthy(fs.readFileSync(path.join(ROOT, 'options/options.html'), 'utf8').indexOf('不限数量') >= 0, '设置页文案明确不限数量');
     /* 【2.0.2.7】胶囊骨架**只有一份**（fields.js 的 labelChip）—— 这里曾照抄过一份，

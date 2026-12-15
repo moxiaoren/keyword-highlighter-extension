@@ -5,6 +5,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { execFileSync: defaultExecFileSync } = require('child_process');
 const { betaPackageNames, readArchiveManifest, sha256File } = require('./release-assets');
 
 class ReleaseFailure extends Error {
@@ -15,7 +16,7 @@ class ReleaseFailure extends Error {
 function promoteBeta(opts) {
   const o = opts || {};
   try {
-    o.execFileSync(o.node || process.execPath, [o.script, '--skip-gates'], { cwd: o.root, stdio: 'inherit' });
+    (o.execFileSync || defaultExecFileSync)(o.node || process.execPath, [o.script, '--skip-gates'], { cwd: o.root, stdio: 'inherit' });
   } catch (e) {
     const why = e && e.message ? e.message : String(e);
     throw new ReleaseFailure('测试通道晋级出包失败，稳定版发布已中止：' + why);
@@ -35,7 +36,7 @@ function assertBetaSigned(opts) {
 function verifyPublished(opts) {
   const o = opts || {};
   try {
-    o.execFileSync(o.node || process.execPath, [o.script, '--live', '--deep'], { cwd: o.root, stdio: 'inherit', timeout: o.timeoutMs || 120000 });
+    (o.execFileSync || defaultExecFileSync)(o.node || process.execPath, [o.script, '--live', '--deep'], { cwd: o.root, stdio: 'inherit', timeout: o.timeoutMs || 600000 });
   } catch (e) {
     const why = e && e.message ? e.message : String(e);
     throw new ReleaseFailure('线上通道自检未通过，发布未完成验收（内容可能已推送；可稍后重跑 check-channels --live --deep）：' + why);

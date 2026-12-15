@@ -28,6 +28,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { execFileSync } = require('child_process');
 const tx = require('./release-transaction');
+const net = require('./net-retry');
 
 const ROOT = path.join(__dirname, '..');
 const REL = path.join(ROOT, 'release');
@@ -70,8 +71,12 @@ function log(m) { console.log(m); }
 function die(m) { console.error('\n✗ ' + m); process.exit(1); }
 
 async function api(method, url, body) {
-  const res = await fetch(url.startsWith('http') ? url : 'https://api.github.com' + url, {
+  const res = await net.fetchWithRetry(url.startsWith('http') ? url : 'https://api.github.com' + url, {
     method: method,
+    timeoutMs: 20000,
+    maxAttempts: 4,
+    baseDelayMs: 600,
+    retryOn401: true,
     headers: Object.assign({
       'Accept': 'application/vnd.github+json',
       /* 【必须显式声明 JSON（K63 踩坑）】不带 `Content-Type` 时 GitHub 会返回 **HTTP 500**（空 body），
@@ -185,28 +190,19 @@ async function api(method, url, body) {
    * 已升级的用户再也收不到更新（Chrome 只认更高版本号 ⇒ 等于永久卡住）。
    * 判据：本地清单版本 < 线上清单版本 ⇒ 只校验、不发布（退出码 0，不让 CI 变红）。
    * 反向不受限：线上探测失败（离线/超时）一律放行，正常发版零影响。 */
-  const cmpVer = (a, b) => {
-    const pa = String(a).split('.').map(Number), pb = String(b).split('.').map(Number);
-    for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
-      const d = (pa[i] || 0) - (pb[i] || 0);
-      if (d) return d > 0 ? 1 : -1;
-    }
-    return 0;
-  };
   const noDowngrade = async (name, local, isJson) => {
     if (!local) return;
+    let r;
+    let text;
     try {
-      const r = await fetch(SITE + '/' + name + '?t=' + Date.now(), { cache: 'no-store' });
-      if (!r.ok) return;
-      const live = isJson
-        ? ((await r.json()) || {}).version
-        : ((await r.text()).match(/<updatecheck[^>]*version=['"]([^'"]+)['"]/i) || [])[1];
-      if (!live) return;
-      if (cmpVer(local, live) < 0) {
-        log('⚠️ 本地 ' + name + ' 是 ' + local + '，线上已是 ' + live + ' —— 本次不发布（防止把通道降级）');
-        process.exit(0);
-      }
-    } catch (e) { log('  ' + name + ' 线上版本探测失败（忽略，按正常发布继续）：' + e.message); }
+      r = await net.fetchWithRetry(SITE + '/' + name + '?t=' + Date.now(), { cache: 'no-store', timeoutMs: 10000, maxAttempts: 3, baseDelayMs: 500 });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      text = await r.text();
+      const live = net.liveVersion(text, isJson);
+      net.assertNoDowngrade(local, live);
+    } catch (e) {
+      die(name + ' 写前防降级检查失败：' + e.message + '。本次未发布；可稍后重试，不会绕过检查。');
+    }
   };
   await noDowngrade('latest-beta.json', betaVersion, true);
   await noDowngrade('latest.json', stableVersion, false);
@@ -514,8 +510,9 @@ async function api(method, url, body) {
     base_tree: parent.json.tree.sha, tree: tree
   });
   if (!treeRes.ok) die('建 tree 失败：' + treeRes.text.slice(0, 200));
-  /* 清单名随通道而变（latest.json / latest-beta.json）—— 别写死，测试通道发布时写死会 ENOENT ✗ */
-  const manifestName = files.indexOf('latest-beta.json') >= 0 ? 'latest-beta.json' : 'latest.json';
+  /* 清单名必须由本次通道决定：目录里通常同时常驻 latest.json / latest-beta.json，
+   * 不能用“文件列表里有没有 beta”来猜，否则新目录/双清单会选错。 */
+  const manifestName = BETA_ONLY ? 'latest-beta.json' : 'latest.json';
   const manifest = JSON.parse(fs.readFileSync(path.join(REL, manifestName), 'utf8'));
   const commit = await api('POST', '/repos/' + OWNER + '/' + REPO + '/git/commits', {
     message: 'release v' + manifest.version + '\n\n' + entries.map((e) => e.remote).join('\n'),
@@ -569,6 +566,7 @@ async function api(method, url, body) {
    * 而本地一切正常、日志全是 ✓。appid 是其中最致命的一项（2026-10-04 实测事故）。 */
   log('\n通道自检（线上）：');
   // 发布已推送不等于已完成验收：自检失败/超时必须以失败退出（事务仍保留已推送的事实）。
-  tx.verifyPublished({ script: path.join(ROOT, 'scripts', 'check-channels.js'), root: ROOT, timeoutMs: 120000 });
+// 600s：深检会从 Pages 真下载稳定 crx、beta crx/zip 并核哈希；慢网下固定 120s 会把成功发布误判为失败。
+tx.verifyPublished({ script: path.join(ROOT, 'scripts', 'check-channels.js'), root: ROOT, timeoutMs: 600000 });
   log('\n提示：GitHub Pages 有 CDN 缓存，Chrome 侧最长可能几十分钟后才看到新版本，属正常。');
 })().catch((err) => die('发布异常：' + (err && err.message)));

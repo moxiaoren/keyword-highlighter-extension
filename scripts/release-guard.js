@@ -15,7 +15,7 @@
  *   const guard = require('./release-guard');
  *   guard.assertCleanTree(ROOT, { allowDirty });
  *   await guard.assertVersionUnused({ version, manifestUrl, allowReuse });
- *   guard.tagRelease(ROOT, version, { channel: 'stable' });
+ *   // R-02：出包阶段不再打 tag；提交并发布后用 scripts/finalize-release.js 收尾并三方核对。
  */
 
 'use strict';
@@ -103,24 +103,5 @@ async function assertVersionUnused(opts) {
   return { checked: true, online: online.version, reuse: rel === 0 };
 }
 
-/** ③ 成功出包后自动打 tag：让"版本号 → 提交"这条链断不了（只打本地，推送与否由人决定） */
-function tagRelease(root, version, opts) {
-  const channel = (opts && opts.channel) || 'stable';
-  const name = 'v' + version + (channel === 'beta' ? '-beta' : '');
-  const exists = tryGit(root, ['rev-parse', '-q', '--verify', 'refs/tags/' + name]);
-  if (exists.ok) {
-    return { tagged: false, name: name, reason: 'tag ' + name + ' 已存在（不移动已发布的 tag）' };
-  }
-  const head = tryGit(root, ['rev-parse', '--short', 'HEAD']);
-  if (!head.ok) {
-    return { tagged: false, name: name, reason: '无法运行 git，未打 tag（请在提交后手工 git tag ' + name + '）' };
-  }
-  try {
-    git(root, ['tag', '-a', name, '-m', 'release ' + version + '（' + channel + ' 通道）']);
-    return { tagged: true, name: name, commit: head.out };
-  } catch (err) {
-    return { tagged: false, name: name, reason: 'git tag 失败：' + ((err && err.message) || '') };
-  }
-}
-
-module.exports = { assertCleanTree, assertVersionUnused, tagRelease, cmpVersion };
+/* R-02：旧 tagRelease（出包即打 tag）已被移除；最终 tag 只能由 finalize-release.js 在发布提交上创建。 */
+module.exports = { assertCleanTree, assertVersionUnused, cmpVersion };

@@ -521,17 +521,10 @@ async function fetchPublished() {
   log('    release/' + CRX_NAME);
   log('    release/PUBLISH.md');
 
-  /* ---------------------------------------- ⑥ 收尾：自动打 tag（B6 第三条）
-   * 只打本地 tag，不自动推送：推 tag 会触发 CI 构建，是不是现在推由人决定。
-   * 目的只有一个 —— 让"版本号 → 具体提交"这条链断不了（2.0.7.2 就是断在这）。 */
-  {
-    const t = guard.tagRelease(ROOT, VERSION, { channel: 'stable' });
-    if (t.tagged) {
-      log('\n    ✓ 已打 tag ' + t.name + ' → ' + t.commit + '（要触发 CI 构建再 `git push origin ' + t.name + '`）');
-    } else {
-      log('\n    · ' + t.reason);
-    }
-  }
+  /* ---------------------------------------- ⑥ R-02：出包阶段只记候选版本，不提前打最终 tag。
+   * 产物/清单/说明提交并发布后，由 finalize-release.js 在最终提交上打 annotated tag、推送并核对三方 SHA。 */
+  log('\n    · 候选版本 ' + VERSION + '（stable 通道）已出包；尚未打 tag。提交并发布后运行：');
+  log('      node scripts/finalize-release.js --version=' + VERSION + ' --channel=stable');
 
   /* ------------------------------------------------------------- 小结 */
   const files = fs.readdirSync(REL).filter((f) => f !== 'key.pem');

@@ -30,6 +30,7 @@ const crypto = require('crypto');
 const { execFileSync } = require('child_process');
 const guard = require('./release-guard');
 const tx = require('./release-transaction');
+const deterministicZip = require('./deterministic-zip');
 
 const ROOT = path.join(__dirname, '..');
 const REL = path.join(ROOT, 'release');
@@ -83,33 +84,9 @@ function extractZip(zipPath, destDir) {
     execFileSync('unzip', ['-o', '-q', zipPath, '-d', destDir], { stdio: 'inherit' });
   }
 }
-/* 压缩目录为 zip（包内顶层 = 目录名，与官方 Compress-Archive 行为一致） */
+/* 压缩目录为 zip（R-06：与 package.js 同一确定性 STORE 实现，不写入当前时间）。 */
 function makeZip(dir, zipOut) {
-  if (process.platform === 'win32') {
-    try {
-      execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command',
-        'Compress-Archive -Path "' + dir + '" -DestinationPath "' + zipOut + '" -CompressionLevel Optimal -Force'], { stdio: 'inherit' });
-    } catch (e) {
-      const code = [
-        'import sys,os,zipfile',
-        'd,out=sys.argv[1],sys.argv[2]',
-        'base=os.path.basename(d)',
-        'z=zipfile.ZipFile(out,"w",zipfile.ZIP_DEFLATED)',
-        'for root,dirs,files in os.walk(d):',
-        '    for f in files:',
-        '        p=os.path.join(root,f)',
-        '        z.write(p,os.path.join(base,os.path.relpath(p,d)))',
-        'z.close()'
-      ].join(String.fromCharCode(10));
-      pyFallback(code, [dir, zipOut]);
-    }
-  } else {
-    const base = path.basename(dir);
-    const cwd0 = process.cwd();
-    process.chdir(path.dirname(dir));
-    try { execFileSync('zip', ['-q', '-r', zipOut, base], { stdio: 'inherit' }); }
-    finally { process.chdir(cwd0); }
-  }
+  deterministicZip.zipDirectory(dir, path.basename(dir), zipOut);
 }
 
 (async () => {
@@ -238,12 +215,10 @@ function makeZip(dir, zipOut) {
     log('    release/update-beta.xml（appid=' + betaId + ' ← 测试版自己的 ID）');
   }
 
-  /* ⑤ 收尾：自动打 tag（只打本地，推不推由人决定） */
-  {
-    const t = guard.tagRelease(ROOT, VERSION, { channel: 'beta' });
-    if (t.tagged) log('\n    ✓ 已打 tag ' + t.name + ' → ' + t.commit + '（要触发 CI 构建再 `git push origin ' + t.name + '`）');
-    else log('\n    · ' + t.reason);
-  }
+  /* ⑤ R-02：出包阶段只记候选版本，绝不在产物提交之前打最终 tag。
+   * 清单/说明/产物提交并发布后，由 finalize-release.js 在最终提交上打 annotated tag、推送并三方核对。 */
+  log('\n    · 候选版本 ' + VERSION + '（beta 通道）已出包；尚未打 tag。提交并发布后运行：');
+  log('      node scripts/finalize-release.js --version=' + VERSION + ' --channel=beta');
 
   log('\n测试版产物：release/' + ZIP_NAME + '、latest-beta.json' + (crxOk ? '、' + CRX_NAME + '、update-beta.xml' : ''));
   log('发布：node scripts/publish-gh.js');

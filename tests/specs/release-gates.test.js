@@ -272,6 +272,13 @@ module.exports = async function run() {
     let args = null;
     T.verifyPublished({ node: 'node', script: 'C:/x/check-channels.js', root: ROOT, timeoutMs: 1234, execFileSync: (f, a, o) => { args = [f].concat(a).concat([o.timeout]); } });
     H.deepEq(args, ['node', 'C:/x/check-channels.js', '--live', '--deep', 1234]);
+    // 生产调用方不传注入函数：必须真的走 child_process.execFileSync，而不是依赖注入的测试替身。
+    const noop = path.join(os.tmpdir(), 'kh-tx-noop-' + process.pid + '.js');
+    fs.writeFileSync(noop, 'process.exit(0);');
+    try {
+      eq(T.promoteBeta({ script: noop, root: ROOT }), undefined, 'promoteBeta 省略注入器应实际执行成功');
+      eq(T.verifyPublished({ script: noop, root: ROOT, timeoutMs: 5000 }), undefined, 'verifyPublished 省略注入器应实际执行成功');
+    } finally { fs.rmSync(noop, { force: true }); }
   });
 
   function betaAlignFixture(dir, version) {
@@ -515,12 +522,12 @@ module.exports = async function run() {
 
   function src(rel) { return fs.readFileSync(path.join(ROOT, 'scripts', rel), 'utf8'); }
 
-  await test('★ release-beta：assertBetaSigned 必须在写 latest-beta / 打 tag 之前；失败不再当成功', () => {
+  await test('★ release-beta：assertBetaSigned 必须在写 latest-beta 之前；失败不再当成功；出包阶段不得打 tag', () => {
     const s = src('release-beta.js');
     const guardAt = s.indexOf('tx.assertBetaSigned(');
     const latestAt = s.indexOf("fs.writeFileSync(path.join(REL, 'latest-beta.json')");
-    const tagAt = s.indexOf('guard.tagRelease(');
-    truthy(guardAt > 0 && latestAt > guardAt && tagAt > guardAt, '三者顺序必须为 护栏 → 清单 → tag');
+    truthy(guardAt > 0 && latestAt > guardAt, '顺序必须为 护栏 → 清单');
+    truthy(s.indexOf('guard.tagRelease(') < 0 && s.indexOf('finalize-release.js') >= 0, 'R-02：出包只记候选，最终 tag 交给发布后收尾脚本');
     truthy(s.indexOf("test channel crx can be skipped") < 0 && s.indexOf('跳过 crx（zip 仍可用）') < 0, '旧的 zip-only 放行文案/路径应消失');
   });
 

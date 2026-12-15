@@ -16,6 +16,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');       // latest.json 里的 sha256（与更新检测的校验口径一致）
+const deterministicZip = require('./deterministic-zip');
 const { execFileSync, spawnSync } = require('child_process');
 const os = require('os');               // runGate 用**临时文件**收子进程输出（不用管道：受限沙箱会拒 spawn 的管道，EPERM）
 
@@ -388,13 +389,9 @@ function main() {
   const stageInner = path.join(stageDir, PREFIX);
   let ok = false;
   try {
-    if (process.platform === 'win32') {
-      execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command',
-        'Compress-Archive -Path "' + stageInner + '" -DestinationPath "' + zipPath + '" -CompressionLevel Optimal -Force'
-      ], { stdio: 'inherit' });
-    } else {
-      execFileSync('zip', ['-q', '-r', '-X', zipPath, PREFIX], { stdio: 'inherit', cwd: stageDir });
-    }
+    /* R-06：纯 Node STORE ZIP（固定 mtime/权限/路径序），不再让 PowerShell/zip 写当前时间戳。 */
+// stageDir 里已经由 copyInto 建好唯一顶层 PREFIX/；prefix 传空，避免生成 PREFIX/PREFIX 双层目录。
+deterministicZip.zipDirectory(stageDir, '', zipPath);
     ok = fs.existsSync(zipPath);
   } catch (err) {
     console.error('压缩失败：' + (err && err.message));
@@ -410,6 +407,7 @@ function main() {
    *    读不到的项不写、全读不到就整条不加（用户 2026-10-04 裁决：自动调整，不写死）。 */
   try {
     const hash = crypto.createHash('sha256').update(fs.readFileSync(zipPath)).digest('hex').toUpperCase();
+    fs.writeFileSync(path.join(distDir, 'SHA256SUMS'), hash.toLowerCase() + '  ' + path.basename(zipPath) + '\n', 'utf8');
     let notes = '';
     try {
       const clPath = path.join(ROOT, 'src', 'ui', 'changelog.js');

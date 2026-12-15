@@ -267,22 +267,8 @@ if (exists('src/core/scanner.js')) {
   const cellsFile = 'src/features/combo/cells.js';
   const combo = exists(comboFile) ? read(comboFile) : '';
   const cells = exists(cellsFile) ? read(cellsFile) : '';
-  const issues = [];
-  if (/new RegExp\s*\(/.test(combo)) {
-    issues.push(comboFile + '：出现了自建正则（必须用内核 util.matchKeyword 的匹配口径）');
-  }
-  if (!/util\.matchKeyword|U\.matchKeyword|\.matchKeyword\s*\(/.test(combo)) {
-    issues.push(comboFile + '：没有调用内核 util.matchKeyword（匹配口径必须单源）');
-  }
-  if (combo && /for\s*\([^)]*\bof\b[^)]*\)\s*\{[\s\S]{0,160}?\.exec\s*\(/.test(combo)) {
-    issues.push(comboFile + '：还有自建的 exec 遍历循环（匹配必须交给内核）');
-  }
-  if (/createTreeWalker/.test(cells)) {
-    issues.push(cellsFile + '：自建了文本节点过滤器（必须委托 Scanner.util.textNodesIn）');
-  }
-  if (!/util\.textNodesIn|U\.textNodesIn|Scanner\.util/.test(cells)) {
-    issues.push(cellsFile + '：没有委托内核 textNodesIn（"哪些文本可扫描"必须单源）');
-  }
+  /* A-06：先剥注释/字符串/正则字面量，只对真实代码判定，避免注释假绿或举例假红。 */
+  const issues = require('./combo-redlines').analyzeComboSources(combo, cells);
   if (issues.length) {
     bad('普通词与组合词必须共用同一套匹配实现（组合词只是多一个"定位在哪个格子"的限制）', issues.join('\n      '));
   } else {
@@ -1917,7 +1903,10 @@ if (manifest && manifest.version) {
   if (!/skipped: 'models-missing'/.test(OC)) probs.push('模型没齐时没如实回 skipped（假装预热成功会误导排查）');
   if (!/if \(msg\.type === MSG\.OCR_WARM\) return settle\(warmPpocr\(\)\);/.test(OC)) probs.push('OCR_WARM 没有 offscreen 分支');
   if (!/\[MSG\.OCR_WARM\]: \(\) => self\.OcrHost\.warm\(\)/.test(SW)) probs.push('service worker 没登记 OCR_WARM');
-  if (!/ocrWarm: true,/.test(CFG)) probs.push('配置没有 ocrWarm 默认值（预热开关只能靠读它）');
+  if (!/ocrWarm: false,/.test(CFG)) probs.push('A-05：ocrWarm 必须默认关（过去默认开且无授权入口）');
+  if (!/id="pf-ocrWarm"/.test(read('options/options.html'))) probs.push('设置页没有 OCR 预热开关（默认关必须可显式开启）');
+  if (!/regVerifyAuto: false,/.test(CFG)) probs.push('A-05：regVerifyAuto 必须默认关（编号自动外发需显式 opt-in）');
+  if (!/id="pf-regVerifyAuto"/.test(read('options/options.html'))) probs.push('设置页没有登记号自动核验开关（默认关必须可显式开启）');
   if (!/_ocrWarmSent/.test(NOTE) || !/MSG\.OCR_WARM/.test(NOTE)) probs.push('面板没真的发预热（写了方法没人调用）');
   /* ④ 进度与取消 */
   if (!/progress\(\) \{/.test(IMG)) probs.push('ImgOcr 没有 progress()（面板无法显示"完成 n/共 N"）');

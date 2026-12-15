@@ -446,6 +446,14 @@
       </div>
 
       <div class="kh-sub-card">
+        <h3 class="kh-sub">图片 OCR 预热与登记号核验（默认关闭，涉及本机计算或联网）</h3>
+        <label class="kh-check"><input type="checkbox" id="pf-ocrWarm"> 打开重要笔记面板时预热本地 OCR 引擎</label>
+        <p class="kh-muted">打开后在面板出现时提前构建<strong>本机</strong> OCR 引擎，首张图少等几秒。不会上传图片，也不会顺手下载模型；关着时等第一次识别图片才构建。升级后默认关闭，需在此明确开启。</p>
+        <label class="kh-check"><input type="checkbox" id="pf-regVerifyAuto"> 自动把卡片第一个登记号 / 认证号发往版权监测站点核验</label>
+        <p class="kh-muted">打开后每张卡的第一条编号会自动发往<strong>第三方版权监测站点</strong>（当前使用明文 HTTP 地址）并消耗站点查询配额；其余编号仍需你手动点。关闭后<strong>不会自动外发任何编号</strong>，手动点核验按钮仍可按次查询。升级后默认关闭，需在此明确开启。</p>
+      </div>
+
+      <div class="kh-sub-card">
         <h3 class="kh-sub">隐私政策正文</h3>
         <label class="kh-check"><input type="checkbox" id="pf-policyRenderTab" checked> 隐私政策链接读不到正文时，自动开一张后台标签页（读完立刻关）</label>
         <p class="kh-muted">靠脚本渲染的政策页（Vue / React 壳页）静态抓不到正文，扩展会开一张<strong>后台</strong>标签页（不抢前台、不换你当前的页），读完立刻关掉；同一时刻最多一张，每个链接只会尝试一次。关掉后只读你已经打开的那张页，读不到就提示你手动打开。</p>

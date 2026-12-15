@@ -59,12 +59,13 @@ node "C:/Users/caitiff/.dsh/profiles/desktop/node_modules/answer-me-with-html/sk
 | 脚本 | 作用 | 典型用法 |
 |---|---|---|
 | `scripts/release.js` | **稳定版完整流水线**：门禁 → 打包 → 签名 crx → 生成 `latest.json` / `update.xml` → 汇总 | `node scripts/release.js --promote`（**稳定版必须带 `--promote`**：它顺带出同号 beta 镜像；只写 `--channel stable` 会把测试通道留在旧号） |
-| `scripts/release-guard.js` | **发版事务护栏**（两个 release 脚本共用）：①工作树不干净拒绝发版 ②线上同名版本已存在拒绝覆盖 ③成功后自动打 tag（只打本地，推不推由人决定） | 由 `release.js` / `release-beta.js` 自动调用；应急绕过 `--allow-dirty` / `--allow-reuse` |
+| `scripts/release-guard.js` | **发版前两道闸**（两个 release 脚本共用）：①工作树不干净拒绝发版 ②线上同名版本已存在拒绝覆盖。**不再在出包时打 tag**：那时产物还没提交、线上 Release 还没建，提前打标会标错提交或留下半截成功 | 由 `release.js` / `release-beta.js` 自动调用；应急绕过 `--allow-dirty` / `--allow-reuse` |
+| `scripts/release-finalize.js` | **发版收尾**：只对当前 `HEAD` 建/核对 annotated tag 并推送，再核对远端 peeled 提交与 GitHub Release 的 `target_commitish`（必须是精确提交 SHA）。中断可重跑；远端同提交的轻量 tag 会升级，不移动指向别的提交；分支名、代码回退、手工挪 tag 都会红灯。须在产物提交并推送、`publish-gh.js`、`gh-release.js` 全部成功后运行；`--check` 只核对不改 | `node scripts/finalize-release.js --version=<ver> --channel=beta`（稳定版用 `--channel=stable`） |
 | `scripts/changelog.js` | 从 `src/ui/changelog.js` 生成仓库根 `CHANGELOG.md`（最近 30 版）；`--check` 只核对不同步则退出码 1，已接进出包前置 | `node scripts/changelog.js` / `node scripts/changelog.js --check` |
-| `scripts/release-beta.js` | **测试版流水线**（与正式版完全分离）：复用 `package.js` 的门禁与打包 → 改 manifest 三处 → 重打成测试版 zip → 用测试版密钥签 crx → 写 `latest-beta.json` / `update-beta.xml`。**crx 签发失败立即中止**：不写新清单/更新源，也不打 tag（不再保留 zip-only 成功路径） | `node scripts/release-beta.js` |
+| `scripts/release-beta.js` | **测试版流水线**（与正式版完全分离）：复用 `package.js` 的门禁与打包 → 改 manifest 三处 → 重打成测试版 zip → 用测试版密钥签 crx → 写 `latest-beta.json` / `update-beta.xml`。**crx 签发失败立即中止**：不写新清单/更新源；成功也只提示收尾命令，不提前打 tag（不再保留 zip-only 成功路径） | `node scripts/release-beta.js` |
 | `scripts/update-config.js` | **只重生成更新配置**（latest.json / latest-beta.json / update.xml / update-beta.xml），不重新打包 | `node scripts/update-config.js --channel stable --zip <zip> --crx <crx>` |
 | `scripts/publish-gh.js` | 推到 gh-pages（**不需要 git**，走 GitHub API）。**测试版必须加 `--beta-only`**：否则它还要去收集稳定版清单、而稳定版产物不在本机 ⇒ 直接中止；站点资产（语言包 + OCR 模型）没变时加 `--skip-assets`（旧名 `--skip-lang` 仍兼容；gh-pages 建 tree 用 `base_tree`，不发＝原地保留）。**首次带模型发版必须去掉它**，否则站点上没有 `models/`，主引擎首次识别会 404 | 测试版：`GH_TOKEN=… node scripts/publish-gh.js --beta-only`<br>稳定版：`GH_TOKEN=… node scripts/publish-gh.js` |
-| `scripts/gh-release.js` | **线上 Release（每个版本都建）**：测试版建 `v<ver>-beta` 并标 pre-release，稳定版建 `v<ver>` 标正式（用户口径 2026-11-09）；测试版说明取本版 changelog，稳定版说明 = **这一段测试版要点的汇总** + 本版正式说明。附件由 `release-assets.js` 按通道白名单选取并核对包内 manifest/版本，上传后重拉 Release 做最终对账（缺失/大小/摘要/白名单不符均失败退出）。tag 已在远端时不再传 `target_commitish`（本地 HEAD 未推时 GitHub 会回 422）。`--prune-test` 删掉所有测试版 Release（含 tag），`--prune-above=<ver>` 删版本号大于该值的 | `node scripts/gh-release.js`（**出包 + publish-gh 之后立刻跑**）或 `--all` 补历史 |
+| `scripts/gh-release.js` | **线上 Release（每个版本都建）**：测试版建 `v<ver>-beta` 并标 pre-release，稳定版建 `v<ver>` 标正式（用户口径 2026-11-09）；测试版说明取本版 changelog，稳定版说明 = **这一段测试版要点的汇总** + 本版正式说明。附件由 `release-assets.js` 按通道白名单选取并核对包内 manifest/版本，上传后重拉 Release 做最终对账（缺失/大小/摘要/白名单不符均失败退出）。当前版本的 `target_commitish` **无论测试还是稳定都写精确 HEAD SHA**；tag 已在远端时不再传 `target_commitish`。`--prune-test` 删掉所有测试版 Release（含 tag），`--prune-above=<ver>` 删版本号大于该值的 | `node scripts/gh-release.js`（**出包 + publish-gh 之后立刻跑**）或 `--all` 补历史 |
 | `scripts/check-changelog-quotes.js` | 改完 changelog **先跑它**：文案行必须恰好 2 个半角双引号（正文用「」），否则整个文件语法错 | `node scripts/check-changelog-quotes.js` |
 | `scripts/package.js` | 只打包 zip + `latest.json`（门禁 + 真机回归也在这一步） | `node scripts/package.js` |
 | `.github/workflows/release.yml` | **已停用（2026-11-11）**：原为「打 tag 自动发布」，因与本地发布抢同一份字节、必撞「同名版本禁止覆盖」闸，现改为**只走本地发布**（见上节）。文件保留作历史，恢复时要先启用 workflow 并停掉本地 publish | 无（不要再用它发版） |
@@ -128,15 +129,15 @@ zip 里带时间戳，**同一次构建重新打包，哈希也会变**。所以
 - **不要**在打包之后单独跑 `update-config.js` 指向另一个包 —— 哈希会对不上，用户端校验会直接拒绝 ✗；
 - 正确顺序永远是：**打包 → 立刻生成配置（release.js 已经这么做了）→ 上传同一批文件**；
 - 反过来也成立：已经上传的包不要重新打，否则线上清单与线上文件会不一致。
-## 发版事务护栏（2026-11-01 起，脚本内自动执行）
+## 发版事务护栏（前两道在脚本内自动执行，tag 由收尾脚本确认）
 
-三条闸的理由只有一个：**线上任何一版都必须能用某个提交复现**。2026-10-29 的 2.0.7.2 事故是三条同时缺位的产物——脏树发版、同名版本重发顶掉、发完不打 tag，最后只能从 gh-pages 的 zip 逆向还原 15 个文件。
+三条闸的理由只有一个：**线上任何一版都必须能用某个提交复现**。2026-10-29 的 2.0.7.2 事故是三条同时缺位的产物——脏树发版、同名版本重发顶掉、发完不打 tag，最后只能从 gh-pages 的 zip 逆向还原 15 个文件。现在前两道在出包前把关；tag 不再由出包脚本提前创建，而由 `release-finalize.js` 在发布成功后补全并做三方核对。
 
 | 闸 | 什么情况下拒绝 | 应急开关 |
 |---|---|---|
 | ① 工作树干净 | `git status --porcelain --untracked-files=no` 有任何输出即中止（未跟踪的新文件不算，产物本来就新写） | `--allow-dirty`（不建议） |
 | ② 版本号未被占用 | 线上清单里已有**同版本号**⇒ 拒绝覆盖；线上版本**比本地新**⇒ 拒绝（先同步） | `--allow-reuse` |
-| ③ 成功后自动打 tag | 出完产物打 `v<版本>`（稳定）/ `v<版本>-beta`（测试）；**只打本地**。tag 只是标记，Release 工作流已停用，推不推都不会触发 CI 发布 | 已存在同名 tag 时不移动，只提示 |
+| ③ 发布成功后收尾 tag | 产物提交并推送、线上清单发布、Release 建好后运行 `finalize-release.js`：本地 annotated tag 与远端 peeled tag、GitHub Release target 必须都指向同一个发布提交；远端被 GitHub 自动建的轻量 tag 可幂等升级为 annotated。**指向别的提交一律红灯**，不提供自动挪 tag 的应急开关 | 同提交重跑幂等；`--check` 只核对 |
 
 > ② 看的清单：稳定版 `latest.json`、测试版 `latest-beta.json`。读不到线上清单时**不阻断**，只打印⚠️——网络断掉不该让人发不了版，但要让人知道这条闸这次没生效。
 

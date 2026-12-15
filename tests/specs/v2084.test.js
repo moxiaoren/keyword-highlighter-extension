@@ -1,7 +1,11 @@
-/* tests/specs/v2084.test.js — 2.0.8.4 历史需求的**现存覆盖**
- * 当前实际守卫：单卡收起入口/状态/样式、AI 配置归一与旧 Key 清理、后台唯一 AI 出口。
- * 贴边重建/钉住不跳、在线推荐词解析的历史断言已不在本文件；不在此处冒称有行为覆盖，
- * 需要时另补行为回归（它们在现行浏览器回归或发布前人工清单覆盖，不能用本文件绿灯替代）。
+/* tests/specs/v2084.test.js — 2.0.8.4 历史需求的现存自动化守卫（T-06 校正声明）
+ * 实际注册 4 例：
+ *   1. 重要笔记：源码级核对单卡收起入口/状态/样式接线（不等于真机交互回归）；
+ *   2. AI：normalizeAi 只保留现行字段、不输出旧 Key（纯函数行为）；
+ *   3. AI：load 迁移物理清除历史明文旧 Key、保留九问 Key（存储行为）；
+ *   4. AI：后台 ai.js 唯一出站口接线（源码级守卫，不等于真实网络端到端）。
+ * 未在本文件覆盖且不冒称有覆盖：需求①贴边重建、需求②滚动/数据变化钉住不跳、需求⑤在线推荐词解析。
+ * 本文件不注册空 suite；缺口的浏览器/端到端回归由体检整改专项补充。
  */
 'use strict';
 const H = require('../harness');
@@ -16,14 +20,14 @@ module.exports = async function run() {
   const { KH } = require('../bootstrap');
   const C = KH.Config;
 
-  /* ==================== ①②③ 重要笔记 ==================== */
-  suite('v2.0.8.4 · 重要笔记：贴边重建 / 不跳动 / 单卡收起');
+  /* ==================== 重要笔记：仅源码接线守卫 ==================== */
+  suite('v2.0.8.4 · 源码守卫：重要笔记单卡收起接线（非浏览器行为回归）');
 
 
 
 
 
-  await test('★ 浮窗单卡收起（需求③）：按钮在卡头、状态按 note 记、正文整块藏起来', () => {
+  await test('★ 浮窗单卡收起：源码核对按钮、状态、隐藏样式与文案来源', () => {
     const src = read('src/features/important-note.js');
     truthy(/this\.addFoldBtn\(headEl, item\);/.test(src), '新建卡要挂收起按钮');
     truthy(/this\.applyCardCollapsed\(el, item\);/.test(src), '复用与新建都要落收起态（复用旧卡也得跟上）');
@@ -34,8 +38,8 @@ module.exports = async function run() {
     falsy(/收起这张卡片/.test(src), '面板不许自己写这句中文（文案单源）');
   });
 
-  /* ==================== ④ AI 对话助手 ==================== */
-  suite('v2.0.8.4 · AI 对话助手（贴边 + 浮窗共用，默认 DeepSeek）');
+  /* ==================== AI：配置与存储行为 ==================== */
+  suite('v2.0.8.4 · AI 配置归一与历史存储迁移（行为回归）');
 
   await test('★ 配置归一：只保留现行 AI 字段，旧 OpenAI 兼容字段不再产出', () => {
     const legacy = { enabled: false, provider: 'deepseek', baseUrl: 'https://old.test/v1', model: 'old-model', apiKey: 'sk-old-secret', system: 'old prompt', maxTokens: 9999, mode: 'api', channel: 'jiuwen', taiji: { account: 'u1' }, jiuwen: { baseUrl: 'https://intra.test/v1', apiKey: 'jw-key', model: 'm' } };
@@ -84,8 +88,7 @@ module.exports = async function run() {
   });
 
 
-  /* ==================== ⑤ 推荐词 ==================== */
-  suite('v2.0.8.4 · 推荐词（在线表格）');
+  /* 需求⑤在线推荐词解析不在本文件覆盖，不保留空 suite 冒称覆盖。 */
 
 
 

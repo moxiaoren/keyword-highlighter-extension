@@ -1940,10 +1940,9 @@
             if (!row || !target || row === target) return false;
             const from = rows.indexOf(row);
             if (from < 0) return false;
-            rows.splice(from, 1);
             const ti = rows.indexOf(target);
-            if (ti < 0) { rows.splice(from, 0, row); return false; }
-            rows.splice(before ? ti : ti + 1, 0, row);
+            if (ti < 0) return false;
+            rows.splice(0, rows.length, ...computeMoveOrder(rows, from, ti, before));
             if (row.el && target.el && target.el.parentNode === listEl) {
               listEl.insertBefore(row.el, before ? target.el : target.el.nextSibling);
             }
@@ -2897,5 +2896,20 @@
 
   /* `kv*` 三件套外露给单测：批量管理的解析/写回是纯函数，钉口径用，
    * 与 `KH.ImgOcr` 的 `scopedRaw / stripKvMarks / kvWords` 对账（见 tests/specs/imgkw-batch.test.js）。 */
-  ui.Fields = { create, layout, labelChip, kvChips, kvRows, kvPatch, kvApply, suffixOf };
+  /**
+   * 纯排序口径：把 fromIndex 的项插到 targetIndex 的前/后，返回新数组、不改入参。
+   * 同位置或越界=未移动。移动前先删源项，再按 target 删除后的下标落位，避免相邻项错位。
+   */
+  function computeMoveOrder(list, fromIndex, targetIndex, before) {
+    const out = Array.isArray(list) ? list.slice() : [];
+    if (!Number.isInteger(fromIndex) || !Number.isInteger(targetIndex) ||
+        fromIndex < 0 || targetIndex < 0 || fromIndex >= out.length || targetIndex >= out.length ||
+        fromIndex === targetIndex) return out;
+    const moved = out.splice(fromIndex, 1)[0];
+    const ti = fromIndex < targetIndex ? targetIndex - 1 : targetIndex;
+    out.splice(before ? ti : ti + 1, 0, moved);
+    return out;
+  }
+
+  ui.Fields = { create, layout, labelChip, kvChips, kvRows, kvPatch, kvApply, suffixOf, computeMoveOrder };
 })();

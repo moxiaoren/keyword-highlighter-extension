@@ -204,6 +204,26 @@
   /** 置顶排序的**唯一归一函数**（设置页回显/落盘 + 面板消费共用）：归一成 `'甲, 乙'` 这种落盘串。 */
   function normalizePinOrder(value) { return pinOrderKeys(value).join(', '); }
 
+  /** 一张卡在置顶表里的位次（-1 = 未置顶）。A-04：面板排序与分页查询只许走这一份匹配口径。
+   *  pinOrderKeys 同样负责 trim、丢空、大小写不敏感去重；卡片两路别名（关键词文本 entries[].kw、
+   *  规则 id pinIds）全部 trim 后不区分大小写精确匹配，一张卡命中多项取最靠前下标。 */
+  function pinRankOf(item, pins) {
+    const order = pinOrderKeys(pins).map((p) => p.toLowerCase());
+    if (!order.length) return -1;
+    let best = -1;
+    const consider = (v) => {
+      const k = String(v == null ? '' : v).trim().toLowerCase();
+      if (!k) return;
+      const i = order.indexOf(k);
+      if (i >= 0 && (best < 0 || i < best)) best = i;
+    };
+    for (const e of (item && item.entries) || []) consider(e && e.kw);
+    for (const p of (item && item.pinIds) || []) consider(p);
+    return best;
+  }
+  /** 语义别名：排序调用按卡求 rank，保持体检报告约定名称。 */
+  function pinRanks(item, pins) { return pinRankOf(item, pins); }
+
   /* ---- 法人查询的联网通道开关（2.0.16.7 · 用户 m20763：「这种链路可以选择打开和关闭」）----
    * 两条通道各自能关：搜狗移动版企业卡 / 太极AI 兜底。
    * 口径：**只有明确的 false 算关**，缺键与坏值一律按开 —— 关通道是用户主动的动作，
@@ -474,12 +494,13 @@
          * 关掉后不自动发请求，卡上只保留本地词库的结论。 */
         riskAuto: true,
         /* 【2.0.22.9 · P1-2】面板一打开就预热图片 OCR 引擎（只建引擎、不识别图），首张图省掉 6–10 秒。
-         * 模型没就位时预热会自己跳过、不会顺手下载 6.27MB；关掉后等首次识别时才建引擎。 */
-        ocrWarm: true,
+         * 模型没就位时预热会自己跳过、不会顺手下载 6.27MB。A-05：改为默认关（显式 opt-in），
+         * 设置页「重要笔记 → 自动核对」可打开；存量未授权默认值也迁移为关。 */
+        ocrWarm: false,
         /* 【2.0.22.7 · 用户 m06574】登记号核验：卡片里的「登记号 / 认证号」去版权监测站点查公开登记信息。
-         * 默认自动查**每张卡的第一条**；同卡其余编号给手动按钮，点了才查（每次扣 1 次站点「综合查询」配额）。
-         * 关掉后一条都不自动查，手动按钮仍在。 */
-        regVerifyAuto: true,
+         * A-05：默认关（显式 opt-in）；打开后自动查每张卡第一条，其余给手动按钮（每次扣 1 次配额）。
+         * 设置页「重要笔记 → 自动核对」有独立开关；关着时一条都不自动查，手动按钮仍在。 */
+        regVerifyAuto: false,
         /* 站点根地址（换内网 IP 只改这一处）。 */
         regVerifyBase: 'http://118.186.244.183:7280'
       },
@@ -610,6 +631,8 @@
     /** 置顶排序的唯一归一 + 上限常量（设置页 / 面板消费共用一份；见 `importantNote.pinOrder`） */
     normalizePinOrder,
     pinOrderKeys,
+    pinRankOf,
+    pinRanks,
     NOTE_PIN_MAX,
 
     /** 【2.0.16.7 · m20763】法人查询四条通道的开关归一与常量（设置页 / 后台竞速 / 面板共用一份） */
@@ -759,6 +782,21 @@
         if (!nowCh || typeof nowCh !== 'object' || ENTITY_CHANNEL_KEYS.some((k) => nowCh[k] !== wantCh[k])) {
           cfg.importantNote.entityChannels = wantCh;
           if (nowCh !== undefined) changed.invalid.push('importantNote.entityChannels');
+        }
+      }
+
+      /* ②e2b2 A-05：自动预热 / 登记号自动外发过去没有设置入口，默认开不等于用户同意。
+       * 升级或首次读取：旧版本存下的 true（历史默认值）没有授权标记，一律降为关；
+       * 用户在设置页显式打开后标记 autoNetworkOptIn=true，之后 true/false 按其选择保留。 */
+      if (cfg.importantNote) {
+        const optedIn = !!(raw && raw.migrated && raw.migrated.autoNetworkOptIn === true);
+        for (const k of ['ocrWarm', 'regVerifyAuto']) {
+          const want = optedIn ? cfg.importantNote[k] === true : false;
+          if (cfg.importantNote[k] !== want) cfg.importantNote[k] = want;
+        }
+        if (!optedIn) {
+          cfg.migrated = Object.assign({}, cfg.migrated, { autoNetworkOptIn: true });
+          changed.invalid.push('migrated.autoNetworkOptIn');
         }
       }
 

@@ -280,12 +280,12 @@ async function main() {
       '或下载本页 zip/crx 手动加载。\n';
     const pre = isTestVer(v);
     let commitish = def;
-    if (!isTestVer(v)) {
-      try {
-        const headMan = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'manifest.json'), 'utf8')).version;
-        if (headMan === v) commitish = execSync('git rev-parse HEAD', { cwd: path.join(__dirname, '..') }).toString().trim();
-      } catch (e) { commitish = def; }
-    }
+    try {
+      const headMan = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'manifest.json'), 'utf8')).version;
+      /* R-02：当前版本（含测试版）必须把 target_commitish 钉成精确的发布提交 SHA，
+       * 不能只写 "main"（分支之后会前进，Release 就无法与源码提交对账）。历史版本才回退默认分支。 */
+      if (headMan === v) commitish = execSync('git rev-parse HEAD', { cwd: path.join(__dirname, '..') }).toString().trim();
+    } catch (e) { commitish = def; }
     const tagRef = await api('GET', '/repos/' + OWNER + '/' + REPO + '/git/ref/tags/' + tag);
     const createPayload = {};
     if (!(tagRef.ok && tagRef.json && tagRef.json.object)) createPayload.target_commitish = commitish;

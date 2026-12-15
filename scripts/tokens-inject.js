@@ -38,6 +38,23 @@ function blockOf(text) {
   return text.slice(i, j + END.length);
 }
 
+/** 内容脚本 CSS 引用的 var(--x) 必须在 content.css 自身有定义（注入块）或显式回退。
+ *  A-03：只比对注入块会漏掉块外新增的令牌引用；这里把“引用了却既无定义又无回退”直接报出来。 */
+function missingVarsInCss(text, extraMissing) {
+  const raw = String(text).replace(/\/\*[\s\S]*?\*\//g, '');
+  /* 有注入标记时，令牌定义只认标记内的那一块；标记外的定义不会随 content.css 注入。 */
+  const block = blockOf(raw);
+  const defsText = block == null ? raw : block;
+  const defined = new Set();
+  for (const m of defsText.matchAll(/(?:^|[;{\n])\s*(--[\w-]+)\s*:/gm)) defined.add(m[1]);
+  const missing = new Set();
+  for (const m of raw.matchAll(/var\(\s*(--[\w-]+)\s*(,)?/g)) {
+    if (!defined.has(m[1]) && !m[2]) missing.add(m[1]);
+  }
+  if (Array.isArray(extraMissing)) for (const v of extraMissing) missing.add(v);
+  return Array.from(missing);
+}
+
 function writeAll() {
   const src = readSrc();
   const done = [];
@@ -66,11 +83,13 @@ function checkAll() {
       while (line < a.length && line < b.length && a[line] === b[line]) line++;
       bad.push(rel + '：副本与 tokens.css 不一致（第 ' + (line + 1) + ' 行起；副本 ' + a.length + ' 行 vs 真源 ' + b.length + ' 行）');
     }
+    const missing = missingVarsInCss(text);
+    if (missing.length) bad.push(rel + '：引用了未注入且无回退的令牌 ' + missing.join('、'));
   }
   return bad;
 }
 
-module.exports = { readSrc, blockOf, checkAll, writeAll, TARGETS };
+module.exports = { readSrc, blockOf, missingVarsInCss, checkAll, writeAll, TARGETS };
 
 if (require.main === module) {
   if (process.argv.includes('--write')) {

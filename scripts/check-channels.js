@@ -47,6 +47,53 @@ const DEEP = ARGV.indexOf('--deep') >= 0;   // 需与 --live 同用：真的下�
 /* 所有线上探测都必须有上限：fetch 默认不超时，一个挂起的 HEAD/GET 会让门禁永远不返回。
  * 环境变量只用于故障注入回归，生产默认 15 秒。 */
 const REQUEST_TIMEOUT_MS = Number(process.env.KH_CHECK_TIMEOUT_MS) > 0 ? Number(process.env.KH_CHECK_TIMEOUT_MS) : 15000;
+/* --deep 要下完整安装包。超时计时器必须覆盖“读完 body”，不能只覆盖收到响应头：
+ * 2026-12-16 实测响应头 200 后 body 卡住，旧包装器提前 clearTimeout，进程永不返回并阻断发布。
+ * 支持 Range 的站点按 256 KiB 分片并发下载；不支持 Range 则单连接读完整个 body。 */
+const DOWNLOAD_TIMEOUT_MS = Number(process.env.KH_CHECK_DOWNLOAD_TIMEOUT_MS) > 0 ? Number(process.env.KH_CHECK_DOWNLOAD_TIMEOUT_MS) : 60000;
+const DOWNLOAD_CHUNK = Number(process.env.KH_CHECK_DOWNLOAD_CHUNK) > 0 ? Number(process.env.KH_CHECK_DOWNLOAD_CHUNK) : 262144;
+const DOWNLOAD_CONCURRENCY = Number(process.env.KH_CHECK_DOWNLOAD_CONCURRENCY) > 0 ? Number(process.env.KH_CHECK_DOWNLOAD_CONCURRENCY) : 12;
+async function requestBuffer(url, headers, timeoutMs) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs || DOWNLOAD_TIMEOUT_MS);
+  try {
+    const res = await fetch(url, { cache: 'no-store', headers: headers || {}, signal: ctrl.signal });
+    const buf = Buffer.from(await res.arrayBuffer()); // 计时器必须覆盖到这里，body 停滞也会被中止
+    return { ok: res.ok, status: res.status, headers: res.headers, buf };
+  } finally { clearTimeout(timer); }
+}
+async function downloadArtifact(url, t) {
+  const first = await requestBuffer(withCacheBust(url, t), { Range: 'bytes=0-' + (DOWNLOAD_CHUNK - 1) });
+  if (!first.ok) throw new Error('HTTP ' + first.status);
+  if (first.status !== 206) return first.buf; // 站点不支持 Range：这一份就是完整响应
+  const cr = String(first.headers.get('content-range') || '');
+  const total = Number((cr.match(/\/(\d+)$/) || [])[1]);
+  if (!(total > 0) || first.buf.length === 0) throw new Error('Range 响应缺少有效的总长度');
+  const out = Buffer.alloc(total);
+  first.buf.copy(out, 0);
+  const chunks = [];
+  for (let start = first.buf.length; start < total; start += DOWNLOAD_CHUNK) chunks.push({ start, end: Math.min(total - 1, start + DOWNLOAD_CHUNK - 1) });
+  let next = 0;
+  async function worker() {
+    while (next < chunks.length) {
+      const c = chunks[next++];
+      let lastErr = null;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          const r = await requestBuffer(withCacheBust(url, t + '-' + c.start), { Range: 'bytes=' + c.start + '-' + c.end });
+          if (r.status !== 206 || r.buf.length !== c.end - c.start + 1) throw new Error('分片响应不完整 HTTP ' + r.status + ' ' + r.buf.length + '/' + (c.end - c.start + 1));
+          if (Number(r.headers.get('content-range') || '').toString().split('/').pop() !== String(total)) {
+            if (!String(r.headers.get('content-range') || '').endsWith('/' + total)) throw new Error('分片总长度改变');
+          }
+          r.buf.copy(out, c.start); lastErr = null; break;
+        } catch (e) { lastErr = e; }
+      }
+      if (lastErr) throw lastErr;
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(DOWNLOAD_CONCURRENCY, chunks.length) }, worker));
+  return out;
+}
 
 async function request(url, options) {
   const ctrl = new AbortController();
@@ -219,11 +266,8 @@ async function checkArtifact(label, url, expectId, manifestName, t, online) {
   } catch (e) { bad(label + ' 产物探测失败：' + (e && e.message || e)); return; }
   if (!DEEP) { info('（加 --deep 会真的下载产物、核 sha256 与 crx 自身 ID）'); return; }
   let buf;
-  try {
-    const res = await request(withCacheBust(url, t));
-    if (!res.ok) { bad(label + ' ' + name + ' 下载失败：HTTP ' + res.status); return; }
-    buf = Buffer.from(await res.arrayBuffer());
-  } catch (e) { bad(label + ' ' + name + ' 下载失败：' + (e && e.message || e)); return; }
+  try { buf = await downloadArtifact(url, t); }
+  catch (e) { bad(label + ' ' + name + ' 下载失败：' + (e && e.message || e)); return; }
   if (/\.crx$/i.test(name)) {
     const tmp = path.join(os.tmpdir(), 'kh-chk-' + name);
     try {

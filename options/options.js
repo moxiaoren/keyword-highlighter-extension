@@ -2128,16 +2128,16 @@
    *   ② 「普通词 价格」与「组合词 价格×单价」的卡片文本都是「价格」（`head.build` 里 `kw` 取
    *      `meta.text`，组合词只有命中时才带上片段），只有 id 分得开。
    * 面板按 `meta.pinId`（= 规则 `ruleId`）匹配：id 是配置侧与卡片侧**唯一都有的**稳定键。
-   * 2.0.2.5 存下来的手写文本仍然生效（`head.sortByPins` 两路都认），所以这里对认不出 id 的旧值
-   * 就**原样显示**、不做"未生效"的判定 —— 它很可能正是靠文本匹配生效的那个。
+   * 2.0.2.5 存下来的手写文本仍然生效（`head.sortByPins` 两路都认）。A-04：设置页不再自己写
+   * `cur.some(...id...)` / `byId.get(...)` 两套比较，统一把配置词映射成 `{pinIds, entries}` 交给
+   * `KH.Config.pinRankOf`；认不出任何词的历史值才原样显示，不做"未生效"判定。
    */
   function renderPinOrder() {
     const sel = $('pf-notePinOrder');
     const caps = $('pin-caps');
     const cur = KH.Config.pinOrderKeys((cfg.importantNote || {}).pinOrder);
     const live = (cfg.keywords || []).filter((kw) => kw && kw.enabled !== false);
-    const byId = new Map();
-    for (const kw of live) if (kw.id) byId.set(String(kw.id).toLowerCase(), kw);
+    const pinItem = (kw) => ({ pinIds: kw && kw.id ? [kw.id] : [], entries: kw && kw.text ? [{ kw: kw.text }] : [] });
     /** 种类 → 分组标题（`PIN_GROUPS` 是唯一真源；下面两处都要用它，别各查一遍） */
     const groupLabel = new Map(PIN_GROUPS);
 
@@ -2150,7 +2150,7 @@
       for (const kw of list) {
         const id = String(kw.id);
         /* 已置顶的不再出现在候选里：同一个词只能占一个位次，要换位置先 ✕ 掉再选。 */
-        const taken = cur.some((v) => String(v).toLowerCase() === id.toLowerCase());
+        const taken = KH.Config.pinRankOf(pinItem(kw), cur) >= 0;
         og.appendChild(h('option', { value: id, disabled: taken, text: pinLabel(kw, t) + (taken ? '（已置顶）' : '') }));
       }
       sel.appendChild(og);
@@ -2159,7 +2159,7 @@
 
     clear(caps);
     cur.forEach((v, i) => {
-      const kw = byId.get(String(v).toLowerCase());
+      const kw = live.find((item) => KH.Config.pinRankOf(pinItem(item), [v]) >= 0);
       const t = kw ? typeOf(kw) : '';
       const name = kw ? ((groupLabel.get(t) || '') + ' · ' + pinLabel(kw, t)) : v;
       /* 胶囊骨架走共享工厂（与「抓取字段」那排胶囊同一份结构，见 fields.js labelChip）。
@@ -2209,6 +2209,8 @@
     $('pf-notePaged').checked = !!(cfg.importantNote || {}).pagedTabs;
     /* 【2.0.15 · 问题②】同法人校验回显（默认关）。 */
     $('pf-noteEntityCheck').checked = !!(cfg.importantNote || {}).entityCheck;
+    $('pf-ocrWarm').checked = (cfg.importantNote || {}).ocrWarm === true;
+    $('pf-regVerifyAuto').checked = (cfg.importantNote || {}).regVerifyAuto === true;
         $('pf-noteEquityCheck').checked = (cfg.importantNote || {}).equityCheck === true;
     /* 【2.0.19】两条通道开关回显：只有明确的 false 算关，缺键按开。 */
     const ech = (cfg.importantNote || {}).entityChannels || {};
@@ -2655,6 +2657,14 @@
   });
   $('pf-noteEquityCheck').addEventListener('change', async () => {
     await saveNested({ importantNote: { equityCheck: $('pf-noteEquityCheck').checked === true } });
+  });
+  /* A-05：自动预热 / 登记号自动外发均为显式 opt-in（默认关）；开关落 importantNote 子键。 */
+  $('pf-ocrWarm').addEventListener('change', async () => {
+    await saveNested({ importantNote: { ocrWarm: $('pf-ocrWarm').checked === true } });
+  });
+  $('pf-regVerifyAuto').addEventListener('change', async () => {
+    await saveNested({ importantNote: { regVerifyAuto: $('pf-regVerifyAuto').checked === true } });
+    D.toast('已保存：' + ($('pf-regVerifyAuto').checked ? '首条编号会自动发往站点核验' : '不会自动外发编号，仍可手动核验'), 'ok');
   });
 
   /* 【2.0.19】两条法人通道单独开关：关掉的通道后台不发请求、也不计入「等齐」。

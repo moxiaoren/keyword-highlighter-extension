@@ -21,6 +21,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { fetchWithRetry } = require('./net-retry');
 
 const ROOT = path.join(__dirname, '..');
 const REL = path.join(ROOT, 'release');
@@ -46,11 +47,12 @@ async function main() {
   console.log('=== 同步仓库镜像 ← gh-pages 分支（' + OWNER + '/' + REPO + '）===');
   let failed = 0;
   let changed = 0;
+  const staged = [];
   for (const name of FILES) {
     const url = 'https://api.github.com/repos/' + OWNER + '/' + REPO + '/contents/' + name + '?ref=' + BRANCH;
     let buf;
     try {
-      const r = await fetch(url, { headers: { Accept: 'application/vnd.github.raw', 'User-Agent': 'kh-sync-mirrors' }, cache: 'no-store' });
+      const r = await fetchWithRetry(url, { headers: { Accept: 'application/vnd.github.raw', 'User-Agent': 'kh-sync-mirrors' }, cache: 'no-store', timeoutMs: 15000, maxAttempts: 4, baseDelayMs: 500 });
       if (!r.ok) throw new Error('HTTP ' + r.status);
       buf = Buffer.from(await r.arrayBuffer());
     } catch (e) {
@@ -66,10 +68,37 @@ async function main() {
       + (same ? '未变' : sha256(old || Buffer.alloc(0)).slice(0, 4) + '… → ' + head(sha256(buf))) + '  ' + versionOf(name, text);
     if (same) { console.log('  = ' + line); continue; }
     if (DRY) { console.log('  ~ ' + line + '（--dry-run，未写）'); changed++; continue; }
-    try { fs.writeFileSync(local, buf); } catch (e) { console.error('  ✗ release/' + name + ' 写入失败：' + e.message); failed++; continue; }
-    console.log('  ✓ ' + line);
+    console.log('  … ' + line + '（已下载校验，待整套替换）');
+    staged.push({ name, local, old, buf });
     changed++;
   }
+  /* 四份清单是一套：先把每一份带超时重试下载到内存并验完，任一份失败则一份都不写。
+   * 全量就绪后写临时文件，再逐个 rename；中途任何写入/替换失败都回滚已替换的旧内容。 */
+  if (!DRY && !failed && staged.length) {
+    const temps = [];
+    const replaced = [];
+    try {
+      for (const x of staged) {
+        const tmp = x.local + '.tmp-' + process.pid + '-' + Date.now();
+        fs.writeFileSync(tmp, x.buf);
+        temps.push({ x, tmp });
+      }
+      for (const t of temps) {
+        fs.renameSync(t.tmp, t.x.local);
+        replaced.push(t.x);
+      }
+      for (const x of replaced) console.log('  ✓ release/' + x.name + ' 已原子替换');
+    } catch (e) {
+      console.error('  ✗ 镜像整套替换失败，回滚：' + e.message);
+      failed++;
+      for (const t of temps) { try { if (fs.existsSync(t.tmp)) fs.unlinkSync(t.tmp); } catch (e2) { /* ignore */ } }
+      for (const x of replaced) {
+        try { if (x.old) fs.writeFileSync(x.local, x.old); else if (fs.existsSync(x.local)) fs.unlinkSync(x.local); }
+        catch (e2) { console.error('  ✗ 回滚失败 ' + x.name + '：' + e2.message); }
+      }
+    }
+  }
+  if (!DRY && failed) console.error('  ✗ 拉取阶段存在失败：已拒绝写入任何镜像文件（不留下半套清单）。');
   console.log('  镜像改动 ' + changed + ' 个，失败 ' + failed + ' 个'
     + (DRY ? '（--dry-run）' : '') + '；同步后请跑 node scripts/check-channels.js --live --deep 复核');
   if (failed) process.exit(1);
