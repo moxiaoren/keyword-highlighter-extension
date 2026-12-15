@@ -226,6 +226,8 @@ const specs = [
   './specs/ocr-auto.test.js',
   /* 发版口径断言：说明页必须存在；稳定版必须汇总上一个稳定版之后的全部测试版。见 specs/release-audit.test.js */
   './specs/release-audit.test.js',
+  /* 发版门禁 / Release 附件白名单：错版包、上传失败、晋级失败、线上自检超时/不一致的故障注入。见 specs/release-gates.test.js */
+  './specs/release-gates.test.js',
   /* 稳定版说明的测试版汇总：范围/去重/注入说明页草稿/三条出口共用一份数据。见 specs/notes-summary.test.js */
   './specs/notes-summary.test.js',
   /* 【2.0.14 需求二】重要笔记按页收录：开关默认关 / 页序 / 置顶不重复 / 只挂当前页 /

@@ -27,6 +27,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { execFileSync } = require('child_process');
+const tx = require('./release-transaction');
 
 const ROOT = path.join(__dirname, '..');
 const REL = path.join(ROOT, 'release');
@@ -567,15 +568,7 @@ async function api(method, url, body) {
   /* 通道自检（线上）：整轮里最容易被漏掉的一项 —— 线上与本地不一致时，用户侧表现为"永远不升级"，
    * 而本地一切正常、日志全是 ✓。appid 是其中最致命的一项（2026-10-04 实测事故）。 */
   log('\n通道自检（线上）：');
-  try {
-    /* 【必须有超时】这一步只是**事后提示**（推送已经完成），但 `check-channels.js --live`
-     * 会对 Pages CDN 发几次串行 fetch，而 fetch 默认不设超时 —— 2026-11-03 实测在
-     * 一个网络受限的终端上，线上自检卡在第一个 ✓ 之后就再也不返回，整个发版进程挂着不走，
-     * 人看到的是"推完了但脚本不结束"，还会以为没推成功。给足 120s，超时就按下面的
-     * ⚠️ 分支放行（产物此时已经在 gh-pages 上）。 */
-    execFileSync(process.execPath, [path.join(ROOT, 'scripts', 'check-channels.js'), '--live', '--deep'], { stdio: 'inherit', cwd: ROOT, timeout: 120000 });
-  } catch (e) {
-    log('  ⚠️ 线上通道自检未通过（见上）。注意 CDN 缓存；稍后可重跑：node scripts/check-channels.js --live --deep');
-  }
+  // 发布已推送不等于已完成验收：自检失败/超时必须以失败退出（事务仍保留已推送的事实）。
+  tx.verifyPublished({ script: path.join(ROOT, 'scripts', 'check-channels.js'), root: ROOT, timeoutMs: 120000 });
   log('\n提示：GitHub Pages 有 CDN 缓存，Chrome 侧最长可能几十分钟后才看到新版本，属正常。');
 })().catch((err) => die('发布异常：' + (err && err.message)));

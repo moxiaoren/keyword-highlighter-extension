@@ -31,6 +31,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execSync } = require('child_process');
+const { tagFor, inspectLocalAssets, validateRemoteAssets, syncAttachments, betaPackageNames } = require('./release-assets');
 
 const ROOT = path.join(__dirname, '..');
 const REL = path.join(ROOT, 'release');
@@ -65,9 +66,17 @@ function readToken() {
   return '';
 }
 const TOKEN = process.env.GH_TOKEN || process.env.GITHUB_TOKEN || readToken();
+const REQUEST_TIMEOUT_MS = Number(process.env.KH_GH_TIMEOUT_MS) > 0 ? Number(process.env.KH_GH_TIMEOUT_MS) : 30000;
+
+async function timedFetch(url, options) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), REQUEST_TIMEOUT_MS);
+  try { return await fetch(url, Object.assign({}, options || {}, { signal: ctrl.signal })); }
+  finally { clearTimeout(timer); }
+}
 
 async function api(method, url, body) {
-  const res = await fetch(url.startsWith('http') ? url : 'https://api.github.com' + url, {
+  const res = await timedFetch(url.startsWith('http') ? url : 'https://api.github.com' + url, {
     method: method,
     headers: Object.assign({
       Accept: 'application/vnd.github+json',
@@ -129,30 +138,76 @@ function stableNotes(version, all) {
   return out.join('\n\n') || '（本版说明见扩展内「帮助与隐私 → 更新日志」）';
 }
 
-/** release/ 里该版本的产物：beta 优先，其次正式包 */
-function assetsFor(version) {
-  const out = [];
-  const seen = {};
-  const add = (p, name) => {
-    if (!fs.existsSync(p)) return;
-    const n = name || path.basename(p);
-    if (seen[n]) return;
-    seen[n] = 1;
-    out.push({ name: n, p: p });
+/**
+ * 可注入的单个 Release 同步步骤。CLI 用真实 GitHub API，测试用内存假远端 +
+ * 指定失败（PATCH/上传/最终对账）；返回值永远带 failed 列表，不把错误吞成“完成”。
+ */
+async function syncVersionTarget(input) {
+  const {
+    v, apiFn, uploadFn, log, dry = false, relDir = REL, owner = OWNER, repo = REPO,
+    notes, pre, body, commitish, createPayload
+  } = input;
+  const tag = tagFor(v);
+  const inv = inspectLocalAssets(v, { rel: relDir });
+  if (!inv.ok) {
+    for (const e of inv.errors) log('  ✗ ' + tag + '：' + e);
+    return { status: 'failed', errors: inv.errors.slice() };
+  }
+  const assets = inv.assets;
+  if (dry) { log('  · 将建/更新 ' + tag + '（白名单附件 ' + assets.length + ' 个：' + assets.map((a) => a.name).join(', ') + '）'); return { status: 'dry' }; }
+
+  const exist = await apiFn('GET', '/repos/' + owner + '/' + repo + '/releases/tags/' + tag);
+  if (!exist.ok && exist.status !== 404) return { status: 'failed', errors: ['查询 Release 失败 HTTP ' + exist.status] };
+  let rel = null;
+  let isNew = false;
+  if (exist.ok && exist.json && exist.json.id) {
+    const patched = await apiFn('PATCH', '/repos/' + owner + '/' + repo + '/releases/' + exist.json.id, {
+      body: body, name: tag, draft: false, prerelease: pre
+    });
+    if (!patched.ok || !patched.json || !patched.json.id) return { status: 'failed', errors: ['更新 Release 说明失败 HTTP ' + patched.status] };
+    rel = patched.json;
+    log('  ↻ ' + tag + '：已存在 → 更新说明');
+  } else {
+    const payload = Object.assign({ tag_name: tag, name: tag, body: body, draft: false, prerelease: pre }, createPayload || {});
+    const made = await apiFn('POST', '/repos/' + owner + '/' + repo + '/releases', payload);
+    if (!made.ok || !made.json || !made.json.id) return { status: 'failed', errors: ['建 Release 失败 HTTP ' + made.status + '：' + String(made.text || '').slice(0, 160)] };
+    rel = made.json;
+    isNew = true;
+    log('  ＋ ' + tag + '：新建');
+  }
+
+  const upload = async (asset, buf) => {
+    const res = await timedFetch('https://uploads.github.com/repos/' + owner + '/' + repo + '/releases/' + rel.id + '/assets?name=' + encodeURIComponent(asset.name), {
+      method: 'POST',
+      headers: Object.assign({
+        Accept: 'application/vnd.github+json',
+        'Content-Type': /\.crx$/.test(asset.name) ? 'application/x-chrome-extension' : 'application/zip',
+        'Content-Length': String(buf.length),
+        'User-Agent': 'keyword-highlighter-gh-release'
+      }, TOKEN ? { Authorization: 'Bearer ' + TOKEN } : {}),
+      body: buf
+    });
+    const text = await res.text();
+    let json = null;
+    try { json = text ? JSON.parse(text) : null; } catch (e) { json = null; }
+    return { ok: res.ok, status: res.status, json: json, text: text };
   };
-  /* 测试版产物（历史人工发布会挂这两个） */
-  add(path.join(REL, 'keyword-highlighter-beta-v' + version + '.zip'));
-  add(path.join(REL, 'keyword-highlighter-beta-v' + version + '.crx'));
-  /* 稳定版：zip 在 release/ 根；crx 由 release.js 按**线上 codebase** 放进 release/release/
-   *（2026-10-04 实测：v2.0.1 的 Release 只挂上了 zip，因为老代码只认扁平的 keyword-highlighter.crx） */
-  add(path.join(REL, 'keyword-highlighter-v' + version + '.zip'));
-  add(path.join(REL, 'release', 'keyword-highlighter-extension-' + version + '.crx'));
-  add(path.join(REL, 'keyword-highlighter-extension-' + version + '.crx'));
-  add(path.join(REL, 'keyword-highlighter.crx'));
-  return out;
+  const sync = await syncAttachments({
+    version: v, rel: relDir, remoteAssets: rel.assets || [], upload: uploadFn || upload,
+    log: (m) => log('  ' + m)
+  });
+  if (!sync.ok) return { status: 'failed', errors: sync.errors.slice(), created: isNew ? 1 : 0, updated: isNew ? 0 : 1 };
+
+  // 上传 API 返回后重新拉 Release：白名单、缺失、大小与摘要全部以线上最终状态为准。
+  const finalRes = await apiFn('GET', '/repos/' + owner + '/' + repo + '/releases/tags/' + tag);
+  if (!finalRes.ok || !finalRes.json) return { status: 'failed', errors: ['上传后拉取 Release 失败 HTTP ' + finalRes.status], created: isNew ? 1 : 0, updated: isNew ? 0 : 1 };
+  const check = validateRemoteAssets(v, finalRes.json.assets || [], { rel: relDir, allowMissing: false });
+  if (!check.ok) return { status: 'failed', errors: check.errors.slice(), created: isNew ? 1 : 0, updated: isNew ? 0 : 1 };
+  log('  ✓ ' + tag + '：附件白名单核对通过（' + assets.map((a) => a.name).join('、') + '）');
+  return { status: 'ok', created: isNew ? 1 : 0, updated: isNew ? 0 : 1, errors: [] };
 }
 
-(async () => {
+async function main() {
   if (!TOKEN) die('缺少凭据：设置 GH_TOKEN，或把 token 放到工作区根目录 _gh_token.txt');
   if (!fs.existsSync(REL)) die('没有 release/ 目录 —— 先跑 node scripts/release.js');
 
@@ -212,13 +267,11 @@ function assetsFor(version) {
   console.log('凭据用户：' + (me.json && me.json.login) + ' · 目标：' + versions.join(', ') + (DRY ? '（--dry 只打印）' : ''));
 
   let created = 0, updated = 0, skipped = 0;
+  const failed = [];
   for (const v of versions) {
     /* 【2.0.8.21 修】测试版 tag 必须带 `-beta`：`release.yml` 靠它判定通道，
      * 没后缀会被当成稳定版，四段版本号直接被拒（「拒绝把测试版当稳定版发」）。 */
-    const tag = isTestVer(v) ? 'v' + v + '-beta' : 'v' + v;
-    const assets = assetsFor(v);
-    if (!assets.length) { console.log('  ○ ' + tag + '：没有产物文件，跳过'); skipped++; continue; }
-    if (DRY) { console.log('  · 将建/更新 ' + tag + '（附件 ' + assets.length + ' 个）'); continue; }
+    const tag = tagFor(v);
 
     const notes = isTestVer(v) ? notesFor(v, cl) : stableNotes(v, cl);
     const page = 'https://' + OWNER + '.github.io/' + REPO + '/notes/v' + v + '.html';
@@ -226,56 +279,39 @@ function assetsFor(version) {
       '\n\n安装：下载 `kh-autoupdate.bat`（见 [项目主页](https://' + OWNER + '.github.io/' + REPO + '/)）一键安装，' +
       '或下载本页 zip/crx 手动加载。\n';
     const pre = isTestVer(v);
-    const exist = await api('GET', '/repos/' + OWNER + '/' + REPO + '/releases/tags/' + tag);
-    let rel = null;
-    if (exist.ok && exist.json && exist.json.id) {
-      rel = (await api('PATCH', '/repos/' + OWNER + '/' + REPO + '/releases/' + exist.json.id, {
-        body: body, name: tag, draft: false, prerelease: pre
-      })).json || exist.json;
-      updated++;
-      console.log('  ↻ ' + tag + '：已存在 → 更新说明');
-    } else {
-      /* 【2.0.10.3 修】tag 必须指向本次发版的提交，不能给默认分支名：
-       * 分支名由 GitHub 在**建 Release 那一刻**解析成远端分支的尖端，而本地往往还没推
-       * ⇒ 2.0.10.3 就是这样把 tag 打在了上一版发布提交上（远端又有一条 protect release
-       * tags 规则集，删除/更新都被拒，只能临时停用规则再修）。这里优先用本地 HEAD，
-       * 且只在「HEAD 里的 manifest 版本 == 本次要发的版本」时才用，避免发旧版时指错。 */
-      let commitish = def;
+    let commitish = def;
+    if (!isTestVer(v)) {
       try {
         const headMan = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'manifest.json'), 'utf8')).version;
         if (headMan === v) commitish = execSync('git rev-parse HEAD', { cwd: path.join(__dirname, '..') }).toString().trim();
       } catch (e) { commitish = def; }
-      /* 【2026-11-17 修】tag 已经在远端时不要再传 target_commitish：本地 HEAD 可能还没推上去
-       * （本机 github.com 断线、源码只能用 API 推的场景），GitHub 会拿它校验并回 422 invalid。
-       * tag 已存在 ⇒ 直接按已有 tag 建 Release。 */
-      const tagRef = await api('GET', '/repos/' + OWNER + '/' + REPO + '/git/ref/tags/' + tag);
-      const payload = { tag_name: tag, name: tag, body: body, draft: false, prerelease: pre };
-      if (!(tagRef.ok && tagRef.json && tagRef.json.object)) payload.target_commitish = commitish;
-      const made = await api('POST', '/repos/' + OWNER + '/' + REPO + '/releases', payload);
-      if (!made.ok) { console.log('  ✗ ' + tag + ' 建 Release 失败（HTTP ' + made.status + '）：' + String(made.text).slice(0, 160)); continue; }
-      rel = made.json;
-      created++;
-      console.log('  ＋ ' + tag + '：新建');
     }
-    /* 附件：只补缺的（已存在同名附件就跳过，避免 422）；二进制要走 uploads 通道 */
-    const have = {};
-    for (const a of ((rel && rel.assets) || [])) have[a.name] = 1;
-    for (const a of assets) {
-      if (have[a.name]) continue;
-      const buf = fs.readFileSync(a.p);
-      const res = await fetch('https://uploads.github.com/repos/' + OWNER + '/' + REPO + '/releases/' + rel.id + '/assets?name=' + encodeURIComponent(a.name), {
-        method: 'POST',
-        headers: Object.assign({
-          Accept: 'application/vnd.github+json',
-          'Content-Type': /\.crx$/.test(a.name) ? 'application/x-chrome-extension' : 'application/zip',
-          'Content-Length': String(buf.length),
-          'User-Agent': 'keyword-highlighter-gh-release'
-        }, TOKEN ? { Authorization: 'Bearer ' + TOKEN } : {}),
-        body: buf
-      });
-      console.log('    ' + (res.ok ? '↑ ' : '✗ ') + a.name + '（' + Math.round(buf.length / 1024) + ' KB）' + (res.ok ? '' : ' HTTP ' + res.status));
+    const tagRef = await api('GET', '/repos/' + OWNER + '/' + REPO + '/git/ref/tags/' + tag);
+    const createPayload = {};
+    if (!(tagRef.ok && tagRef.json && tagRef.json.object)) createPayload.target_commitish = commitish;
+    const result = await syncVersionTarget({
+      v: v, apiFn: api, uploadFn: null, log: console.log, dry: DRY, relDir: REL,
+      notes: notes, pre: pre, body: body, createPayload: createPayload
+    });
+    if (result.status === 'failed') {
+      failed.push({ version: v, errors: result.errors });
+      for (const e of result.errors) console.error('  ✗ ' + tag + '：' + e);
+      continue;
     }
+    if (result.status === 'dry') continue;
+    created += result.created || 0;
+    updated += result.updated || 0;
   }
   console.log('\n完成：新建 ' + created + ' · 更新 ' + updated + ' · 跳过 ' + skipped);
   console.log('查看：https://github.com/' + OWNER + '/' + REPO + '/releases');
-})().catch((e) => { console.error('异常：', e && e.message); process.exitCode = 1; });
+  if (failed.length) {
+    console.error('✗ GitHub Release 有 ' + failed.length + ' 个版本未通过附件/更新校验：' + failed.map((x) => x.version).join(', '));
+    process.exitCode = 1;
+  }
+}
+
+if (require.main === module) {
+  main().catch((e) => { console.error('异常：', e && e.message); process.exitCode = 1; });
+}
+
+module.exports = { syncVersionTarget, inspectLocalAssets, validateRemoteAssets, betaPackageNames };

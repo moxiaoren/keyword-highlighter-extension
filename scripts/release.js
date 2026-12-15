@@ -33,6 +33,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { execFileSync } = require('child_process');
 const guard = require('./release-guard');
+const tx = require('./release-transaction');
 
 const ROOT = path.join(__dirname, '..');
 const REL = path.join(ROOT, 'release');
@@ -200,11 +201,8 @@ async function fetchPublished() {
    * 具体做法：调用 release-beta.js（它用测试版密钥出 crx + 写 latest-beta.json / update-beta.xml）。 */
   if (PROMOTE) {
     step('1b', '晋级：同时出测试通道的包（同版本）');
-    try {
-      execFileSync(process.execPath, [path.join(ROOT, 'scripts/release-beta.js'), '--skip-gates'], { cwd: ROOT, stdio: 'inherit' });
-    } catch (e) {
-      log('    ⚠️ 测试通道出包失败（不影响稳定版）：' + (e && e.message));
-    }
+    tx.promoteBeta({ script: path.join(ROOT, 'scripts/release-beta.js'), root: ROOT });
+    log('    ✓ 同号测试通道包已生成');
   }
 
   /* ------------------------------------------------------- ② 打包 + 清单 */
@@ -215,15 +213,8 @@ async function fetchPublished() {
    * 通过条件：release/latest-beta.json 的 version 与本次 manifest 版本一致（--promote 的 1b 步会写）。
    * 补救：node scripts/release-beta.js --skip-gates → publish-gh.js --beta-only → gh-release.js。 */
   (function requireBetaSameVersion() {
-    const betaPath = path.join(REL, 'latest-beta.json');
-    let bv = '';
-    try { bv = String(JSON.parse(fs.readFileSync(betaPath, 'utf8')).version || ''); } catch (e) { bv = ''; }
-    if (bv !== String(VERSION)) {
-      die('稳定版 ' + VERSION + ' 没有同步测试通道（release/latest-beta.json = ' + (bv || '缺失') + '）✗\n' +
-          '  两条通道是两个扩展：测试版用户读 update-beta.xml，不同版本就永远收不到这一版。\n' +
-          '  正确做法：node scripts/release.js --promote（1b 步会自动出同版本 beta 包）。\n' +
-          '  已经发了稳定版才发现的：node scripts/release-beta.js --skip-gates → publish-gh.js --beta-only → gh-release.js');
-    }
+    try { tx.assertBetaAligned({ rel: REL, version: VERSION }); }
+    catch (e) { die((e && e.message) || String(e)); }
     log('    ✓ 测试通道已同版本（' + VERSION + '）');
   })();
 

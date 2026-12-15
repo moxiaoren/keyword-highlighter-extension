@@ -61,10 +61,10 @@ node "C:/Users/caitiff/.dsh/profiles/desktop/node_modules/answer-me-with-html/sk
 | `scripts/release.js` | **稳定版完整流水线**：门禁 → 打包 → 签名 crx → 生成 `latest.json` / `update.xml` → 汇总 | `node scripts/release.js --promote`（**稳定版必须带 `--promote`**：它顺带出同号 beta 镜像；只写 `--channel stable` 会把测试通道留在旧号） |
 | `scripts/release-guard.js` | **发版事务护栏**（两个 release 脚本共用）：①工作树不干净拒绝发版 ②线上同名版本已存在拒绝覆盖 ③成功后自动打 tag（只打本地，推不推由人决定） | 由 `release.js` / `release-beta.js` 自动调用；应急绕过 `--allow-dirty` / `--allow-reuse` |
 | `scripts/changelog.js` | 从 `src/ui/changelog.js` 生成仓库根 `CHANGELOG.md`（最近 30 版）；`--check` 只核对不同步则退出码 1，已接进出包前置 | `node scripts/changelog.js` / `node scripts/changelog.js --check` |
-| `scripts/release-beta.js` | **测试版流水线**（与正式版完全分离）：复用 `package.js` 的门禁与打包 → 改 manifest 三处 → 重打成测试版 zip → 用测试版密钥签 crx → 写 `latest-beta.json` / `update-beta.xml` | `node scripts/release-beta.js` |
+| `scripts/release-beta.js` | **测试版流水线**（与正式版完全分离）：复用 `package.js` 的门禁与打包 → 改 manifest 三处 → 重打成测试版 zip → 用测试版密钥签 crx → 写 `latest-beta.json` / `update-beta.xml`。**crx 签发失败立即中止**：不写新清单/更新源，也不打 tag（不再保留 zip-only 成功路径） | `node scripts/release-beta.js` |
 | `scripts/update-config.js` | **只重生成更新配置**（latest.json / latest-beta.json / update.xml / update-beta.xml），不重新打包 | `node scripts/update-config.js --channel stable --zip <zip> --crx <crx>` |
 | `scripts/publish-gh.js` | 推到 gh-pages（**不需要 git**，走 GitHub API）。**测试版必须加 `--beta-only`**：否则它还要去收集稳定版清单、而稳定版产物不在本机 ⇒ 直接中止；站点资产（语言包 + OCR 模型）没变时加 `--skip-assets`（旧名 `--skip-lang` 仍兼容；gh-pages 建 tree 用 `base_tree`，不发＝原地保留）。**首次带模型发版必须去掉它**，否则站点上没有 `models/`，主引擎首次识别会 404 | 测试版：`GH_TOKEN=… node scripts/publish-gh.js --beta-only`<br>稳定版：`GH_TOKEN=… node scripts/publish-gh.js` |
-| `scripts/gh-release.js` | **线上 Release（每个版本都建）**：测试版建 `v<ver>-beta` 并标 pre-release，稳定版建 `v<ver>` 标正式（用户口径 2026-11-09）；测试版说明取本版 changelog，稳定版说明 = **这一段测试版要点的汇总** + 本版正式说明；附件挂 crx/zip、幂等（已存在就只更新说明）。tag 已在远端时不再传 `target_commitish`（本地 HEAD 未推时 GitHub 会回 422）。`--prune-test` 删掉所有测试版 Release（含 tag），`--prune-above=<ver>` 删版本号大于该值的 | `node scripts/gh-release.js`（**出包 + publish-gh 之后立刻跑**）或 `--all` 补历史 |
+| `scripts/gh-release.js` | **线上 Release（每个版本都建）**：测试版建 `v<ver>-beta` 并标 pre-release，稳定版建 `v<ver>` 标正式（用户口径 2026-11-09）；测试版说明取本版 changelog，稳定版说明 = **这一段测试版要点的汇总** + 本版正式说明。附件由 `release-assets.js` 按通道白名单选取并核对包内 manifest/版本，上传后重拉 Release 做最终对账（缺失/大小/摘要/白名单不符均失败退出）。tag 已在远端时不再传 `target_commitish`（本地 HEAD 未推时 GitHub 会回 422）。`--prune-test` 删掉所有测试版 Release（含 tag），`--prune-above=<ver>` 删版本号大于该值的 | `node scripts/gh-release.js`（**出包 + publish-gh 之后立刻跑**）或 `--all` 补历史 |
 | `scripts/check-changelog-quotes.js` | 改完 changelog **先跑它**：文案行必须恰好 2 个半角双引号（正文用「」），否则整个文件语法错 | `node scripts/check-changelog-quotes.js` |
 | `scripts/package.js` | 只打包 zip + `latest.json`（门禁 + 真机回归也在这一步） | `node scripts/package.js` |
 | `.github/workflows/release.yml` | **已停用（2026-11-11）**：原为「打 tag 自动发布」，因与本地发布抢同一份字节、必撞「同名版本禁止覆盖」闸，现改为**只走本地发布**（见上节）。文件保留作历史，恢复时要先启用 workflow 并停掉本地 publish | 无（不要再用它发版） |
@@ -74,6 +74,18 @@ node "C:/Users/caitiff/.dsh/profiles/desktop/node_modules/answer-me-with-html/sk
 > 历史版本仍是 pre-release。测试线换到 1.99.x 之后，**2.x 的旧测试版 Release 属于无效内容**
 > （版本号比最终要落的稳定版 2.0.0 还大，留着只会让人以为"还有更高的版本"），已用
 > `node scripts/gh-release.js --prune-above=1.99.99.15` 清掉（先 `--dry` 看一眼要删什么）。
+
+### 发布事务与 Release 附件白名单（2026-12-15 起，失败不放行）
+
+- **测试版签名是硬前置**：`release-beta.js` 拿不到浏览器或没产出 crx 时直接非零退出，**不写**新的 `latest-beta.json` / `update-beta.xml`、**不打** tag。历史上“只剩 zip 也可发”的路径不再成立。
+- **稳定版晋级失败即中止**：`release.js --promote` 调用 `release-beta.js` 失败时稳定版不再继续。同号测试通道的硬闸 `assertBetaAligned` 会核对：`latest-beta.json` 的 version、同号 beta zip 的真实 sha256、beta crx **包内 manifest** 的版本与测试通道标记（`update_url` 指向 `update-beta.xml`）、`update-beta.xml` 的 version 与 codebase；任一项不对就不能出稳定版。
+- **发布后线上自检不能被降级成警告**：`publish-gh.js` 推送完会跑 `check-channels.js --live --deep`；线上清单/XML/产物不一致、拉取失败或超时（单次请求 15s 上限）都会让发布命令以非零退出，提示“内容可能已推送，但验收未通过”。仍需人工等 CDN 后重跑核对。
+- **附件白名单（`scripts/release-assets.js`）**：
+  - 测试版 Release **只允许** `keyword-highlighter-beta-v<版本>.crx` + `.zip` 且包内是 beta 版本；磁盘上/线上出现稳定包或其他附加文件一律拒绝。
+  - 稳定版 Release **必须**带自己的稳定 crx（版本化路径优先，或无版本号扁平的 `keyword-highlighter.crx`，但包内版本必须等于本次版本且不是 beta 包），并**必须带同版本**的 beta crx + zip 用于拉齐测试版本线；稳定 zip 若本次产出则可带，否则不得出现。文件名对但包内版本错、稳定包标了 beta、测试包标了稳定都会失败。
+  - **幂等但严格**：已有同名且大小/摘要与本地一致的附件跳过；同名但内容不同、状态未 uploaded、白名单外附加件都直接失败，不覆盖旧件。缺失附件逐个上传；HTTP 非 2xx、网络异常、201 但 state 非 uploaded 都记录失败，最终会重新 GET Release 按线上附件再次对账，所有错误累计后使 `gh-release.js` 退出码非 0。
+- `scripts/check-channels.js` 的“测试通道 crx 更新源允许落后于 zip 清单”旧例外已取消：两条通道本地与线上都要求 XML 与清单版本一致；`--deep` 只认线上清单的 sha256，缺声明不再回退本地哈希；HEAD 失败或挂起不再当作通过。
+- 故障注入回归在 `tests/specs/release-gates.test.js`（本地合成合法/错版 ZIP+CRX3、假 GitHub API、本地模拟 Pages 子进程），运行 `node tests/run.js`。
 
 ### release.js 参数
 
@@ -178,9 +190,9 @@ node scripts/publish-gh.js
 > 两条通道是两个扩展（不同 ID / 不同 update_url），稳定版发得再对也碰不到测试版用户；
 > 漏了就会出现「装了测试版的人永远收不到这一版」。
 > - 发版命令：`node scripts/release.js --promote --key release/key.pem`（`--promote` 的 1b 步自动出同版本 beta 包）。
-> - 硬闸：`scripts/release.js` 收尾前核对 `release/latest-beta.json` 的 version，不一致**直接中止**（不再只告警）。
+> - 硬闸：`--promote` 子进程失败直接中止；出包后核对 beta zip 摘要、beta crx 包内版本/通道、`latest-beta.json` 与 `update-beta.xml` 的版本/codebase，不一致**直接中止**（不再只告警）。
 > - 发布后核对：`latest-beta.json` 与 `latest.json` 必须同版本；`node scripts/check-channels.js --live` 两通道都应 ✓。
-> - Release 附件：同版本的 beta crx/zip **挂在稳定版 Release 里**（`gh-release.js` 会自动带上），不单独再建 `v<ver>-beta` 预发布。
+> - Release 附件：稳定版 Release 必须包含自己的稳定 crx + 同版本的 beta crx/zip（拉齐测试版本线）；同版本 beta crx/zip **挂在稳定版 Release 里**，不单独再建 `v<ver>-beta` 预发布。测试版 Release 只能挂测试版自己的 crx/zip，不得混入稳定包。`gh-release.js` 上传后二次对账失败会非零退出。
 
 `--promote` 等价于 `--channel stable`：会更新 `latest.json`（**默认只有 crx 字段**）与 `update.xml`（crx 自动更新源），
 并顺带跑一次 `scripts/release-beta.js --skip-gates`，把**同版本号的测试包**也留在 `release/` 里（历史沿用）。

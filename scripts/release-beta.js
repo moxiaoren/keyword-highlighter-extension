@@ -29,6 +29,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { execFileSync } = require('child_process');
 const guard = require('./release-guard');
+const tx = require('./release-transaction');
 
 const ROOT = path.join(__dirname, '..');
 const REL = path.join(ROOT, 'release');
@@ -185,7 +186,8 @@ function makeZip(dir, zipOut) {
   log('\n[3] 用测试版密钥签 crx');
   const browser = findChromium();
   let crxOk = false;
-  if (!browser) log('    ⚠️ 本机没找到 Chrome/Edge，跳过 crx（zip 仍可用）');
+  fs.rmSync(path.join(REL, CRX_NAME), { force: true });
+  if (!browser) log('    ✗ 本机没找到 Chrome/Edge，无法签测试版 crx');
   else {
     try {
       execFileSync(browser, ['--pack-extension=' + inner, '--pack-extension-key=' + KEY, '--no-message-box'], { stdio: 'inherit' });
@@ -195,6 +197,8 @@ function makeZip(dir, zipOut) {
     } catch (e) { log('    ⚠️ 打 crx 失败：' + (e && e.message)); }
   }
   fs.rmSync(work, { recursive: true, force: true });
+  // 失败即停：不能写下 zip-only 的新清单，更不能把这个版本打成 tag。
+  tx.assertBetaSigned({ crxOk, reason: browser ? '浏览器打包失败或没有产出 crx' : '本机没找到 Chrome/Edge' });
 
   /* ④ 测试版自己的配置：latest-beta.json + update-beta.xml */
   log('\n[4] 生成测试版配置');

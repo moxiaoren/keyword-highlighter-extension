@@ -37,12 +37,26 @@ const path = require('path');
 const crypto = require('crypto');
 
 const ROOT = path.join(__dirname, '..');
-const REL = path.join(ROOT, 'release');
-const SITE = 'https://moxiaoren.github.io/keyword-highlighter-extension';
+/* 默认只读本仓 release 与正式站点；环境变量供故障注入回归指向临时夹具/本地服务。 */
+const REL = process.env.KH_CHECK_REL || path.join(ROOT, 'release');
+const SITE = (process.env.KH_CHECK_SITE || 'https://moxiaoren.github.io/keyword-highlighter-extension').replace(/\/+$/, '');
 const ARGV = process.argv.slice(2);
 const LIVE = ARGV.indexOf('--live') >= 0;
 const QUIET = ARGV.indexOf('--quiet') >= 0;
 const DEEP = ARGV.indexOf('--deep') >= 0;   // 需与 --live 同用：真的下载线上产物，核 sha256 / crx 自身 ID
+/* 所有线上探测都必须有上限：fetch 默认不超时，一个挂起的 HEAD/GET 会让门禁永远不返回。
+ * 环境变量只用于故障注入回归，生产默认 15 秒。 */
+const REQUEST_TIMEOUT_MS = Number(process.env.KH_CHECK_TIMEOUT_MS) > 0 ? Number(process.env.KH_CHECK_TIMEOUT_MS) : 15000;
+
+async function request(url, options) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), REQUEST_TIMEOUT_MS);
+  try { return await fetch(url, Object.assign({ cache: 'no-store' }, options || {}, { signal: ctrl.signal })); }
+  finally { clearTimeout(timer); }
+}
+function withCacheBust(url, t) {
+  return url + (url.includes('?') ? '&' : '?') + 't=' + t;
+}
 
 const problems = [];
 function bad(msg) { problems.push(msg); if (!QUIET) console.error('  ✗ ' + msg); }
@@ -148,7 +162,7 @@ function checkVersionInvariant(stableVer, betaVer, where) {
 }
 
 /* ── 一条通道的校验 ─────────────────────────────────────────────────── */
-function checkChannel(label, expectId, xmlName, manifestName, xmlMayLag) {
+function checkChannel(label, expectId, xmlName, manifestName) {
   if (!QUIET) console.log('\n' + label + '：');
   const xml = readXml(path.join(REL, xmlName));
   if (!xml) { bad(label + ' 缺少 release/' + xmlName); return; }
@@ -160,15 +174,7 @@ function checkChannel(label, expectId, xmlName, manifestName, xmlMayLag) {
   else if (mf.__parseError) bad(label + ' ' + manifestName + ' 不是合法 JSON：' + mf.__parseError);
   else {
     if (mf.version === xml.version) ok(manifestName + ' version=' + mf.version + '（与 ' + xmlName + ' 一致）');
-    else if (xmlMayLag) {
-      /* 测试通道的 zip 清单（latest-beta.json）与 crx 更新源（update-beta.xml）是两套独立机制：
-       * 前者每次发测试版必写；后者只在**真的签出 crx** 时才写（历史遗留的「zip-only 发版」路径
-       * 已于 2026-10-05 随 `--no-crx` 删除，现在两条通道都必出 crx），
-       * 所以「crx 源暂时落后于 zip 清单」是设计内的常态，只提示不判失败。
-       * （round 25 起两条都由 CI 生成——`release-beta.js`——不再是手工维护的死文件；旧的
-       *  "crx 更新源手工维护"说法已作废。）这一条通道真正要硬的是 appid（上一行）与产物可达性（--live）。 */
-      info('⚠️ ' + xmlName + ' version=' + xml.version + ' 落后于 ' + manifestName + ' 的 ' + mf.version + '（测试通道 crx 更新源允许落后于 zip 清单，只提示不判失败）');
-    } else bad(label + ' ' + xmlName + ' 的 version=' + xml.version + ' 与 ' + manifestName + ' 的 ' + mf.version + ' 不一致');
+    else bad(label + ' ' + xmlName + ' 的 version=' + (xml.version || '缺失') + ' 与 ' + manifestName + ' 的 ' + mf.version + ' 不一致');
 
     const zb = base(xml.codebase);
     if (zb && /\.zip$/i.test(zb)) {
@@ -204,17 +210,20 @@ function checkChannel(label, expectId, xmlName, manifestName, xmlMayLag) {
  * 为什么单独一段：本仓历史上出过「crx 压根没进上传列表，而 update.xml 已经指向它 ⇒ 用户端自动更新 404」。
  * 只比 xml 里的 appid/版本抓不到这一类，必须真的去取那个地址。 */
 async function checkArtifact(label, url, expectId, manifestName, t, online) {
-  if (!url) { info(label + '：xml / 清单里没有产物地址，跳过'); return; }
+  if (!url) { bad(label + '：xml / 清单里没有产物地址'); return; }
   const name = url.split('/').pop();
   try {
-    const head = await fetch(url + (url.includes('?') ? '&' : '?') + 't=' + t, { method: 'HEAD', cache: 'no-store' });
+    const head = await request(withCacheBust(url, t), { method: 'HEAD' });
     if (!head.ok) bad('线上 ' + label + ' 产物不可达：HTTP ' + head.status + ' ' + name + '（用户端自动更新会 404）');
     else ok('线上 ' + name + ' 可达（HTTP ' + head.status + '）');
-  } catch (e) { info(label + ' 产物探测失败：' + e.message); return; }
+  } catch (e) { bad(label + ' 产物探测失败：' + (e && e.message || e)); return; }
   if (!DEEP) { info('（加 --deep 会真的下载产物、核 sha256 与 crx 自身 ID）'); return; }
   let buf;
-  try { buf = Buffer.from(await (await fetch(url + '?t=' + t, { cache: 'no-store' })).arrayBuffer()); }
-  catch (e) { info(label + ' ' + name + ' 下载失败：' + e.message); return; }
+  try {
+    const res = await request(withCacheBust(url, t));
+    if (!res.ok) { bad(label + ' ' + name + ' 下载失败：HTTP ' + res.status); return; }
+    buf = Buffer.from(await res.arrayBuffer());
+  } catch (e) { bad(label + ' ' + name + ' 下载失败：' + (e && e.message || e)); return; }
   if (/\.crx$/i.test(name)) {
     const tmp = path.join(os.tmpdir(), 'kh-chk-' + name);
     try {
@@ -232,14 +241,15 @@ async function checkArtifact(label, url, expectId, manifestName, t, online) {
     /* 比对基准必须是**线上清单**：仓库里的 release/<manifest> 只是镜像，随时可能落后于线上
      * （CI 发布不回写 main）。2026-10-04 实测踩到：拿本地镜像当基准 ⇒ 线上明明自洽，
      * --deep 却报"线上 zip sha256 ≠ 清单声明"的假失败。 */
-    const om = online || {};
-    const lm = readManifest(manifestName) || {};
-    const wantOnline = String(om.sha256 || '').toUpperCase();
-    const wantLocal = String(lm.sha256 || '').toUpperCase();
-    const want = wantOnline || wantLocal;
-    if (!want) info(label + ' 线上 ' + name + ' sha256=' + h.slice(0, 16) + '…（清单未声明，无从比对）');
-    else if (h !== want) bad(label + ' 线上 ' + name + ' sha256=' + h.slice(0, 16) + '… ≠ 线上清单声明的 ' + want.slice(0, 16) + '…');
+    /* 只拿**线上清单**的 sha256 当基准；绝不能用仓库镜像兜底，否则线上清单缺 sha256 时
+     * 反而会拿本地哈希判一个假通过。缺声明/缺线上清单都是硬失败。 */
+    const wantOnline = String((online || {}).sha256 || '').toUpperCase();
+    if (!online) bad(label + ' 线上 ' + name + ' 无法核对 sha256：线上清单不可用');
+    else if (!wantOnline) bad(label + ' 线上 ' + name + ' 无法核对 sha256：线上清单未声明 sha256');
+    else if (h !== wantOnline) bad(label + ' 线上 ' + name + ' sha256=' + h.slice(0, 16) + '… ≠ 线上清单声明的 ' + wantOnline.slice(0, 16) + '…');
     else ok('线上 ' + name + ' sha256=' + h.slice(0, 16) + '…（与线上清单一致）');
+    const lm = readManifest(manifestName) || {};
+    const wantLocal = String(lm.sha256 || '').toUpperCase();
     if (wantOnline && wantLocal && wantOnline !== wantLocal) {
       info('⚠️ 仓库镜像 release/' + manifestName + ' 声明的 sha256=' + wantLocal.slice(0, 16)
         + '… 与线上清单 ' + wantOnline.slice(0, 16) + '… 不同（镜像待同步；本检查只判线上自洽，镜像落后不算失败）');
@@ -248,43 +258,58 @@ async function checkArtifact(label, url, expectId, manifestName, t, online) {
 }
 
 /* ── 线上核对（发布后）──────────────────────────────────────────────── */
-async function checkLive(label, expectId, xmlName, manifestName, softVersion) {
+async function checkLive(label, expectId, xmlName, manifestName) {
   if (typeof fetch !== 'function') { bad('--live：本机 Node 无 fetch，无法核对线上（--live 要求必须核对，跳过即判不一致；只用本地检查请去掉 --live）'); return; }
   const t = Date.now();
   /* **先拿线上清单**：--deep 的 sha256 比对必须以线上清单为基准（仓库镜像可能落后，见 checkArtifact 注释）。 */
   let online = null;
-  try { online = await (await fetch(SITE + '/' + manifestName + '?t=' + t, { cache: 'no-store' })).json(); }
-  catch (e) { bad('线上 ' + manifestName + ' 拉取失败：' + e.message + '（--live 要求必须核对到线上，拉不到即判不一致；网络/CDN 恢复后重跑，或去掉 --live 只看本地）'); }
   try {
-    const x = await (await fetch(SITE + '/' + xmlName + '?t=' + t, { cache: 'no-store' })).text();
+    const mres = await request(withCacheBust(SITE + '/' + manifestName, t));
+    if (!mres.ok) throw new Error('HTTP ' + mres.status);
+    online = await mres.json();
+    if (!online || typeof online !== 'object' || Array.isArray(online)) throw new Error('响应不是 JSON 对象');
+  } catch (e) {
+    online = null;
+    bad('线上 ' + manifestName + ' 拉取失败：' + (e && e.message || e) + '（--live 要求必须核对到线上，拉不到即判不一致；网络/CDN 恢复后重跑，或去掉 --live 只看本地）');
+  }
+  try {
+    const xres = await request(withCacheBust(SITE + '/' + xmlName, t));
+    if (!xres.ok) throw new Error('HTTP ' + xres.status);
+    const x = await xres.text();
     const appid = (x.match(/<app\s[^>]*appid="([^"]+)"/i) || [])[1];
     const version = (x.match(/<updatecheck\s[^>]*version="([^"]+)"/i) || [])[1];
     if (appid !== expectId) bad('线上 ' + label + ' ' + xmlName + ' 的 appid=' + appid + ' ≠ ' + expectId + '（线上更新源指向的是另一个扩展，该通道实际不会升级；注意 CDN 缓存，稍后可重跑）');
     else ok('线上 ' + xmlName + ' appid=' + appid + ' version=' + version);
+    if (!version) bad('线上 ' + label + ' ' + xmlName + ' 缺少 version');
+    if (online) {
+      const declared = String(online.version || '');
+      if (!declared) bad('线上 ' + label + ' ' + manifestName + ' 缺少 version');
+      else if (version && declared !== String(version)) bad('线上 ' + label + ' 版本不一致：' + manifestName + '=' + declared + '，' + xmlName + '=' + version);
+      else if (version) ok('线上 ' + manifestName + ' version=' + declared + '（与 ' + xmlName + ' 一致）');
+    }
     const cb = (x.match(/<updatecheck\s[^>]*codebase="([^"]+)"/i) || [])[1];
     await checkArtifact(label, cb, expectId, manifestName, t, online);
-    const src = online || readManifest(manifestName) || {};
-    for (const u of [src.zip, src.crx]) if (u && u !== cb) await checkArtifact(label + '·清单', u, expectId, manifestName, t, online);
-  } catch (e) { bad('线上 ' + xmlName + ' 拉取失败：' + e.message + '（--live 要求必须核对到线上，拉不到即判不一致；网络/CDN 恢复后重跑，或去掉 --live 只看本地）'); }
+    if (online) {
+      for (const u of [online.zip, online.crx]) if (u && u !== cb) await checkArtifact(label + '·清单', u, expectId, manifestName, t, online);
+    }
+  } catch (e) { bad('线上 ' + xmlName + ' 拉取失败：' + (e && e.message || e) + '（--live 要求必须核对到线上，拉不到即判不一致；网络/CDN 恢复后重跑，或去掉 --live 只看本地）'); }
   if (online) {
     const mf = readManifest(manifestName);
     if (mf && !mf.__parseError && String(online.version) !== String(mf.version)) {
-      /* 仓库里的镜像不是发布源：CI 发布不回写 main，本地也可能先 bump 再发 —— 两种都属常态。
-       * 线上链是否自洽由 appid / 产物可达性 / 线上清单哈希三条硬判，镜像落后只提示。 */
       info('⚠️ 线上 ' + manifestName + ' version=' + online.version + ' ≠ 仓库镜像 release/' + manifestName + ' 的 ' + mf.version
-        + '（镜像待同步，以线上为准' + (softVersion ? '；测试通道尤其常见' : '') + '）');
-    } else ok('线上 ' + manifestName + ' version=' + online.version);
+        + '（镜像待同步，以线上为准）');
+    }
   }
 }
 
-(async () => {
+async function main() {
   if (!QUIET) console.log('=== 更新通道自检（appid / 版本 / 产物） ===');
   const ids = readBatIds();
   if (ids.error) { console.error('  ✗ ' + ids.error); console.log('CHANNELS fail ' + ids.error); process.exit(1); }
   if (!QUIET) console.log('  kh-autoupdate.bat: STABLE_ID=' + ids.stable + '  BETA_ID=' + ids.beta);
 
-  checkChannel('稳定通道', ids.stable, 'update.xml', 'latest.json', false);
-  checkChannel('测试通道', ids.beta, 'update-beta.xml', 'latest-beta.json', true);
+  checkChannel('稳定通道', ids.stable, 'update.xml', 'latest.json');
+  checkChannel('测试通道', ids.beta, 'update-beta.xml', 'latest-beta.json');
 
   /* 两条通道各自判完，再判**两条通道之间**的版本不变量。取的就是 release/ 里的两份镜像，
    * 也就是"即将发布的版本"——CI 里本步在发布之前，判失败即拒绝发布。 */
@@ -297,8 +322,8 @@ async function checkLive(label, expectId, xmlName, manifestName, softVersion) {
 
   if (LIVE) {
     if (!QUIET) console.log('\n线上核对（--live）：');
-    await checkLive('稳定通道', ids.stable, 'update.xml', 'latest.json', false);
-    await checkLive('测试通道', ids.beta, 'update-beta.xml', 'latest-beta.json', true);
+    await checkLive('稳定通道', ids.stable, 'update.xml', 'latest.json');
+    await checkLive('测试通道', ids.beta, 'update-beta.xml', 'latest-beta.json');
   }
 
   if (problems.length) {
@@ -307,6 +332,12 @@ async function checkLive(label, expectId, xmlName, manifestName, softVersion) {
     console.log('CHANNELS fail ' + problems.length + ' 项');
     process.exit(1);
   }
-  if (!QUIET) console.log('\n两条通道的 appid / 产物一致 ✓（版本口径：稳定通道本地/线上/两份清单都必须相等；测试通道 crx 更新源允许落后、线上版本只提示）');
+  if (!QUIET) console.log('\n两条通道的 appid / 版本 / 产物一致 ✓（本地与线上均要求清单和更新源版本相等）');
   console.log('CHANNELS ok stable=' + ids.stable + ' beta=' + ids.beta);
-})();
+}
+
+if (require.main === module) {
+  main().catch((e) => { console.error('异常：' + (e && e.message || e)); process.exit(1); });
+}
+
+module.exports = { checkChannel, checkLive, checkArtifact, checkVersionInvariant, request };
