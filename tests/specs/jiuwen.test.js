@@ -206,7 +206,18 @@ module.exports = async function run() {
     truthy(js.indexOf("keyEl.value = ''") >= 0, '渲染时清空 Key 输入框 = 永不回填');
     truthy(js.indexOf("v === 'jiuwen' ? 'jiuwen' : 'taiji'") >= 0, '通道切换只认两值');
     truthy(js.indexOf('KH.MSG.JIUWEN_PROBE') >= 0, '测试连接走后台');
+    truthy(/id="ai-jw-test"[^>]*>保存并测试连接</.test(html), '按钮文案明确会先保存配置再测试');
+    falsy(js.includes('ai-jw-detect'), '不再保留第二个重复的探测入口');
+    truthy(js.indexOf('await saveAiJiuwen(patch)') > 0 && js.indexOf('await saveAiJiuwen(patch)') < js.indexOf('KH.MSG.JIUWEN_PROBE'), '测试前保存地址/模型/新 Key，随后才探测');
     truthy(js.indexOf('KH.MSG.JIUWEN_DIAG') >= 0, '导出诊断走后台');
+  });
+
+  await test('旧风险 AI 端口路由已退场，深查只保留 RISK_SCAN 单一路径', () => {
+    const sw = read('background/service-worker.js');
+    const note = read('src/features/important-note.js');
+    falsy(/m\.action\s*===\s*['"]risk['"]/.test(sw), '后台不再接受旧 action:risk');
+    falsy(/^\s*riskAi\s*\(/m.test(note), '面板不再保留无调用者的 riskAi');
+    truthy(/\[MSG\.RISK_SCAN\]/.test(sw) && /riskAsk\s*\(/.test(note), 'RISK_SCAN → riskAsk 活跃链仍在');
   });
 
 

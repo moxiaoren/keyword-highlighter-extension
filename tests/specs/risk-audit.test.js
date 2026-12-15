@@ -280,8 +280,9 @@ module.exports = async function run() {
     eq(dup.custom.length, 1, '同词只留一条');
     eq(dup.custom[0].cat, 'other', '非法类别回 other');
     eq(dup.disabled.length, 1, '停用清单也要按归一去重');
-    eq(norm({ remoteUrl: 'ftp://x' }).remoteUrl, '', '订阅地址只认 http(s)（D 档口子）');
-    eq(norm({ remoteUrl: 'https://x.test/l.json' }).remoteUrl, 'https://x.test/l.json');
+    const legacyRemote = norm({ custom: [{ w: '保留词', cat: 'other' }], remoteUrl: 'https://x.test/l.json' });
+    eq('remoteUrl' in legacyRemote, false, '未接线的旧订阅地址必须丢弃');
+    eq(legacyRemote.custom.length, 1, '丢弃订阅地址不能误删自定义词');
   });
 
   await test('★ 2.0.19 风险主判「像不像某款违规应用」：违规应用名成组、可编辑、可停用（m27658）', () => {
@@ -315,13 +316,22 @@ module.exports = async function run() {
 
   await test('★ 2.0.17.5 设置页有词库入口与深查开关，深查模型固定', () => {
     const html = read('options/options.html');
-    ['pf-riskAuto', 'risk-lex-list', 'risk-lex-word', 'risk-lex-cat', 'btn-risk-lex-add', 'btn-risk-lex-import', 'btn-risk-lex-export', 'risk-lex-remote']
+    ['pf-riskAuto', 'risk-lex-list', 'risk-lex-word', 'risk-lex-cat', 'btn-risk-lex-add', 'btn-risk-lex-import', 'btn-risk-lex-export']
       .forEach((id) => truthy(html.indexOf('id="' + id + '"') >= 0, '设置页缺 #' + id));
+    truthy(html.indexOf('risk-lex-remote') < 0 && html.indexOf('远端订阅清单') < 0, '未接线的远端订阅入口必须移除');
     const js = read('options/options.js');
     truthy(js.indexOf('renderRiskLexicon()') >= 0, '词表要能回显');
     truthy(js.indexOf('KH.Config.normalizeRiskLexicon') >= 0, '保存前走同一份归一');
     truthy(js.indexOf("riskLexSave({ disabled: off })") >= 0, '取消勾选 = 停用该词');
     truthy(js.indexOf("saveNested({ importantNote: { riskAuto: ra.checked === true } })") >= 0, '深查开关写 importantNote.riskAuto');
+    truthy(js.indexOf("remoteUrl: data.remoteUrl") < 0 && js.indexOf("riskLexSave({ remoteUrl") < 0, '词表导入/修改不得再保留无效订阅地址');
+
+    const C = KH.Config;
+    const lx = C.normalizeRiskLexicon({ custom: [{ w: '保留词', cat: 'other' }], remoteUrl: 'https://x.test/l.json' });
+    const exported = JSON.parse(KH.Store.exportJSON({ keywords: true, siteRules: true, siteDisabled: false, styles: true }, { riskLexicon: lx }));
+    truthy(exported.riskLexicon, '完整备份仍应携带本机词表');
+    eq(exported.riskLexicon.custom.length, 1, '备份应保留真正生效的自定义词');
+    eq('remoteUrl' in exported.riskLexicon, false, '经归一后完整备份不得再迁移无效订阅地址');
 
     const ai = read('background/ai.js');
     truthy(ai.indexOf("const RISK_MODEL = 'deepseek::deepseek-v4.1-flash-1017';") >= 0, '深查模型固定为 deepseek v4.1 flash 1017');

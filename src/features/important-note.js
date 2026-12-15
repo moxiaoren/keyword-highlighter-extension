@@ -4665,42 +4665,6 @@
       }
     },
     /**
-     * 卡内「AI 深查」：切到 AI 页签，把名称（有图标就带上图标）交给后台的太极AI 联网核验。
-     * 结论按普通对话消息落地，用户能在对话流里接着追问。
-     */
-    riskAi(title, icon) {
-      const V = KH.OcrCopy.VIEW;
-      this.setTab('ai');
-      if (this.aiBusy) {
-        this.aiMsgs.push({ role: 'error', text: String(V.riskBusy || '上一个问题还没答完，稍等再点。') });
-        this.renderAiList();
-        return;
-      }
-      const port = this.ensureAiPort();
-      if (!port) {
-        this.aiMsgs.push({ role: 'error', text: String(V.riskNoPort || '面板连不上后台，重开面板再试。') });
-        this.renderAiList();
-        return;
-      }
-      this.aiMsgs.push({ role: 'user', text: String(V.riskAsk || '').replace('{t}', String(title || '')) });
-      this.aiMsgs.push({ role: 'assistant', text: String(V.riskWorking || '正在联网核验…'), streaming: true });
-      this.aiBusy = true;
-      this.renderAiList();
-      try {
-        port.postMessage({ action: 'risk', title: String(title || ''), icon: String(icon || '') });
-      } catch (e) {
-        this.aiBusy = false;
-        const last = this.aiMsgs[this.aiMsgs.length - 1];
-        if (last && last.role === 'assistant') {
-          last.streaming = false;
-          last.role = 'error';
-          last.text = String(V.riskNoPort || '');
-        }
-        this.renderAiList();
-      }
-    },
-
-    /**
      * 【2026-11-16 用户拍板】自动行只判这个关键词里标了「比对」的字段对（`开发者#比=著作权人`）：
      * 某行的字段名命中对子的一侧，就拿另一侧的值来判等（判定在 `Compare.Rules.autoVerdict`）。
      * 内置三条（企业名称 ↔ 开发者、承诺对象 ↔ 放行名单、著作权人 / 主办单位兜底）、设置页那张

@@ -1279,6 +1279,8 @@
   function renderAiForm() {
     const C = KH.Config;
     const ai = C.normalizeAi(cfg && cfg.ai);
+    const cleanNote = $('ai-migrate-note');
+    if (cleanNote) cleanNote.hidden = !(cfg && cfg.migrated && cfg.migrated.aiCleanup === true);
     /* 【2.0.16.4 · 用户 m19483】只剩太极AI 一条通路：没有「对话来源」可选，也没有服务商 / Base URL /
      * API Key / 单次上限 / 系统提示词这些东西（那些字段连 HTML 一起删了）。这里只回显太极AI 的账号与模型。 */
     renderTaijiForm();
@@ -1473,6 +1475,8 @@
     const dis = $('site-disabled-list');
     clear(dis);
     const hosts = Object.keys(cfg.siteDisabledMap || {});
+    const legacy = $('legacy-site-restore');
+    if (legacy) legacy.hidden = !hosts.length;
     if (!hosts.length) {
       dis.appendChild(h('span', { class: 'kh-muted', text: '当前没有被临时禁用的站点。' }));
     } else {
@@ -2062,21 +2066,21 @@
     const sc = {
       keywords: $('rst-keywords').checked,
       siteRules: $('rst-site').checked,
-      siteDisabled: $('rst-site').checked,
+      siteDisabled: $('rst-legacy-sites').checked,
       styles: $('rst-styles').checked
     };
     /* 【2.0.15】读正文缓存也进这组勾选：隐私说明里承诺「设置页可随时清空」，
      * 而它不在配置里（chrome.storage.local 的 khPolicyCacheV3），得单独请后台清。 */
     const clearCache = $('rst-cache').checked;
-    if (!sc.keywords && !sc.siteRules && !sc.styles && !clearCache) { D.toast('请至少勾选一块内容', 'error'); return; }
+    if (!sc.keywords && !sc.siteRules && !sc.siteDisabled && !sc.styles && !clearCache) { D.toast('请至少勾选一块内容', 'error'); return; }
     const ok = await D.confirmBox(
-      '将清空：' + [sc.keywords ? '关键词与分组' : '', sc.siteRules ? '站点规则/禁用状态' : '', sc.styles ? '样式与配置' : '', clearCache ? '读正文缓存' : ''].filter(Boolean).join('、')
+      '将清空：' + [sc.keywords ? '关键词与分组' : '', sc.siteRules ? '站点规则（白名单/黑名单）' : '', sc.siteDisabled ? '旧版站点禁用记录' : '', sc.styles ? '样式与配置' : '', clearCache ? '读正文缓存' : ''].filter(Boolean).join('、')
       + '\n\n⚠️ 此操作不可撤销，建议先导出备份。',
       { title: '重置数据', danger: true, saveLabel: '确认重置' }
     );
     if (!ok) return;
     /* 只勾了缓存时不要去动配置：Store.reset 对空选择没有意义，还会白写一次。 */
-    if (sc.keywords || sc.siteRules || sc.styles) {
+    if (sc.keywords || sc.siteRules || sc.siteDisabled || sc.styles) {
       if (!await mutate(() => KH.Store.reset(sc, cfg))) return;
     }
     if (clearCache) {
@@ -2246,7 +2250,7 @@
 
   function riskLexOf() {
     const n = KH.Config.normalizeRiskLexicon;
-    return (typeof n === 'function') ? n(cfg.riskLexicon) : (cfg.riskLexicon || { custom: [], disabled: [], remoteUrl: '' });
+    return (typeof n === 'function') ? n(cfg.riskLexicon) : (cfg.riskLexicon || { custom: [], disabled: [] });
   }
 
   function riskLexSave(patch) {
@@ -2330,8 +2334,6 @@
     if (!total) box.appendChild(riskLexEl('p', 'kh-muted', { text: '词表是空的。' }));
     const sum = $('risk-lex-sum');
     if (sum) sum.textContent = '内置 ' + builtins.length + ' 个 · 自定义 ' + customs.length + ' 个 · 已停用 ' + offN + ' 个';
-    const rem = $('risk-lex-remote');
-    if (rem && document.activeElement !== rem) rem.value = lx.remoteUrl || '';
     const sel = $('risk-lex-cat');
     if (sel && !sel.options.length) {
       RISK_CAT_OPTS.forEach((pair) => sel.appendChild(riskLexEl('option', '', { value: pair[0], text: pair[1] })));
@@ -2408,7 +2410,7 @@
         rd.onload = () => {
           try {
             const data = JSON.parse(String(rd.result || '{}'));
-            riskLexSave({ custom: data.custom || [], disabled: data.disabled || [], remoteUrl: data.remoteUrl || '' })
+            riskLexSave({ custom: data.custom || [], disabled: data.disabled || [] })
               .then(() => D.toast('词表已导入'));
           } catch (err) { D.toast('这个文件不是有效的词表 JSON'); }
           file.value = '';
@@ -2416,8 +2418,6 @@
         rd.readAsText(f);
       });
     }
-    const rem = $('risk-lex-remote');
-    if (rem) rem.addEventListener('change', () => riskLexSave({ remoteUrl: String(rem.value || '').trim() }));
     const ra = $('pf-riskAuto');
     if (ra) {
       ra.addEventListener('change', () => {
@@ -2918,7 +2918,7 @@
 
   async function jwRun(kind) {
     const f = jwForm();
-    jwOut(kind === 'diag' ? '正在取诊断…' : '正在探测…（可能要几十秒）');
+    jwOut(kind === 'diag' ? '正在取诊断…' : '正在保存并测试连接…（可能要几十秒）');
     try {
       if (kind !== 'diag') {
         const patch = { baseUrl: f.baseUrl, model: f.model };
@@ -2950,7 +2950,6 @@
       jwOut('');
     });
   }
-  if ($('ai-jw-detect')) $('ai-jw-detect').addEventListener('click', () => jwRun('probe'));
   if ($('ai-jw-test')) $('ai-jw-test').addEventListener('click', () => jwRun('probe'));
   if ($('ai-jw-diag')) $('ai-jw-diag').addEventListener('click', () => jwRun('diag'));
   if ($('ai-jw-save')) {
@@ -3675,6 +3674,17 @@
         }));
         renderOcrMigrate();
         D.toast('知道了：识别档位已取消，现在按「引擎」设置走', 'ok');
+      });
+    }
+
+    const aiMigOk = $('btn-ai-migrate-ok');
+    if (aiMigOk) {
+      aiMigOk.addEventListener('click', async () => {
+        await mutate(() => KH.Store.patch({
+          migrated: Object.assign({}, cfg.migrated, { aiCleanup: false })
+        }));
+        renderAiForm();
+        D.toast('知道了：旧 AI 接口配置已清除', 'ok');
       });
     }
 

@@ -232,6 +232,10 @@
       <p class="kh-sec-lead">重要笔记面板里的「<strong>AI 助手</strong>」页签：只走 <strong>太极AI</strong>，请求由扩展后台直连站点，
         <strong>不会开任何标签页</strong>。在这里登录一次即可，会话由浏览器记住；密码不保存，也不进导出。</p>
       <label class="kh-check"><input type="checkbox" id="ai-enabled"> 在面板里显示「AI 助手」页签</label>
+      <div id="ai-migrate-note" hidden>
+        <p class="kh-muted"><strong>旧版 AI 接口配置已清理。</strong>已下架的 OpenAI 兼容地址、模型、旧 API Key 等字段不再保存；当前只保留太极AI 与九问的内网通道配置，九问 Key 不受影响。</p>
+        <div class="kh-form-row"><button class="kh-mini-btn" id="btn-ai-migrate-ok" type="button">知道了</button></div>
+      </div>
 
       <h3 class="kh-sub">AI 对话助手</h3>
       <p class="kh-sec-lead">页面「重要笔记」面板里多一个「<strong>AI 助手</strong>」页签（悬窗里），只走 <strong>太极AI</strong>：请求由扩展后台直接发到站点，<strong>不会开任何标签页</strong>；在这里登录一次，会话由浏览器记住，模型从站点清单里自选。对话是<strong>纯自由对话</strong>：只发你自己打的那几句，不携带页面标题、网址或笔记内容。</p>
@@ -341,8 +345,7 @@
           </div>
         </div>
         <div class="kh-ai-actions">
-          <button class="kh-btn" type="button" id="ai-jw-detect">端点探测</button>
-          <button class="kh-btn" type="button" id="ai-jw-test">测试连接</button>
+            <button class="kh-btn" type="button" id="ai-jw-test">保存并测试连接</button>
           <button class="kh-btn" type="button" id="ai-jw-save">保存 Key</button>
           <button class="kh-btn" type="button" id="ai-jw-clear">清除 Key</button>
           <button class="kh-btn" type="button" id="ai-jw-diag">导出诊断</button>
@@ -449,7 +452,7 @@
       </div>
 
       <!-- 【2.0.17.5 · 用户 m26374】风险词库（C 档）：内置基线 + 自定义 + 逐词停用 + 导入导出；
-           D 档（远端订阅清单）只留接口位，本版不联网拉取。 -->
+未接线的远端订阅实验位已下线，词表只保存在本机并随备份迁移。 -->
       <div class="kh-sub-card">
         <h3 class="kh-sub">风险词库（重要笔记卡片初筛）</h3>
         <label class="kh-check"><input type="checkbox" id="pf-riskAuto"> 主标题 / 图标自动 AI 深查（联网，每张卡一次，结果缓存 30 天）</label>
@@ -475,12 +478,7 @@
           <button class="kh-mini-btn" id="btn-risk-lex-add" type="button">添加</button>
         </div>
         <div class="kh-lex-list" id="risk-lex-list"></div>
-        <div class="kh-form-row">
-          <div class="kh-form-fld">
-            <label class="kh-fld-label" for="risk-lex-remote">远端订阅清单（预留接口，本版不联网拉取）</label>
-            <input class="kh-input" id="risk-lex-remote" type="text" placeholder="https://…（留空＝只用本机词表）">
-          </div>
-        </div>
+        <p class="kh-muted">词表只保存在本机并随完整备份/词表导出迁移；不提供远端订阅。</p>
       </div>
     </section>
 
@@ -665,8 +663,11 @@
       </div>
       <h3 class="kh-sub">规则列表</h3>
       <div id="site-rule-list"></div>
-      <h3 class="kh-sub">临时禁用（本机即时状态，不随导出分享）</h3>
-      <div id="site-disabled-list" class="kh-disabled-list"></div>
+      <details class="kh-legacy-restore" id="legacy-site-restore" hidden>
+        <summary>旧版本恢复数据（仅兼容旧版备份）</summary>
+        <p class="kh-muted">下列站点来自旧版「禁用本站」的备份。新版只支持在弹窗里临时禁用当前标签页；可在下方逐条恢复旧站点。</p>
+        <div id="site-disabled-list" class="kh-disabled-list"></div>
+      </details>
     </section>
 
     <!-- ============================================================ 导入导出 -->
@@ -703,9 +704,13 @@
       <div class="kh-checks">
         <label class="kh-check"><input type="checkbox" id="imp-keywords" checked> 关键词与分组</label>
         <label class="kh-check"><input type="checkbox" id="imp-site" checked> 站点规则</label>
-        <label class="kh-check"><input type="checkbox" id="imp-disabled"> 站点禁用状态</label>
         <label class="kh-check"><input type="checkbox" id="imp-styles" checked> 样式与配置</label>
       </div>
+      <details class="kh-legacy-restore" id="legacy-import-restore">
+        <summary>旧版本恢复数据（仅兼容旧版备份）</summary>
+        <p class="kh-muted">只在恢复升级前导出的旧备份时使用。新版只提供弹窗里的当前标签页临时禁用，不再新增站点级禁用。</p>
+        <label class="kh-check"><input type="checkbox" id="imp-disabled"> 旧版站点禁用状态</label>
+      </details>
       <div class="kh-checks">
         <label class="kh-check"><input type="radio" name="imp-mode" value="merge" checked> 合并（追加去重，不删除现有数据）</label>
         <label class="kh-check"><input type="radio" name="imp-mode" value="overwrite"> 覆盖（用文件内容替换被勾选的块）</label>
@@ -724,10 +729,14 @@
       <h3 class="kh-sub">重置数据</h3>
       <div class="kh-checks">
         <label class="kh-check"><input type="checkbox" id="rst-keywords"> 关键词与分组</label>
-        <label class="kh-check"><input type="checkbox" id="rst-site"> 站点规则 / 禁用状态</label>
+        <label class="kh-check"><input type="checkbox" id="rst-site"> 站点规则（白名单/黑名单）</label>
         <label class="kh-check"><input type="checkbox" id="rst-styles"> 样式与配置（恢复默认）</label>
         <label class="kh-check"><input type="checkbox" id="rst-cache"> 读正文缓存（隐私政策正文，不占配置）</label>
       </div>
+      <details class="kh-legacy-restore" id="legacy-reset-restore">
+        <summary>旧版本恢复数据（仅兼容旧版备份）</summary>
+        <label class="kh-check"><input type="checkbox" id="rst-legacy-sites"> 同时清除旧版站点禁用记录</label>
+      </details>
       <div class="kh-btn-row">
         <button class="kh-btn kh-btn-danger" id="btn-reset" type="button">重置所选数据</button>
       </div>
@@ -863,7 +872,7 @@
             <li><kbd data-kh-cmd="toggle-site">Ctrl+Shift+S</kbd>：临时禁用 / 恢复<strong>本标签页</strong>（普通网页上生效；浏览器内置页 / 扩展商店 / PDF 上无效）</li>
             <li><kbd data-kh-cmd="open-settings">Ctrl+Shift+Y</kbd>：打开设置页</li>
             <li>「未分配」表示浏览器没给这条命令分按键（多半被浏览器自带快捷键占用）；可在「扩展程序 → 管理扩展 → 快捷键」里自定义。</li>
-            <li><a href="#sec-help" data-hspan="about">「关于 → 版本信息」</a>里可<strong>检查更新</strong>。</li>
+            <li><a href="#sec-help" data-hspan="about">「关于 → 版本信息」</a>里可查看<strong>当前版本与构建时间</strong>；扩展更新由浏览器按扩展商店的版本自动完成，也可在浏览器的扩展管理页手动更新。</li>
           </ul>
         </div>
       </div>

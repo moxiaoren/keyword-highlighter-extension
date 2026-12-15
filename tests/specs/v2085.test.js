@@ -34,13 +34,9 @@ module.exports = async function run() {
   suite('v2.0.8.5 · AI 助手默认走网页通路（免 Key）');
 
   await test('★ 配置层：只剩太极AI 一条通路，老配置 api/web 一律归到 taiji', () => {
-    eq(C.AI_MODE_DEFAULT, 'taiji', '唯一通路就是太极AI');
-    eq(C.normalizeAi({}).mode, 'taiji', '没填模式时按 taiji 归一');
-    eq(C.normalizeAi({ mode: 'api' }).mode, 'taiji', '老的 api 配置要归到 taiji（否则面板没有出站口）');
-    eq(C.normalizeAi({ mode: 'web' }).mode, 'taiji', '老的网页对话配置同样归到 taiji');
-    eq(C.normalizeAi({ mode: '乱写' }).mode, 'taiji', '坏值回默认（与其它项一个口径）');
-    const ids = (C.AI_MODES || []).map((m) => m.id).join(',');
-    eq(ids, 'taiji', '设置页的下拉只该剩一条');
+    eq(C.normalizeAi({}).channel, 'taiji', '未指定通道路径时默认太极AI');
+    const keys = Object.keys(C.normalizeAi({ mode: 'web', apiKey: 'old' }));
+    falsy(keys.includes('mode') || keys.includes('apiKey'), '旧 mode/apiKey 不再产出');
     truthy(C.AI_WEB_ORIGIN === undefined, '网页对话的站点常量要随通路删掉');
   });
 

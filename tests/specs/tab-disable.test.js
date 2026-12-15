@@ -249,4 +249,25 @@ module.exports = async function run() {
     truthy(/禁用\/恢复本标签页/.test(msg), '命令描述应写标签页');
     falsy(/临时禁用当前站点/.test(msg), '旧的「临时禁用当前站点」应退场');
   });
+
+  await test('★ O-05：站点级禁用退入旧版本恢复区，常规设置只留标签页语义', () => {
+    const html = readSrc('options/options.html');
+    truthy(!/<h3[^>]*>\s*临时禁用（本机即时状态/.test(html), '常规设置不再展示空的站点禁用标题');
+    const list = html.slice(html.indexOf('id="legacy-site-restore"'));
+    truthy(/<details[^>]*id="legacy-site-restore"[^>]*hidden/.test(html), '全新用户默认隐藏旧站点列表');
+    truthy(list.indexOf('旧版本恢复数据') >= 0 && list.indexOf('id="site-disabled-list"') >= 0
+      && list.indexOf('id="site-disabled-list"') < list.indexOf('</details>'), '旧站点列表收入旧版本恢复区并说明来源');
+    const normalChecks = html.slice(html.indexOf('id="imp-keywords"'), html.indexOf('id="legacy-import-restore"'));
+    truthy(normalChecks.indexOf('imp-disabled') < 0, '常规导入勾选项不再出现站点禁用状态');
+    truthy(html.indexOf('<label class="kh-check"><input type="checkbox" id="rst-site"> 站点规则（白名单/黑名单）</label>') >= 0, '常规重置只清现行站点规则');
+    truthy(html.indexOf('id="rst-legacy-sites"') >= 0, '旧版站点禁用记录仅可在旧版本恢复区单独清除');
+    truthy(html.indexOf('id="imp-disabled"') > html.indexOf('id="legacy-import-restore"'), '旧备份导入开关在旧版本恢复区');
+    const js = readSrc('options/options.js');
+    truthy(/const legacy = \$\('legacy-site-restore'\);\s*if \(legacy\) legacy\.hidden = !hosts\.length;/.test(js), '没有旧记录时不显示空壳列表');
+    truthy(/siteDisabled:\s*\$\('rst-legacy-sites'\)\.checked/.test(js), '重置不再把旧版禁用状态捆绑到站点规则');
+    truthy(/sc\.keywords \|\| sc\.siteRules \|\| sc\.siteDisabled \|\| sc\.styles/.test(js), '仅清旧版禁用记录时也要真正执行重置');
+    const storage = readSrc('src/platform/storage.js');
+    truthy(/if \(include\.siteDisabled && has\.siteDisabled\)/.test(storage), '保留显式选择旧备份时的导入兼容');
+    truthy(/siteDisabled: false/.test(storage), '导出仍不得携带本机站点禁用状态');
+  });
 };

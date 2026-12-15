@@ -298,12 +298,12 @@
   /**
    * 风险词库的**唯一归一**（读路径 `Risk.lexicon` 与设置页回显共用）。
    * 只做形状清洗：自定义词去空/去重（按归一后比对，避免「微 信」「微信」两条）、类别非法回 other、
-   * 停用清单同样按归一写法去重，`remoteUrl` 只认 http(s)。
+   * 停用清单同样按归一写法去重。历史 `remoteUrl` 是未接线的实验口子，读时即丢弃。
    * @param {*} raw 存储里的 riskLexicon
    */
   function normalizeRiskLexicon(raw) {
     const src = (raw && typeof raw === 'object' && !Array.isArray(raw)) ? raw : {};
-    const out = { custom: [], disabled: [], remoteUrl: '' };
+    const out = { custom: [], disabled: [] };
     const seen = new Set();
     const list = Array.isArray(src.custom) ? src.custom : [];
     for (let i = 0; i < list.length && out.custom.length < RISK_CUSTOM_MAX; i++) {
@@ -325,8 +325,6 @@
       dseen.add(w);
       out.disabled.push(w);
     }
-    const u = String(src.remoteUrl == null ? '' : src.remoteUrl).trim();
-    if (/^https?:\/\//i.test(u)) out.remoteUrl = u.slice(0, 300);
     return out;
   }
   function riskKey(v) {
@@ -359,48 +357,10 @@
     return Math.round(n);
   }
 
-  /* ============================================================================
-   * 【2.0.8.4 需求④】重要笔记面板里的「AI 助手」——接口配置的**唯一归一**
-   * ----------------------------------------------------------------------------
-   * 用户原话：「重要笔记悬浮窗，新增一个 ai 对话助手模块（兼容悬浮模式和贴边模式，
-   *   api 在设置界面配置）」；口径补充：「支持各类 api，默认接入 deepseek 的官网 ai 对话」。
-   *
-   * 因此这里只认 **OpenAI 兼容的 /chat/completions 协议**（DeepSeek / OpenAI / 硅基流动 /
-   * 各类中转都是这一套），并把 DeepSeek 官方作为默认值。`provider` 只当"预设名"用：
-   * 换预设会把 baseUrl/model 填成该家的推荐值，用户仍可逐项改（`custom` = 全手填）。
-   *
-   * **上下文口径（用户 2026-11-03 拍板）**：纯自由对话，不带页面标题/URL/笔记内容 ——
-   * 面板发出去的只有用户自己打的那几句话。
-   *
-   * 归一规则（读路径 = 设置页回显 = 后台请求前校验，三处共用这一个函数）：
-   *   · 未知 provider → deepseek；
-   *   · baseUrl 去掉尾部斜杠；空 → 该预设的默认地址；
-   *   · model 空 → 该预设的默认模型；
-   *   · apiKey 去首尾空白（**不验证格式**：各家 key 形状不同，填错由请求错误如实回传）；
-   *   · maxTokens 越界夹到 128–4000、坏值回 800。
-   * ========================================================================= */
-  const AI_PRESET_LIST = [
-    { id: 'deepseek', label: 'DeepSeek 官方（默认）', baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat' },
-    { id: 'openai', label: 'OpenAI', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
-    { id: 'custom', label: '自定义（OpenAI 兼容）', baseUrl: '', model: '' }
-  ];
-  /* 【2.0.16.4 · 用户 m19483】只保留太极AI 一条通路：
-   * 用户原话「只保留太极 AI，其余 AI 接口和调用路径全部移除」。
-   *   taiji —— 太极AI 站点接口（后台 fetch，会话回写浏览器 cookie；见 background/taiji.js）
-   * 老的两条（web = DeepSeek 网页对话、api = OpenAI 兼容接口）连同 UI、消息、后台函数已整条删除。 */
-  const AI_MODES = [
-    { id: 'taiji', label: '太极AI 网页通路（免 Key）' }
-  ];
-  const AI_MODE_DEFAULT = 'taiji';
-  const AI_PROVIDERS = AI_PRESET_LIST.map((p) => p.id);
-  const AI_MAX_MIN = 128;
-  const AI_MAX_MAX = 4000;
-  const AI_MAX_DEFAULT = 800;
-
-  function aiPreset(id) {
-    const key = AI_PROVIDERS.indexOf(String(id || '')) >= 0 ? String(id) : 'deepseek';
-    for (let i = 0; i < AI_PRESET_LIST.length; i++) if (AI_PRESET_LIST[i].id === key) return AI_PRESET_LIST[i];
-    return AI_PRESET_LIST[0];
+  /* AI 配置的现行形态只有太极AI 与九问。旧 OpenAI 兼容字段已无消费方，只识别并清除。 */
+  const LEGACY_AI_KEYS = ['provider', 'baseUrl', 'model', 'apiKey', 'system', 'maxTokens', 'mode'];
+  function legacyAiKeys(raw) {
+    return (raw && typeof raw === 'object' && !Array.isArray(raw)) ? LEGACY_AI_KEYS.filter((k) => Object.prototype.hasOwnProperty.call(raw, k)) : [];
   }
 
   /* 太极AI 那一段：账号存本机（可留空）、站点地址可手动覆盖、模型是站点自己的 id。
@@ -438,33 +398,12 @@
 
   function normalizeAi(raw) {
     const src = (raw && typeof raw === 'object' && !Array.isArray(raw)) ? raw : {};
-    const preset = aiPreset(src.provider);
-    const url = (typeof src.baseUrl === 'string') ? src.baseUrl.trim().replace(/\/+$/, '') : '';
-    const model = (typeof src.model === 'string') ? src.model.trim() : '';
-    const key = (typeof src.apiKey === 'string') ? src.apiKey.trim() : '';
-    const n = intOrNaN(src.maxTokens);
+    const v = String(src.channel || '').trim();
     return {
       enabled: src.enabled !== false,
-      /* 【2.0.16.4】只剩一条通路：老配置里的 api / web 一律归到 taiji，别让历史值把请求发到已删除的路由。 */
-      mode: AI_MODE_DEFAULT,
-      provider: preset.id,
-      baseUrl: url || preset.baseUrl,
-      model: model || preset.model,
-      apiKey: key,
-      system: (typeof src.system === 'string') ? src.system.trim() : '',
-      maxTokens: (isFinite(n) && n > 0) ? Math.min(AI_MAX_MAX, Math.max(AI_MAX_MIN, Math.round(n))) : AI_MAX_DEFAULT,
       taiji: normalizeAiTaiji(src.taiji),
-      /* 【2.0.20.1 · 用户 m09119】通路口径只决定「AI 深查」走哪条路；对话固定走太极。 */
-      /* 【2.0.20 · 评审 B1】白名单外的值**原样保留**，交给后台 fail-closed（'通道路由异常…不会改走公网'）。
-     * 归一成 taiji 等于把「选了内网、值被写坏」的配置静默变成「发公网」——那正是 B1 要消灭的路径。 */
-    channel: (function () {
-      const v = String(src.channel || '').trim();
-      /* 历史 `custom`（已下架的通路）迁回默认，免得老配置被判成「通道配置异常」。 */
-      if (v === 'custom') return 'taiji';
-      if (AI_CHANNELS.indexOf(v) >= 0) return v;
-      return v || 'taiji';
-    })(),
-      /* 【2.0.20】九问（内网 Dify 兼容 API）的地址 / Key / 模型。 */
+      /* 白名单外的通道路由值原样保留，交给后台 fail-closed；历史 custom 已下架，回默认。 */
+      channel: v === 'custom' ? 'taiji' : (v || 'taiji'),
       jiuwen: normalizeAiJiuwen(src.jiuwen)
     };
   }
@@ -546,11 +485,8 @@
       },
 
       /* 【2.0.17.5 · 用户 m26374】风险词库（C 档：内置基线 + 自定义 + 逐词停用）。
-       * 内置词表是源码常量（`src/features/risk-audit.js`），这里只存**用户改动**：
-       *   custom: [{ w, cat }] 自定义词（cat 见 RISK_CATS）；
-       *   disabled: 被停用的内置词（存归一后的写法，判定时同样归一后比对）；
-       *   remoteUrl: D 档口子（远端订阅清单地址），本版只存不拉。 */
-      riskLexicon: { custom: [], disabled: [], remoteUrl: '' },
+       * 只保存本机可编辑项目；未接线的远端订阅地址已下线。 */
+      riskLexicon: { custom: [], disabled: [] },
 
       /** 重要笔记面板的**默认宽度**（px；T26 / 用户 2026-10-12：200 → 250；2026-11-29：250 → 320，窄面板下抓取表值列截断）。
        *  单一真源：面板侧把它写成 CSS 变量 `--khin-panel-w`（`panel.render`），面板右下角仍可临时
@@ -567,7 +503,7 @@
        * 默认 DeepSeek 官方（用户口径："默认接入 deepseek 的官网 ai 对话"），但协议是通用的
        * OpenAI 兼容格式，设置页可换成任意兼容服务（含中转）。归一只有 `normalizeAi` 一份。
        * ⚠️ `apiKey` 只存本机 storage，不随导出分享（见 storage 的导出白名单）。 */
-      ai: normalizeAi({ provider: 'deepseek', channel: 'taiji', jiuwen: { baseUrl: '', apiKey: '', model: '' } }),
+      ai: normalizeAi({ enabled: true, channel: 'taiji' }),
 
       /* ---- 图片文字识别（OCR）----
        * `defaultMax`：每个锚点最多识别几张图（关键词上可单独覆盖，留空即用这个默认）
@@ -601,7 +537,8 @@
        *  置真的条件只看"存储里还有没有那个废弃键"，所以**写回时必须把它一起删掉**
        *  （`DEPRECATED_KEYS` 已包含 `imgOcr.quality`，任何 patch 都会顺手清掉它）。 */
       migrated: {
-        ocrEngine: false
+        ocrEngine: false,
+        aiCleanup: false
       },
 
       matchSettings: {
@@ -690,19 +627,11 @@
     NOTE_FONT_MAX,
     NOTE_FONT_DEFAULT,
 
-    /** 【2.0.8.4 需求④ / 2.0.8.5 网页对话】AI 助手的接口配置归一    /** 【2.0.8.4 需求④ / 2.0.8.5 网页对话】AI 助手的接口配置归一 + 预设清单（设置页 / 后台请求共用一份） */
+    /** AI 助手配置的唯一归一（设置页 / 后台请求共用一份） */
     normalizeAi,
     normalizeAiTaiji,
     normalizeAiJiuwen,
     AI_CHANNELS: AI_CHANNELS,
-    aiPreset,
-    AI_PRESET_LIST,
-    AI_MODES,
-    AI_MODE_DEFAULT,
-    /* 【2.0.16.4】AI_WEB_ORIGIN 已随网页对话通路一起删除（导出列表也必须一起删，否则加载即 ReferenceError）。 */
-    AI_MAX_MIN,
-    AI_MAX_MAX,
-    AI_MAX_DEFAULT,
 
     /* 【票 #48】编辑器几何（真值 + 派生），与 `.kh-modal-lg` 的 CSS 由单测对齐。 */
     EDITOR_W,
@@ -751,6 +680,19 @@
           delete cfg[key];
           changed.deprecated.push(key);
         }
+      }
+
+      /* ①b 旧 AI 配置清理：旧 OpenAI 兼容字段已无消费方，读时丢弃；存量密钥由 load 立刻写回清除。 */
+      {
+        const legacyAi = legacyAiKeys(raw && raw.ai);
+        if (legacyAi.length) {
+          changed.deprecated.push(...legacyAi.map((k) => 'ai.' + k));
+          if (!cfg.migrated || cfg.migrated.aiCleanup !== true) {
+            cfg.migrated = Object.assign({}, cfg.migrated, { aiCleanup: true });
+            changed.invalid.push('migrated.aiCleanup');
+          }
+        }
+        cfg.ai = normalizeAi(raw && raw.ai);
       }
 
       // ② 站点规则枚举
@@ -906,7 +848,13 @@
        * 语义不变：返回的仍是「已知键 + 默认值」，normalize 本来也只认这些键；
        * 用户存量配置全在 defaults 的键里，不会丢。 */
       const raw = await store.get(this.storageKeys());
-      return this.normalize(raw || {});
+      const result = this.normalize(raw || {});
+      /* 旧 ai.apiKey 等字段不能等用户点保存才消失：读到存量旧字段时立即写回归一后的 ai 与迁移标记。
+       * migrated.aiCleanup 保留到设置页知情确认；ai 里只留现行字段，不触碰 jiuwen.apiKey。 */
+      if (legacyAiKeys(raw && raw.ai).length && typeof store.set === 'function') {
+        try { await store.set({ ai: result.config.ai, migrated: Object.assign({}, result.config.migrated) }); } catch (_) {}
+      }
+      return result;
     },
 
     /** 读配置时要取的顶层键（唯一来源：defaults 的键；热更新过滤器也用这一份）。 */

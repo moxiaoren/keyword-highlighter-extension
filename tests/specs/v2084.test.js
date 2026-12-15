@@ -49,16 +49,30 @@ module.exports = async function run() {
   /* ==================== ④ AI 对话助手 ==================== */
   suite('v2.0.8.4 · AI 对话助手（贴边 + 浮窗共用，默认 DeepSeek）');
 
-  await test('★ 配置归一：默认 DeepSeek 官方；空地址回预设；自定义可留空；maxTokens 夹紧', () => {
-    const d = C.normalizeAi({});
-    eq(d.provider, 'deepseek');
-    eq(d.baseUrl, 'https://api.deepseek.com/v1');
-    eq(d.model, 'deepseek-chat');
-    eq(C.normalizeAi({ baseUrl: 'https://x.test/v1///' }).baseUrl, 'https://x.test/v1', '尾部斜杠要去掉');
-    eq(C.normalizeAi({ provider: 'custom', baseUrl: '', model: '' }).baseUrl, '', '自定义允许留空（本地服务 / 中转）');
-    eq(C.normalizeAi({ maxTokens: 99999 }).maxTokens, C.AI_MAX_MAX, '越界夹到上界');
-    eq(C.normalizeAi({ maxTokens: 'abc' }).maxTokens, C.AI_MAX_DEFAULT, '坏值回默认，绝不让面板发出必然失败的请求');
-    eq(C.defaults.ai.provider, 'deepseek', '默认值集合里也必须是 DeepSeek（用户口径：默认接 DeepSeek 官方）');
+  await test('★ 配置归一：只保留现行 AI 字段，旧 OpenAI 兼容字段不再产出', () => {
+    const legacy = { enabled: false, provider: 'deepseek', baseUrl: 'https://old.test/v1', model: 'old-model', apiKey: 'sk-old-secret', system: 'old prompt', maxTokens: 9999, mode: 'api', channel: 'jiuwen', taiji: { account: 'u1' }, jiuwen: { baseUrl: 'https://intra.test/v1', apiKey: 'jw-key', model: 'm' } };
+    const d = C.normalizeAi(legacy);
+    eq(Object.keys(d).sort().join(','), 'channel,enabled,jiuwen,taiji', '只产出消费方读取的字段');
+    eq(d.enabled, false); eq(d.channel, 'jiuwen');
+    eq(d.taiji.account, 'u1'); eq(d.jiuwen.apiKey, 'jw-key', '九问现行 Key 必须保留');
+    falsy(JSON.stringify(d).includes('sk-old-secret'), '旧 API Key 不得残留');
+    eq(Object.keys(C.defaults.ai).sort().join(','), 'channel,enabled,jiuwen,taiji');
+    eq(C.normalizeAi({ channel: 'custom' }).channel, 'taiji', '历史 custom 归到默认');
+    eq(C.normalizeAi({ channel: 'broken' }).channel, 'broken', '未知通道路由保留给后台 fail-closed');
+  });
+
+  await test('★ 历史存储的旧 AI Key 读取时自动清除，九问 Key 保留，并留下一次性告知标记', async () => {
+    await chrome.storage.local.set({ ai: { provider: 'deepseek', apiKey: 'sk-disk-secret', baseUrl: 'https://old.test', channel: 'taiji', taiji: { account: 'a' }, jiuwen: { baseUrl: 'https://intra.test', apiKey: 'jw-keep', model: 'm' } }, migrated: { ocrEngine: false } });
+    const r = await C.load();
+    falsy(JSON.stringify(r.config.ai).includes('sk-disk-secret'));
+    eq(r.config.ai.jiuwen.apiKey, 'jw-keep');
+    eq(r.config.migrated.aiCleanup, true);
+    const disk = await chrome.storage.local.get(['ai', 'migrated']);
+    eq(Object.keys(disk.ai).sort().join(','), 'channel,enabled,jiuwen,taiji', '磁盘旧字段已物理清除');
+    falsy(JSON.stringify(disk).includes('sk-disk-secret'));
+    eq(disk.ai.jiuwen.apiKey, 'jw-keep');
+    const again = await C.load();
+    eq(again.config.migrated.aiCleanup, true, '用户确认前提示标记保留');
   });
 
 

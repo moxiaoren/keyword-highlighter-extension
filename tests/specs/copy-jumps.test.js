@@ -73,13 +73,15 @@ module.exports = async function run() {
     }
   });
 
-  await test('★ 「关于 → 版本信息」这条指路文案真的有两条链接（功能面板 + Q11）', () => {
+  await test('★ 「关于 → 版本信息」指路链接存在，且不再承诺页面内检查更新', () => {
     const aboutLinks = [];
     const re = /<a\b[^>]*href="#sec-help"[^>]*data-hspan="about"[^>]*>/g;
     let m;
     while ((m = re.exec(html))) aboutLinks.push(m[0]);
     eq(aboutLinks.length, 2,
       '正文里应有两处可点的「关于 → 版本信息」（功能说明里的快捷键那条 + Q11 更新日志那条），实际 ' + aboutLinks.length);
+    truthy(!/关于[^<]*版本信息[^<]*检查更新/.test(html.replace(/<[^>]+>/g, '')), '设置页没有检查更新按钮，帮助文案不得再指过去点它');
+    truthy(/浏览器[^<]*自动完成/.test(html), '应说明更新由浏览器负责');
   });
 
   await test('★ 「欢迎页」链接指向的页面真的存在（相对路径不许写错层级）', () => {

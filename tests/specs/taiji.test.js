@@ -454,7 +454,8 @@ module.exports = async function run() {
     const sw = read('background/service-worker.js');
     truthy(sw.indexOf('function tabChatOf(') >= 0, '后台按 sender.tab.id 派生会话键');
     truthy(sw.indexOf('chatId: tabChatOf(port.sender)') >= 0, '对话请求要带标签页会话键');
-    truthy(sw.indexOf('riskChatOf(port.sender)') >= 0, '深查走自己那条固定键');
+    const riskScan = sw.slice(sw.indexOf('function riskScan('), sw.indexOf('function riskScan(') + 1200);
+    truthy(riskScan.indexOf('chatId: riskChatOf(sender)') >= 0, '深查走自己那条固定键');
     truthy(sw.indexOf('resetSession(tabChatOf(port.sender))') >= 0, '清理只重置本标签页的对话');
     truthy(sw.indexOf('chrome.tabs.onRemoved.addListener') >= 0, '关标签页要清掉它的会话');
     const tj = read('background/taiji.js');
@@ -508,13 +509,9 @@ module.exports = async function run() {
   suite('2.0.16 · 接线：默认通路 / 密码不落盘 / 设置页与消息常量');
 
   await test('★ 配置层：只剩太极AI 一条通路；taiji 段没有 password 键', () => {
-    eq(C.AI_MODE_DEFAULT, 'taiji', '默认 = 太极AI 网页通路（用户 2026-11-23 口径）');
-    /* 【2.0.16.4】用户原话「只保留太极 AI，其余 AI 接口和调用路径全部移除」。 */
-    eq(C.AI_MODES.map((m) => m.id).join(','), 'taiji', '设置页只该有太极AI 一项');
-    eq(C.normalizeAi({}).mode, 'taiji', '老配置没写 mode ⇒ taiji');
-    /* 【2.0.16.4】只剩一条通路：老配置里的 api / web 也要归到 taiji，否则会去走已删除的路由。 */
-    eq(C.normalizeAi({ mode: 'web' }).mode, 'taiji', '老配置的 web 也要归到 taiji');
-    eq(C.normalizeAi({ mode: 'api' }).mode, 'taiji', '老配置的 api 也要归到 taiji');
+    eq(C.normalizeAi({}).channel, 'taiji', '未指定通道路径时默认太极AI');
+    falsy('mode' in C.normalizeAi({ mode: 'api' }), '旧 mode 字段不再产出');
+    eq(C.normalizeAi({ channel: 'taiji' }).channel, 'taiji');
     const t = C.normalizeAiTaiji({ account: 'u1', base: 'https://ai.zhuangxiuyunying.xyz/', model: 'openai::x', password: 'pwd' });
     deepEq(Object.keys(t).sort(), ['account', 'base', 'model'], '只留账号/站点/模型（密码不在这套结构里）');
     eq(t.base, 'https://ai.zhuangxiuyunying.xyz', '站点地址去尾斜杠');
