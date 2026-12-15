@@ -2,6 +2,8 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
+const os = require('os');
+const { spawnSync } = require('child_process');
 const H = require('./harness');
 
 const specs = [
@@ -325,51 +327,96 @@ const listed = new Set(specs.map((s) => path.basename(s)));
 for (const file of fs.readdirSync(specDir).filter((f) => /\.test\.js$/.test(f)).sort()) {
   if (!listed.has(file)) {
     specs.push('./specs/' + file);
-    console.log('  [auto] 自动纳入未显式登记的 spec：' + file);
+    if (process.argv.indexOf('--kh-single') < 0) console.log('  [auto] 自动纳入未显式登记的 spec：' + file);
   }
 }
 
-(async () => {
-  const TIMING = process.env.KH_TIMING === '1';
-  for (const rel of specs) {
-    const t0 = Date.now();
-    const before = H.stats();
+/* T-07：默认每个 spec 一个独立 Node 进程。失败用例、未清理的定时器、共享 chrome.storage
+ * 或直接改过的 KH 模块都到不了下一份 spec；子进程结果用私有临时文件回传，不解析 stdout。 */
+const SINGLE_FLAG = '--kh-single';
+const singleIdx = process.argv.indexOf(SINGLE_FLAG);
+
+function shuffled(list) {
+  if (process.env.KH_SHUFFLE !== '1') return list.slice();
+  const seed = Number(process.env.KH_SHUFFLE_SEED) || 20261216;
+  let state = seed >>> 0;
+  const rand = () => { state ^= state << 13; state >>>= 0; state ^= state >>> 17; state ^= state << 5; state >>>= 0; return state / 4294967296; };
+  const out = list.slice();
+  for (let i = out.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [out[i], out[j]] = [out[j], out[i]]; }
+  console.error('[T-07] 以随机顺序运行全部 spec（seed=' + seed + '）');
+  return out;
+}
+
+if (singleIdx >= 0) {
+  (async () => {
+    const rel = process.argv[singleIdx + 1];
+    let loadError = null;
     try {
+      if (!rel) throw new Error('缺少要运行的 spec');
+      const before = H.snapshot();
       await require(rel)();
-      const after = H.stats();
-      if (after.pass - before.pass <= 0) {
-        console.error('\n✗ ' + rel + ' 实际通过 0 例（空文件/全部跳过/未注册测试）');
-        process.exitCode = 1;
-      }
-      if (TIMING) console.error('  [timing] ' + String(Date.now() - t0).padStart(7) + 'ms  ' + rel);
+      await H.settle();
+      const after = H.snapshot();
+      if (after.pass - before.pass <= 0) throw new Error(rel + ' 实际通过 0 例（空文件/全部跳过/未注册测试）');
     } catch (err) {
+      loadError = err;
       console.error('\n✗ 加载 ' + rel + ' 失败：' + (err && err.message));
       console.error(err && err.stack);
       process.exitCode = 1;
     }
-  }
-  H.report();
-
-  /* ------------------------------------------------------ README 里的「当前数字」核对
-   * 为什么放在这里：README 那几个数字（单测条数）**只有跑完这一轮的人知道**，
-   * 手写在文档里就一定会烂（2.0.2.6 体检抓到它还写着 401/46/1.51.0，票 #42）。
-   * 加了用例却忘了同步 README ⇒ 这里当场红，并直接给出该写什么。 */
-  const S = H.stats();
-  const README = path.join(__dirname, '..', 'README.md');
-  const m = /单元测试（共 (\d+) 项：(\d+) 通过 \+ (\d+) 跳过/.exec(fs.readFileSync(README, 'utf8'));
-  if (!m) {
-    console.error('\n✗ README 里找不到「单元测试（共 N 项：P 通过 + S 跳过）」这一行 —— 文档数字没人核对');
-    process.exitCode = 1;
-  } else if (Number(m[1]) !== S.pass + S.fail + S.skip || Number(m[2]) !== S.pass || Number(m[3]) !== S.skip) {
-    console.error('\n✗ README 写「共 ' + m[1] + ' 项：' + m[2] + ' 通过 + ' + m[3] + ' 跳过」，实测「共 ' +
-      (S.pass + S.fail + S.skip) + ' 项：' + S.pass + ' 通过 + ' + S.fail + ' 失败 + ' + S.skip + ' 跳过」—— 请同步 README.md');
-    process.exitCode = 1;
-  } else {
-    console.log('\n✓ README 的单测数字与实测一致（共 ' + m[1] + ' 项：' + m[2] + ' 通过 + ' + m[3] + ' 跳过）');
-  }
-
-  /* 【测试提速】用例跑完立刻退出。仓库里若干模块会挂常驻定时器（调度轮询 / OCR 队列 /
-   * AI 网页对话心跳），不显式 exit 时 Node 要等它们自然结束 —— 实测 97s 里有 88s 在空等，
-   * 真正跑用例只有 8s。setTimeout(0) 让 stdout 先刷干净再退（管道输出不会被截断）。 */
-  setTimeout(() => process.exit(process.exitCode || 0), 0);
-})();
+    const snap = H.snapshot();
+    if (loadError) { snap.fail += 1; snap.failures.push({ where: String(rel), message: loadError.message, stack: loadError.stack }); }
+    try { fs.writeFileSync(process.env.KH_SPEC_RESULT_FILE, JSON.stringify(snap)); } catch (e) { console.error('无法回传 spec 结果：' + e.message); process.exitCode = 1; }
+    if (snap.fail) process.exitCode = 1;
+    /* 常驻定时器不阻塞结果回传；先刷 stdout 再退出。 */
+    setTimeout(() => process.exit(process.exitCode || 0), 0);
+  })();
+} else {
+  (async () => {
+    const TIMING = process.env.KH_TIMING === '1';
+    const order = shuffled(specs);
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kh-unit-'));
+    const total = { pass: 0, fail: 0, skip: 0, assertions: 0, failures: [], skips: [] };
+    const specTimeout = Math.max(1000, Number(process.env.KH_SPEC_TIMEOUT_MS) || 120000);
+    try {
+      for (let i = 0; i < order.length; i++) {
+        const rel = order[i];
+        const t0 = Date.now();
+        const resultFile = path.join(tmp, 'spec-' + i + '.json');
+        const r = spawnSync(process.execPath, [__filename, SINGLE_FLAG, rel], {
+          cwd: path.join(__dirname, '..'),
+          env: Object.assign({}, process.env, { KH_SPEC_RESULT_FILE: resultFile }),
+          stdio: ['ignore', 'inherit', 'inherit'], timeout: specTimeout
+        });
+        let snap = null;
+        try { snap = JSON.parse(fs.readFileSync(resultFile, 'utf8')); } catch (e) { snap = null; }
+        if (!snap) {
+          const why = r.error ? r.error.message : ('子进程退出码 ' + r.status + (r.signal ? '，信号 ' + r.signal : '')); 
+          snap = { pass: 0, fail: 1, skip: 0, assertions: 0, failures: [{ where: rel, message: '隔离子进程未回传结果：' + why }], skips: [] };
+        }
+        total.pass += snap.pass; total.fail += snap.fail; total.skip += snap.skip; total.assertions += snap.assertions;
+        total.failures.push.apply(total.failures, snap.failures || []);
+        total.skips.push.apply(total.skips, snap.skips || []);
+        if (TIMING) console.error('  [timing] ' + String(Date.now() - t0).padStart(7) + 'ms  ' + rel);
+      }
+    } finally {
+      try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* 临时结果目录，清理失败不影响成绩 */ }
+    }
+    H.report(total);
+    const S = total;
+    const README = path.join(__dirname, '..', 'README.md');
+    const m = /单元测试（共 (\d+) 项：(\d+) 通过 \+ (\d+) 跳过/.exec(fs.readFileSync(README, 'utf8'));
+    if (!m) {
+      console.error('\n✗ README 里找不到「单元测试（共 N 项：P 通过 + S 跳过）」这一行 —— 文档数字没人核对');
+      process.exitCode = 1;
+    } else if (Number(m[1]) !== S.pass + S.fail + S.skip || Number(m[2]) !== S.pass || Number(m[3]) !== S.skip) {
+      console.error('\n✗ README 写「共 ' + m[1] + ' 项：' + m[2] + ' 通过 + ' + m[3] + ' 跳过」，实测「共 ' +
+        (S.pass + S.fail + S.skip) + ' 项：' + S.pass + ' 通过 + ' + S.fail + ' 失败 + ' + S.skip + ' 跳过」—— 请同步 README.md');
+      process.exitCode = 1;
+    } else {
+      console.log('\n✓ README 的单测数字与实测一致（共 ' + m[1] + ' 项：' + m[2] + ' 通过 + ' + m[3] + ' 跳过）');
+    }
+    console.log('✓ 隔离执行：' + order.length + ' 个 spec 各用独立进程；执行了 ' + S.assertions + ' 次断言');
+    setTimeout(() => process.exit(process.exitCode || 0), 0);
+  })();
+}

@@ -490,6 +490,9 @@ const results = { pass: 0, fail: 0, failures: [] };
 let currentSuite = '';
 /** 异步用例的 pending 列表（test() 支持 async 函数） */
 const pending = [];
+/** T-07：断言调用计数。只统计真正执行的断言，不用 test 注册数冒充。 */
+let assertions = 0;
+const TEST_TIMEOUT_MS = Math.max(1, Number(process.env.KH_TEST_TIMEOUT_MS) || 10000);
 
 function suite(name) { currentSuite = name; console.log('\n── ' + name); }
 
@@ -502,11 +505,19 @@ function suite(name) { currentSuite = name; console.log('\n── ' + name); }
 function test(name, fn) {
   const where = currentSuite ? currentSuite + ' › ' + name : name;
   pending.push((async () => {
+    const before = assertions;
+    let timer = null;
     try {
-      await fn();
+      const timeout = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('用例超时（' + TEST_TIMEOUT_MS + 'ms）')), TEST_TIMEOUT_MS);
+      });
+      await Promise.race([Promise.resolve().then(fn), timeout]);
+      if (assertions === before) throw new Error('用例没有任何断言（至少调用一次 eq/deepEq/truthy/falsy）');
       recordPass(name);
     } catch (err) {
       recordFail(where, name, err);
+    } finally {
+      if (timer) clearTimeout(timer);
     }
   })());
   return pending[pending.length - 1];
@@ -540,20 +551,35 @@ function skipIf(cond, name, reason) {
 function settle() { return Promise.all(pending); }
 
 function eq(actual, expected, msg) {
+  assertions++;
   assert.strictEqual(actual, expected, (msg ? msg + ' — ' : '') +
     'expected ' + JSON.stringify(expected) + ', got ' + JSON.stringify(actual));
 }
 function deepEq(actual, expected, msg) {
+  assertions++;
   assert.deepStrictEqual(actual, expected, (msg ? msg + ': ' : '') + 'mismatch');
 }
-function truthy(v, msg) { assert.ok(v, msg || 'expected truthy, got ' + JSON.stringify(v)); }
-function falsy(v, msg) { assert.ok(!v, msg || 'expected falsy, got ' + JSON.stringify(v)); }
+function truthy(v, msg) { assertions++; assert.ok(v, msg || 'expected truthy, got ' + JSON.stringify(v)); }
+function falsy(v, msg) { assertions++; assert.ok(!v, msg || 'expected falsy, got ' + JSON.stringify(v)); }
 
 /** 本次跑完的实测计数。run.js 拿它核对 README 里写死的「当前数字」——
  *  文档里的数字必须由脚本产出（票 #42：2.0.2.6 体检抓到 README 还写着 401/46/1.51.0）。 */
 function stats() { return { pass: results.pass, fail: results.fail, skip: skips.length }; }
 
-function report() {
+/** T-07：供隔离子进程回传真实结果；argv 计数不是成绩。 */
+function snapshot() {
+  return {
+    pass: results.pass, fail: results.fail, skip: skips.length,
+    assertions: assertions, failures: results.failures.slice(), skips: skips.slice(),
+    pending: pending.length
+  };
+}
+
+function report(snap) {
+  if (snap) {
+    results.pass = snap.pass; results.fail = snap.fail; results.failures = snap.failures || [];
+    skips.length = 0; for (const s of (snap.skips || [])) skips.push(s);
+  }
   console.log('\n' + '─'.repeat(60));
   console.log('通过 ' + results.pass + ' · 失败 ' + results.fail + (skips.length ? ' · 跳过 ' + skips.length : ''));
   if (skips.length) {
@@ -577,25 +603,30 @@ function report() {
  */
 let _kernelCache = null;
 function loadKernel(extraFiles) {
-  if (_kernelCache && !extraFiles) return _kernelCache;
+  /* T-07：隔离子进程里，个别只做源码/纯函数断言的 spec 过去靠前一份 spec 已加载 bootstrap。
+   * 首次需要内核时按需装好 DOM/chrome 垫片与内核，不能再依赖进入顺序；已加载的内核不被重跑。 */
+  const extras = Array.isArray(extraFiles) ? extraFiles : (extraFiles ? [extraFiles] : []);
+  if (typeof global.__MEM__ === 'undefined') require('./bootstrap');
   const fs = require('fs');
   const path = require('path');
   const root = path.join(__dirname, '..');
-  const manifest = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));
-  const files = ((manifest.content_scripts || [])[0] || {}).js || [];
-  const skip = new Set(['src/build-info.js', 'content/content.js']);
-  for (const rel of files) {
-    if (skip.has(rel)) continue;
-    if (!fs.existsSync(path.join(root, rel))) continue;
+  if (!_kernelCache) {
+    const manifest = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));
+    const files = ((manifest.content_scripts || [])[0] || {}).js || [];
+    const skip = new Set(['src/build-info.js', 'content/content.js']);
+    for (const rel of files) {
+      if (skip.has(rel)) continue;
+      if (!fs.existsSync(path.join(root, rel))) continue;
+      const code = fs.readFileSync(path.join(root, rel), 'utf8');
+      // eslint-disable-next-line no-new-func
+      new Function('window', 'document', 'globalThis', code)(global.window, global.document, global);
+    }
+    _kernelCache = global.window.KH;
+  }
+  for (const rel of extras) {
     const code = fs.readFileSync(path.join(root, rel), 'utf8');
-    // eslint-disable-next-line no-new-func
     new Function('window', 'document', 'globalThis', code)(global.window, global.document, global);
   }
-  for (const rel of (extraFiles || [])) {
-    const code = fs.readFileSync(path.join(root, rel), 'utf8');
-    new Function('window', 'document', 'globalThis', code)(global.window, global.document, global);
-  }
-  if (!extraFiles) _kernelCache = global.window.KH;
   return global.window.KH;
 }
 
@@ -624,7 +655,7 @@ function needWorkspaceFile(name, file, hint) {
 }
 
 module.exports = {
-  suite, test, eq, deepEq, truthy, falsy, report, settle, skip, skipIf, stats, needWorkspaceFile,
+  suite, test, eq, deepEq, truthy, falsy, report, snapshot, settle, skip, skipIf, stats, needWorkspaceFile,
   installDOM, makeDocument, loadKernel, el, txt,
   ShimElement, ShimText
 };
