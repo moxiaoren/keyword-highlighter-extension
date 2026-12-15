@@ -119,7 +119,7 @@ module.exports = async function run() {
     truthy(/equityCheck\(\)?.*=== true|equityCheck === true/.test(read('options/options.js')), '未保存过时读出 false');
     const note = read('src/features/important-note.js');
     truthy(/nc\.equityCheck === true/.test(note), '总闸必须严格为 true 才查询');
-    const start = note.indexOf("if (rel && rel.ok && rel.relation === 'related')");
+    const start = note.indexOf('const relRelated =');
     const end = note.indexOf("if (verdict === 'unknown')", start);
     truthy(start > 0 && end > start);
     const branch = note.slice(start, end);

@@ -37,6 +37,21 @@
   let loaded = false;    // 磁盘缓存是否已读完（读完前不判定「没查过」，与深查 2.0.22.4 同一课）
   let loadP = null;
   const inflight = {};   // 编号 → Promise（同一编号只发一次）
+  const listeners = [];  // 官方登记信息变化 → 让笔记按规范输入重绘；DOM 只负责画
+
+  function subscribe(fn) {
+    if (typeof fn !== 'function' || listeners.indexOf(fn) >= 0) return function () {};
+    listeners.push(fn);
+    return function () {
+      const i = listeners.indexOf(fn);
+      if (i >= 0) listeners.splice(i, 1);
+    };
+  }
+  function notify() {
+    for (let i = 0; i < listeners.length; i++) {
+      try { listeners[i](); } catch (e) { /* 一个订阅者失败不影响其余与核验结果 */ }
+    }
+  }
 
   function normNum(v) {
     return String(v == null ? '' : v).replace(/[^0-9A-Za-z]/g, '').toUpperCase();
@@ -93,6 +108,7 @@
           loaded = true;
           loadP = null;
           resolve(store);
+          notify();
         });
       } catch (e) {
         loaded = true;
@@ -110,41 +126,28 @@
     } catch (e) { /* 存不下就只留内存：下次重查，不影响正确性 */ }
   }
 
-  /* ---------------- 比对 ---------------- */
-  /* 主体名归一：全角括号转半角、去掉所有空白、英文小写。 */
+  /* ---------------- 官方主体（不是比对） ---------------- */
+  /* 主体名归一只用于「官方名单是否已经完整落到卡片」的事实状态判断，不参与评分或判定。 */
   function normOwner(s) {
     return String(s == null ? '' : s)
       .replace(/（/g, '(').replace(/）/g, ')')
       .replace(/\s+/g, '')
       .toLowerCase();
   }
-  /* 多主体：官方与卡片都可能写「A、B」，按集合比，但缺的一方要能看出来。 */
+  /* 官方一个字段里可能是多主体；拆开时也接受斜杠分隔。 */
   function ownerList(s) {
     return String(s == null ? '' : s)
       .split(/[、,，;；\/]/)
       .map(normOwner)
       .filter(Boolean);
   }
-  function compareOwners(official, ours) {
-    const o = ownerList(official);
-    const u = ownerList(ours);
-    const res = { state: 'unknown', official: o, ours: u, miss: [], extra: [] };
-    if (!o.length) return res;                 // 官方没返回主体：比不了
-    if (!u.length) { res.state = 'ours-empty'; return res; }  // 卡片里没有著作权人那一行
-    res.miss = o.filter(function (x) { return u.indexOf(x) < 0; });
-    res.extra = u.filter(function (x) { return o.indexOf(x) < 0; });
-    res.state = (res.miss.length || res.extra.length) ? 'diff' : 'same';
-    return res;
-  }
-  /* 一条缓存/回包 → 登记号徽标该显示什么。纯函数，测试直接跑它。
-   * 2.0.22.11：不再拿官方著作权人和卡片 OCR 值比较——OCR 本来就可能错，
-   * 命中后以官方登记信息为准覆盖卡片里的著作权人；这里只判断「登记号是否核验到」。 */
+  /* 一条缓存/回包 → 登记号徽标该显示什么。只描述编号核验事实，不产出著作权人一致/不一致结论。 */
   function verdictOf(entry) {
     const st = (entry && entry.state) || '';
-    if (st === 'miss') return { state: 'miss', cmp: null };
-    if (st === 'nologin') return { state: 'nologin', cmp: null };
-    if (st !== 'hit') return { state: 'unknown', cmp: null };
-    return { state: 'ok', cmp: null };
+    if (st === 'miss') return { state: 'miss' };
+    if (st === 'nologin') return { state: 'nologin' };
+    if (st !== 'hit') return { state: 'unknown' };
+    return { state: 'ok' };
   }
 
   /* 官方名单拆成可展示的原始文本，保留括号与空格，只按分隔符拆。 */
@@ -153,6 +156,15 @@
       .split(/[、,，;；\n]+/)
       .map(function (x) { return x.replace(/\s+/g, ' ').trim(); })
       .filter(Boolean);
+  }
+  function uniqueOwners(s) {
+    const seen = {};
+    return splitOwners(s).filter(function (name) {
+      const k = normOwner(name);
+      if (!k || seen[k]) return false;
+      seen[k] = 1;
+      return true;
+    });
   }
 
   /* ---------------- 与后台通信 ---------------- */
@@ -181,7 +193,7 @@
         if (!entry.state) entry.state = 'error';
         /* at 用「结果回来」的时间；结果本身不许带 at（后台不写时间，缓存时间只由这里定）。 */
         entry.at = Date.now();
-        if (cacheable(entry.state)) { store[n] = entry; saveCache(); }
+        if (cacheable(entry.state)) { store[n] = entry; saveCache(); notify(); }
         return entry;
       });
     }).then(function (entry) {
@@ -197,21 +209,136 @@
 
   /* ---------------- 徽标 ---------------- */
   const CLS = {
-    idle: '', wait: 'is-wait', ok: 'is-ok', warn: 'is-warn', miss: 'is-bad',
+    idle: '', wait: 'is-wait', ok: 'is-ok', miss: 'is-bad',
     nologin: 'is-unknown', unknown: 'is-unknown'
   };
   function badgeText(st) {
     if (st === 'wait') return V.regVerifyWait || '核验中…';
-    if (st === 'ok') return V.regVerifyOk || '✓ 一致';
-    if (st === 'warn') return V.regVerifyDiff || '! 不一致';
+    if (st === 'ok') return V.regVerifyOk || '✓ 已核验';
     if (st === 'miss') return V.regVerifyMiss || '✗ 查不到';
     if (st === 'nologin') return V.regVerifyUnknown || '? 未查明';
     if (st === 'unknown') return V.regVerifyUnknown || '? 未查明';
     return V.regVerify || '核验';
   }
-  function tipFor(num, entry, st, cmp) {
+  function cleanLabel(s) {
+    return String(s == null ? '' : s).replace(/\u0001/g, '/').replace(/\s+/g, '');
+  }
+  function isOwnerLabel(label) {
+    const s = cleanLabel(label);
+    return /著作权人|版权所有人|版权人|权利人/.test(s) && !/登记号|认证号|证书号/.test(s);
+  }
+  function isRegLabel(label) {
+    const s = cleanLabel(label);
+    return /登记号|认证号/.test(s) && !/证书号/.test(s);
+  }
+  function itemText(it) {
+    return ((it && it.rows) || []).map(function (line) {
+      return (line || []).map(function (cell) { return String((cell && cell.t) || ''); }).join('\n');
+    }).join('\n');
+  }
+  function normSource(s) {
+    let raw = String(s == null ? '' : s).trim();
+    if (!raw) return '';
+    try { raw = decodeURIComponent(raw); } catch (e) { /* 保留原串 */ }
+    try {
+      const base = (typeof location !== 'undefined' && location && location.href) || 'https://kh.invalid/';
+      raw = new URL(raw, base).href;
+    } catch (e) { /* 保留原串 */ }
+    return raw.split('#')[0];
+  }
+
+  /* 核验命中后，官方主体是规范化的渲染输入：这里只复制/拆分 item，不改 OCR 原值、不碰 DOM。
+   * rowsToTableHtml 在合并/渲染前调用；重开面板、重绘、复制、导出与下游比对读取到的都是这一份结果。 */
+  function officialRows(items, now, storeOverride) {
+    const list = Array.isArray(items) ? items : [];
+    const hits = officialMap(now, storeOverride);
+    if (!Object.keys(hits).length) return list.slice();
+    const regs = [];
+    list.forEach(function (it) {
+      if (!it || !isRegLabel(it.label)) return;
+      findNums(itemText(it)).forEach(function (num) {
+        if (hits[num]) regs.push({ num: num, auto: !!it.auto, src: normSource(it.sourceSrc) });
+      });
+    });
+    if (!regs.length) return list.slice();
+    const picked = {};
+    const autoBySrc = {};
+    regs.forEach(function (r) {
+      if (!r.auto || !r.src) return;
+      if (!autoBySrc[r.src]) autoBySrc[r.src] = r;
+    });
+    list.forEach(function (it, idx) {
+      if (!it || it.official || !isOwnerLabel(it.label)) return;
+      /* 自动子项按来源图片/PDF 配对；没有来源的顶层字段按卡片内第一个已核验编号取官方记录。 */
+      const hit = it.auto ? autoBySrc[normSource(it.sourceSrc)] : regs[0];
+      if (hit) picked[idx] = hits[hit.num];
+    });
+    if (!Object.keys(picked).length) return list.slice();
+    const out = [];
+    list.forEach(function (it, idx) {
+      const ov = picked[idx];
+      if (!ov) { out.push(it); return; }
+      /* 一个软件多个著作权人：标题沿用原字段名，每个官方主体各占一行内容，绝不拼成一个单元格。 */
+      ov.owners.forEach(function (owner) {
+        const row = Object.assign({}, it);
+        row.rows = [[{ t: owner }]];
+        row.suspect = false;
+        row.suspectTip = '';
+        row.official = {
+          num: ov.num, at: ov.at, owners: ov.owners.slice(), source: '版权监测站点综合查询'
+        };
+        out.push(row);
+      });
+    });
+    return out;
+  }
+
+  function officialMap(now, storeOverride) {
+    const t = (now == null) ? Date.now() : now;
+    const src = (storeOverride && typeof storeOverride === 'object') ? storeOverride : store;
+    const out = {};
+    Object.keys(src || {}).forEach(function (key) {
+      const e = src[key];
+      if (!e || e.state !== 'hit' || !isFresh(e, t)) return;
+      const owners = uniqueOwners(e.owners);
+      if (!owners.length) return;
+      const num = normNum(key);
+      out[num] = { num: num, at: e.at, owners: owners, entry: e };
+    });
+    return out;
+  }
+
+  /* 徽标悬停里的覆盖事实：读取的是已经渲染出来的规范结果，仅用于如实告知，绝不再下「一致」判断。 */
+  function ownerApplyState(card, entry) {
+    const owners = uniqueOwners(entry && entry.owners);
+    if (!owners.length) return 'none';
+    const table = card && card.querySelector ? card.querySelector('table.kh-table-fetch') : null;
+    if (!table) return 'missing';
+    const got = [];
+    const rows = table.querySelectorAll('tr');
+    for (let i = 0; i < rows.length; i++) {
+      const tds = rows[i].querySelectorAll('td');
+      if (tds.length < 2 || !isOwnerLabel(tds[0].textContent)) continue;
+      ownerList(cellText(tds[1])).forEach(function (x) { got.push(x); });
+    }
+    const autoKvs = table.querySelectorAll('.kh-auto-kids .kh-auto-kv');
+    for (let i = 0; i < autoKvs.length; i++) {
+      const k = autoKvs[i].querySelector('.kh-auto-k');
+      const v = autoKvs[i].querySelector('.kh-auto-v');
+      if (!k || !v || !isOwnerLabel(k.textContent)) continue;
+      ownerList(cellText(v)).forEach(function (x) { got.push(x); });
+    }
+    if (!got.length) return 'missing';
+    const uniq = got.filter(function (x, i) { return got.indexOf(x) === i; });
+    const want = owners.map(normOwner);
+    const applied = uniq.length === want.length && want.every(function (x) { return uniq.indexOf(x) >= 0; });
+    return applied ? 'applied' : 'stale';
+  }
+
+  function tipFor(num, entry, st, applyState) {
     const L = [];
     L.push('编号：' + num);
+    if (st === 'ok') L.push(V.regVerifySearched || '登记号核验：已查到公开登记信息');
     if (st === 'wait') L.push(V.regVerifyWait || '核验中…');
     else if (st === 'idle') L.push(V.regVerifyTip || '去版权监测站点查公开登记信息');
     else if (st === 'miss') L.push(V.regVerifyMiss || '✗ 查不到');
@@ -225,7 +352,9 @@
       if (entry.registerDate) L.push('登记日期：' + entry.registerDate);
       if (entry.rightScope) L.push('权利范围：' + entry.rightScope);
       if (entry.version) L.push('版本：' + entry.version);
-      if (entry.owners) L.push(V.regVerifyReplaced || '著作权人已按官方登记信息覆盖');
+      if (applyState === 'applied') L.push(V.regVerifyReplaced || '著作权人：已采用官方登记信息');
+      else if (applyState === 'stale') L.push(V.regVerifyOwnerStale || '著作权人：卡片中仍有未更新的值，请刷新或点核验重试');
+      else if (applyState === 'missing') L.push(V.regVerifyNoOwner || '官方登记信息未返回著作权人，卡片值保持不变');
     }
     if (entry && entry.at) L.push('核验于 ' + new Date(entry.at).toLocaleString());
     return L.join('\n');
@@ -237,132 +366,16 @@
     badge.textContent = badgeText(st);
     badge.className = 'khin-reg-flag ' + (CLS[st] || '');
     badge.setAttribute('data-kh-reg-state', st);
-    badge.title = tipFor(num, entry, st, vd.cmp);
     badge.setAttribute('data-kh-reg-num', num);
-    if (entry && entry.state === 'hit' && entry.owners && card) {
-      try { applyOfficialOwners(card, entry); } catch (e) { /* 覆盖失败不影响编号核验徽标 */ }
+    let applyState = 'none';
+    if (st === 'ok') {
+      try { applyState = ownerApplyState(card, entry); } catch (e) { applyState = 'missing'; }
+      badge.setAttribute('data-kh-owner-status', applyState);
+    } else {
+      badge.removeAttribute('data-kh-owner-status');
     }
+    badge.title = tipFor(num, entry, st, applyState);
     return st;
-  }
-
-  /* 2.0.22.11：官方著作权人覆盖卡片值。多个著作权人拆成「标题单元格相同、内容单元格不同」的多行。
-   * 只读原始值（data-khfull / 去掉附加徽标后的文本），绝不把「✓ 一致」这类 UI 文案当 OCR 结果。 */
-  function applyOfficialOwners(card, entry) {
-    if (!card || !entry || entry.state !== 'hit') return false;
-    const owners = splitOwners(entry.owners);
-    if (!owners.length) return false;
-    const table = card.querySelector('table.kh-table-fetch');
-    if (!table) return false;
-    const all = Array.prototype.slice.call(table.querySelectorAll('tr'));
-    const ownerRows = all.filter(function (tr) {
-      const tds = tr.querySelectorAll('td');
-      if (tds.length < 2) return false;
-      const label = String(tds[0].textContent || '').replace(/\s+/g, '');
-      return /著作权人|版权人|权利人/.test(label) && !/登记号|认证号/.test(label);
-    });
-    /* 2.0.22.11 修复：优化⑤后著作权人可能是来源图片下的自动子项，不再是 tr。
-     * 官方命中同样要覆盖它，否则卡片里仍是可能识别错的 OCR 值。 */
-    const autoOwners = Array.prototype.slice.call(table.querySelectorAll('.kh-auto-kids .kh-auto-kv')).filter(function (kv) {
-      const k = kv.querySelector('.kh-auto-k');
-      const label = String((k && k.textContent) || '').replace(/\s+/g, '');
-      return /著作权人|版权人|权利人/.test(label) && !/登记号|认证号/.test(label);
-    });
-    if (!ownerRows.length && !autoOwners.length) return false;
-    /* 上一次覆盖出来的续行先删掉，避免重复刷新越拆越多。 */
-    const oldOfficial = Array.prototype.slice.call(table.querySelectorAll('[data-kh-official-owner="1"]'));
-    for (let i = 0; i < oldOfficial.length; i++) {
-      if (oldOfficial[i].parentNode) oldOfficial[i].parentNode.removeChild(oldOfficial[i]);
-    }
-    let changed = false;
-    if (ownerRows.length) {
-      const live = ownerRows.filter(function (tr) { return tr.parentNode; });
-      if (!live.length) return false;
-      const template = live[0];
-      const tbody = template.parentNode;
-      let anchor = template;
-      for (let i = 1; i < live.length; i++) {
-        if (live[i].parentNode) live[i].parentNode.removeChild(live[i]);
-      }
-      for (let i = 0; i < owners.length; i++) {
-        let row = template;
-        if (i > 0) {
-          row = template.cloneNode(true);
-          row.setAttribute('data-kh-official-owner', '1');
-          if (anchor.nextSibling) tbody.insertBefore(row, anchor.nextSibling);
-          else tbody.appendChild(row);
-        }
-        const tds = row.querySelectorAll('td');
-        writeCellValue(tds[1], owners[i]);
-        /* 旧 OCR 比对留下的徽标 / 底色不再可信，先清掉；登记号核验徽标在另一个格子里，
-         * 但若同一行也挂着就保留它（applyOfficialOwners 不碰登记号格）。 */
-        cleanStaleMarks(tds[1]);
-        anchor = row;
-      }
-      changed = true;
-    }
-    if (autoOwners.length) {
-      const live = autoOwners.filter(function (kv) { return kv.parentNode; });
-      const template = live[0];
-      if (!template) return changed;
-      const list = template.parentNode;
-      let anchor = template;
-      for (let i = 1; i < live.length; i++) {
-        if (live[i].parentNode) live[i].parentNode.removeChild(live[i]);
-      }
-      for (let i = 0; i < owners.length; i++) {
-        let row = template;
-        if (i > 0) {
-          row = template.cloneNode(true);
-          row.setAttribute('data-kh-official-owner', '1');
-          if (anchor.nextSibling) list.insertBefore(row, anchor.nextSibling);
-          else list.appendChild(row);
-        }
-        const val = row.querySelector('.kh-auto-v');
-        if (val) {
-          val.textContent = owners[i];
-          cleanStaleMarks(val);
-        }
-        anchor = row;
-      }
-      /* 自动识别 N 项的计数跟着当前真实子项走（多主体拆行后 +1）。 */
-      let details = template.parentNode;
-      while (details && !(details.classList && details.classList.contains('kh-auto-kids'))) details = details.parentNode;
-      const count = details && details.querySelector('.kh-auto-count');
-      if (count) count.textContent = String(details.querySelectorAll('.kh-auto-kv').length) + ' 项';
-      changed = true;
-    }
-    return changed;
-  }
-
-  function writeCellValue(td, text) {
-    if (!td) return;
-    const box = td.querySelector('.kh-val-box');
-    if (box) {
-      box.textContent = text;
-      box.setAttribute('data-khfull', text);
-      box.setAttribute('title', text);
-      box.removeAttribute('data-khtrunc');
-      return;
-    }
-    /* 没有 .kh-val-box（老笔记 / 纯文本格）：只清掉附加 UI，再写入官方值。 */
-    const kids = Array.prototype.slice.call(td.querySelectorAll('*'));
-    for (let i = 0; i < kids.length; i++) {
-      const k = kids[i];
-      if (!k.parentNode) continue;
-      if (k.classList && (k.classList.contains('khin-reg-flag') || k.classList.contains('kh-verdict') ||
-        k.classList.contains('kh-policy-flag') || k.classList.contains('kh-evidence') ||
-        k.classList.contains('kh-val-copy') || k.classList.contains('kh-table-more'))) k.parentNode.removeChild(k);
-    }
-    td.textContent = text;
-  }
-
-  function cleanStaleMarks(td) {
-    if (!td) return;
-    const stale = Array.prototype.slice.call(td.querySelectorAll('.kh-verdict, .kh-policy-flag, .kh-evidence, .kh-val-suspect'));
-    for (let i = 0; i < stale.length; i++) {
-      if (stale[i].parentNode) stale[i].parentNode.removeChild(stale[i]);
-    }
-    td.removeAttribute('data-kh-auto-sig');
   }
 
   function ensureBadge(td, num) {
@@ -497,10 +510,15 @@
     cacheable: cacheable,
     normOwner: normOwner,
     ownerList: ownerList,
-    compareOwners: compareOwners,
+    uniqueOwners: uniqueOwners,
     verdictOf: verdictOf,
     splitOwners: splitOwners,
-    applyOfficialOwners: applyOfficialOwners,
+    officialMap: officialMap,
+    officialRows: officialRows,
+    ownerApplyState: ownerApplyState,
+    tipFor: tipFor,
+    badgeText: badgeText,
+    subscribe: subscribe,
     cellText: cellText,
     check: check,
     decorate: decorate

@@ -309,7 +309,13 @@ const specs = [
   './specs/reg-verify.test.js',
   /* 2.0.22.9 · 用户 m07931：P1 队列上限 / 全局进度与整体取消 / 面板预热 / 空闲回收双通道。
    * 口径与真机读数见 specs/ocr-p1.test.js 头部 */
-  './specs/ocr-p1.test.js'
+  './specs/ocr-p1.test.js',
+  /* 2026-12-15 · A-01：以下四份曾漏登记、从未由 npm test 执行。补登记不放宽任何用例；
+   * 若既有用例已与现行产品契约漂移，必须查清真实回归还是断言过期后单独修，不得静默删除。 */
+  './specs/entity-relation.test.js',
+  './specs/k71-r4-recheck.test.js',
+  './specs/k75-r4-recheck.test.js',
+  './specs/site-gate.test.js'
 ];
 
 (async () => {

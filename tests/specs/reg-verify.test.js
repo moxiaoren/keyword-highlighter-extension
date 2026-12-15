@@ -64,32 +64,34 @@ module.exports = async function run() {
     falsy(R.cacheable('error'));
   });
 
-  await test('★ 著作权人比对：全角括号/空格/大小写、多主体按集合比', () => {
+  await test('★ 主体名归一仅供事实状态使用，核验模块不再暴露著作权人比对器', () => {
     eq(R.normOwner(' 吉林省边疆新电商科技有限公司 '), '吉林省边疆新电商科技有限公司');
     eq(R.normOwner('Acme（HK） LTD'), 'acme(hk)ltd');
-    const same = R.compareOwners('A公司、B公司', 'B公司 / A公司');
-    eq(same.state, 'same');
-    const diff = R.compareOwners('A公司', 'B公司');
-    eq(diff.state, 'diff');
-    eq(diff.miss.length, 1);
-    eq(diff.extra.length, 1);
-    eq(R.compareOwners('A公司', '').state, 'ours-empty', '卡片没那行 ≠ 不一致');
-    eq(R.compareOwners('', 'A公司').state, 'unknown', '官方没主体就比不了');
+    eq(R.ownerList('A公司、B公司 / C（测试）').join('|'), 'a公司|b公司|c(测试)');
+    eq(R.uniqueOwners('A公司、A公司、B公司').join('|'), 'A公司|B公司');
+    eq(typeof R.compareOwners, 'undefined', '官方主体不是用来和 OCR 打分的');
   });
 
-  await test('★ 徽标结论：命中即 ok，不再拿官方著作权人与 OCR 卡片值比对', () => {
+  await test('★ 徽标与悬停只陈述编号核验事实，不出现著作权人一致/不一致结论', () => {
     eq(R.verdictOf({ state: 'hit', owners: 'A公司' }).state, 'ok');
-    eq(R.verdictOf({ state: 'hit', owners: 'A公司' }).state, 'ok', 'OCR 值不参与结论');
+    eq(R.verdictOf({ state: 'hit', owners: '完全不同的公司' }).state, 'ok', 'OCR 值不参与结论');
     eq(R.verdictOf({ state: 'miss' }, 'A公司').state, 'miss');
     eq(R.verdictOf({ state: 'nologin' }, 'A公司').state, 'nologin');
     eq(R.verdictOf({ state: 'error' }, 'A公司').state, 'unknown');
     eq(R.verdictOf(null, 'A公司').state, 'unknown');
+    eq(R.badgeText('ok'), '✓ 已核验');
+    const entry = { state: 'hit', at: 1700000000000, owners: '官方A公司、官方B公司', softwareFullName: '黄时新闻', registerDate: '2025-12-19' };
+    const tip = R.tipFor('2025SA0239675', entry, 'ok', 'applied');
+    truthy(/已查到公开登记信息/.test(tip));
+    truthy(/官方著作权人：官方A公司、官方B公司/.test(tip));
+    truthy(/已采用官方登记信息/.test(tip));
+    falsy(/一致|不一致|正确|错误|覆盖卡片/.test(tip), '命中/未命中都不得出现与 OCR 的比较评价：' + tip);
   });
 
-  await test('★ 原始值读取：卡片里追加的「✓ 一致」等徽标绝不进入著作权人', () => {
+  await test('★ 原始值读取：卡片里追加的核验徽标绝不进入著作权人', () => {
     const card = H.el('div', {}, []);
     card.innerHTML = '<table class="kh-table-fetch"><tbody>' +
-      '<tr><td>著作权人</td><td><div class="kh-val-box" data-khfull="河北广播电视台">河北广播电视台</div><button class="khin-reg-flag">✓ 一致</button></td></tr>' +
+      '<tr><td>著作权人</td><td><div class="kh-val-box" data-khfull="河北广播电视台">河北广播电视台</div><button class="khin-reg-flag">✓ 已核验</button></td></tr>' +
       '</tbody></table>';
     const td = card.querySelectorAll('td')[1];
     eq(R.cellText(td), '河北广播电视台', '带 data-khfull 时取原始值');
@@ -103,26 +105,39 @@ module.exports = async function run() {
     eq(R.cellText(td), '河北广播电视台', '无 data-khfull 时也要剥掉自动子项文字');
   });
 
-  await test('★ 官方覆盖：命中后直接覆盖著作权人；多个著作权人拆成同一标题、不同内容的多行', () => {
+  await test('★ 规范输入：官方主体在渲染前进入数据源，多主体拆成同标题不同内容的多行，原 OCR 对象不变', () => {
+    const now = 1800000000000;
+    const raw = [
+      { label: '著作权人', rows: [[{ t: '河北广播?' }]] },
+      { label: '登记号', rows: [[{ t: '2025SA0239675' }]] }
+    ];
+    const store = { '2025SA0239675': { state: 'hit', at: now - 1000, owners: '河北广播电视台、河北广电传媒集团', softwareFullName: '黄时新闻' } };
+    const out = R.officialRows(raw, now, store);
+    eq(raw.length, 2, '不修改采集对象');
+    eq(raw[0].rows[0][0].t, '河北广播?', 'OCR 原值只保留在采集对象，不被官方值回写');
+    eq(out.length, 3, '著作权人两行 + 登记号一行');
+    eq(out[0].label, '著作权人');
+    eq(out[1].label, '著作权人', '续行字段名相同');
+    eq(out[0].rows[0][0].t, '河北广播电视台');
+    eq(out[1].rows[0][0].t, '河北广电传媒集团', '不同主体各占一行内容，不拼进同一格');
+    eq(out[2].label, '登记号');
+    eq(R.officialRows(out, now, store).length, 3, '规范输入幂等，重复渲染不会越拆越多');
     const card = H.el('div', {}, []);
-    card.innerHTML = '<table class="kh-table-fetch"><tbody>' +
-      '<tr><td class="kh-table-label">著作权人</td><td><div class="kh-val-box" data-khfull="河北广播?">河北广播?</div><span class="kh-verdict">! 不一致</span></td></tr>' +
-      '<tr><td class="kh-table-label">登记号</td><td><div class="kh-val-box" data-khfull="2025SA0239675">2025SA0239675</div><button class="khin-reg-flag">核验</button></td></tr>' +
-      '</tbody></table>';
-    const entry = { state: 'hit', owners: '河北广播电视台、河北广电传媒集团', softwareFullName: '黄时新闻' };
-    eq(R.verdictOf(entry).state, 'ok');
-    truthy(R.applyOfficialOwners(card, entry));
-    let rows = card.querySelectorAll('tbody tr');
+    card.innerHTML = KH.Fetch.rowsToTableHtml(raw, { regNow: now, regStore: store });
+    const rows = card.querySelectorAll('tr');
     eq(rows.length, 3, '著作权人两行 + 登记号一行');
     eq(rows[0].querySelectorAll('td')[0].textContent, '著作权人');
     eq(rows[1].querySelectorAll('td')[0].textContent, '著作权人', '续行标题单元格与首行相同');
-    eq(rows[0].querySelectorAll('td')[1].textContent, '河北广播电视台', '原 OCR 错值被官方值覆盖');
+    eq(rows[0].querySelectorAll('td')[1].textContent, '河北广播电视台');
     eq(rows[1].querySelectorAll('td')[1].textContent, '河北广电传媒集团');
-    eq(rows[0].querySelectorAll('.kh-verdict').length, 0, '旧 OCR 不一致徽标要清掉');
-    /* 幂等：重复刷新不越拆越多 */
-    truthy(R.applyOfficialOwners(card, entry));
-    eq(card.querySelectorAll('tbody tr').length, 3, '重复覆盖保持两行著作权人');
-    falsy(R.applyOfficialOwners(card, { state: 'miss' }), '未命中时绝不覆盖 OCR 值');
+    eq(R.ownerApplyState(card, store['2025SA0239675']), 'applied');
+    const stale = H.el('div', {}, []);
+    stale.innerHTML = '<table class="kh-table-fetch"><tbody><tr><td>著作权人</td><td>OCR 旧值</td></tr></tbody></table>';
+    eq(R.ownerApplyState(stale, store['2025SA0239675']), 'stale', '不能把未覆盖成功报成已采用');
+    const none = R.officialRows(raw, now, { '2025SA0239675': { state: 'miss', at: now - 1 } });
+    eq(none[0].rows[0][0].t, '河北广播?', '未命中不得改值');
+    const expired = R.officialRows(raw, now + 31 * 864e5, store);
+    eq(expired[0].rows[0][0].t, '河北广播?', '过期缓存不得改值');
   });
 
   await test('★ check：同一编号在飞只发一次，命中缓存不再发，nologin 不落缓存', async () => {
@@ -187,17 +202,25 @@ module.exports = async function run() {
     }
   });
 
-  await test('★ 官方覆盖自动子项里的著作权人：OCR 错值被替换，多主体拆成同标题多行，登记号与徽标保留', () => {
-    const card = H.el('div', {}, []);
-    card.innerHTML = '<table class="kh-table-fetch"><tbody><tr><td>截图</td><td>' +
-      '<details class="kh-auto-kids" open><summary><span class="kh-auto-title">自动识别</span><span class="kh-auto-count">2 项</span></summary>' +
-      '<div class="kh-auto-list">' +
-      '<div class="kh-auto-kv"><span class="kh-auto-k">著作权人</span><span class="kh-auto-v">南京大耳狗科技?限公司</span></div>' +
-      '<div class="kh-auto-kv"><span class="kh-auto-k">登记号</span><span class="kh-auto-v">2026SA0129087</span></div>' +
-      '</div></details></td></tr></tbody></table>';
-    const entry = { state: 'hit', owners: '南京大耳狗科技有限公司、南京大耳狗传媒有限公司' };
-    truthy(R.applyOfficialOwners(card, entry), '自动子项里的著作权人也必须支持官方覆盖');
-    let owners = card.querySelectorAll('.kh-auto-kv');
+  await test('★ 自动子项规范输入：按来源配对官方主体，多主体拆行后计数、登记号与徽标来自同一次渲染', () => {
+    const now = 1800000000000;
+    const src = 'https://example.test/cert.png';
+    const parent = { label: '截图', rows: [[{ t: '见图\u0001KHIMG\u0001' + encodeURIComponent('APP电子版权证书') + '|' + encodeURIComponent(src) + '\u0001ENDIMG\u0001' }]], opt: null, ocr: false };
+    const raw = [
+      parent,
+      { label: '著作权人', rows: [[{ t: '南京大耳狗科技?限公司' }]], auto: true, sourceSrc: src },
+      { label: '登记号', rows: [[{ t: '2026SA0129087' }]], auto: true, sourceSrc: src }
+    ];
+    const entry = { state: 'hit', at: now - 1000, owners: '南京大耳狗科技有限公司、南京大耳狗传媒有限公司' };
+    const out = R.officialRows(raw, now, { '2026SA0129087': entry });
+    eq(out.length, 4, '父字段一项 + 著作权人两行 + 登记号一行');
+    eq(out[1].rows[0][0].t, '南京大耳狗科技有限公司');
+    eq(out[2].rows[0][0].t, '南京大耳狗传媒有限公司');
+    eq(out[1].auto && out[2].auto, true, '拆行后仍作为来源图片的自动子项');
+    eq(raw[1].rows[0][0].t, '南京大耳狗科技?限公司', '原始 OCR 值不动');
+    const card = H.el('div', { class: 'khin-item' }, []);
+    card.innerHTML = KH.Fetch.rowsToTableHtml(raw, { regNow: now, regStore: { '2026SA0129087': entry } });
+    const owners = card.querySelectorAll('.kh-auto-kv');
     eq(owners.length, 3, '原 OCR 著作权人一行替换为官方两行，登记号一行保留');
     eq(owners[0].querySelector('.kh-auto-k').textContent, '著作权人');
     eq(owners[1].querySelector('.kh-auto-k').textContent, '著作权人', '续行标题单元格相同');
@@ -206,10 +229,11 @@ module.exports = async function run() {
     eq(owners[2].querySelector('.kh-auto-k').textContent, '登记号', '登记号子项不被当成著作权人覆盖');
     eq(owners[2].querySelector('.kh-auto-v').textContent, '2026SA0129087');
     eq(card.querySelector('.kh-auto-count').textContent, '3 项', '拆行后自动识别计数跟着真实子项数走');
-    truthy(R.applyOfficialOwners(card, entry));
-    eq(card.querySelectorAll('.kh-auto-kv').length, 3, '重复刷新幂等，不越拆越多');
-    eq(card.querySelectorAll('.kh-auto-count').length, 1);
-    falsy(R.applyOfficialOwners(card, { state: 'miss' }), '未命中绝不覆盖 OCR 值');
+    eq(R.ownerApplyState(card, entry), 'applied');
+    eq(R.officialRows(out, now, { '2026SA0129087': entry }).length, 4, '重复渲染幂等');
+    const otherSrc = R.officialRows(raw.map((it) => it.label === '著作权人' ? Object.assign({}, it, { sourceSrc: 'https://example.test/other.png' }) : it), now, { '2026SA0129087': entry });
+    eq(otherSrc[1].rows[0][0].t, '南京大耳狗科技?限公司', '另一来源图片的同名/相似编号不得被本图官方主体串写');
+    eq(R.officialRows(raw, now, { '2026SA0129087': { state: 'miss', at: now - 1 } })[1].rows[0][0].t, '南京大耳狗科技?限公司');
   });
 
   await test('★ 接线：唯一查询通道是 searchTotalInfo，证书编号与 verifySingle 零出现', () => {

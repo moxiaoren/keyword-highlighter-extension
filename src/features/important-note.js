@@ -5094,18 +5094,18 @@
           /* 【2026-12-14 · 优化四 + 用户补充】股权关联只能由 AI 推断，不是工商登记事实：
            * 默认关闭；即使用户主动开启，结果也只写进悬停说明，绝不覆盖原判定、颜色、勾叉，
            * 不参与风险计分，不影响任何现有功能。 */
-          if (rel && rel.ok && rel.relation === 'related') {
-            const relLine = '股权关联参考（AI 推断，非工商登记，仅作附加提示，不改变上述同法人判定）：' + String(rel.label || '存在直接控股关联')
-              + (rel.reason ? '；依据：' + String(rel.reason) : '');
-            finish({ ok: true, relation: 'none', label: rel.label, reason: rel.reason, note: relLine });
-            return;
-          }
+          const relRelated = !!(rel && rel.ok && rel.relation === 'related');
+          const relLine = relRelated
+            ? '股权关联参考（AI 推断，非工商登记，仅作附加提示，不改变上述同法人判定）：'
+              + String(rel.label || '存在直接控股关联') + (rel.reason ? '；依据：' + String(rel.reason) : '')
+            : '';
           if (verdict === 'unknown') {
             /* 无法判断用独立底色，原因也要说得清：【台账 #8】等满 20 秒没回执 = 超时（可以等会儿再看），
              * 其余才是「未查明」。两种情况以前都只写「未查明」，用户分不出该重试还是该放弃。 */
             const tip = (timedOut
               ? '同法人校验：超时（20 秒没有回执）\n' + sides
               : '同法人校验：无法核实（法人未查到）\n' + sides)
+              + (relLine ? '\n' + relLine : '')
               + '\n稍后重新打开这张卡会自动重查。';
             setCheckTip(devTr, tip);
             setCheckTip(entTr, tip);
@@ -5119,8 +5119,8 @@
           const color = verdict === 'same' ? KH.Compare.COLOR_OK : KH.Compare.COLOR_BAD;
           tintRow(devTr, color);
           tintRow(entTr, color);
-          let relNote = '';
-          if (verdict !== 'same' && rel && rel.ok && rel.relation === 'none') {
+          let relNote = relLine ? '\n' + relLine : '';
+          if (!relRelated && verdict !== 'same' && rel && rel.ok && rel.relation === 'none') {
             if (rel.note) relNote = '\n' + rel.note;
             else relNote = '\n股权关联核验：未发现直接控股关系（AI 推断，仅供参考，非工商登记）';
           } else if (verdict !== 'same' && rel && rel.ok && rel.relation === 'unknown') {
@@ -7861,11 +7861,19 @@
   }
   bindPanelShiftShortcut();
 
+  /* A-02：官方主体由 RegVerify 的核验事实驱动，笔记只负责按统一数据源重绘。
+   * 不再在徽标绘制时直接改某一格 DOM——复用旧卡、重开面板、复制/导出和下游比对都必须看到同一结果。 */
+  if (KH.RegVerify && typeof KH.RegVerify.subscribe === 'function') {
+    KH.RegVerify.subscribe(function () {
+      try { if (panel.host) panel.refresh(); } catch (e) { /* 面板尚未挂载 */ }
+    });
+  }
+
   /* `paintHits` 直接导出给单测：灯箱要在垫片里走完 openLightbox 那条路成本太高（宿主/影子根/
    * 相册/停靠都在里面），而这个函数是纯 DOM 构造，喂文本就能验。
    * `markPdf` 同理由：三态判据（蓝/绿/红）就是这条需求的验收点，不该为了测它去搭整块面板。 */
   KH.ImportantNote = {
-    panel, head, collectEffective, IMG_PROTOCOL_OK, paintHits, ocrHits, ocrExtraRows, applyImgMarksTo, markPdf: markOnePdf,
+    panel, head, collectEffective, refresh: function () { panel.refresh(); }, IMG_PROTOCOL_OK, paintHits, ocrHits, ocrExtraRows, applyImgMarksTo, markPdf: markOnePdf,
     /* 【2.0.8.7】合并闸门是「图这次真的 OCR 命中才出行」的判据所在 —— 纯函数 + 只读
      * `KH.ImgOcr.items()`，导出给单测，免得为了验一条判定去搭整块面板。 */
     mergeRowsFor, ocrFieldHit, rowBgOf, catOf,

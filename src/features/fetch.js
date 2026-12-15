@@ -2281,6 +2281,13 @@
    * 因此用标记类把两类表分开，只给**字段 label 格**上色。
    */
   function rowsToTableHtml(multi, opts) {
+    /* A-02：核验命中后，官方主体在这里进入唯一的笔记数据源。后续合并、裁切、摘要、重开重绘与下游读取
+     * 都只拿这份规范结果；OCR 原值另存于采集对象，不在渲染阶段与官方登记主体做真伪判定。 */
+    try {
+      if (typeof KH !== 'undefined' && KH.RegVerify && typeof KH.RegVerify.officialRows === 'function') {
+        multi = KH.RegVerify.officialRows(multi, opts && opts.regNow, opts && opts.regStore);
+      }
+    } catch (e) { /* 官方主体接入失败不应让普通抓取表无法渲染 */ }
     /* 【2.0.19.2 · m02412 需求①】「展示字数」：这条规则填了 N（1–200）⇒ 卡片里的值只显示前 N 个字
      * 加省略号、并且单行（与 `~` 后缀同一套裁切样式），悬停 title 仍是全文、复制/进表也是全文。
      * 填 0 / 缺键 = 不按字数裁，沿用原来的自适应一行。 */
