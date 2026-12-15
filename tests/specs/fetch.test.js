@@ -1792,4 +1792,60 @@ module.exports = async function run() {
     eq((html.match(/class="kh-table-label"/g) || []).length, 1, '两条自动行都不再顶层平铺');
   });
 
+  const autoPdfPh = (src) => '\u0001KHPDF\u0001' + encodeURIComponent('APP电子版权证书')
+    + '|' + encodeURIComponent(src) + '\u0001ENDPDF\u0001';
+  const autoPdfParent = (src, opt) => ({ label: 'APP电子版权证书', rows: [[{ t: '证书' + autoPdfPh(src) + '下载' }]], opt: opt || null, ocr: false });
+
+  await test('★ PDF 来源：APP电子版权证书的登记号、著作权人挂在 PDF 所在字段下，不平铺', () => {
+    const src = 'https://files.example.com/app-electronic-licence.pdf';
+    const html = F.rowsToTableHtml([
+      autoPdfParent(src),
+      autoRow(src, '著作权人', '南京大耳狗科技有限公司'),
+      autoRow(src, '登记号', '2026SA0129087')
+    ]);
+    eq((html.match(/class="kh-table-label"/g) || []).length, 1, '只保留 APP电子版权证书 一个顶层字段');
+    eq((html.match(/kh-auto-kids/g) || []).length, 1, '两条值同挂一个可折叠容器');
+    truthy(html.indexOf('<details class="kh-auto-kids" open>') >= 0, '默认展开子项容器：' + html);
+    truthy(html.indexOf('<span class="kh-auto-count">2 项</span>') >= 0, '两条自动值都计数');
+    truthy(html.indexOf('data-khpdf="' + src + '"') >= 0, '原 PDF 三态占位仍保留');
+    const pdf = html.indexOf('data-khpdf="' + src + '"');
+    const det = html.indexOf('kh-auto-kids');
+    const reg = html.indexOf('2026SA0129087');
+    truthy(pdf >= 0 && det > pdf && reg > det, '子项必须跟在 PDF 占位所在的值格后面');
+  });
+
+  await test('PDF 来源与图片来源各自归属，地址锚点可归一，待抓取临时牌不吃掉真地址子项', () => {
+    const pdfSrc = 'https://files.example.com/cert.pdf';
+    const imgSrc = 'https://img.example.com/cert.png';
+    const html = F.rowsToTableHtml([
+      autoPdfParent(pdfSrc + '#page=1'),
+      { label: '截图', rows: [[{ t: '见图' + autoPh(imgSrc) }]], opt: null, ocr: false },
+      autoRow(pdfSrc, '登记号', '2026SA0129087'),
+      autoRow(imgSrc, '著作权人', '南京大耳狗科技有限公司')
+    ]);
+    eq((html.match(/class="kh-table-label"/g) || []).length, 2, '两条父字段 + 不产生自动顶层行');
+    eq((html.match(/class="kh-auto-kids"/g) || []).length, 2, 'PDF 与图片各挂自己的子项');
+    truthy(html.indexOf('2026SA0129087') > html.indexOf('data-khpdf="' + pdfSrc + '#page=1"'), 'PDF 登记号在 PDF 父项下');
+    truthy(html.indexOf('南京大耳狗科技有限公司') > html.indexOf('<img src="' + imgSrc + '"'), '图片著作权人在图片父项下');
+
+    const pendingSrc = '#pend:abc123';
+    const pendingHtml = F.rowsToTableHtml([
+      autoPdfParent(pendingSrc),
+      autoRow(pdfSrc, '登记号', '2026SA0129087')
+    ]);
+    eq((pendingHtml.match(/class="kh-table-label"/g) || []).length, 2, '临时牌不是真地址：未归属的自动值仍平铺，不能丢');
+    truthy(pendingHtml.indexOf('2026SA0129087') >= 0, '临时牌期间值仍然可见');
+  });
+
+  await test('PDF 来源支持 #图 仅图片字段；#0 只隐藏位图，PDF 父项与其自动子项仍保留', () => {
+    const src = 'https://files.example.com/cert.pdf';
+    const only = F.rowsToTableHtml([autoPdfParent(src, { imgOnly: true }), autoRow(src, '登记号', '2026SA0129087')]);
+    eq((only.match(/class="kh-table-label"/g) || []).length, 1, '#图 字段保留 PDF 占位和它的子项');
+    truthy(only.indexOf('kh-auto-kids') >= 0, '子项仍能挂到保留的 PDF 下');
+    const hidden = F.rowsToTableHtml([autoPdfParent(src, { noImg: true }), autoRow(src, '登记号', '2026SA0129087')]);
+    truthy(hidden.indexOf('2026SA0129087') >= 0, '识别结果始终在');
+    truthy(hidden.indexOf('data-khpdf="' + src + '"') >= 0, '#0 只去掉位图，不误删 PDF 附件');
+    truthy(hidden.indexOf('kh-auto-kids') >= 0, 'PDF 父项仍展示时，自动值继续归到它下面而不是散成顶层行');
+  });
+
 };

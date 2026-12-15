@@ -191,12 +191,55 @@ module.exports = async function run() {
         await new Promise((r) => setTimeout(r, 0));
         eq(copied, '深圳市万象租科技有限公司', '复制的是 data-khfull 的完整值');
         eq(box.getAttribute('data-kh-copied'), '1', '点完给一个已复制回执');
+        const toast = doc.querySelector('.khin-copy-toast');
+        truthy(toast, '★ 左键复制成功要有看得见的反馈');
+        truthy(String(toast.textContent).indexOf('已复制') >= 0, '★ 反馈直接说明已复制：' + toast.textContent);
+        truthy(toast.classList.contains('is-show'), '★ 反馈处于显示态');
+        eq(toast.getAttribute('role'), 'status', '读屏也能获知复制结果');
+        eq(toast.getAttribute('aria-live'), 'polite');
       }
       /* 【2.0.20.6 · m17994】勾了「只展示一行」就一律可复制，不再看有没有被省略。 */
       KH.ImportantNote._syncValCopy(box, false);
       truthy(box.getAttribute('data-kh-clickcopy'), '值盒存在（勾了单行展示）就一直可点复制');
     } finally {
       try { global.navigator = realNav; } catch (e) { /* 保留桩也不影响后续用例 */ }
+    }
+  });
+
+  await test('★ 左键复制反馈：成功复用轻提示，失败给红字说明且都不遮挡内容', async () => {
+    const td = doc.createElement('td');
+    const box = doc.createElement('div');
+    box.className = 'kh-val-box kh-val-tight';
+    box.setAttribute('data-khfull', '2026SA0129087');
+    box.textContent = '2026SA…';
+    td.appendChild(box);
+    doc.body.appendChild(td);
+    try {
+      KH.ImportantNote._flashCopyDone(box, true);
+      const okToast = doc.querySelector('.khin-copy-toast');
+      truthy(okToast, '成功提示节点已创建');
+      eq(okToast.textContent, '✓ 已复制', '成功：图标 + 一句人话');
+      truthy(okToast.classList.contains('is-show') && !okToast.classList.contains('is-fail'));
+      eq(box.getAttribute('data-kh-copied'), '1', '成功同时保留值区域闪绿');
+      KH.ImportantNote._flashCopyDone(box, false);
+      const failToast = doc.querySelector('.khin-copy-toast');
+      truthy(failToast === okToast, '连续操作复用同一个实时区，不叠出一串提示');
+      eq(failToast.textContent, '! 复制失败，请手动选中复制', '失败不报成功，告诉用户下一步');
+      truthy(failToast.classList.contains('is-show') && failToast.classList.contains('is-fail'));
+      eq(box.getAttribute('data-kh-copied'), null, '失败必须撤掉绿色成功框');
+      const src = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'features', 'important-note.js'), 'utf8');
+      truthy(/\.khin-copy-toast \{[^}]*pointer-events: none;/.test(src), '轻提示不拦截鼠标、不挡内容');
+      truthy(/\.khin-copy-toast \{[^}]*position: fixed;/.test(src), '挂在面板实时区而不是挤进值格');
+      truthy(/\.khin-copy-toast \{[^}]*visibility: hidden;/.test(src), '无操作时不显示空提示');
+    } finally {
+      if (td.parentNode) td.parentNode.removeChild(td);
+      const toast = doc.querySelector('.khin-copy-toast');
+      if (toast) {
+        if (toast.__khCopyToastTimer) clearTimeout(toast.__khCopyToastTimer);
+        if (toast.parentNode) toast.parentNode.removeChild(toast);
+      }
+      if (box.__khCopyTimer) { clearTimeout(box.__khCopyTimer); delete box.__khCopyTimer; }
+      delete box.__khCopyBound;
     }
   });
 

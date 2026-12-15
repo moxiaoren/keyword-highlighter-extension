@@ -120,18 +120,18 @@
     const src = '本页抓取 · 按关键词里标的比对';
     const got = get(other) || { found: false, value: '' };
     if (!got.found) {
-      return { what: what, state: 'unknown', color: '', source: src, keyValue: value,
+      return { what: what, state: 'unknown', color: C.COLOR_UNKNOWN, source: src, keyValue: value,
         note: '无法核实：这张卡里没有「' + other + '」这一行（图里没认出，或还没配这个抓取字段）' };
     }
     if (!raw(got.value).trim()) {
-      return { what: what, state: 'unknown', color: '', source: src, keyValue: value,
-        note: '无法核实：「' + other + '」这一行是空的，取不到值（不改底色）' };
+      return { what: what, state: 'unknown', color: C.COLOR_UNKNOWN, source: src, keyValue: value,
+        note: '无法核实：「' + other + '」这一行是空的，取不到值' };
     }
     const pageV = raw(got.value).trim();
     const st = pairVerdict(pageV, value);
     if (st.state === 'none' || st.state === 'weak') {
-      return { what: what, state: 'unknown', color: '', source: src, keyValue: value,
-        note: '无法核实：值太短（弱值），不参与判等（不改底色）' };
+      return { what: what, state: 'unknown', color: C.COLOR_UNKNOWN, source: src, keyValue: value,
+        note: '无法核实：值太短（弱值），不参与判等' };
     }
     if (st.state === 'same') {
       return { what: what, state: 'same', color: C.COLOR_OK, source: src, keyValue: value,
@@ -141,8 +141,8 @@
       return { what: what, state: 'diff', color: C.COLOR_BAD, source: src, keyValue: value,
         how: 'conflict', note: '「' + other + '」= ' + pageV + '；这一行 = ' + value };
     }
-    return { what: what, state: 'unknown', color: '', source: src, keyValue: value,
-      note: '无法核实：没取到「' + other + '」的值（不改底色）' };
+    return { what: what, state: 'unknown', color: C.COLOR_UNKNOWN, source: src, keyValue: value,
+      note: '无法核实：没取到「' + other + '」的值' };
   }
   R.pairsOfLabels = pairsOfLabels;
   R.isEntityPair = isEntityPair;

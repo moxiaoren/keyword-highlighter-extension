@@ -31,19 +31,22 @@ module.exports = async function run() {
     truthy(lines[lines.length - 1].indexOf('人工确认') >= 0, tip);
   });
 
-  await test('待配置：说清不改底色，并指到设置页', () => {
+  await test('待配置：说清未配置比对、不着色，并指到设置页', () => {
     const tip = P.tipFor({ what: '企业名称校验', state: 'unset', note: '还没配「开发者」这一行' });
     const lines = tip.split('\n');
     truthy(lines.length <= 3, tip);
-    truthy(lines[0].indexOf('待配置') >= 0 && lines[0].indexOf('不改底色') >= 0, lines[0]);
+    truthy(lines[0].indexOf('待配置') >= 0 && lines[0].indexOf('未配置比对') >= 0, lines[0]);
+    truthy(lines[0].indexOf('不改底色') < 0, '不改底色是旧文案，现在要明确区分未配置与暂时无法判断');
     truthy(tip.indexOf('设置页 › 抓取字段') >= 0, tip);
   });
 
   await test('无法核实 / 超时：各有自己的结论词，不再共用「未查明」', () => {
     const u = P.tipFor({ what: '比对「著作权人」↔「开发者」', state: 'unknown', note: '这张卡里没有「开发者」这一行' });
     truthy(u.split('\n')[0].indexOf('无法核实') >= 0, u);
+    truthy(u.indexOf('不改底色') < 0 && u.indexOf('暂时无法判断') >= 0, '无法核实要说明暂时无法判断，并已用第三态底色');
     const t = P.tipFor({ what: '同法人校验', state: 'timeout', note: '20 秒没有回执' });
     truthy(t.split('\n')[0].indexOf('超时') >= 0, t);
+    truthy(t.indexOf('不改底色') < 0 && t.indexOf('暂时无法判断') >= 0, '超时同样用第三态底色');
     truthy(t.indexOf('稍后重新打开') >= 0, t);
   });
 

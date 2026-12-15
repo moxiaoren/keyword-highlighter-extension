@@ -44,6 +44,9 @@
 
   const HOST_ID = 'kh-important-note-host';
 
+  /* 后台可能先走直连再渲染慢站，隐私正文不能跟后台的渲染上限共用 20 秒。 */
+  const POLICY_TEXT_WAIT_MS = 120000;
+
   /** 摘要列那一行里的正文预览：去掉 Markdown/HTML 记号，压成一行，超长截断。 */
 
   const STYLE = `
@@ -874,32 +877,11 @@
     }
     .kh-policy-flag.is-hit { background: #2e7d32; color: #fff; }
     .kh-policy-flag.is-miss { background: #b45309; color: #fff; }
-    /* 【台账 #3/#4/#5 · 2026-11-14】判定三态的**非颜色**标记：✔一致 / ⚠待确认 / ？未查明。
-     * 只上色不改字样的话，灰度截图、色觉障碍、打印出来三态完全一样（WCAG 1.4.1）。
-     * 摆放沿用「名」「开」小标那套：绝对定位**不参与排版** —— 上一版把 inline 徽标插进标题格，
-     * 撑大最小内容宽度 ⇒ 表格重算 ⇒ 裁一行的判定来回翻 ⇒ 悬窗像在闪（见上面那段警告）。
-     * 宽度代价改由标题文字让位：判定行的 .kh-lbt 上限再收 1.1em，右侧留出一条给标记。
-     * 未查明用虚线框 + 问号：不涂色，灰度下靠形状也能和实心的 ✔ / ⚠ 分开。 */
-    /* 【2.0.17.3 · 用户 m25305 / m25344】判定小标改到**内容格右侧**（原来在左侧标题格）：
-     * 标题格本来就窄，多一枚小标就把字段名压成两行；内容格右侧是天然空白，也离「对上的值」更近。
-     * 行内只出纯符号（✓ ! ? — ⏱ ⚙），中文含义只在悬停与图例里；颜色只做冗余编码，去掉颜色仍能读。 */
-    .kh-table td.kh-verdict-host { position: relative; padding-right: 18px; }
-    .kh-verdict {
-      position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
-      display: inline-flex; align-items: center; justify-content: center;
-      min-width: 13px; padding: 0 2px; border-radius: 4px; border: 1px solid transparent;
-      font-size: 12px; line-height: 14px; font-weight: 700; white-space: nowrap;
-      background: transparent; color: #334155; z-index: 3;
-    }
-    .kh-verdict[data-state="same"], .kh-verdict[data-state="ok"] { color: #2e7d32; background: #e8f5e9; }
-    .kh-verdict[data-state="diff"] { color: #c62828; background: #ffe9e9; }
-    .kh-verdict[data-state="warn"] { color: #b45309; background: #fef5e7; }
-    .kh-verdict[data-state="unknown"] { color: #64748b; background: transparent; }
-    /* 【台账 #8】超时是第四态：不涂行底色，但徽标要说「超时」而不是「未查明」——
-     * 用户能据此决定「等会儿再看」还是「这条就是查不到」。虚线 + ⏱ 与未查明的 ？ 灰度下也分得开。 */
-    .kh-verdict[data-state="timeout"] { background: #fff7ed; color: #9a3412; }
-  /* 【2.0.13】⚙ 待配置：责任在配置，不在数据 —— 用中性的靛色虚线，别和「⚠ 待确认」混成一种黄。 */
-  .kh-verdict[data-state="unset"] { background: #eef2ff; color: #3730a3; }
+    /* 【2026-12-15 · 用户 m04077 ③ + m04451】行内判定标识全部取消（一致/不一致/待确认/未查明/超时/待配置）：
+     * 结论仍在 tr[data-kh-verdict] 与单元格底色里，中文详情统一走悬停 title（setCheckTip）。
+     * 新渲染不创建 .kh-verdict，也不加 .kh-verdict-host 右侧留白；下面的 display:none 只兜旧节点，
+     * 防止面板重建之前残留上一轮的符号。 */
+    .kh-verdict { display: none !important; }
     /* 字段标题格里的文本（= 设置「抓取字段」里填的那个名字）**不必整段展示**，省下的宽度留给内容。
      * 用户 2026-10-11 原话："抓取字段的标题内容可以不完整展示…实际抓取到的内容展示还是需要完整展示的，节省宽度"。
      * 做法：标题文本包一层 .kh-lbt（见下方 noteFragment 的补包裹），**宽度上限 + 单行裁切**，
@@ -955,6 +937,23 @@
     .kh-table .kh-auto-v[data-kh-copied="1"] {
       background-color: #eefbf1; box-shadow: inset 0 0 0 1px #cfe8d3;
     }
+    /* 【2026-12-15 · 用户 m04077 ④】左键复制后的轻提示：绿色成功回执 + 一句「已复制」。
+     * 挂在面板影子根上的独立实时区，fixed 不参与表格布局、pointer-events:none 不拦鼠标。
+     * 值区域本身的闪绿保留，两处反馈同时出现，约 1.5 秒后一起收起。 */
+    .khin-copy-toast {
+      position: fixed; left: 50%; bottom: 28px; transform: translate(-50%, 8px);
+      display: inline-flex; align-items: center; justify-content: center;
+      max-width: min(86vw, 360px); padding: 6px 14px; border-radius: 999px;
+      background: #1f7a45; color: #fff; border: 1px solid rgba(255, 255, 255, .3);
+      box-shadow: 0 6px 18px rgba(15, 23, 42, .22);
+      font-size: 12px; font-weight: 600; line-height: 18px; letter-spacing: .02em;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      opacity: 0; visibility: hidden; pointer-events: none; z-index: 2147483647;
+      transition: opacity .16s ease, transform .16s ease, visibility .16s;
+    }
+    .khin-copy-toast.is-show { opacity: 1; visibility: visible; transform: translate(-50%, 0); }
+    .khin-copy-toast.is-fail { background: #b42318; }
+    @media (prefers-reduced-motion: reduce) { .khin-copy-toast { transition: none; } }
     /* 【2.0.8.12 需求①】抓取字段做成链接时的样式：跟正文同字号，只加下划线暗示可点。 */
     .kh-table .kh-val-link { color: #1a73e8; text-decoration: underline; text-underline-offset: 2px; }
     .kh-table .kh-val-link:hover { color: #0b57d0; }
@@ -1380,12 +1379,14 @@
         /* 「页面这个字段就没取到值」与「图上有值但文字不同」要分开说：前者去查字段名，后者才去查图。 */
         if (one.kind === 'need' && !(one.values > 0)) empty.push(name);
       }
-      const state = miss.length ? 'diff' : 'same';
+      /* 缺项还要分两类：有基准值却没在图上找到 = 明确不一致；根本没取到基准值 = 无法判断。
+       * 后者以前也涂成「不一致」的浅黄，用户分不出「对不上」和「没法比」。 */
+      const gone = miss.filter((n) => empty.indexOf(n) < 0);
+      const state = !miss.length ? 'same' : (gone.length ? 'diff' : 'unknown');
       const lines = [];
       if (!miss.length) {
         lines.push(R(V.imgCmpSameTip, { names: hit.join('、') }));
       } else {
-        const gone = miss.filter((n) => empty.indexOf(n) < 0);
         /* 有对上的项时把「有哪项、缺哪项」一起说（旧行为是用 ◐ 表达部分一致，
          * 现在没有 ◐ 了，信息只能落在悬停里）。 */
         if (gone.length && hit.length) lines.push(R(V.imgCmpPartTip, { names: hit.join('、'), missing: gone.join('、') }));
@@ -1899,15 +1900,53 @@
     return String((el && el.textContent) || '');
   }
 
-  /** 复制成功的无遮挡反馈：只让被点的值/格底色闪绿 1.2s，不往格子里塞任何按钮或浮层。 */
-  function flashCopyDone(el) {
-    if (!el || typeof el.setAttribute !== 'function') return;
-    if (el.__khCopyTimer) clearTimeout(el.__khCopyTimer);
-    el.setAttribute('data-kh-copied', '1');
-    el.__khCopyTimer = setTimeout(() => {
-      el.removeAttribute('data-kh-copied');
-      delete el.__khCopyTimer;
-    }, 1200);
+  /* 【2026-12-15 · 用户 m04077 ④】复制回执说清楚：成功时值区域闪绿 + 不遮挡内容的「✓ 已复制」轻提示；
+   * 失败时去掉绿框并提示手动选中复制。提示是影子根上的单个 aria-live 实时区，重画不丢、连点复用。 */
+  const COPY_TOAST_OK_MS = 1500;
+  const COPY_TOAST_FAIL_MS = 2200;
+
+  function copyToastFor(el) {
+    const doc = (el && el.ownerDocument) || (typeof document !== 'undefined' ? document : null);
+    if (!doc || typeof doc.createElement !== 'function') return null;
+    const root = (el && typeof el.getRootNode === 'function') ? el.getRootNode() : null;
+    const host = (root && root.nodeType === 11) ? root : (doc.body || doc.documentElement);
+    if (!host || typeof host.appendChild !== 'function') return null;
+    let toast = host.querySelector ? host.querySelector('.khin-copy-toast') : null;
+    if (!toast) {
+      toast = doc.createElement('div');
+      toast.className = 'khin-copy-toast';
+      toast.setAttribute('data-kh-ext-ui', '1');
+      toast.setAttribute('role', 'status');
+      toast.setAttribute('aria-live', 'polite');
+      toast.setAttribute('aria-atomic', 'true');
+      host.appendChild(toast);
+    }
+    return toast;
+  }
+
+  function flashCopyDone(el, ok) {
+    const good = ok !== false;
+    if (el && typeof el.setAttribute === 'function') {
+      if (el.__khCopyTimer) clearTimeout(el.__khCopyTimer);
+      if (good) el.setAttribute('data-kh-copied', '1');
+      else el.removeAttribute('data-kh-copied');
+      el.__khCopyTimer = setTimeout(() => {
+        el.removeAttribute('data-kh-copied');
+        delete el.__khCopyTimer;
+      }, COPY_TOAST_OK_MS);
+    }
+    const toast = copyToastFor(el);
+    if (!toast) return;
+    const vv = (KH.OcrCopy && KH.OcrCopy.VIEW) || {};
+    if (toast.__khCopyToastTimer) clearTimeout(toast.__khCopyToastTimer);
+    toast.textContent = (good ? '✓ ' : '! ') + (good ? (vv.valCopied || '已复制') : (vv.valCopyFail || '复制失败'));
+    toast.classList.toggle('is-fail', !good);
+    toast.classList.add('is-show');
+    toast.__khCopyToastTimer = setTimeout(() => {
+      toast.classList.remove('is-show');
+      toast.textContent = '';
+      delete toast.__khCopyToastTimer;
+    }, good ? COPY_TOAST_OK_MS : COPY_TOAST_FAIL_MS);
   }
 
   /** 点内容直接复制（2026-12-14 用户口径，取代绝对定位的 .kh-val-copy 按钮以免遮挡）。
@@ -1950,7 +1989,7 @@
       if (!txt) return;
       if (ev.type === 'click' && insideLink && ev.preventDefault) ev.preventDefault();
       if (ev.stopPropagation) ev.stopPropagation();
-      copyToClipboard(txt, el).then((ok) => { if (ok) flashCopyDone(el); });
+      copyToClipboard(txt, el).then((ok) => { flashCopyDone(el, ok); });
     };
     el.addEventListener('click', act);
     el.addEventListener('keydown', (ev) => {
@@ -3362,51 +3401,29 @@
   }
 
   /**
-   * 【台账 #3/#4/#5 · 2026-11-14】给判定行补一枚**非颜色**标记：✔一致 / ⚠待确认 / ？未查明。
-   * 图标与文案取自 `Compare.markOf`（单一真源），这里只管挂到标题格的右侧。
-   * 为什么非补不可：颜色是辅助信息 —— 灰度截图、色觉障碍、打印时三态必须仍能分清；
-   * 未查明尤其不能和「这张卡根本没配校验」长得一样（以前 tip 传空串，两者外观完全相同）。
-   * 标记绝对定位（CSS 见 .kh-verdict），不参与表格排版，不会重演「撑宽标题格 ⇒ 裁切判定来回翻」。
+   * 【2026-12-15 · 用户 m04077 ③ + m04451】把比对结论写到判定行上，不再渲染任何行内小标。
+   * 底色（能涂的行）+ 悬停详情（setCheckTip）承接全部状态；`tr[data-kh-verdict]` 供卡片抬头汇总读取。
+   * 旧版本留下的 .kh-verdict 节点在这里摘掉，右侧 18px 的让位 class 也一起撤掉，把宽度还给内容。
    * @param {Element} tr 判定行
    * @param {string} state same|ok / diff|warn / unknown
    * @param {string} tip 悬停说明；未查明时必须非空
-   * @returns {Element|null} 挂上去的标记节点
+   * @returns {null} 行内不再有可见标记
    */
   function setVerdictMark(tr, state, tip) {
     const C = (typeof KH !== 'undefined' && KH && KH.Compare) || null;
     const m = (C && typeof C.markOf === 'function') ? C.markOf(state) : null;
     if (!tr || !tr.querySelectorAll) return null;
-    /* 【2.0.17.3 · m25305】落点从标题格搬到**内容格（最后一格）右侧**：标题格太窄，
-     * 小标一撑就把字段名压成两行；内容格右侧本来就是空白，也离「对上的值」更近。
-     * 状态同时记到 `tr[data-kh-verdict]`：卡片的体检条 / 抬头徽标靠它汇总，不用把判定再算一遍。 */
-    const tds = tr.querySelectorAll('td');
-    const cell = tds.length ? tds[tds.length - 1] : null;
-    if (!cell) return null;
+    /* 状态记到 `tr[data-kh-verdict]`：卡片的体检条 / 抬头徽标靠它汇总，不用把判定再算一遍。 */
     let mark = tr.querySelector('.kh-verdict');
-    if (!m) {
-      /* 判定撤销（比如值被清空）时标记也要跟着撤，否则会留下上一轮的结论。 */
-      if (mark && mark.parentNode) mark.parentNode.removeChild(mark);
-      const hosts = tr.querySelectorAll('.kh-verdict-host');
-      for (let hi = 0; hi < hosts.length; hi++) hosts[hi].classList.remove('kh-verdict-host');
-      if (tr.removeAttribute) tr.removeAttribute('data-kh-verdict');
-      return null;
+    /* 判定撤销（比如值被清空）时旧标记也要跟着撤，否则会留下上一轮的结论。 */
+    if (mark && mark.parentNode) mark.parentNode.removeChild(mark);
+    const hosts = tr.querySelectorAll('.kh-verdict-host');
+    for (let hi = 0; hi < hosts.length; hi++) hosts[hi].classList.remove('kh-verdict-host');
+    if (tr.removeAttribute) {
+      if (m && tr.setAttribute) tr.setAttribute('data-kh-verdict', String(state));
+      else tr.removeAttribute('data-kh-verdict');
     }
-    if (!mark) {
-      const doc = cell.ownerDocument || (typeof document !== 'undefined' ? document : null);
-      if (!doc) return null;
-      mark = doc.createElement('span');
-      mark.className = 'kh-verdict';
-    }
-    if (mark.parentNode !== cell) cell.appendChild(mark);
-    if (cell.classList) cell.classList.add('kh-verdict-host');
-    if (tr.setAttribute) tr.setAttribute('data-kh-verdict', String(state));
-    if (mark.getAttribute('data-state') !== state) mark.setAttribute('data-state', state);
-    if (String(mark.textContent || '') !== m.label) mark.textContent = m.label;
-    /* 图标本身对读屏无意义：补一句完整说明，颜色不参与任何一处传达。 */
-    const say = String(tip || m.label);
-    if (mark.getAttribute('aria-label') !== say) mark.setAttribute('aria-label', say);
-    if (String(mark.getAttribute('title') || '') !== say) mark.setAttribute('title', say);
-    return mark;
+    return null;
   }
 
 
@@ -4763,6 +4780,7 @@
         const tip = src
           ? ('隐私政策校验：暂时判不了（正文还没回来）\n' + sourceLine + '\n展开链接后会自动重判。')
           : '隐私政策校验：无法核实（这张卡没有隐私政策正文）\n加一个「隐私政策」字段，或让它抓链接，就能自动判。';
+        tintRow(tr, KH.Compare.COLOR_UNKNOWN);
         setCheckTip(tr, tip);
         setVerdictMark(tr, 'unknown', tip);
         return;
@@ -4773,9 +4791,9 @@
       const bodyLen = flatLen(body);
       const truncated = !!(got && got.ok && got.truncated);
       const weakBody = !v.ok && (truncated || !(got && got.ok) || bodyLen < 400);
-      /* 【2026-12-14 · 优化六】正文没抓全时是「暂时判不了」：不能再先涂成红/绿。
-       * 未查明一律不涂色，只挂「？」与说明文字。 */
-      tintRow(tr, weakBody ? '' : (v.ok ? KH.Compare.COLOR_OK : KH.Compare.COLOR_BAD));
+      /* 【2026-12-14 · 优化六】正文没抓全时是「暂时判不了」：不能再先涂成绿/黄，
+       * 用独立的「无法判断」淡蓝底，与一致、不一致都能一眼分开。 */
+      tintRow(tr, weakBody ? KH.Compare.COLOR_UNKNOWN : (v.ok ? KH.Compare.COLOR_OK : KH.Compare.COLOR_BAD));
       const lineOf = (it) => {
         const name = labelOf[it.key] || it.key;
         const needle = String(it.needle || '').replace(/\s+/g, ' ').trim();
@@ -4886,9 +4904,11 @@
       pending.add(url);
       const hints = [String((fields && fields.title) || ''), String((fields && fields.dev) || '')]
         .map((s) => s.trim()).filter(Boolean).slice(0, 4);
-      /* 【2.0.9 体检·稳定性】后台可能被回收、回执可能丢：给 20s 看门狗。
+      /* 【2.0.9 体检·稳定性】后台可能被回收、回执可能丢：给看门狗。
        * 没有它的话，这一行会永远停在「正在抓取链接正文…」，而且 _policyPending 里那条 URL
-       * 再也不会被删掉 —— 同一次页面会话里重试也发不出去。 */
+       * 再也不会被删掉 —— 同一次页面会话里重试也发不出去。
+       * 真机慢站实测：正文抓取最慢接近 19 秒，且之前还要直连+后台页串行等待；
+       * 120 秒只负责兜底失联，正常回执一到就立即结算，不额外拖延。 */
       let settled = false;
       let timer = 0;
       const done = (res) => {
@@ -4918,7 +4938,7 @@
         try { this.paintPolicy(table, fields, NC); } catch (e) { /* 下一轮重算 */ }
       };
       /* 看门狗先挂上：下面每条分支（注入点 / 无后台 / 抛错 / 回调）都会走 done() 把它清掉。 */
-      timer = setTimeout(() => done({ ok: false, reason: '后台 20 秒没有回执' }), 20000);
+      timer = setTimeout(() => done({ ok: false, reason: '后台 120 秒没有回执' }), POLICY_TEXT_WAIT_MS);
       /* 单测注入点：不改全局 chrome（并发用例会互相抢），面板自己的发送函数优先。 */
       if (typeof this._policySend === 'function') {
         try { this._policySend(url, done); } catch (e) { done({ ok: false, reason: String((e && e.message) || e) }); }
@@ -5019,7 +5039,7 @@
             return;
           }
           if (verdict === 'unknown') {
-            /* 不改底色，但原因要说得清：【台账 #8】等满 20 秒没回执 = 超时（可以等会儿再看），
+            /* 无法判断用独立底色，原因也要说得清：【台账 #8】等满 20 秒没回执 = 超时（可以等会儿再看），
              * 其余才是「未查明」。两种情况以前都只写「未查明」，用户分不出该重试还是该放弃。 */
             const tip = (timedOut
               ? '同法人校验：超时（20 秒没有回执）\n' + sides
@@ -5027,7 +5047,9 @@
               + '\n稍后重新打开这张卡会自动重查。';
             setCheckTip(devTr, tip);
             setCheckTip(entTr, tip);
-            /* 【台账 #5】未查明是独立的第三态：不涂色，但必须带标记与文案。 */
+            /* 【台账 #5】未查明是独立的第三态：与一致/不一致不同底色，并带标记文案。 */
+            tintRow(devTr, KH.Compare.COLOR_UNKNOWN);
+            tintRow(entTr, KH.Compare.COLOR_UNKNOWN);
             setVerdictMark(devTr, timedOut ? 'timeout' : 'unknown', tip);
             setVerdictMark(entTr, timedOut ? 'timeout' : 'unknown', tip);
             return;
@@ -5056,11 +5078,13 @@
           finish(null);
         }
       }).catch(() => {
-        /* 查询失败 = 未查明：不涂色，但要留标记与说明（不然失败和「没校验」长得一样）。 */
+        /* 查询失败 = 无法判断：与一致/不一致不同底色，并留标记与说明（不然失败和「没校验」长得一样）。 */
         /* 走到这里说明 Promise 链自己出错了，拿不到每一侧的结果：不能引用 then 里的 `sides`（越作用域）。 */
-        const tip = '同法人校验：无法核实（查询失败，不改底色）\n稍后重新打开这张卡会自动重查。';
+        const tip = '同法人校验：无法核实（查询失败，暂时无法判断）\n稍后重新打开这张卡会自动重查。';
         setCheckTip(devTr, tip);
         setCheckTip(entTr, tip);
+        tintRow(devTr, KH.Compare.COLOR_UNKNOWN);
+        tintRow(entTr, KH.Compare.COLOR_UNKNOWN);
         setVerdictMark(devTr, 'unknown', tip);
         setVerdictMark(entTr, 'unknown', tip);
       });
@@ -7704,6 +7728,8 @@
     _fitLabelCaps: fitLabelCaps,
   _decorateCopyFields: decorateCopyFields,
     _syncValCopy: syncValCopy,
+    _flashCopyDone: flashCopyDone,
+    _setVerdictMark: setVerdictMark,
     _clipValueBoxes: clipValueBoxes,
     /* 【2.0.20.4】灯箱入口导出给单测：钉住「关掉再开，滚轮/load/resize 仍在」这条回归。 */
     openLightbox,

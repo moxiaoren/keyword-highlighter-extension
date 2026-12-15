@@ -604,7 +604,7 @@ module.exports = async function run() {
     const q = NC.Rules.autoVerdict({ labels: ['企业名称'], value: '北京知行灵动科技有限公司',
       pairs: NC.Rules.pairsOfLabels('企业名称#比=开发者'), get: () => ({ found: true, value: '' }) });
     eq(q.state, 'unknown');
-    eq(q.color, '', '未查明不涂色');
+    eq(q.color, NC.COLOR_UNKNOWN, '未查明属于无法判断 ⇒ 独立底色，不再留白');
     truthy(String(q.note || '').trim().length > 0, '★ 悬停说明必须非空');
     eq(NC.sameLegalRep({ name: '北京知行灵动科技有限公司' }, { name: '' }), 'unknown', '缺一边 = 未查明');
   });

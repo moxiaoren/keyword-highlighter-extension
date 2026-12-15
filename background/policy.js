@@ -185,14 +185,25 @@
     return TN.flatOf(s);
   }
 
-  /** 这次抓回来的正文是否已经包含调用方关心的每个词（最多 4 个，够长才算）。 */
+  /**
+   * 这次抓回来的正文是否已经覆盖调用方关心的每个词（最多 4 个，够长才算）。
+   * 必须与最终 policyVerdict 使用同一口径：证书/政策常把机构全名写成基础名，
+   * 例如卡片「玉林市融媒体中心（玉林日报社、玉林广播电视台）」、正文「玉林市融媒体中心」。
+   * 以前这里只查整串原文，正文其实已经能判通过，却仍被当成“缺词”继续等渲染。
+   */
   function covers(text, hints) {
     const h = flatLite(text);
-    const list = (hints || []).map((x) => flatLite(x)).filter((x) => x.length >= 2);
+    const list = (hints || []).map((x) => String(x == null ? '' : x).trim()).filter((x) => flatLite(x).length >= 2);
     if (!list.length) return true;
-    for (let i = 0; i < list.length; i++) if (h.indexOf(list[i]) < 0) return false;
-    return true;
+    const C = KH.Compare;
+    return list.every((hint) => {
+      /* 单元测试/极简调用器可能只装了 Policy：仍保留保守的原文回退，不把缺失模块当命中。 */
+      if (C && typeof C.policyMatch === 'function') return !!C.policyMatch(h, hint).hit;
+      return h.indexOf(flatLite(hint)) >= 0;
+    });
   }
+  /* 诊断/回归用：与抓取内部共用同一个函数，不另开测试专用口径。 */
+  Policy.covers = covers;
 
   /* ---------------- 缓存 ---------------- */
 
@@ -504,11 +515,12 @@
       /* 【2.0.22.10 · takeaway 案例】Nuxt/Vue 站点首帧是空壳，水合完成要 5–10 秒；原来 9 拍 ×700ms ≈ 6.3 秒
        * 就收手，正好卡在水合之前，读到的只有未渲染的空 body。放宽到 16 拍 ≈ 11 秒。 */
       const MAX_EMPTY = 16;     // complete 之后正文还是空的：脚本可能还在跑，多等几拍
-      const MAX_PARTIAL = 4;    // 有字但缺目标词：只再补几拍
+      const MAX_PARTIAL = 16;   // 有字但还缺目标词：SPA 可能分批水合，补到与空壳同一窗口
       const INTERVAL = 700;
-      /* 【2.0.22.9 · 用户 m08372】12 秒对「慢站 + 首帧空壳 + 脚本渲染」偏紧：coolpet/lynkco
-       * 这类站点在真机上是 9–14 秒才出正文，12 秒就判死会把能读的读成读不到。放宽到 20 秒。 */
-      const TAB_DEADLINE_MS = 20000;
+      /* 真机隐私页实测最慢接近 19 秒（还只是单页，不含串行队列等待）。
+       * 后台只负责按真实网络/渲染节奏取正文；是否等太久由前端看门狗统一决定，
+       * 不能跟后台的渲染上限设成同一个 20 秒，否则回执到达前前端已经丢弃请求。 */
+      const TAB_DEADLINE_MS = 45000;
       const deadline = Date.now() + TAB_DEADLINE_MS;
       const finish = (out) => {
         if (done) return;
@@ -607,7 +619,7 @@
         finish({ ok: false, reason: '监听标签页失败：' + String((e && e.message) || e) });
         return;
       }
-      timer = setTimeout(() => finish({ ok: false, reason: '后台标签页 20 秒没加载完' }), TAB_DEADLINE_MS);
+      timer = setTimeout(() => finish({ ok: false, reason: '后台标签页 ' + Math.round(TAB_DEADLINE_MS / 1000) + ' 秒没加载完' }), TAB_DEADLINE_MS);
       try {
         const created = tabs.create({ url: url, active: false });
         Promise.resolve(created).then((tab) => {

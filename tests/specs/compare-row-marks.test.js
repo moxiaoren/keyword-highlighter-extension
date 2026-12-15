@@ -1,8 +1,8 @@
-/* tests/specs/compare-row-marks.test.js — 图片侧比对结论：整行底色 + 标题格徽标
+/* tests/specs/compare-row-marks.test.js — 图片侧比对结论：整行底色 + 悬停详情（2026-12-15 起不再画行内徽标）
  *
  * 口径（2026-11-18 · 用户 m05666）：「复用隐私政策的一套展示逻辑」。
- *   ① 结论落在**整行**：行底色（KH.Compare.COLOR_OK / COLOR_BAD）＋ 标题格右侧一枚
- *      非颜色徽标（✔ 一致 / ⚠ 待确认）；悬停里说结论、说缺哪项、说口径。
+ *   ① 结论落在**整行**：行底色（KH.Compare.COLOR_OK / COLOR_BAD）＋ 悬停详情；
+ *      行内不再画一致/不一致/无法判断的任何符号（用户 m04077 ③ + m04451）。
  *      上一版在标题格里塞 ✓◐✗ 小符号，行里图多时挤成两行（用户实测），已删。
  *   ② 一类多图：只要有一张图对上，这一项就算对上。
  *   ③ 有任一项没对上 ⇒ ⚠ 待确认；全对上 ⇒ ✔ 一致（与隐私政策一样是二值，不再有「部分」）。
@@ -53,7 +53,7 @@ module.exports = async function run() {
   const shadowPanel = () => Object.create(KH.ImportantNote.panel);
   const C = KH.Compare;
 
-  suite('compare-row-marks · 图片侧比对结论（隐私政策同一套：底色 + 徽标）');
+  suite('compare-row-marks · 图片侧比对结论（隐私政策同一套：底色 + 悬停，无行内符号）');
 
   await test('★ 一类里两张图，只有一张对上 ⇒ ✔ 一致（绿底，悬停说名字）', () => {
     const p = shadowPanel();
@@ -64,14 +64,13 @@ module.exports = async function run() {
     ];
     p.applyImgMarks();
     const mark = markOf(p.bodyEl);
-    truthy(mark, '标题格要有一枚结论徽标');
-    eq(mark.textContent, C.markOf('same').label, '任一张对上 ⇒ ✔ 一致');
-    eq(mark.getAttribute('data-state'), 'same');
+    eq(mark, null, '★ 成功不再画可见 ✓（任一张对上 ⇒ 绿底就是结论）');
+    eq(labelCell(p.bodyEl).parentNode.getAttribute('data-kh-verdict'), 'same', '同样判为一致，状态留在行上');
     eq(labelCell(p.bodyEl).style.background, C.COLOR_OK, '整行铺一致底色');
     truthy(String(labelCell(p.bodyEl).title).indexOf('广东天宸') >= 0, '悬停说出对上的项');
   });
 
-  await test('★ 有项没对上 ⇒ ⚠ 待确认（黄底），悬停分别列出有哪项、缺哪项', () => {
+  await test('★ 有项没对上 ⇒ 待确认（黄底），不画行内 !，悬停分别列出有哪项、缺哪项', () => {
     const p = shadowPanel();
     p.bodyEl = bodyWithRows([['https://ex.com/a.png']]);
     p.imgItems = [item('https://ex.com/a.png', {
@@ -80,21 +79,23 @@ module.exports = async function run() {
     })];
     p.applyImgMarks();
     const mark = markOf(p.bodyEl);
-    eq(mark.textContent, C.markOf('diff').label, '缺一项 ⇒ ⚠ 待确认');
-    eq(mark.getAttribute('data-state'), 'diff');
+    eq(mark, null, '缺一项也只靠底色，不画行内 !');
+    eq(labelCell(p.bodyEl).parentNode.getAttribute('data-kh-verdict'), 'diff', '状态仍记在行上');
     eq(labelCell(p.bodyEl).style.background, C.COLOR_BAD, '整行铺待确认底色');
     const tip = String(labelCell(p.bodyEl).title);
     truthy(tip.indexOf('广东天宸') >= 0 && tip.indexOf('维沃') >= 0, '悬停既说有、也说缺：' + tip);
     truthy(tip.indexOf(KH.OcrCopy.VIEW.imgCmpRuleTip) >= 0, '悬停末尾给口径');
   });
 
-  await test('★ 一个都没对上 ⇒ ⚠ 待确认，悬停点名缺哪个', () => {
+  await test('★ 一个都没对上 ⇒ 待确认（黄底）不画符号，悬停点名缺哪个', () => {
     const p = shadowPanel();
     p.bodyEl = bodyWithRows([['https://ex.com/a.png']]);
     p.imgItems = [item('https://ex.com/a.png', { state: 'diff', items: [{ name: '维沃', ok: false, kind: 'need', values: 1 }] })];
     p.applyImgMarks();
     const mark = markOf(p.bodyEl);
-    eq(mark.textContent, C.markOf('diff').label);
+    eq(mark, null, '一个都没对上也不画行内 !');
+    eq(labelCell(p.bodyEl).parentNode.getAttribute('data-kh-verdict'), 'diff');
+    eq(labelCell(p.bodyEl).style.background, C.COLOR_BAD, '整行铺待确认底色');
     truthy(String(labelCell(p.bodyEl).title).indexOf('维沃') >= 0, '悬停说出缺的项');
   });
 
@@ -107,6 +108,29 @@ module.exports = async function run() {
     truthy(tip.indexOf('开发者') >= 0, '要点名：' + tip);
     truthy(tip.indexOf('没取到值') >= 0, '说成没取到值：' + tip);
     falsy(tip.indexOf(KH.OcrCopy.VIEW.imgCmpDiffTip.split('{')[0]) >= 0, '不该说「图上没有」：' + tip);
+    eq(labelCell(p.bodyEl).parentNode.getAttribute('data-kh-verdict'), 'unknown', '没有比对基准值 = 无法判断，不再当成明确不一致');
+    eq(labelCell(p.bodyEl).style.background, C.COLOR_UNKNOWN, '无法判断用独立淡蓝底，不能借用不一致的浅黄');
+    eq(markOf(p.bodyEl), null, '第三态同样不画可见行内符号');
+    truthy(C.COLOR_UNKNOWN !== C.COLOR_BAD && C.COLOR_UNKNOWN !== C.COLOR_OK, '与另外两态颜色不同');
+  });
+
+  await test('★ 既有明确缺项、又有没取到值的项 ⇒ 判不一致（黄底），两类原因都在悬停里', () => {
+    const p = shadowPanel();
+    p.bodyEl = bodyWithRows([['https://ex.com/a.png']]);
+    p.imgItems = [item('https://ex.com/a.png', {
+      state: 'diff',
+      items: [
+        { name: '广东天宸', ok: true, kind: 'need', values: 1 },
+        { name: '开发者', ok: false, kind: 'need', values: 0 },
+        { name: '维沃', ok: false, kind: 'need', values: 1 }
+      ]
+    })];
+    p.applyImgMarks();
+    const cell = labelCell(p.bodyEl);
+    eq(cell.parentNode.getAttribute('data-kh-verdict'), 'diff', '有明确对不上的项就仍是确定的不一致');
+    eq(cell.style.background, C.COLOR_BAD, '不能把明确不一致降成无法判断');
+    const tip = String(cell.title);
+    truthy(tip.indexOf('维沃') >= 0 && tip.indexOf('没取到值') >= 0 && tip.indexOf('开发者') >= 0, '确定缺项与无法比较的原因分别说明：' + tip);
   });
 
   await test('★ 没配比对项的图不挂结论；把比对项删掉后底色与徽标一起撤掉', () => {
@@ -117,12 +141,15 @@ module.exports = async function run() {
       item('https://ex.com/b.png', null)
     ];
     p.applyImgMarks();
-    eq(p.bodyEl.querySelectorAll('.kh-verdict').length, 1, '只有配了比对项的那一行有徽标');
+    eq(p.bodyEl.querySelectorAll('.kh-verdict').length, 0, '成功行不画可见徽标');
+    eq(labelCell(p.bodyEl).parentNode.getAttribute('data-kh-verdict'), 'same', '成功行仍记着结论');
+    truthy(labelCell(p.bodyEl).style.background, '一致行铺绿底');
     eq(p.bodyEl.querySelectorAll('.kh-cmp-mark').length, 0, '旧的小符号不再出现');
 
     p.imgItems = [item('https://ex.com/a.png', null), item('https://ex.com/b.png', null)];
     p.applyImgMarks();
     eq(p.bodyEl.querySelectorAll('.kh-verdict').length, 0, '比对项删掉 ⇒ 旧徽标摘掉');
+    eq(labelCell(p.bodyEl).parentNode.getAttribute('data-kh-verdict'), null, '成功状态也一并撤掉');
     eq(labelCell(p.bodyEl).style.background, '', '底色也还原');
     eq(labelCell(p.bodyEl).getAttribute('data-kh-imgcmp-sig'), null, '签名一并清掉');
   });

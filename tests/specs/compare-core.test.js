@@ -155,13 +155,17 @@ module.exports = async function run() {
       eq(C.markOf('没这个状态'), null);
     });
 
-    test('只有一致/不一致涂色，其余不涂', () => {
+    test('一致 / 不一致 / 无法判断三色互斥，未配置不涂色', () => {
+      truthy(C.COLOR_UNKNOWN, '无法判断必须有独立色值');
+      truthy(C.COLOR_UNKNOWN !== C.COLOR_OK && C.COLOR_UNKNOWN !== C.COLOR_BAD && C.COLOR_UNKNOWN !== '', '三态底色必须互不相同');
       eq(C.colorOf('same'), C.COLOR_OK);
       eq(C.colorOf('ok'), C.COLOR_OK);
       eq(C.colorOf('diff'), C.COLOR_BAD);
       eq(C.colorOf('warn'), C.COLOR_BAD);
-      eq(C.colorOf('unknown'), '');
+      for (const s of ['unknown', 'timeout', 'weak', 'none', 'only-a', 'only-b']) {
+        eq(C.colorOf(s), C.COLOR_UNKNOWN, s + ' 属于无法判断 ⇒ 淡蓝底');
+      }
       eq(C.colorOf('unset'), '');
-      eq(C.colorOf('timeout'), '');
+      eq(C.colorOf(''), '', '没有判定结论的调用方不涂色');
     });
 };

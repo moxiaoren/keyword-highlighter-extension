@@ -1244,8 +1244,8 @@ module.exports = async function run() {
     const flags = policyTr.querySelectorAll('.kh-policy-flag');
     eq(flags.map((f) => f.textContent).join(''), '开', '只给没找到的「开发者」挂小标');
     truthy(flags[0].classList.contains('is-miss'), '缺项小标是 miss 态（橙色）');
-    /* 【2.0.22.11 · 优化六】正文只有卡片摘要、未抓全 ⇒ 只能判「暂时判不了」，不涂黄/红/绿。 */
-    eq(policyTr.querySelectorAll('td')[0].style.background, '', '正文没抓全 ⇒ 不涂底色，避免被当成已判不一致');
+    /* 【2.0.22.11 · 优化六】正文只有卡片摘要、未抓全 ⇒ 只能判「暂时判不了」，用第三态淡蓝底。 */
+    eq(policyTr.querySelectorAll('td')[0].style.background, KH.Compare.COLOR_UNKNOWN, '正文没抓全 ⇒ 无法判断独立底色，不借用黄/红/绿，也不留白');
   });
 
   await test('字段名一律走 labelText / fieldKeysOf（徽标与合并标签不许污染 readFields / rowOfField）', () => {
@@ -1375,9 +1375,9 @@ module.exports = async function run() {
     if (div.parentNode) div.parentNode.removeChild(div);
   });
 
-  /* 【台账 #3/#4/#5 · 2026-11-14】颜色不动，另挂一枚**不靠颜色**的标记：
-   * ✔ 一致 / ⚠ 待确认 / ？ 未查明。灰度截图、色觉障碍、打印时三态仍要分得清。 */
-  await test('★ 判定行两态各带非颜色标记：✔ 一致 / ⚠ 待确认（配置对）', () => {
+  /* 【台账 #3/#4/#5 · 2026-11-14】原先三态各挂非颜色标记；【2026-12-15 · 用户 m04077 ③】
+   * 一致/通过不再画可见 ✓（绿底 + 悬停详情够用），待确认/未查明等仍需非颜色符号。 */
+  await test('★ 判定行：成功只留绿底和悬停，待确认也不画行内标记、只留底色和悬停（配置对）', () => {
     const mk = (other) => {
       const div = H.el('div', {}, []);
       div.innerHTML = KH.Fetch.rowsToTableHtml([
@@ -1391,28 +1391,29 @@ module.exports = async function run() {
     const item = { pairs: KH.Compare.Rules.pairsOfLabels('企业名称#比=主办单位') };
     const divSame = mk('北京知行灵动科技有限公司');
     panel.decorateChecks(divSame, item);
-    /* 【2.0.17.3 · 用户 m25305】小标搬到内容格右侧，且只出纯符号；中文含义进 title。 */
+    /* 【2026-12-15 · 用户 m04077 ③ + m04451】所有判定状态都不再渲染行内符号。 */
     const sameTr = divSame.querySelectorAll('tr')[0];
     const sameCell = sameTr.querySelectorAll('td')[1];
     const sameMark = sameCell.querySelector('.kh-verdict');
-    truthy(sameMark, '★ 一致行必须有非颜色标记（只涂浅绿不够）');
-    eq(String(sameMark.textContent), '✓');
-    truthy(String(sameMark.getAttribute('title') || '').indexOf('一致') >= 0, '中文含义留在悬停里');
-    eq(sameMark.getAttribute('data-state'), 'same', '状态挂在 data-state 上，样式只认它');
+    eq(sameMark, null, '★ 一致行不再画可见 ✓');
+    eq(sameTr.getAttribute('data-kh-verdict'), 'same', '成功状态仍记在行上（卡片汇总/样式仍可读）');
+    truthy(String(sameCell.getAttribute('title') || '').indexOf('一致') >= 0, '中文含义留在悬停里');
+    truthy(sameCell.style.background, '绿底保留，颜色承担成功态的区分');
+    falsy(sameCell.classList.contains('kh-verdict-host'), '不占右侧给徽标留的空白');
     const divDiff = mk('上海乙信息技术有限公司');
     panel.decorateChecks(divDiff, item);
     const warnTr = divDiff.querySelectorAll('tr')[0];
     const warnCell = warnTr.querySelectorAll('td')[1];
     const warnMark = warnCell.querySelector('.kh-verdict');
-    truthy(warnMark, '★ 不一致行必须有非颜色标记');
-    eq(String(warnMark.textContent), '!');
-    truthy(String(warnMark.textContent) !== String(sameMark.textContent), '两态符号必须不同');
-    truthy(String(warnMark.getAttribute('title') || '').length > 0, '悬停说明还在');
+    eq(warnMark, null, '★ 不一致行同样不画可见 !，避免挤占内容');
+    eq(warnTr.getAttribute('data-kh-verdict'), 'diff', '不一致状态仍记在行上');
+    truthy(String(warnCell.getAttribute('title') || '').length > 0, '不一致的中文详情改在悬停里');
+    truthy(warnCell.style.background, '⚠底色保留');
     if (divSame.parentNode) divSame.parentNode.removeChild(divSame);
     if (divDiff.parentNode) divDiff.parentNode.removeChild(divDiff);
   });
 
-  await test('★ 未查明是独立第三态：不涂色、有标记、悬停非空（配置对，另一侧值是空的）', () => {
+  await test('★ 未查明是独立第三态：淡蓝底、不画符号、悬停非空（配置对，另一侧值是空的）', () => {
     const div = H.el('div', {}, []);
     div.innerHTML = '<table class="kh-table-fetch"><tbody>' +
       '<tr><td class="kh-table-label">企业名称</td><td>北京知行灵动科技有限公司</td></tr>' +
@@ -1421,16 +1422,16 @@ module.exports = async function run() {
     panel.decorateChecks(div, { pairs: KH.Compare.Rules.pairsOfLabels('企业名称#比=开发者') });
     const tr0 = div.querySelectorAll('tr')[0];
     const td = tr0.querySelectorAll('td')[0];
-    falsy(td.style.background, '未查明不许涂色');
+    eq(td.style.background, KH.Compare.COLOR_UNKNOWN, '未查明用第三态底色，不再留白');
     const mark = tr0.querySelector('.kh-verdict');
-    truthy(mark, '★ 未查明也要有标记 —— 否则和「这张卡没配校验」长得一模一样');
-    eq(String(mark.textContent), '—');
-    eq(mark.getAttribute('data-state'), 'unknown');
-    truthy(String(mark.getAttribute('title') || '').indexOf('无法核实') >= 0, '★ 悬停要写明无法核实（T6 统一结论词；以前是空串）');
+    eq(mark, null, '★ 未查明不再画 —，但状态仍留在行上');
+    eq(tr0.getAttribute('data-kh-verdict'), 'unknown');
+    truthy(String(td.getAttribute('title') || '').indexOf('无法核实') >= 0, '★ 悬停要写明无法核实（T6 统一结论词）');
+    truthy(String(td.getAttribute('title') || '').indexOf('不改底色') < 0, '悬停不再说旧口径');
     if (div.parentNode) div.parentNode.removeChild(div);
   });
 
-  await test('★ 标记是纯后缀：字段名照旧认得出来，且同态重画复用同一节点', () => {
+  await test('★ 标记取消后字段名照旧；改判待确认到一致只换底色与悬停，不留也不新建符号', () => {
     const div = H.el('div', {}, []);
     div.innerHTML = KH.Fetch.rowsToTableHtml([
       { label: '开发者', rows: [[{ t: '北京知行灵动科技有限公司' }]], opt: null },
@@ -1444,12 +1445,12 @@ module.exports = async function run() {
     const tr1 = div.querySelectorAll('tr')[1];
     const cell = tr1.querySelectorAll('td')[0];
     const first = tr1.querySelector('.kh-verdict');
-    truthy(first, '前提：这一格真的挂了标记');
+    eq(first, null, '待确认也不画行内 !');
+    eq(tr1.getAttribute('data-kh-verdict'), 'diff', '前提：判定是待确认');
+    truthy(String(tr1.querySelectorAll('td')[1].getAttribute('title') || '').length > 0, '待确认详情在悬停里');
     eq(String(KH.Compare.Sources.labelText(cell)), '著作权人', 'labelText 要从右端把徽标剥掉');
     eq(KH.Compare.Sources.labelsOf(cell).join('|'), '著作权人', 'labelsOf 也照旧只认字段名');
-    /* 值改成与开发者同名 ⇒ 判定从「待确认」翻成「一致」：文案要更新，节点要复用（每轮换新会闪） */
-    /* 【2.0.17.3】小标搬进内容格后，写 td.textContent（或 .kh-val-box，纯文本值格根本没有这个盒子）
-     * 会把小标一起抹掉 ⇒ 这里只改值文本节点的 nodeValue，才是在模拟「值变了、节点复用」的真实路径。 */
+    /* 值改成与开发者同名 ⇒ 判定从「待确认」翻成「一致」：底色与悬停换新，两种状态都没有行内符号。 */
     const valCell = cell.parentNode.querySelectorAll('td')[1];
     const vNodes = valCell.childNodes || [];
     for (let vi = 0; vi < vNodes.length; vi += 1) {
@@ -1457,13 +1458,16 @@ module.exports = async function run() {
     }
     panel.decorateChecks(div, item);
     const second = tr1.querySelector('.kh-verdict');
-    truthy(second === first, '同一张卡重画要复用标记节点');
-    eq(String(second.textContent), '✓', '判定变了，标记要跟着变');
+    eq(second, null, '★ 改判成功后不再保留待确认的 !，也不新建可见 ✓');
+    eq(tr1.getAttribute('data-kh-verdict'), 'same', '成功状态记在行上');
+    eq(valCell.style.background, KH.Compare.COLOR_OK, '绿底保留');
+    truthy(String(valCell.getAttribute('title') || '').indexOf('一致') >= 0, '结论与详情仍可在悬停中读到');
+    eq(String(KH.Compare.Sources.labelText(cell)), '著作权人', '没有徽标后字段名照旧');
     if (div.parentNode) div.parentNode.removeChild(div);
   });
   /* 【2.0.11 · 用户 m00001】逐字段证据行（值 / 来源 / 读取时间 / 原页入口）已删。
    * 用户原话：「并不需要直接展示详细说明」——结论只在徽标与悬停里说，不往值格里堆细节。 */
-  await test('★ 判定行不再画逐字段证据行（值 / 来源 / 时间 / 原页）', () => {
+  await test('★ 待确认判定行不画逐字段证据行或符号：只说悬停（值 / 来源 / 时间 / 原页都不堆）', () => {
     const div = H.el('div', {}, []);
     div.innerHTML = KH.Fetch.rowsToTableHtml([
       { label: '开发者', rows: [[{ t: '北京知行灵动科技有限公司' }]], opt: null },
@@ -1474,12 +1478,13 @@ module.exports = async function run() {
     const tr = div.querySelectorAll('tr')[1];
     eq(tr.querySelectorAll('td')[1].querySelector('.kh-evidence'), null, '★ 值格里不许再出现证据行');
     const mark = tr.querySelector('.kh-verdict');
-    truthy(mark, '判定本身要留着');
-    truthy(String(mark.getAttribute('title') || '').length > 0, '结论改在悬停里说');
+    eq(mark, null, '待确认也不画行内符号');
+    eq(tr.getAttribute('data-kh-verdict'), 'diff', '判定本身仍留着');
+    truthy(String(tr.querySelectorAll('td')[1].getAttribute('title') || '').length > 0, '结论改在悬停里说');
     if (div.parentNode) div.parentNode.removeChild(div);
   });
 
-  await test('★ 未查明行也不画证据行（标记仍是 ？ 未查明）', () => {
+  await test('★ 未查明行也不画证据行或符号：状态留在行上、结论看悬停', () => {
     const div = H.el('div', {}, []);
     div.innerHTML = '<table class="kh-table-fetch"><tbody>' +
       '<tr><td class="kh-table-label">企业名称</td><td>北京知行灵动科技有限公司</td></tr>' +
@@ -1488,13 +1493,14 @@ module.exports = async function run() {
     panel.decorateChecks(div, { pairs: KH.Compare.Rules.pairsOfLabels('企业名称#比=开发者') });
     const tr = div.querySelectorAll('tr')[0];
     eq(tr.querySelectorAll('td')[1].querySelector('.kh-evidence'), null, '未查明也不画证据行');
-    eq(tr.querySelector('.kh-verdict').getAttribute('data-state'), 'unknown');
+    eq(tr.querySelector('.kh-verdict'), null, '未查明不再画 —');
+    eq(tr.getAttribute('data-kh-verdict'), 'unknown');
+    truthy(String(tr.querySelectorAll('td')[1].getAttribute('title') || '').indexOf('无法核实') >= 0, '悬停写明无法核实');
     if (div.parentNode) div.parentNode.removeChild(div);
   });
 
-  /* 【台账 #8】查询超时 = 第四态：不涂底色，但徽标写「⏱ 超时」而不是「？未查明」。
-   * 用户据此能分清「后台没回执，等会儿再看」和「这条真的查不到」。 */
-  await test('★ 查询超时挂 ⏱ 超时（不是 ？未查明）：不涂色、悬停写明超时', async () => {
+  /* 【台账 #8】查询超时 = 第四态：2026-12-15 m04451 起也不画行内 ⏱，超时结论看悬停。 */
+  await test('★ 查询超时不再画 ⏱：淡蓝底、状态仍记着超时、悬停写明超时', async () => {
     const div = H.el('div', {}, []);
     div.innerHTML = KH.Fetch.rowsToTableHtml([
       { label: '开发者', rows: [[{ t: '北京知行灵动科技有限公司' }]], opt: null },
@@ -1512,10 +1518,10 @@ module.exports = async function run() {
     eq(trs.length, 2, '前提：开发者与核准主体各一行');
     const cell = trs[1].querySelectorAll('td')[0];
     const mark = trs[1].querySelector('.kh-verdict');
-    truthy(mark, '★ 超时行必须有标记 —— 否则和「没配校验」长得一样');
-    eq(String(mark.textContent), '⏱');
-    eq(mark.getAttribute('data-state'), 'timeout');
-    falsy(cell.style.background, '超时同样不改底色');
+    eq(mark, null, '★ 超时行同样不画行内符号');
+    eq(trs[1].getAttribute('data-kh-verdict'), 'timeout');
+    eq(cell.style.background, KH.Compare.COLOR_UNKNOWN, '超时属于无法判断 ⇒ 第三态底色');
+    eq(trs[0].querySelectorAll('td')[0].style.background, KH.Compare.COLOR_UNKNOWN, '两侧都标明无法判断');
     truthy(String(cell.getAttribute('title') || '').indexOf('超时') >= 0, '★ 悬停要写明超时，而不是只写未查明');
     if (div.parentNode) div.parentNode.removeChild(div);
   });
@@ -1571,7 +1577,8 @@ module.exports = async function run() {
     await new Promise((r) => setTimeout(r, 20));
     const cell = div.querySelectorAll('tr')[1].querySelectorAll('td')[0];
     const mark = div.querySelectorAll('tr')[1].querySelector('.kh-verdict');
-    eq(String(mark.getAttribute('data-state')), 'unknown', '前提：仍然收在「未查明」态');
+    eq(mark, null, '未查明也不画行内符号');
+    eq(div.querySelectorAll('tr')[1].getAttribute('data-kh-verdict'), 'unknown', '前提：仍然收在「未查明」态');
     truthy(String(cell.getAttribute('title') || '').indexOf('爱企查没登录') >= 0, '★ 悬停必须写出后台给的原因');
     if (div.parentNode) div.parentNode.removeChild(div);
   });
@@ -1616,16 +1623,20 @@ module.exports = async function run() {
     const aTr = dA.querySelectorAll('tr')[0];
     const aCell = aTr.querySelectorAll('td')[0];
     eq(aCell.style.background, KH.Compare.COLOR_BAD, '两家不一致 ⇒ 浅黄');
-    eq(String(aTr.querySelector('.kh-verdict').textContent), '!');
+    eq(aTr.querySelector('.kh-verdict'), null, '不一致也不画行内 !');
+    eq(aTr.getAttribute('data-kh-verdict'), 'diff', '不一致状态仍可在行上读到');
+    truthy(String(aCell.getAttribute('title') || '').length > 0, '不一致详情在悬停里');
     const dB = make();
     panel.decorateChecks(dB, { pairs: KH.Compare.Rules.pairsOfLabels('企业名称#比=开发者') });
     const bTr = dB.querySelectorAll('tr')[0];
     const bCell = bTr.querySelectorAll('td')[0];
     eq(bCell.style.background, KH.Compare.COLOR_OK, '★ 换成同值的一对 ⇒ 浅绿');
-    eq(String(bTr.querySelector('.kh-verdict').textContent), '✓');
+    eq(bTr.querySelector('.kh-verdict'), null, '★ 成功不画可见标识');
+    eq(bTr.getAttribute('data-kh-verdict'), 'same', '成功状态仍可在行上读到');
     /* 同一张卡：对子删掉后重画 ⇒ 标记与底色必须撤回（否则屏幕上留着上一轮的结论） */
     panel.decorateChecks(dB, { pairs: [] });
     eq(bTr.querySelector('.kh-verdict'), null, '★ 删掉对子后标记要撤掉');
+    eq(bTr.getAttribute('data-kh-verdict'), null, '成功状态也要撤回');
     falsy(bCell.style.background, '底色也要还原');
     if (dA.parentNode) dA.parentNode.removeChild(dA);
     if (dB.parentNode) dB.parentNode.removeChild(dB);

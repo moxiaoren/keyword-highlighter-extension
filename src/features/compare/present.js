@@ -17,10 +17,10 @@
   /** 「没结论」时悬停必须说清是哪一种，否则 ⚙/？/⏱ 看起来一样。 */
   function toneOf(v, what) {
     if (!v) return '';
-    if (v.state === 'unset') return '待配置（不改底色）';
-    if (v.state === 'timeout') return '超时（不改底色）';
-    if (v.color) return '';
-    return (raw(what).indexOf('比对「') === 0) ? '无法核实（不改底色）' : '未查明（不改底色）';
+    if (v.state === 'unset') return '待配置（未配置比对，不着色）';
+    if (v.state === 'timeout') return '超时（暂时无法判断）';
+    if (v.state === 'same' || v.state === 'ok' || v.state === 'diff' || v.state === 'warn') return '';
+    return (raw(what).indexOf('比对「') === 0) ? '无法核实（暂时无法判断）' : '未查明（暂时无法判断）';
   }
 
   /* 【T6】写法差异统一命名：同值但归一后才相等时，悬停要说是哪种差异，
@@ -58,7 +58,8 @@
             : (state === 'weak') ? '值太短，不参与判等'
               : '无法核实';
     const kind = (state === 'same' && how && how !== 'same') ? diffKind(how) : '';
-    const soft = (state === 'unset' || state === 'timeout' || state === 'unknown') ? '（不改底色）' : '';
+    const soft = (state === 'unset') ? '（未配置比对，不着色）'
+      : (state === 'timeout' || state === 'unknown') ? '（暂时无法判断）' : '';
     const first = (what ? what + '：' : '') + head
       + (kind ? '（写法略有差异：' + kind + '，按同一家处理）' : '') + soft;
     const lines = [first];

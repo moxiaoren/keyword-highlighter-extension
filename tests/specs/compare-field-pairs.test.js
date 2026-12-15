@@ -134,7 +134,7 @@ module.exports = async function run() {
       truthy(String(v.note || v.what || '').length > 0, '要给出人话说明');
     });
 
-    await test('★ 对手那一侧是空 ⇒ 未查明（不涂色）', () => {
+    await test('★ 对手那一侧是空 ⇒ 未查明（无法判断独立底色）', () => {
       const pairs = R.pairsOfLabels('著作权人#比=开发者');
       const v = R.autoVerdict({
         labels: ['著作权人'],
@@ -144,7 +144,8 @@ module.exports = async function run() {
         get: getOf({ 开发者: '' })
       });
       eq(v.state, 'unknown');
-      eq(v.color, '');
+      eq(v.color, KH.Compare.COLOR_UNKNOWN, '未查明用第三态底色，不再是空白或一致/不一致色');
+      truthy(String(v.note || '').indexOf('不改底色') < 0, '悬停不再说旧口径');
     });
 
     await test('★ 开发者 ↔ 核准主体名称 让给法人链路：autoVerdict 不判', () => {

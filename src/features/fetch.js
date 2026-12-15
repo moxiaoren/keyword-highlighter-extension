@@ -2390,6 +2390,9 @@
     }
     const consumedAuto = new Set();
     const IMG_CHILD_RE = new RegExp('\u0001KHIMG\u0001[^|]*\\|([^\u0001]*)\u0001ENDIMG\u0001', 'g');
+    /* 自动抓取进表的来源不只有 <img>：APP 电子版权证书常以 PDF 附件出现，
+     * 它的抓取值同样要挂回当前字段里的那个 PDF 占位下面，而不是平铺成顶层行。 */
+    const PDF_CHILD_RE = new RegExp('\u0001KHPDF\u0001[^|]*\\|([^\u0001]*)\u0001ENDPDF\u0001', 'g');
     const autoKidsHtml = (list) => {
       if (!list || !list.length) return '';
       const rowsHtml = list.map((it) => {
@@ -2406,21 +2409,28 @@
     const autoKidsFor = (shown) => {
       if (!autoBySrc.size) return '';
       const s = String(shown == null ? '' : shown);
-      if (s.indexOf('\u0001KHIMG\u0001') < 0) return '';
+      if (s.indexOf('\u0001KHIMG\u0001') < 0 && s.indexOf('\u0001KHPDF\u0001') < 0) return '';
       const picked = [];
-      IMG_CHILD_RE.lastIndex = 0;
-      let m;
-      while ((m = IMG_CHILD_RE.exec(s))) {
-        let u = '';
-        try { u = decodeURIComponent(m[1]); } catch (e) { u = m[1]; }
-        const list = autoBySrc.get(normSrcKey(u));
-        if (!list) continue;
-        for (const it of list) {
-          if (consumedAuto.has(it)) continue;
-          consumedAuto.add(it);
-          picked.push(it);
+      const collect = (re) => {
+        re.lastIndex = 0;
+        let m;
+        while ((m = re.exec(s))) {
+          let u = '';
+          try { u = decodeURIComponent(m[1]); } catch (e) { u = m[1]; }
+          /* `#pend:<token>` 只是还没拿到地址的临时牌，不是来源 URL；
+           * 识别若已按真地址完成，就等真地址回来重画后再认领，别让临时牌吃掉子项。 */
+          if (/^#pend:/i.test(String(u).trim())) continue;
+          const list = autoBySrc.get(normSrcKey(u));
+          if (!list) continue;
+          for (const it of list) {
+            if (consumedAuto.has(it)) continue;
+            consumedAuto.add(it);
+            picked.push(it);
+          }
         }
-      }
+      };
+      collect(IMG_CHILD_RE);
+      collect(PDF_CHILD_RE);
       return picked.length ? autoKidsHtml(picked) : '';
     };
 

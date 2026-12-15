@@ -8,7 +8,7 @@
  *   ① 本文件纯函数：不做 IO、不碰 DOM、不认识字段名、不读配置存储；
  *   ② keyOf 只做 1:1 折叠（去括号补充在 coreOf 里），不做 NFKC、不去标点；
  *   ③ 结论标签只增不改：老调用方读到的 state 字符串原样保留（same/diff/unknown/timeout/unset/weak/none）；
- *   ④ 颜色只有 COLOR_OK / COLOR_BAD 两个值，不在别处再抄一份。
+ *   ④ 颜色只有 COLOR_OK / COLOR_BAD / COLOR_UNKNOWN 三个值，不在别处再抄一份。
  * ========================================================================= */
 
 (function () {
@@ -20,6 +20,8 @@
   /* ---------- 颜色（单一来源，面板直接取） ---------- */
   C.COLOR_OK = '#e6f4ea';
   C.COLOR_BAD = '#fdf3d7';
+  /* 无法判断也是独立结论：淡蓝底，既不能留白，也不能借一致/不一致的颜色。 */
+  C.COLOR_UNKNOWN = '#e8effc';
 
   function raw(v) { return v == null ? '' : String(v); }
   function TN() { return KH.TextNorm || null; }
@@ -119,7 +121,7 @@
   }
 
   /**
-   * 同法人判定。unknown = 名字没取到 / 有单位但没查到法人 ⇒ 不改底色（不能假装校验过）。
+   * 同法人判定。unknown = 名字没取到 / 有单位但没查到法人 ⇒ 无法判断（用独立底色，不能假装校验过）。
    * @returns {{state:'same'|'diff'|'unknown', how:string, by:'name'|'rep'|''}}
    */
   function legalRep(a, b) {
@@ -276,7 +278,7 @@
     unset: { icon: '⚙', text: '待配置' },
     /* 【2.0.22 · S5】rules.js 的 pairVerdict 会返回这四种状态，旧 MARKS 没有它们 ⇒
      * markOf() 返回 null，那一行既无图标也无文案（体检 CONF-13 的可见缺陷）。
-     * 只补文案，不涂色（colorOf 仍只管一致/不一致两类）。 */
+     * 只补文案；unknown 组归无法判断（独立底色），unset 仍未参与比对、不着色。 */
     'only-a': { icon: '—', text: '只有左侧有值' },
     'only-b': { icon: '—', text: '只有右侧有值' },
     weak: { icon: '?', text: '判据太短' },
@@ -291,11 +293,13 @@
     return { state: s, icon: m.icon, text: m.text, label: m.icon };
   }
 
-  /** 底色：只有一个来源。weak/none/unknown/unset/timeout 都不涂色。 */
+  /** 底色：只有一个来源。一致绿、不一致黄、无法判断淡蓝；未配置(unset)不着色。 */
   function colorOf(state) {
     const s = raw(state);
     if (s === 'same' || s === 'ok') return C.COLOR_OK;
     if (s === 'diff' || s === 'warn') return C.COLOR_BAD;
+    if (s === 'unknown' || s === 'timeout' || s === 'weak' || s === 'none'
+      || s === 'only-a' || s === 'only-b') return C.COLOR_UNKNOWN;
     return '';
   }
 

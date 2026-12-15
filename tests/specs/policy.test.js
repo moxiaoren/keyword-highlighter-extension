@@ -69,8 +69,10 @@ function loadPolicy(fetchImpl, extraChrome, kh, extraSandbox) {
   vm.runInContext(read('src/core/host-net.js'), sandbox, { filename: 'src/core/host-net.js' });
   /* 【2.0.22 · S5】归一化唯一实现在 src/core/text-norm.js（policy 的 flatLite 不再自带副本）。 */
   vm.runInContext(read('src/core/text-norm.js'), sandbox, { filename: 'src/core/text-norm.js' });
+  /* policy.js 的正文覆盖判定与最终 verdict 共用 policyMatch（去括号补充、机构基础名等口径）。 */
+  vm.runInContext(read('src/features/compare/core.js'), sandbox, { filename: 'src/features/compare/core.js' });
   vm.runInContext(read('background/policy.js'), sandbox, { filename: 'background/policy.js' });
-  return { Policy: sandbox.KH.Policy, mem: mem };
+  return { Policy: sandbox.KH.Policy, Compare: sandbox.KH.Compare, mem: mem };
 }
 
 const page = (html, type) => async () => ({
@@ -512,6 +514,47 @@ module.exports = async function run() {
     truthy(/if \(!tab \|\| !tab\.active\) \{ drop\(\); return; \}/.test(src),
       '★ 用户正在看这张政策页时不许关，要等他切走');
     truthy(/tabs\.onActivated\.addListener/.test(src), '★ 等切走再关＝挂一次性 onActivated');
+  });
+
+  await test('★ 隐私正文已含基础机构名：后台首拍就收手，不再把带括号的全名当缺词', async () => {
+    const cases = [
+      {
+        title: '在玉林',
+        dev: '玉林市融媒体中心（玉林日报社、玉林广播电视台）',
+        body: '在玉林隐私政策：本应用尊重并保护所有用户的个人隐私，在玉林由玉林市融媒体中心负责运营与维护，本政策说明我们如何收集、使用和保护信息。'
+      },
+      {
+        title: '大皖Plus',
+        dev: '安徽日报报业集团(安徽日报社)',
+        body: '大皖Plus隐私政策：本应用尊重并保护所有用户的个人隐私，由安徽日报报业集团负责运营与维护，本政策说明我们如何收集、使用和保护信息。'
+      }
+    ];
+    for (const c of cases) {
+      const stub = renderTabStub(c.body, 'https://slow-policy.test/privacy');
+      const { Policy, Compare } = loadPolicy(async () => { throw new TypeError('failed to fetch'); }, { tabs: stub.tabs, scripting: stub.scripting });
+      const r = await Policy.fetchText('https://slow-policy.test/privacy', { hints: [c.title, c.dev] });
+      truthy(r.ok, c.title + ' 应读到正文：' + JSON.stringify(r));
+      eq(r.via, 'tab-new');
+      eq(stub.calls.injected.length, 1, c.title + ' 覆盖口径一致后首拍就完成，不反复轮询');
+      truthy(Policy.covers(r.text, [c.title, c.dev]), '后台覆盖判定应认可已完整命中的正文');
+      const verdict = Compare.policyVerdict({ title: c.title, dev: c.dev, policy: r.text });
+      truthy(verdict && verdict.ok, c.title + ' 最终判定也应通过，二者口径一致');
+    }
+  });
+
+  await test('★ 隐私抓取：覆盖判定不放松无关词，前后台等待窗口匹配慢站', async () => {
+    const stub = renderTabStub('这是一段完全无关的文章，只是长度足够而已，并没有我们要找的应用名称或开发者机构名称。', 'https://slow-policy.test/other');
+    const { Policy } = loadPolicy(async () => { throw new TypeError('failed to fetch'); }, { tabs: stub.tabs, scripting: stub.scripting });
+    truthy(await Policy.covers('这是一段完全无关的文章', ['在玉林', '玉林市融媒体中心（玉林日报社、玉林广播电视台）']) === false, '无关正文不能被当成已覆盖');
+    const bg = read('background/policy.js');
+    truthy(/const TAB_DEADLINE_MS = 45000;/.test(bg), '后台渲染窗口应大于实测最慢 19 秒并留出余量');
+    truthy(/const MAX_PARTIAL = 16;/.test(bg), '已出字但尚未覆盖提示词时，要允许分批渲染继续出现');
+    const note = read('src/features/important-note.js');
+    truthy(/const POLICY_TEXT_WAIT_MS = 120000;/.test(note), '前端看门狗独立设置且宽于后台渲染窗口');
+    truthy(/setTimeout\(\(\) => done\(\{ ok: false, reason: '后台 120 秒没有回执' \}\), POLICY_TEXT_WAIT_MS\)/.test(note), '看门狗到点必须释放 _policyPending，不能卡死在抓取中');
+    const sw = read('background/service-worker.js');
+    truthy(/text-norm\.js', '\.\.\/src\/features\/compare\/core\.js',/.test(sw), '后台必须先加载唯一政策比对模块再加载 policy.js');
+    truthy(sw.indexOf('../src/features/compare/core.js') < sw.indexOf("'policy.js'"), 'compare/core.js 要在 policy.js 前启动');
   });
 
   /* 【2.0.22 · SEC-01】真正的入口：这个 URL 来自**被检查的页面**（隐私政策链接）。

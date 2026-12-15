@@ -4517,9 +4517,9 @@ module.exports = async function runContent(ctx) {
   });
 
   /* ---------------------------------------------------------- 判定三态的非颜色标记 */
-  group('判定三态的非颜色标记（台账 #3/#4/#5：灰度下也必须分得清）', { aspects: ['visual'] });
+  group('判定三态：取消行内符号，三种底色与悬停详情（2.0.22.13）', { aspects: ['visual'] });
 
-  await test('★ 一致 / 待确认 / 未查明三态各有非颜色标记（不靠比色也分得开）', async () => {
+  await test('★ 一致 / 不一致 / 无法判断只靠三种底色区分，不再画行内符号，悬停详情可读', async () => {
     /* 同法人校验 2.0.14.2 起默认关闭（用户 m11605）：这条用例验的是三态呈现，先把开关打开再加载页面。
      * 注意别在页内改 `panel.cfg` —— 面板会按存储刷新 cfg，中途会把它覆盖回真实配置（本轮实测到的坑）。 */
     await api.setConfig(Object.assign({}, CONFIG, {
@@ -4547,10 +4547,10 @@ module.exports = async function runContent(ctx) {
     try {
       /* 【2026-11-16 · 用户 m00548】内置自动比对（企业名称↔开发者 / 承诺对象↔放行名单）已退场，
        * 现在**只剩**开发者 ↔ 核准主体名称 这条独立链路（同法人也算一致）。三态/超时都从它来：
-       *   ① 名字相同 + 法人相同 ⇒ 一致（✔）
-       *   ② 名字不同 + 法人不同 ⇒ 待确认（⚠）
-       *   ③ 两边法人都查不到 ⇒ 未查明（？，不涂色）
-       *   ④ 20 秒没回执 ⇒ 超时（⏱，不涂色） */
+       *   ① 名字相同 + 法人相同 ⇒ 一致（浅绿，不画符号）
+       *   ② 名字不同 + 法人不同 ⇒ 不一致（浅黄，不画符号）
+       *   ③ 两边法人都查不到 ⇒ 无法判断（淡蓝，不画符号）
+       *   ④ 20 秒没回执 ⇒ 无法判断的超时说明（淡蓝，不画符号） */
       await page.evaluate(() => {
         const mk = (id, rows) => {
           const box = document.createElement('div');
@@ -4603,7 +4603,8 @@ module.exports = async function runContent(ctx) {
         + '    var vcell = tds[i].parentNode.querySelectorAll("td")[1];'
         + '    var ev = vcell ? !!vcell.querySelector(".kh-evidence") : false;'
         + '    out.push({ box: boxes[b], label: window.KH.Compare.Sources.labelText(tds[i]),'
-        + '      mark: m ? String(m.textContent) : "", state: m ? String(m.getAttribute("data-state") || "") : "",'
+        + '      mark: m ? String(m.textContent) : "", hadMark: !!m,'
+        + '      state: String(tds[i].parentNode.getAttribute("data-kh-verdict") || ""),'
         + '      bg: String(tds[i].style.background || ""), tip: String(tds[i].title || ""),'
         + '      ev: ev });'
         + '  }'
@@ -4616,29 +4617,32 @@ module.exports = async function runContent(ctx) {
       const warn = pick('e2e-verdict-diff', '核准主体名称');
       const unknown = pick('e2e-verdict-unknown', '核准主体名称');
       truthy(same && warn && unknown, '三行都要画出来，实际 ' + JSON.stringify(rowsOut.map((x) => x.box + ':' + x.label)));
-      eq(same.mark, '✓', '同法人链路：名字相同 ⇒ 一致态要挂「✓」');
+      eq(same.hadMark, false, '一致态不再创建行内 .kh-verdict 符号');
+      eq(same.mark, '', '一致态行内没有符号文字');
       eq(same.state, 'same');
-      eq(warn.mark, '!', '名字与法人都不同 ⇒ 不一致态要挂「!」');
+      eq(warn.hadMark, false, '不一致态也不再创建行内符号');
+      eq(warn.mark, '', '不一致态行内没有符号文字');
       eq(warn.state, 'diff');
-      truthy(same.mark !== warn.mark, '两态符号必须不同（只靠底色不够）');
-      eq(unknown.mark, '—', '未查明要挂独立的第三态标记');
-      eq(unknown.bg, '', '未查明不涂色');
+      eq(unknown.hadMark, false, '无法判断同样不挂行内符号');
+      eq(unknown.mark, '', '无法判断行内没有符号文字');
+      truthy(same.bg && warn.bg && unknown.bg, '三种结论都必须有底色，实际 ' + JSON.stringify([same.bg, warn.bg, unknown.bg]));
+      truthy(same.bg !== warn.bg && same.bg !== unknown.bg && warn.bg !== unknown.bg, '三种结论的底色必须两两不同，实际 ' + JSON.stringify([same.bg, warn.bg, unknown.bg]));
       truthy(String(unknown.tip).indexOf('无法核实') >= 0, '未查明的悬停说明必须非空且写明原因，实际 = ' + JSON.stringify(unknown.tip));
       eq(unknown.label, '核准主体名称', '标记是后缀，字段名照旧认得出来');
-      /* 【台账 #8】超时是第四态：同样是「不改底色」，但徽标与悬停都要写「超时」，
-       * 和「？未查明」分得开（一个该等会儿再看，一个就是查不到）。 */
+      /* 【台账 #8】超时归入无法判断的淡蓝底色，但悬停仍要写「超时」，
+       * 与普通的未查明分开（一个该等会儿再看，一个就是查不到）。 */
       const timeout = pick('e2e-verdict-timeout', '核准主体');
       truthy(timeout, '超时那张表要画出来，实际 ' + JSON.stringify(rowsOut.map((x) => x.label)));
-      eq(timeout.mark, '⏱', '查询超时要挂「⏱」而不是「—」');
+      eq(timeout.hadMark, false, '查询超时同样不挂行内符号');
+      eq(timeout.mark, '', '查询超时行内没有符号文字');
       eq(timeout.state, 'timeout');
-      truthy(timeout.mark !== unknown.mark, '超时与未查明的文案必须不同');
-      eq(timeout.bg, '', '超时同样不改底色');
+      eq(timeout.bg, unknown.bg, '查询超时与无法判断共用同一种淡蓝底色');
       truthy(String(timeout.tip).indexOf('超时') >= 0, '悬停要写明超时，实际 = ' + JSON.stringify(timeout.tip));
       /* 【2.0.11 · 用户 m00001】逐字段证据行（值 / 来源 / 读取时间 / 原页）已删。 */
       eq(same.ev, false, '判定行的值格里不许再出现证据行');
       eq(warn.ev, false, '待确认行同样不再画证据行');
       eq(unknown.ev, false, '未查明行也不再画证据行（值 / 读取时间都不出现）');
-      await shot(page, '28-verdict-marks');
+      await shot(page, '28-verdict-colors');
     } finally {
       await page.evaluate(() => {
         try { delete window.KH.ImportantNote.panel.lookupEntity; } catch (e) {}

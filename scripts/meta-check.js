@@ -1937,7 +1937,7 @@ if (manifest && manifest.version) {
  * 39.98 万字 base64/JS 被当正文，真正的中文正文被 MAX_TEXT 4 万字挤出局 —— 于是「抓了 4 万字却说没有标题和开发者」。
  * 另一个方向：抓到的正文被截断时不许下「不一致」的结论（没抓全就不能断言没有）。
  * 这条红线钉住：①未闭合 script 必须整段砍掉，且顺序在「删开标签」之前；②正文上限 12 万字且 truncated 一路到判定层；
- * ③标签页读取放宽到 20 秒并对空 body 兜底；④blob 图编码改 JPEG（PNG 实测 159.6 ms / 2.04 MB）；
+ * ③标签页读取放宽到 45 秒并对空 body 兜底；④blob 图编码改 JPEG（PNG 实测 159.6 ms / 2.04 MB）；
  * ⑤onChange 可注销、manual 有上限、面板刷新合并到一帧。 */
 {
   const probs = [];
@@ -1957,7 +1957,8 @@ if (manifest && manifest.version) {
   if (!/const MAX_TEXT = 120000;/.test(POL)) probs.push('正文上限不是 12 万字（4 万字会把长政策的标题/开发者也截掉）');
   if (!/truncated: !!\(clipped \|\| text\.length >= MAX_TEXT\)/.test(POL)) probs.push('抓取成功时没标记 truncated —— 判定层无从知道「没抓全」');
   if (!/truncated: !!hit\.truncated/.test(POL)) probs.push('缓存命中丢了 truncated（第二次判定又会冤枉成「不一致」）');
-  if (!/const TAB_DEADLINE_MS = 20000;/.test(POL)) probs.push('后台标签页上限不是 20 秒（慢站 9–14 秒才出正文，12 秒会判死）');
+  if (!/const TAB_DEADLINE_MS = 45000;/.test(POL)) probs.push('后台标签页上限不是 45 秒（慢站实测可到 14 秒才出正文，且还要给渲染/pdf 留余量）');
+  if (!/C && typeof C\.policyMatch === 'function'.*C\.policyMatch\(h, hint\)/.test(POL)) probs.push('后台隐私正文比对没有走统一的 KH.Compare.policyMatch（退出后首次抓取会漏掉名称归一与正文核验）');
   if (!/document\.documentElement/.test(POL) || !/d && d\.innerText/.test(POL)) probs.push('body 为空时没退到 documentElement（SPA 空壳读不到正文）');
   if (!/<\[\^<>\]\*\$/.test(POL)) probs.push('没有丢掉「截断在属性中间」的残标签（base64 图标会变成正文）');
   if (!/const lt = cut\.lastIndexOf\("<"\)/.test(POL) || !/cut\.indexOf\(">", lt\) < 0/.test(POL)) probs.push('clipHtml 没退到未闭合标签的开头');

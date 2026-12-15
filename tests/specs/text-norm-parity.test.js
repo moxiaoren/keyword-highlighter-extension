@@ -194,7 +194,7 @@ module.exports = async function run() {
       truthy(m, s + ' 必须有标记（旧实现返回 null）');
       truthy(m.icon && m.icon.length, s + ' 要有图标');
       truthy(m.text && m.text.length, s + ' 要有文案');
-      eq(C.colorOf(s), '', s + ' 不涂色（colorOf 只负责一致/不一致两类）');
+      eq(C.colorOf(s), C.COLOR_UNKNOWN, s + ' 属于无法判断 ⇒ 独立淡蓝底，不再留白');
     }
     eq(C.markOf('only-a').icon, '—');
     truthy(/只有左侧有值/.test(C.markOf('only-a').text));
