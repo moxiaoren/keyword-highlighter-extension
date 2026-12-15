@@ -26,6 +26,9 @@
      * 放进 `DEPRECATED_KEYS` 的作用是**写回时物理删掉**它 —— 否则那个键会一直躺在存储里，
      * 每次读都重新触发一次"迁移"（提示没完没了）。 */
     'imgOcr.quality',
+    /* 【2.0.22.15 · 用户纠正】默认展开/收起是每张卡片各自的设置，不再有全局默认。
+     * 旧版曾短暂把 `cardsCollapsed` 放在这里；读到即删除，避免旧全局值继续残留或误生效。 */
+    'importantNote.cardsCollapsed',
     'highlightStyle.defaultBorderColor',  // CSS.highlights 不支持边框
     'highlightStyle.defaultBorderWidth',
     'highlightStyle.defaultBorderRadius'  // 旧默认值含 typo 'iat::3px'
@@ -515,9 +518,6 @@
         /* 【2.0.14 需求二】重要笔记按页收纳（置顶页 → 分组页 → 未分组页）。
          * 默认关：关着时渲染路径与旧版一致；开着才建 .khin-ptabs。 */
         pagedTabs: false,
-        /* 【2026-12-15 · 用户需求①】重要笔记卡片默认展开还是收起。
-         * 默认展开；只有明确 true 才初始收起（页面会话内点某张卡的箭头可临时覆盖）。 */
-        cardsCollapsed: false,
         /* 【2.0.15 · 问题②】同法人校验（开发者 / 核准主体两边查法定代表人）。
          * 默认关：公开渠道经常查不到（未登录 / 验证 / 改版），用户要求改成可选打开；
          * 关着时面板不发起任何查询，也不写「未查明」标记。 */
@@ -812,13 +812,6 @@
       /* ②e2b 【2.0.16.7 · m20763】法人通道开关：缺键按开、只有明确的 false 才关；
        * 全关合法（用户主动选「不联网」）。脏值只登记，语义一律以 normalizeEntityChannels 为准。 */
       if (cfg.importantNote) {
-        const cardsCollapsed = cfg.importantNote.cardsCollapsed === true;
-        if (cfg.importantNote.cardsCollapsed !== cardsCollapsed) {
-          if (raw && raw.importantNote && raw.importantNote.cardsCollapsed !== undefined) {
-            changed.invalid.push('importantNote.cardsCollapsed');
-          }
-          cfg.importantNote.cardsCollapsed = cardsCollapsed;
-        }
         const wantCh = normalizeEntityChannels(cfg.importantNote.entityChannels);
         const nowCh = cfg.importantNote.entityChannels;
         if (!nowCh || typeof nowCh !== 'object' || ENTITY_CHANNEL_KEYS.some((k) => nowCh[k] !== wantCh[k])) {

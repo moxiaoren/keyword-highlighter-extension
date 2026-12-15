@@ -162,6 +162,10 @@
         importantNote: ownNote || groupNote || '',
         impNoteBg: reuse ? bg : '',
         imgSize: (kw.important && kw.imgSize) || (groupImportant && group.imgSize) || '',
+        /* 【2.0.22.15】每张卡片的初始收起状态跟着**所属关键词规则**走，不再是全局开关。
+         * 与 imgSize/noteFontSize 同一归属口径：属于「重要笔记」模块，必须乘 kw.important；
+         * 分组继承的卡片没有词级开关，保持默认展开。 */
+        cardCollapsed: !!(kw.important && kw.noteDefaultCollapsed),
         /* 2.0.2.2 需求 2：**词级正文字号**。归属与 imgSize 一模一样（K71 裁定 2：它属于
          * 「重要笔记」模块 ⇒ 必须乘 `kw.important`；分组级乘 `groupImportant`）。
          * 空串 = 留空 = 继承设置页「样式」里那颗全局正文字号。 */

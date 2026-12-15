@@ -370,7 +370,7 @@
      * 「重要笔记」联动（K71 裁定 1 · 红牌 A）——**各管各的**，覆盖 `fieldsOf('imp')` 里
      * **除胶囊自身（`important`）以外**的四个字段：
      *   `importantNote`（富文本编辑器）、`impNoteUseHlColor`（底色胶囊）、`imgSize`（尺寸）、
-     *   `noteFontSize`（字号，2.0.2.2 需求 2 新增）。
+     *   `noteFontSize`（字号，2.0.2.2 需求 2 新增）、`noteDefaultCollapsed`（本词卡片默认收起，2.0.22.15）。
      * 未勾选 → 四个字段置灰不可操作、**内容一律保留**；勾回 → 立即可编辑、可保存。
      * **不新增说明节点**：胶囊就在同一标题行，置灰已自解释（imp 区不做"当前不会生效"那类说明；
      * 这同时保住了另两条已验的不变量：combo 区「最多 1 条可见说明」、fetch 区节点恒 1 个）。
@@ -383,6 +383,7 @@
       setDisabled(byKey('impNoteUseHlColor'), !on);
       setDisabled(byKey('imgSize'), !on);
       setDisabled(byKey('noteFontSize'), !on);
+      setDisabled(byKey('noteDefaultCollapsed'), !on);
     }
     if (impCtl) {
       const cb = impCtl.el.querySelector('input');

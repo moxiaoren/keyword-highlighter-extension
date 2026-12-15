@@ -1179,9 +1179,16 @@
    */
   function rowsFor(it, opts) {
     if (!it || it.state !== 'done' || !it.text) return [];
+    /* 【2.0.22.15 · 用户 bug】期限行默认不在进表路径生成：只有调用方明确传入
+     * `allowTerm: true`（重要笔记已从当前关键词的抓取字段解析到 #期）才收。
+     * 历史实现无条件产出、再由 ocrExtraRows 事后 splice；底层抽取与展示开关分离，
+     * 任何绕过清理的调用都会把「授权期限」漏进表。需要原始候选的内部调用（OCR 命中、
+     * 右键候选）不传该选项，行为不变。 */
+    var allowTerm = !(opts && opts.allowTerm === false);
     var doc = docOf(it);
     if (!doc) {
       /* 认不出文档类型时只留一条活口：授权期限（授权书版式千变万化，标题常常认不出来）。 */
+      if (!allowTerm) return [];
       var lines0 = textOf(it).split(/\r?\n/);
       var tv0 = singleValue(BY_ID.term, lines0, lines0.join('\n'));
       return (tv0 && BY_ID.term.ok(tv0))
@@ -1228,7 +1235,7 @@
       }
     }
     /* 授权期限：授权书等模板已退场，但这一行仍要自动进表（用户 2026-11-17 点名保留）。 */
-    if (doc === 'auth' || doc === 'agreement') {
+    if (allowTerm && (doc === 'auth' || doc === 'agreement')) {
       var termDef = BY_ID.term;
       var tv = termDef ? singleValue(termDef, lines, full) : '';
       /* 相对期间（有效期 N 年 + 盖章日起算 / 自动续约）要自己算：这一行文字里没有现成的起止日期。 */

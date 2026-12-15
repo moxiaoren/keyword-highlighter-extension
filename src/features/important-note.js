@@ -3183,6 +3183,9 @@
         const prev = rawMap.get(key);
         if (prev) {
           if (pinId) prev.pinIds.add(pinId);
+          /* 多条规则合成同一张卡时，只要有一条明确要求默认收起，就按收起；
+           * 卡片只有一份，不能让先后顺序决定成败。 */
+          if (h.meta.cardCollapsed === true) prev.cardCollapsed = true;
           merge.forEach((m) => {
             const p = prev.mergeMap.get(m.field);
             if (!p || (!p.hit && m.hit)) prev.mergeMap.set(m.field, m);
@@ -3193,6 +3196,7 @@
           note, kw, adj,
           pinIds: new Set(pinId ? [pinId] : []),
           imgSize: h.meta.imgSize || '',
+          cardCollapsed: h.meta.cardCollapsed === true,
           mergeMap: new Map(merge.map((m) => [m.field, m])),
           noteFontSize: h.meta.noteFontSize || '',
           bg: h.meta.impNoteBg || ''
@@ -3202,7 +3206,7 @@
       const noteMap = new Map();    // note -> { note, imgSize, noteFontSize, bg, entrySet, pinIds }
       rawMap.forEach((r) => {
         let g = noteMap.get(r.note);
-        if (!g) { g = { note: r.note, imgSize: r.imgSize, noteFontSize: r.noteFontSize, bg: r.bg, entrySet: new Set(), pinIds: new Set(), mergeMap: new Map() }; noteMap.set(r.note, g); }
+        if (!g) { g = { note: r.note, imgSize: r.imgSize, noteFontSize: r.noteFontSize, cardCollapsed: r.cardCollapsed, bg: r.bg, entrySet: new Set(), pinIds: new Set(), mergeMap: new Map() }; noteMap.set(r.note, g); }
         (r.mergeMap ? Array.from(r.mergeMap.values()) : []).forEach((m) => {
           /* 同一字段在多张卡上都有配置行 ⇒ 合成一行；这一轮真命中的那条优先
            * （否则可能被同字段的「没命中」覆盖掉，合并行就永远出不来）。 */
@@ -3211,6 +3215,7 @@
         });
         if (!g.imgSize && r.imgSize) g.imgSize = r.imgSize;
         if (!g.noteFontSize && r.noteFontSize) g.noteFontSize = r.noteFontSize;
+        if (r.cardCollapsed) g.cardCollapsed = true;
         if (!g.bg && r.bg) g.bg = r.bg;
         g.entrySet.add(r.kw + '\u0000' + (r.adj || ''));
         r.pinIds.forEach((p) => g.pinIds.add(p));
@@ -3223,7 +3228,7 @@
           const i = k.indexOf('\u0000');
           entries.push({ kw: k.slice(0, i), adj: k.slice(i + 1) });
         });
-        items.push({ note: g.note, entries, pinIds: Array.from(g.pinIds), imgSize: g.imgSize || '', noteFontSize: g.noteFontSize || '', bg: g.bg || '', mergeRows: Array.from(g.mergeMap.values()), pairs: Array.from(pairMap.values()) });
+        items.push({ note: g.note, entries, pinIds: Array.from(g.pinIds), imgSize: g.imgSize || '', noteFontSize: g.noteFontSize || '', cardCollapsed: g.cardCollapsed === true, bg: g.bg || '', mergeRows: Array.from(g.mergeMap.values()), pairs: Array.from(pairMap.values()) });
       });
       return items;
     },
@@ -3240,7 +3245,7 @@
     changed(oldItems, newItems) {
       if ((oldItems || []).length !== (newItems || []).length) return true;
       const key = (it) => (it.note || '') + '\u0001' + (it.bg || '') + '\u0001' + (it.imgSize || '') + '\u0001' +
-        (it.noteFontSize || '') + '\u0001' +
+        (it.noteFontSize || '') + '\u0001' + (it.cardCollapsed ? '1' : '0') + '\u0001' +
         (it.entries || []).map(e => (e.kw || '') + '\u0003' + (e.adj || '')).sort().join('\u0002') +
         /* 【2.0.8.7 需求①】图文合并行的「这次命没命中」也算内容：OCR 结果一回来，
          * 该出现的合并行要出现、不该出现的要消失 —— 不把它放进指纹，面板会一直停在旧样子。 */
@@ -5624,8 +5629,9 @@
       const key = String(item && item.note == null ? '' : item.note);
       if (this.collapsedNotes.has(key)) return true;
       if (this.expandedNotes && this.expandedNotes.has(key)) return false;
-      const nc = this.cfg && this.cfg.importantNote;
-      return !!(nc && nc.cardsCollapsed === true);
+      /* 【2.0.22.15 · 用户纠正】初始状态只认**这张卡自己的规则**（build 时从命中规则的
+       * meta.cardCollapsed 带进来）；不再读任何全局开关。手动点过的卡优先（上面两行）。 */
+      return !!(item && item.cardCollapsed === true);
     },
 
     /** 把收起态落到一个具体卡元素上（**就地**更新，不重建 DOM —— 重建会丢滚动与图片解码）。 */
@@ -7408,6 +7414,24 @@
     const autoApi = KH.OcrAuto;
     const autoOn = !!(autoApi && typeof autoApi.rowsFor === 'function');
     if (!words.length && !autoOn) return [];
+    /* 【2.0.22.15】期限进表的开关在**抽取入口**就结算：只有当前关键词的抓取字段里
+     * 配了 #期，才允许 rowsFor 产出期限行；不再先无条件生成、再指望下面的事后清理。
+     * 事后清理保留为第二道闸（也覆盖用户 OCR 关键词直接抽出的期限行）。 */
+    const names6 = [];   /* 带 `#期` 的字段名（= 进表后这一行想叫的名字） */
+    const alias6 = [];   /* `#期=别名`：证书里还可能叫的别的写法 */
+    try {
+      const P = KH.Fetch && KH.Fetch.parseLabelSpec;
+      if (typeof P === 'function') {
+        for (const raw of String(meta.fetchLabels == null ? '' : meta.fetchLabels).split(/[|｜\n]/).map((x) => x.trim()).filter(Boolean)) {
+          const sp6 = P(raw);
+          if (!sp6 || !sp6.term) continue;
+          const lab6 = String(sp6.label || '').trim();
+          if (lab6 && names6.indexOf(lab6) < 0) names6.push(lab6);
+          (sp6.termLabels || []).forEach((a) => { const v = String(a || '').trim(); if (v && alias6.indexOf(v) < 0) alias6.push(v); });
+        }
+      }
+    } catch (e0) { /* 解析不出来就当没写（= 不抓） */ }
+    const autoOpts = { allowTerm: names6.length > 0 };
     /* 【2.0.7.1 需求②】`#表` 词也认 `@字段名` 作用域：某字段配了限定词，就只用限定词补行。
      * 同一个 label 只算一次（`kvLiteralRe` 要编译正则）。 */
     /* 【2.0.8.6 需求③ 提速】`kvLiteralRe` 每次都要编译正则，而 `ocrExtraRows` 在每张卡、每轮
@@ -7495,7 +7519,7 @@
       const pushAutoRows = () => {
         if (!autoOn) return;
         let autoRows = [];
-        try { autoRows = autoApi.rowsFor(it) || []; } catch (e) { autoRows = []; }
+        try { autoRows = autoApi.rowsFor(it, autoOpts) || []; } catch (e) { autoRows = []; }
         for (const ar of autoRows) pushRow(ar.label, ar.value, ar.src, 'auto', ar.doc);
       };
       if (Array.isArray(it.matched) && !it.matched.length) { pushAutoRows(); continue; }
@@ -7543,7 +7567,7 @@
        * 与用户命中词抽出来的行同表展示、同一套去重（同 label 同 value 不会出两行）。 */
       if (autoOn) {
         let autoRows = [];
-        try { autoRows = autoApi.rowsFor(it) || []; } catch (e) { autoRows = []; }
+        try { autoRows = autoApi.rowsFor(it, autoOpts) || []; } catch (e) { autoRows = []; }
         for (const ar of autoRows) pushRow(ar.label, ar.value, ar.src, 'auto', ar.doc);
       }
     }
@@ -7606,20 +7630,6 @@
        * 【2.0.19.6 · 用户 m04768】一个字段都没写 ⇒ **一行期限都不收**。原话：「既然改成了可配置，
        * 历史的词没配置，就不应该再有。只有去配置了才有。」——期限从"默认全抓"改成"点名才抓"。
        * 只有期限类标签受这条影响；著作权人 / 登记号是证书写死的两行，不受影响。 */
-      const names6 = [];   /* 带 `#期` 的字段名（= 进表后这一行想叫的名字） */
-      const alias6 = [];   /* `#期=别名`：证书里还可能叫的别的写法 */
-      try {
-        const P = KH.Fetch && KH.Fetch.parseLabelSpec;
-        if (typeof P === 'function') {
-          for (const raw of String(m6.fetchLabels == null ? '' : m6.fetchLabels).split(/[|｜\n]/).map((x) => x.trim()).filter(Boolean)) {
-            const sp6 = P(raw);
-            if (!sp6 || !sp6.term) continue;
-            const lab6 = String(sp6.label || '').trim();
-            if (lab6 && names6.indexOf(lab6) < 0) names6.push(lab6);
-            (sp6.termLabels || []).forEach((a) => { const v = String(a || '').trim(); if (v && alias6.indexOf(v) < 0) alias6.push(v); });
-          }
-        }
-      } catch (e0) { /* 解析不出来就当没写（= 不抓） */ }
       for (let i = out.length - 1; i >= 0; i--) {
         const row = out[i];
         const lab = String((row && row.label) || '');

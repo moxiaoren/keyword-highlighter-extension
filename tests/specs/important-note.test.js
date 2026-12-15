@@ -1876,4 +1876,45 @@ module.exports = async function run() {
     truthy(pdf.indexOf('dec.cid') >= 0, 'CID 字体要能被识别并跳过');
     truthy(pdf.indexOf('encName') >= 0, '要靠 /Subtype 与 /Encoding 判 CID');
   });
+
+  /* 【2.0.22.15】两种口径都要守住：
+   *   ① 授权书的期限行只有在当前关键词配了 #期 才允许进表；入口与出口双闸。
+   *   ② 默认展开/收起是每张卡自己的设置，同一页面可以一张默认开、另一张默认关。 */
+  await test('★ 2.0.22.15 没配 #期：授权书即使有期限行也绝不进表；配了才进并统一格式', () => {
+    const IN = KH.ImportantNote;
+    const orig = KH.ImgOcr;
+    const auth = { ruleId: 'r-term', key: 'r-term|a', state: 'done', src: 'https://demo.kh.local/license.png', label: '授权书',
+      text: '授权书\n授权方：南京大耳狗科技有限公司\n授权期限：2024年1月1日至2026年12月31日' };
+    KH.ImgOcr = { kvWords: orig.kvWords, items: () => ([auth]) };
+    try {
+      const meta = { pinId: 'r-term', imgOcr: true, imgOcrKeyword: '', fetchLabels: '软件全名|开发者|授权书#图' };
+      eq(IN.ocrExtraRows(meta).length, 0, '普通图片字段 + 未配 #期 ⇒ 一行期限都不进表');
+      eq(IN.ocrExtraRows(Object.assign({}, meta, { fetchLabels: '授权书#图|授权期限|有效期|#0' })).length, 0, '仅出现“授权期限/有效期”等字样但未带 #期也不得放行');
+      const rows = IN.ocrExtraRows(Object.assign({}, meta, { fetchLabels: '授权书#图|授权期限#期' }));
+      eq(rows.length, 1, '显式配置 #期 才收到一行');
+      eq(rows[0].label, '授权期限');
+      eq(rows[0].value, '至 2026-12-31', '仍统一收成「至 yyyy-mm-dd」');
+    } finally { KH.ImgOcr = orig; }
+  });
+
+  await test('★ 2.0.22.15 默认展开/收起按卡片生效：同页一张开一张关互不影响，用户临时操作优先', () => {
+    const IN = KH.ImportantNote;
+    const items = head.build([
+      hit('甲', '', '甲的笔记', { pinId: 'r1', cardCollapsed: true }),
+      hit('乙', '', '乙的笔记', { pinId: 'r2', cardCollapsed: false })
+    ], new Set());
+    eq(items.length, 2, '两张独立卡片');
+    const yes = items.find((i) => i.note === '甲的笔记');
+    const no = items.find((i) => i.note === '乙的笔记');
+    const p = shadowPanel();
+    p.collapsedNotes = new Set();
+    p.expandedNotes = new Set();
+    eq(p.isCardCollapsed(yes), true, 'A 规则配默认关 ⇒ A 卡片默认收起');
+    eq(p.isCardCollapsed(no), false, 'B 规则配默认开 ⇒ B 卡片默认展开');
+    p.expandedNotes.add(yes.note);
+    eq(p.isCardCollapsed(yes), false, '用户手动展开 A 后，本轮以手动状态为准');
+    eq(p.isCardCollapsed(no), false, 'A 的手动展开不影响 B');
+    const plain = head.build([hit('丙', '', '未配置的笔记', {})], new Set())[0];
+    eq(p.isCardCollapsed(plain), false, '旧规则没这个字段 ⇒ 保持原有默认展开');
+  });
 };

@@ -564,7 +564,7 @@ module.exports = async function run() {
     const root = path.join(__dirname, '..', '..');
     const note = fs.readFileSync(path.join(root, 'src/features/important-note.js'), 'utf8');
     truthy(note.indexOf('KH.OcrAuto') >= 0, 'ocrExtraRows 要读 KH.OcrAuto');
-    truthy(note.indexOf('autoApi.rowsFor(it)') >= 0, '逐条目抽行');
+    truthy(note.indexOf('autoApi.rowsFor(it, autoOpts)') >= 0, '逐条目抽行，并把当前关键词的期限开关传进抽取入口');
     truthy(note.indexOf("pushRow(ar.label, ar.value, ar.src, 'auto', ar.doc)") >= 0, '自动行要带 kind:auto 与文档细类');
     truthy(note.indexOf('if (!words.length && !autoOn) return [];') >= 0, '词表为空时不能提前返回');
     const manifest = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));
@@ -621,5 +621,13 @@ module.exports = async function run() {
     truthy(store.indexOf('autoTerm:') < 0, '写路径不再落 autoTerm');
     const comp = fs.readFileSync(path.join(root, 'src/core/compiler.js'), 'utf8');
     truthy(comp.indexOf('autoTerm') < 0, 'meta 里不再有 autoTerm');
+  });
+
+  await test('★ 2.0.22.15 期限在抽取入口即受开关控制：未授权不产出，显式关闭连未知文档也不漏', () => {
+    const unknown = { state: 'done', label: '授权文件', src: 'u.png', text: '授权期限：2024年1月1日至2026年12月31日' };
+    eq(A.rowsFor(unknown).map((r) => r.label).join(','), '授权期限', '不传选项的历史 raw 调用供 OCR 命中/右键候选使用，行为保留');
+    eq(A.rowsFor(unknown, { allowTerm: false }).length, 0, '明确关闭后，即使认不出文档类型也不产出期限');
+    eq(A.rowsFor({ state: 'done', label: '授权书', src: 'a.png', text: AUTH }, { allowTerm: false }).length, 0, '已识别的授权书同样不产出任何授权元信息');
+    eq(A.rowsFor({ state: 'done', label: '授权书', src: 'a.png', text: AUTH }, { allowTerm: true }).map((r) => r.label).join(','), '授权期限', '显式开启才产出期限');
   });
 };

@@ -199,6 +199,10 @@
        * 必须列在这份**手写白名单**里 —— 漏加就是"保存后设置丢失"那个老缺陷的翻版；
        * 回归网里有一条"字段表里每个键都必须能过 sanitizeKeyword"的用例自动抓这种漏。 */
       noteFontSize: f.noteFontSize || '',
+      /* 【2.0.22.15 · 用户纠正】每张卡片的默认展开/收起是**词级**设置（不是全局）：
+       * 位于该词编辑器「重要笔记」区的笔记输入框上方。未勾选＝默认展开；必须列在这份
+       * 手写白名单里，否则保存时会被清洗掉。 */
+      noteDefaultCollapsed: !!f.noteDefaultCollapsed,
 
       cellVerifyEnabled: !!f.cellVerifyEnabled,
       cellVerify: str(f.cellVerify).trim(),
