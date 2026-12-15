@@ -74,6 +74,26 @@ module.exports = async function run() {
       eq(f.policy, 'https://oanew.xdtzjt.cn:3102/public/privacy-policy', '裁切只裁显示，取值必须是全文');
     });
 
+    test('★ T-04 集成：PDF 链接的「PDF」占位牌不污染字段值，政策来源仍是可抓取 URL', () => {
+      const url = 'https://a.example/policy/sample.pdf';
+      const ph = '\u0001KHPDF\u0001' + '|' + encodeURIComponent(url) + '\u0001ENDPDF\u0001';
+      const d = H.el('div', {}, []);
+      /* 与 cellText 的真实输出同形：PDF 占位符 + 锚点自己的文字（这里就是 URL）。 */
+      d.innerHTML = KH.Fetch.rowsToTableHtml([
+        { label: '隐私政策', rows: [[{ t: ph + url }]], opt: null }
+      ]);
+      const t = tableOf(d);
+      const td = t.querySelectorAll('tr')[0].querySelectorAll('td')[1];
+      truthy(!!td.querySelector('.khin-pdf'), '值格里确实渲染出 PDF 占位牌');
+      eq(S.readFields(t).policy, url, 'readFields 不得把牌面文字读成链接的一部分');
+      eq(S.policySource(S.readFields(t)).from, 'policy', 'PDF 政策链接必须被识别为可抓取来源');
+      /* 锚文本本来不是 URL（「下载政策」）时，只去掉牌面，原锚文本仍保留。 */
+      d.innerHTML = KH.Fetch.rowsToTableHtml([
+        { label: '隐私政策', rows: [[{ t: ph + '下载政策' }]], opt: null }
+      ]);
+      eq(S.readFields(tableOf(d)).policy, '下载政策');
+    });
+
     test('★ 2.0.22.11 自动抓取子项挂在图片值格内：取父字段值时剥掉子项文本，不把登记号等读成父字段值', () => {
       const src = 'https://img.example.com/app-cert.png';
       const ph = '\u0001KHIMG\u0001' + encodeURIComponent('APP电子版权证书') + '|' + encodeURIComponent(src) + '\u0001ENDIMG\u0001';

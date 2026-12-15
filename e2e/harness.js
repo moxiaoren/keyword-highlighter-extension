@@ -93,7 +93,9 @@ function spawnArgs(userDataDir, o) {
     '--no-default-browser-check',
     // 这两条只是"别让浏览器自己搞事"，与扩展加载无关
     '--disable-features=Translate,msEdgeSidebarV2',
-    '--disable-blink-features=AutomationControlled'
+    '--disable-blink-features=AutomationControlled',
+    /* T-04：隐私政策夹具用公网样域名走真实的私有地址判定，只在本机解析到回环。 */
+    '--host-resolver-rules=MAP kh-policy.test 127.0.0.1'
   ].concat(headlessArgs(), extraArgs(), o.extraArgs || []);
 }
 
@@ -105,7 +107,8 @@ function legacyArgs(extDir, o) {
     '--no-first-run',
     '--no-default-browser-check',
     '--disable-features=Translate,msEdgeSidebarV2',
-    '--disable-blink-features=AutomationControlled'
+    '--disable-blink-features=AutomationControlled',
+    '--host-resolver-rules=MAP kh-policy.test 127.0.0.1'
   ].concat(headlessArgs(), extraArgs(), o.extraArgs || []);
 }
 

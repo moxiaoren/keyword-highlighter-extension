@@ -95,7 +95,7 @@ if (!WANT_CONTENT && !WANT_UI) {
 }
 
 (async () => {
-  const { server, origin } = await start(8801);
+  const { server, origin, stats } = await start(8801);
   let api = null;
   let failed = false;
   try {
@@ -110,7 +110,7 @@ if (!WANT_CONTENT && !WANT_UI) {
     await api.setConfig(CONFIG);
     console.log('配置已注入（keywords=' + CONFIG.keywords.length + '，silent/gap=0）\n');
 
-    const ctx = { api, origin };
+    const ctx = { api, origin, stats };
     let okContent = true, okUi = true;
     if (WANT_CONTENT) okContent = await require('./content.test')(ctx);
     else console.log('\n— 跳过内容层（本次不涉及 ' + CONTENT_ASPECTS.join('/') + ' 任一方面）');

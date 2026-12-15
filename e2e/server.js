@@ -3,6 +3,7 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const policyFixtures = require('./policy-fixtures');
 
 const ROOT = path.join(__dirname, 'fixtures');
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png',
@@ -11,8 +12,11 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.
 
 function start(port) {
   return new Promise((resolve) => {
+    const stats = {};   /* T-04：动态夹具的真实命中计数（测试断言产品确实访问过它）。 */
     const server = http.createServer((req, res) => {
-      const urlPath = decodeURIComponent(req.url.split('?')[0]);
+      const parsed = new URL(req.url, 'http://127.0.0.1');
+      if (policyFixtures.handle(req, res, parsed, stats)) return;
+      const urlPath = decodeURIComponent(parsed.pathname);
       if (urlPath === '/favicon.ico') {                 // 避免 404 噪声混进"页面无报错"断言
         res.writeHead(204).end();
         return;
@@ -28,7 +32,7 @@ function start(port) {
     });
     server.listen(port, '127.0.0.1', () => {
       const p = server.address().port;  /* port=0 时由系统分配，必须回读真实端口 */
-      resolve({ server, origin: 'http://127.0.0.1:' + p });
+      resolve({ server, origin: 'http://127.0.0.1:' + p, stats });
     });
   });
 }

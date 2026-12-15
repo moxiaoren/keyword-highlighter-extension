@@ -58,6 +58,8 @@ module.exports = async function run() {
      * `background/ocr.js` 里，改它直接影响"这张图到底能不能出结果"）。见 scripts/impact.js 的规则注释。 */
     ['background/service-worker.js', 'hit,interact,site,ui'],
     ['background/ocr.js', 'hit,interact,site,ui'],
+    /* T-04：隐私政策抓取走独立子模块，改动必须命中真实浏览器 fetch/interact 层。 */
+    ['background/policy.js', 'fetch,interact'],
 
     /* 管理端 */
     ['options/options.js', 'ui'],

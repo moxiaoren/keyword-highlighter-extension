@@ -122,6 +122,16 @@
     const fullV = fullEl ? String(fullEl.getAttribute('data-khfull') || '') : '';
     if (fullV) return fullV.trim();
     let v = String(td.textContent || '').trim();
+    /* 【T-04】PDF 链接在值格里先渲染成一枚「PDF」占位牌，再跟上锚文本。牌面只是 UI，
+     * 不能让 readFields 把隐私政策链接读成「PDF https://…」——policySource 只认 URL 开头，
+     * 这会让真实 PDF 政策永远停在卡片摘要、后台一次也不抓。占位牌可能在任意位置，单独剥。 */
+    const pdfMarks = td.querySelectorAll ? td.querySelectorAll('.khin-pdf') : [];
+    for (let i = pdfMarks.length - 1; i >= 0; i -= 1) {
+      const t = String(pdfMarks[i].textContent || '');
+      if (!t) continue;
+      const at = v.indexOf(t);
+      if (at >= 0) v = (v.slice(0, at) + v.slice(at + t.length)).trim();
+    }
     /* 【2.0.20.8 · 用户 m18954】复制按钮是 append 到值格里的，它的「复制 / 已复制」若不在剥离清单里，
      * 就会被当成值的一部分（用户粘贴出来是「2026SR1068812复制」）。 */
     const boxes = td.querySelectorAll

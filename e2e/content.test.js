@@ -4825,6 +4825,8 @@ module.exports = async function runContent(ctx) {
   await api.setConfig(CONFIG).catch(() => {});
 
   await page.close();
+  /* T-04：隐私政策真实浏览器回归（独立文件；必须在 report 前汇总结果）。 */
+  await require('./privacy-policy.test')(ctx);
   /* T-03：真实 PP-OCR 自动抽取（独立文件，使用自己的页面；必须在 report 前汇总结果）。 */
   await require('./ocr-auto.test')(ctx);
   return report('内容层真浏览器测试');

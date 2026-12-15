@@ -162,6 +162,8 @@ const RULES = [
   /* ---- 内容脚本 / 后台 ---- */
   { re: /^content\/content\.css$/, aspects: ['visual'] },
   { re: /^content\//, aspects: ['hit', 'interact', 'site'] },      // 入口：启动门禁 + 消息路由
+  /* T-04：隐私政策的后台正文抓取（重定向/GBK/异步渲染/PDF）只被真实浏览器回归覆盖。 */
+  { re: /^background\/policy\.js$/, aspects: ['fetch', 'interact'] },
   /* 【2026-10-06】补上 `hit`：OCR 的 job 生命周期 / 额度归还 / 双向看门狗都在
    * `background/ocr.js`（票 #16）—— 改它直接决定"这张图到底能不能出结果"，
    * 那是命中口径而不是界面。旧表漏了它，等于改坏命中却只跑界面回归。 */
