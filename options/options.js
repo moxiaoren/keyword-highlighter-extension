@@ -2203,6 +2203,7 @@
     renderPinOrder();
     /* 【2.0.14 需求二】分页开关回显（默认关）。 */
     $('pf-notePaged').checked = !!(cfg.importantNote || {}).pagedTabs;
+    $('pf-noteCardsCollapsed').checked = ((cfg.importantNote || {}).cardsCollapsed === true);
     /* 【2.0.15 · 问题②】同法人校验回显（默认关）。 */
     $('pf-noteEntityCheck').checked = !!(cfg.importantNote || {}).entityCheck;
         $('pf-noteEquityCheck').checked = (cfg.importantNote || {}).equityCheck === true;
@@ -2643,6 +2644,9 @@
   /* 【2.0.14 需求二】重要笔记分页开关。落盘走嵌套子键 importantNote.pagedTabs（不新增顶层键）。 */
   $('pf-notePaged').addEventListener('change', async () => {
     await saveNested({ importantNote: { pagedTabs: $('pf-notePaged').checked === true } });
+  });
+  $('pf-noteCardsCollapsed').addEventListener('change', async () => {
+    await saveNested({ importantNote: { cardsCollapsed: $('pf-noteCardsCollapsed').checked === true } });
   });
   /* 【2.0.15 · 问题②】同法人校验开关（默认关）。落 importantNote.entityCheck。 */
   $('pf-policyRenderTab').addEventListener('change', async () => {

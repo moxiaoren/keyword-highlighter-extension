@@ -134,6 +134,52 @@
     return v;
   };
 
+  /** 来源图片下的自动识别子项（`.kh-auto-kv`）也是「字段名 + 值」的字段行，
+   * 只是它们是 div，不再是独立的 <tr>（2.0.22.11 起收进父字段的 details 里）。
+   * 比对取数必须认得这两层，否则证书自动识别出的著作权人 / 登记号看得见却读不到。 */
+  Sources.autoValue = function (kv) {
+    if (!kv || !kv.querySelector) return '';
+    let v = kv;
+    if (!(v.classList && v.classList.contains('kh-auto-v'))) v = kv.querySelector('.kh-auto-v');
+    if (!v) return '';
+    /* 克隆后剥掉登记号核验徽标、判定痕迹等附加 UI，只留下真正进表的值。 */
+    let src = v;
+    if (typeof v.cloneNode === 'function') {
+      src = v.cloneNode(true);
+      const ui = src.querySelectorAll
+        ? src.querySelectorAll('button, .khin-reg-flag, .kh-val-copy, .kh-verdict, .kh-policy-flag, .kh-evidence, .kh-table-more, .kh-val-suspect, .kh-auto-kids')
+        : [];
+      for (let i = ui.length - 1; i >= 0; i -= 1) {
+        if (ui[i].parentNode) ui[i].parentNode.removeChild(ui[i]);
+      }
+    }
+    const clean = Sources.cellValue ? String(Sources.cellValue(src) || '').trim() : '';
+    return clean || String((src && src.textContent) || '').trim();
+  };
+
+  /** 一张卡里全部自动识别子项行（按 DOM 顺序，跳过 ghost 草稿与合并行内的残留）。 */
+  Sources.autoRows = function (tableEl) {
+    const out = [];
+    if (!tableEl || !tableEl.querySelectorAll) return out;
+    const trs = tableEl.querySelectorAll('tr');
+    for (let i = 0; i < trs.length; i += 1) {
+      const tr = trs[i];
+      if (String(tr.className || '').indexOf('kh-merge-row') >= 0) continue;
+      if (tr.getAttribute && tr.getAttribute('data-kh-ghost')) continue;
+      const kvs = tr.querySelectorAll('.kh-auto-kv');
+      for (let j = 0; j < kvs.length; j += 1) {
+        const kv = kvs[j];
+        const k = kv.querySelector('.kh-auto-k');
+        const v = kv.querySelector('.kh-auto-v');
+        if (!k || !v) continue;
+        const label = String(k.textContent || '').trim();
+        if (!label) continue;
+        out.push({ row: kv, labelTd: k, valueTd: v, labels: [label] });
+      }
+    }
+    return out;
+  };
+
   /** 这张卡里五个基础字段；合并行几个字段共用一个值。 */
   Sources.readFields = function (tableEl) {
     const out = { title: '', dev: '', entity: '', link: '', policy: '' };
@@ -174,6 +220,15 @@
       for (let j = 0; j < labels.length; j += 1) if (keyOf(labels[j]) === want) { hit = true; break; }
       if (!hit) continue;
       return { found: true, value: tds.length > 1 ? Sources.cellValue(tds[1]) : '' };
+    }
+    /* 顶层字段没命中再看来源图下的自动识别子项；顶层同名优先，嵌套子项是第二层。 */
+    const autos = Sources.autoRows(tableEl);
+    for (let i = 0; i < autos.length; i += 1) {
+      const labels = autos[i].labels;
+      let hit = false;
+      for (let j = 0; j < labels.length; j += 1) if (keyOf(labels[j]) === want) { hit = true; break; }
+      if (!hit) continue;
+      return { found: true, value: Sources.autoValue(autos[i].valueTd) };
     }
     return { found: false, value: '' };
   };

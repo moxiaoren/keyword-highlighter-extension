@@ -89,7 +89,8 @@
      * 面板里一个中文都不许自己写：条数、收起、定位、复制、空态全在这里。 */
     /* 【台账 #2】只剩一种形态：收起 = 换回那颗圆形小按钮。 */
     collapseBtn: '收起',
-    collapseTip: '收起成小圆钮',
+    collapseTip: '收起成小圆钮（在页面任意位置单独按一下 Shift 也能收起或展开）',
+    shortcutShiftTip: '单独按 Shift 收起或展开',
     locate: '定位',
     locateTip: '在页面里定位第一个命中词',
     copyAll: '复制这几条',

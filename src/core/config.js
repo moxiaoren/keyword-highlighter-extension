@@ -515,6 +515,9 @@
         /* 【2.0.14 需求二】重要笔记按页收纳（置顶页 → 分组页 → 未分组页）。
          * 默认关：关着时渲染路径与旧版一致；开着才建 .khin-ptabs。 */
         pagedTabs: false,
+        /* 【2026-12-15 · 用户需求①】重要笔记卡片默认展开还是收起。
+         * 默认展开；只有明确 true 才初始收起（页面会话内点某张卡的箭头可临时覆盖）。 */
+        cardsCollapsed: false,
         /* 【2.0.15 · 问题②】同法人校验（开发者 / 核准主体两边查法定代表人）。
          * 默认关：公开渠道经常查不到（未登录 / 验证 / 改版），用户要求改成可选打开；
          * 关着时面板不发起任何查询，也不写「未查明」标记。 */
@@ -809,6 +812,13 @@
       /* ②e2b 【2.0.16.7 · m20763】法人通道开关：缺键按开、只有明确的 false 才关；
        * 全关合法（用户主动选「不联网」）。脏值只登记，语义一律以 normalizeEntityChannels 为准。 */
       if (cfg.importantNote) {
+        const cardsCollapsed = cfg.importantNote.cardsCollapsed === true;
+        if (cfg.importantNote.cardsCollapsed !== cardsCollapsed) {
+          if (raw && raw.importantNote && raw.importantNote.cardsCollapsed !== undefined) {
+            changed.invalid.push('importantNote.cardsCollapsed');
+          }
+          cfg.importantNote.cardsCollapsed = cardsCollapsed;
+        }
         const wantCh = normalizeEntityChannels(cfg.importantNote.entityChannels);
         const nowCh = cfg.importantNote.entityChannels;
         if (!nowCh || typeof nowCh !== 'object' || ENTITY_CHANNEL_KEYS.some((k) => nowCh[k] !== wantCh[k])) {

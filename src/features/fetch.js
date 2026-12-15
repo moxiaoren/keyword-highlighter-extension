@@ -2340,6 +2340,11 @@
     const byContent = new Map();
     const merged = [];
     for (const it of items) {
+      /* 【2.0.22.14】自动识别子项不参与同值合并。
+       * 子项要保留自己的标题和来源图：若和顶层抓取值（例如授权书的授权方）同值合并，
+       * 标题会被拼成「著作权人\x01授权方」并被整个收进证书子项，auth 行消失、
+       * 证书侧比对基准也读不到原来的标题。自动项之间同一张图出现同名同值也各自保留。 */
+      if (it.auto) { merged.push(it); continue; }
       const sig = sigOf(it);
       const csig = contentSigOf(it);
       let prev = bySig.get(sig);
@@ -2348,7 +2353,7 @@
        * （`#图` 与普通字段的图片语义不能被吞掉）。 */
       if (!prev) {
         const cand = byContent.get(csig);
-        if (cand && (it.ocr || cand.ocr)) prev = cand;
+        if (cand && !cand.auto && (it.ocr || cand.ocr)) prev = cand;
       }
       if (prev) {
         /* 【2.0.2.19 需求②】OCR 行与抓取字段同值合并时，**图上原件里的字段名排前面**：

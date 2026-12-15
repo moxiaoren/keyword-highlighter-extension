@@ -1036,6 +1036,16 @@
    * 这里补一层：从锚点往上找到**这张卡**（第一个含 `table.kh-table-fetch` 的祖先），
    * 按 `td.kh-table-label` 匹配字段名，取同一行第二格；**跳过锚点自己所在的行**
    * （拿授权书自身的值去比就是假通过，与 m07238 口径一致）。图片与 PDF 授权书都走这一层。 */
+  /** 自动识别子项 (.kh-auto-kv) 所属的顶层字段行；用于沿用「跳过锚点自己那一行」的口径。 */
+  function autoRowParentTr(row) {
+    let p = row;
+    while (p) {
+      if (String(p.tagName || p.nodeName || '').toUpperCase() === 'TR') return p;
+      p = p.parentNode;
+    }
+    return null;
+  }
+
   function cardFetchedValuesByAnchor(anchor, wantName) {
     try {
       if (!anchor || typeof anchor.getRootNode !== 'function') return [];
@@ -1079,6 +1089,29 @@
         if (out.indexOf(v) < 0) out.push(v);
         if (out.length >= 6) break;
       }
+      /* 【2026-12-15】证书自动识别出的著作权人 / 登记号已收进来源图下的 .kh-auto-kv；
+       * 它们不在 td.kh-table-label 的顶层行里，但仍是抓取表里的字段。只读数值本身（Sources.autoValue），
+       * 不带核验徽标文字；仍跳过锚点自己所在的行，绝不拿授权书自身的子项当证书基准。 */
+      const S = KH.Compare && KH.Compare.Sources;
+      if (out.length < 6 && S && typeof S.autoRows === 'function' && typeof S.autoValue === 'function') {
+        const tables = card.querySelectorAll('table.kh-table-fetch');
+        for (let ti = 0; ti < tables.length && out.length < 6; ti += 1) {
+          const autos = S.autoRows(tables[ti]) || [];
+          for (let ai = 0; ai < autos.length; ai += 1) {
+            const a = autos[ai];
+            const parentTr = autoRowParentTr(a.row);
+            if (anchor && parentTr && typeof parentTr.contains === 'function' && parentTr.contains(anchor)) continue;
+            const label = (a.labels && a.labels[0]) || (a.labelTd && a.labelTd.textContent) || '';
+            const lab = keyOf(label);
+            if (!lab) continue;
+            if (lab !== want && !(want.length >= 2 && lab.indexOf(want) === 0)) continue;
+            const v = String(S.autoValue(a.row) || '').trim();
+            if (!v || v.length < NEED_MIN_LEN || v.indexOf('\u0001') >= 0) continue;
+            if (out.indexOf(v) < 0) out.push(v);
+            if (out.length >= 6) break;
+          }
+        }
+      }
       return out;
     } catch (e) { return []; }
   }
@@ -1120,6 +1153,11 @@
         }
       }
       const all = [];
+      const addAll = (v0) => {
+        const v = String(v0 == null ? '' : v0).trim();
+        if (!v || v.length < NEED_MIN_LEN || v.indexOf('\u0001') >= 0) return;
+        if (all.indexOf(v) < 0) all.push(v);
+      };
       for (let i = 0; i < tables.length; i += 1) {
         const trs = tables[i].querySelectorAll('tr');
         for (let j = 0; j < trs.length; j += 1) {
@@ -1136,9 +1174,21 @@
             if (lk === want || (want.length >= 2 && lk.indexOf(want) === 0)) { hit = true; break; }
           }
           if (!hit) continue;
-          const v = String(((S && typeof S.cellValue === 'function') ? S.cellValue(tds[1]) : (tds[1].textContent || '')) || '').trim();
-          if (!v || v.length < NEED_MIN_LEN || v.indexOf('\u0001') >= 0) continue;
-          if (all.indexOf(v) < 0) all.push(v);
+          addAll((S && typeof S.cellValue === 'function') ? S.cellValue(tds[1]) : (tds[1].textContent || ''));
+        }
+        /* 同样把来源图下的自动识别子项当作候选基准；多个不同值仍不猜（上面唯一值判断）。 */
+        if (S && typeof S.autoRows === 'function' && typeof S.autoValue === 'function') {
+          const autos = S.autoRows(tables[i]) || [];
+          for (let ai = 0; ai < autos.length; ai += 1) {
+            const a = autos[ai];
+            const parentTr = autoRowParentTr(a.row);
+            if (anchor && parentTr && typeof parentTr.contains === 'function' && parentTr.contains(anchor)) continue;
+            const label = (a.labels && a.labels[0]) || (a.labelTd && a.labelTd.textContent) || '';
+            const lk = norm(label);
+            if (!lk) continue;
+            if (!(lk === want || (want.length >= 2 && lk.indexOf(want) === 0))) continue;
+            addAll(S.autoValue(a.row));
+          }
         }
       }
       if (all.length === 1) return all;

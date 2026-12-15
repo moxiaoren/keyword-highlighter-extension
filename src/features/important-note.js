@@ -663,12 +663,26 @@
     .kh-auto-title { font-weight: 600; }
     .kh-auto-count { color: #7b8aa3; }
     .kh-auto-list {
-      margin-top: 3px; padding-top: 4px; border-top: 1px dashed #d5e2f1;
-      display: flex; flex-direction: column; gap: 3px;
+      margin-top: 3px; padding-top: 5px; border-top: 1px dashed #d5e2f1;
+      display: flex; flex-direction: column; gap: 6px;
     }
-    .kh-auto-kv { display: flex; align-items: flex-start; gap: 5px; min-width: 0; }
-    .kh-auto-k { flex: 0 0 auto; max-width: 76px; color: #64748b; word-break: break-word; }
-    .kh-auto-v { flex: 1 1 auto; min-width: 0; color: #1f2937; font-weight: 500; word-break: break-word; user-select: text; }
+    /* 【2026-12-15 · 用户需求③】300–320px 的悬窗里，自动子项被嵌在来源格的折叠框内，横向很紧。
+     * 旧版“字段名 + 值 + 核验徽标”挤在同一行：著作权人较长时值只剩半行宽，登记号的徽标也会被挤掉。
+     * 改成紧凑的“微标题在上、完整值独占一行”：保留字段名便于分辨多项，但不再与长值/徽标争宽度。
+     * 用左侧细竖线把一项的标题与值绑定；值仍可整块选中与点击复制，宽度不够时只在值内部自然换行。 */
+    .kh-auto-kv {
+      display: flex; flex-direction: column; align-items: stretch; gap: 0; min-width: 0;
+      padding-left: 7px; border-left: 2px solid #d7e4f4;
+    }
+    .kh-auto-k {
+      flex: 0 0 auto; max-width: none; color: #6b7c93; font-size: 9px; line-height: 13px;
+      letter-spacing: .03em; word-break: normal; overflow-wrap: anywhere;
+    }
+    .kh-auto-v {
+      flex: 0 0 auto; width: 100%; min-width: 0; color: #1f2937; font-size: 11px; font-weight: 500;
+      line-height: 16px; word-break: break-word; overflow-wrap: anywhere; user-select: text;
+    }
+    .kh-auto-v .khin-reg-flag { vertical-align: 1px; }
     /* 【2.0.8.18 需求②·P1】两路值不一致的行：左侧 3px 警示条 + 淡底 + 值尾一个圆点感叹号。
      * 只用 CSS 伪元素做记号（不进 textContent ⇒ 复制/导出拿到的还是干净的值）。
      * 颜色沿用设置页警告色（#b45309 / #fef5e7），与现有卡片底色同明度，不抢命中词的蓝。 */
@@ -937,23 +951,44 @@
     .kh-table .kh-auto-v[data-kh-copied="1"] {
       background-color: #eefbf1; box-shadow: inset 0 0 0 1px #cfe8d3;
     }
-    /* 【2026-12-15 · 用户 m04077 ④】左键复制后的轻提示：绿色成功回执 + 一句「已复制」。
-     * 挂在面板影子根上的独立实时区，fixed 不参与表格布局、pointer-events:none 不拦鼠标。
-     * 值区域本身的闪绿保留，两处反馈同时出现，约 1.5 秒后一起收起。 */
-    .khin-copy-toast {
-      position: fixed; left: 50%; bottom: 28px; transform: translate(-50%, 8px);
-      display: inline-flex; align-items: center; justify-content: center;
-      max-width: min(86vw, 360px); padding: 6px 14px; border-radius: 999px;
-      background: #1f7a45; color: #fff; border: 1px solid rgba(255, 255, 255, .3);
-      box-shadow: 0 6px 18px rgba(15, 23, 42, .22);
-      font-size: 12px; font-weight: 600; line-height: 18px; letter-spacing: .02em;
-      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-      opacity: 0; visibility: hidden; pointer-events: none; z-index: 2147483647;
-      transition: opacity .16s ease, transform .16s ease, visibility .16s;
+    /* 【2026-12-15 · 用户 m05383 需求⑤】复制回执回到被点的值本身，不再挂在页面底部。
+     * 值区域短暂变成同位置的柔和回执层（不占新布局、不挡别的内容、不改变复制值本身）：
+     * ✓ 已复制用浅绿，失败用浅红 + ! 原因；文字由 JS 从 OcrCopy.VIEW 真源写进 data 属性。
+     * 绝对定位的伪元素不进 textContent，读屏/再次复制拿到的仍是原始值。 */
+    .kh-table td[data-kh-copied="1"], .kh-table td[data-kh-copy-failed="1"],
+    .kh-table .kh-val-box[data-kh-copied="1"], .kh-table .kh-val-box[data-kh-copy-failed="1"],
+    .kh-table .kh-auto-v[data-kh-copied="1"], .kh-table .kh-auto-v[data-kh-copy-failed="1"] {
+      position: relative;
     }
-    .khin-copy-toast.is-show { opacity: 1; visibility: visible; transform: translate(-50%, 0); }
-    .khin-copy-toast.is-fail { background: #b42318; }
-    @media (prefers-reduced-motion: reduce) { .khin-copy-toast { transition: none; } }
+    .kh-table td[data-kh-copied="1"],
+    .kh-table .kh-val-box[data-kh-copied="1"],
+    .kh-table .kh-auto-v[data-kh-copied="1"] {
+      background-color: #eefbf1; box-shadow: inset 0 0 0 1px #cfe8d3;
+    }
+    .kh-table td[data-kh-copy-failed="1"],
+    .kh-table .kh-val-box[data-kh-copy-failed="1"],
+    .kh-table .kh-auto-v[data-kh-copy-failed="1"] {
+      background-color: #fff3f1; box-shadow: inset 0 0 0 1px #f3c4be;
+    }
+    .kh-table td[data-kh-copied="1"]::after, .kh-table td[data-kh-copy-failed="1"]::after,
+    .kh-table .kh-val-box[data-kh-copied="1"]::after, .kh-table .kh-val-box[data-kh-copy-failed="1"]::after,
+    .kh-table .kh-auto-v[data-kh-copied="1"]::after, .kh-table .kh-auto-v[data-kh-copy-failed="1"]::after {
+      content: attr(data-kh-copy-text); position: absolute; inset: 0; z-index: 1;
+      display: flex; align-items: center; justify-content: center;
+      padding: 0 3px; border-radius: 3px; pointer-events: none;
+      font-size: 11px; font-weight: 600; line-height: 16px; letter-spacing: .02em; white-space: nowrap;
+      color: #16794a; background: rgba(238, 251, 241, .965);
+      animation: kh-copy-in .14s ease-out both;
+    }
+    .kh-table td[data-kh-copy-failed="1"]::after,
+    .kh-table .kh-val-box[data-kh-copy-failed="1"]::after,
+    .kh-table .kh-auto-v[data-kh-copy-failed="1"]::after {
+      color: #b42318; background: rgba(255, 243, 241, .97);
+    }
+    @keyframes kh-copy-in { from { opacity: 0; transform: translateY(2px); } to { opacity: 1; transform: none; } }
+    @media (prefers-reduced-motion: reduce) {
+      .kh-table [data-kh-copied="1"]::after, .kh-table [data-kh-copy-failed="1"]::after { animation: none; }
+    }
     /* 【2.0.8.12 需求①】抓取字段做成链接时的样式：跟正文同字号，只加下划线暗示可点。 */
     .kh-table .kh-val-link { color: #1a73e8; text-decoration: underline; text-underline-offset: 2px; }
     .kh-table .kh-val-link:hover { color: #0b57d0; }
@@ -1900,53 +1935,27 @@
     return String((el && el.textContent) || '');
   }
 
-  /* 【2026-12-15 · 用户 m04077 ④】复制回执说清楚：成功时值区域闪绿 + 不遮挡内容的「✓ 已复制」轻提示；
-   * 失败时去掉绿框并提示手动选中复制。提示是影子根上的单个 aria-live 实时区，重画不丢、连点复用。 */
+  /* 【2026-12-15 · 用户 m05383 需求⑤】复制回执直接在原位置呈现：
+   * 成功时被点的值变为浅绿「✓ 已复制」，失败时变为浅红并说明手动复制；
+   * 不再往影子根底部塞 fixed 胶囊。只写 data 属性，值自身文本不变。 */
   const COPY_TOAST_OK_MS = 1500;
   const COPY_TOAST_FAIL_MS = 2200;
-
-  function copyToastFor(el) {
-    const doc = (el && el.ownerDocument) || (typeof document !== 'undefined' ? document : null);
-    if (!doc || typeof doc.createElement !== 'function') return null;
-    const root = (el && typeof el.getRootNode === 'function') ? el.getRootNode() : null;
-    const host = (root && root.nodeType === 11) ? root : (doc.body || doc.documentElement);
-    if (!host || typeof host.appendChild !== 'function') return null;
-    let toast = host.querySelector ? host.querySelector('.khin-copy-toast') : null;
-    if (!toast) {
-      toast = doc.createElement('div');
-      toast.className = 'khin-copy-toast';
-      toast.setAttribute('data-kh-ext-ui', '1');
-      toast.setAttribute('role', 'status');
-      toast.setAttribute('aria-live', 'polite');
-      toast.setAttribute('aria-atomic', 'true');
-      host.appendChild(toast);
-    }
-    return toast;
-  }
 
   function flashCopyDone(el, ok) {
     const good = ok !== false;
     if (el && typeof el.setAttribute === 'function') {
       if (el.__khCopyTimer) clearTimeout(el.__khCopyTimer);
-      if (good) el.setAttribute('data-kh-copied', '1');
-      else el.removeAttribute('data-kh-copied');
+      const vv = (KH.OcrCopy && KH.OcrCopy.VIEW) || {};
+      if (good) { el.setAttribute('data-kh-copied', '1'); el.removeAttribute('data-kh-copy-failed'); }
+      else { el.setAttribute('data-kh-copy-failed', '1'); el.removeAttribute('data-kh-copied'); }
+      el.setAttribute('data-kh-copy-text', (good ? '✓ ' : '! ') + (good ? (vv.valCopied || '已复制') : (vv.valCopyFail || '复制失败')));
       el.__khCopyTimer = setTimeout(() => {
         el.removeAttribute('data-kh-copied');
+        el.removeAttribute('data-kh-copy-failed');
+        el.removeAttribute('data-kh-copy-text');
         delete el.__khCopyTimer;
-      }, COPY_TOAST_OK_MS);
+      }, good ? COPY_TOAST_OK_MS : COPY_TOAST_FAIL_MS);
     }
-    const toast = copyToastFor(el);
-    if (!toast) return;
-    const vv = (KH.OcrCopy && KH.OcrCopy.VIEW) || {};
-    if (toast.__khCopyToastTimer) clearTimeout(toast.__khCopyToastTimer);
-    toast.textContent = (good ? '✓ ' : '! ') + (good ? (vv.valCopied || '已复制') : (vv.valCopyFail || '复制失败'));
-    toast.classList.toggle('is-fail', !good);
-    toast.classList.add('is-show');
-    toast.__khCopyToastTimer = setTimeout(() => {
-      toast.classList.remove('is-show');
-      toast.textContent = '';
-      delete toast.__khCopyToastTimer;
-    }, good ? COPY_TOAST_OK_MS : COPY_TOAST_FAIL_MS);
   }
 
   /** 点内容直接复制（2026-12-14 用户口径，取代绝对定位的 .kh-val-copy 按钮以免遮挡）。
@@ -1963,7 +1972,13 @@
       el.setAttribute('data-kh-clickcopy', '1');
       if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '0');
       if (el.tagName !== 'TD' && !el.hasAttribute('role')) el.setAttribute('role', 'button');
-      if (!el.hasAttribute('title')) el.setAttribute('title', vv.valClickCopy || '点击复制');
+      const copyTitle = vv.valClickCopy || '点击复制';
+      if (!el.hasAttribute('title')) el.setAttribute('title', copyTitle);
+      /* 比对详情可能先写进 title（setCheckTip 会保存底文案）。这里补记复制提示为底文案，
+       * 结论撤回后仍然保留「点击复制」，不会把先到的结论说明当成永久底值。 */
+      if (!el.hasAttribute('data-kh-base-title') || el.getAttribute('data-kh-base-title') === '') {
+        el.setAttribute('data-kh-base-title', copyTitle);
+      }
       if (!el.hasAttribute('aria-label')) el.setAttribute('aria-label', vv.valClickCopy || '点击复制');
     }
     const interactive = 'a,button,input,textarea,select,details,summary,label,[role="button"],.khin-reg-flag,.kh-verdict,.kh-val-copy';
@@ -2344,6 +2359,8 @@
         if (wheelRAF) { cancelAnimationFrame(wheelRAF); wheelRAF = 0; }
         wheelQueued = 0;
         sideHidden = false;
+        /* 【2026-12-15 · 用户需求②】关掉大图即重置拖动位置；同一次打开里翻页/刷新保留。 */
+        host._tx = 0; host._ty = 0;
       };
       /** 平移夹紧：图可以摆到**整屏任意位置**，只保证「至少 LIGHTBOX_PAN_KEEP 像素仍在视口内」，
        * 所以怎么拖都不会把图丢掉（缩放变化后也要重夹，继续走它）。
@@ -2546,7 +2563,8 @@
         const g = host._gallery || [];
         if (g.length < 2) return;                           // 单张：不循环到自己
         host._idx = (host._idx + d + g.length) % g.length;  // 首尾循环
-        host._tx = 0; host._ty = 0;                         // 换图回到居中
+        /* 【2026-12-15 · 用户需求②】上一张/下一张沿用当前拖动偏移，不跳回默认位置。
+         * 偏移只在 close() 和下一次 openLightbox() 时归零。 */
         apply();
       };
       const zoom = (f) => {
@@ -3373,6 +3391,22 @@
   function setCheckTip(row, tip) {
     if (!row || !row.querySelectorAll) return;
     const tds = row.querySelectorAll('td');
+    /* 自动识别子项是 .kh-auto-kv（div，不是 tr）：说明挂到整项以及标题/值两段，
+     * 让鼠标停在字段名或值上都能看到结论。值上的「点击复制」底提示仍由 data-kh-base-title 保留。 */
+    if (!tds.length && row.classList && row.classList.contains('kh-auto-kv')) {
+      row.title = tip || '';
+      const kids = row.querySelectorAll('.kh-auto-k, .kh-auto-v');
+      for (let i = 0; i < kids.length; i++) {
+        const k = kids[i];
+        if (!k.getAttribute || !k.setAttribute) continue;
+        if (k.getAttribute('data-kh-base-title') === null) {
+          k.setAttribute('data-kh-base-title', k.getAttribute('title') || '');
+        }
+        const base = k.getAttribute('data-kh-base-title') || '';
+        k.title = !tip ? base : (base ? base + '\n\n' + tip : tip);
+      }
+      return;
+    }
     for (let i = 0; i < tds.length; i++) {
       const td = tds[i];
       td.title = tip;
@@ -3394,6 +3428,11 @@
   function tintRow(row, color) {
     if (!row || !row.querySelectorAll) return;
     const tds = row.querySelectorAll('td');
+    if (!tds.length) {
+      /* 嵌套自动行不是 tr：整项铺状态底色，保留原有左侧引线与内边距。 */
+      if (row.style) row.style.background = color || '';
+      return;
+    }
     for (let i = 0; i < tds.length; i++) {
       tds[i].style.background = color || '';
       if (color) tds[i].title = tds[i].title || '';
@@ -3533,6 +3572,10 @@
      * 语义是"这张卡先只看标题"：正文整块藏起来、标签行留着，便于一眼认出是哪张卡；
      * 用户收起就保持收起，不因为下一次结果刷新自动弹开（与 `noteCollapsed` 同一口径）。 */
     collapsedNotes: new Set(),
+    /* 【2026-12-15 · 用户需求①】与默认值相反的“单卡显式选择”。
+     * 默认展开时 collapsedNotes 记被点收起的卡；默认收起时 expandedNotes 记被点展开的卡。
+     * 两套都按 note 文本挂面板侧，同一次页面会话里不因结果刷新被重置。 */
+    expandedNotes: new Set(),
     /* ----【2.0.8.4 需求④】AI 对话助手（贴边与浮窗共用同一份会话）----
      * `tab`：面板当前看的是「笔记」还是「AI」；`aiMsgs` 是本次页面会话的对话（不发页面内容，
      * 用户口径：纯自由对话）；`aiBusy` 挡重复发送；`aiEl/aiListEl` 是当前形态里那块容器，
@@ -4112,7 +4155,8 @@
       const iconState = (res && res.icon) ? aiSt.icon : '';
       let cmpBad = 0;
       if (table && table.querySelectorAll) {
-        const rows = table.querySelectorAll('tr');
+        /* 自动识别子项（.kh-auto-kv）也可能带 data-kh-auto-sig；别让收进子项的比对结论在抬头漏计。 */
+        const rows = table.querySelectorAll('tr, .kh-auto-kv');
         for (let i = 0; i < rows.length; i++) {
           const tr = rows[i];
           if (!tr.getAttribute || !tr.hasAttribute('data-kh-auto-sig')) continue;
@@ -4667,7 +4711,23 @@
       const PRESENT = (KH.Compare && KH.Compare.Present) || null;
       const Sources = (KH.Compare && KH.Compare.Sources) || null;
       if (!RULES || !PRESENT || !Sources) return;
+      /* 可判定的行有两层：顶层抓取字段 <tr>，以及来源图片下自动识别出的 .kh-auto-kv。
+       * 证书的著作权人 / 登记号进了子项后仍是字段；不能只扫 tr 把它们漏掉。 */
+      const targets = [];
       const trs = table.querySelectorAll('tr');
+      for (let i = 0; i < trs.length; i++) {
+        const tr = trs[i];
+        const tds = tr.querySelectorAll('td');
+        if (tds.length < 2) continue;
+        const labels = Sources.labelsOf(tds[0]);
+        if (!labels.length) continue;
+        targets.push({ row: tr, labels: labels, value: Sources.cellValue(tds[1]) });
+      }
+      const autoRows = typeof Sources.autoRows === 'function' ? Sources.autoRows(table) : [];
+      for (let i = 0; i < autoRows.length; i++) {
+        const a = autoRows[i];
+        targets.push({ row: a.row, labels: a.labels, value: Sources.autoValue(a.row) });
+      }
       /* 【2026-11-16】关键词内写的比对对子：只有**两侧的行都在这张表里**才拿来判。
        * 否则每张卡都会凭空多出一枚「？未查明」，把真正的差异淹掉。 */
       const kwPairs = [];
@@ -4682,13 +4742,10 @@
       const pairSig = kwPairs.map((p) => p.kl + '~' + p.kr).join(',');
       /* 「开发者」这一行在不在：用来把「没配」和「配了没取到」分开（第 3 条）。 */
       const devTr = rowOfField(table, 'dev');
-      for (let i = 0; i < trs.length; i++) {
-        const tr = trs[i];
-        const tds = tr.querySelectorAll('td');
-        if (tds.length < 2) continue;
-        const labels = Sources.labelsOf(tds[0]);
-        if (!labels.length) continue;
-        const val = Sources.cellValue(tds[1]);
+      for (let i = 0; i < targets.length; i++) {
+        const tr = targets[i].row;
+        const labels = targets[i].labels;
+        const val = targets[i].value;
         const v = RULES.autoVerdict({
           labels: labels,
           value: val,
@@ -5383,9 +5440,17 @@
           '<button class="khin-fab" type="button"><span aria-hidden="true">' + ico('note', 16) + '</span>' +
           '<span class="khin-fab-badge" aria-hidden="true">' + count + '</span></button>';
         const fab = this.root.querySelector('.khin-fab');
-        const fabLabel = KH.OcrCopy.render(KH.OcrCopy.VIEW.fabLabel, { n: count });
+        const fabLabel = KH.OcrCopy.render(KH.OcrCopy.VIEW.fabLabel, { n: count }) +
+          ' · ' + KH.OcrCopy.VIEW.shortcutShiftTip;
         fab.title = fabLabel;
         fab.setAttribute('aria-label', fabLabel);
+        /* 需求④：空格留给页面滚动。焦点落在圆形按钮上时，空格不再二次激活展开；
+         * 鼠标单击和键盘 Enter 仍可展开；Shift 是另一条不依赖焦点的收起/展开通路。 */
+        const blockFabSpace = (e) => {
+          if (e.key === ' ' || e.key === 'Spacebar' || e.code === 'Space') { e.preventDefault(); e.stopPropagation(); }
+        };
+        fab.addEventListener('keydown', blockFabSpace);
+        fab.addEventListener('keyup', blockFabSpace);
         /* 展开的唯一通路（FAB click；键盘激活同一条）。 */
         const openPanel = () => {
           this.minimized = false;
@@ -5520,16 +5585,7 @@
           collapseBtn.setAttribute('aria-label', KH.OcrCopy.VIEW.collapseBtn);
           collapseBtn.addEventListener('click', (e) => {
             e.stopPropagation();
-            /* 收起前把对话草稿与滚动位置捡起来（见 renderAiBox 里的回填）。 */
-            const aiInput = this.aiEl && this.aiEl.querySelector('.khin-chat-in');
-            if (aiInput) this.aiDraftText = aiInput.value;
-            const aiList = this.aiEl && this.aiEl.querySelector('.khin-chat-list');
-            if (aiList) this.aiScrollTop = aiList.scrollTop;
-            this.minimized = true;
-            this.renderContent();
-            this.applyPosition();
-            const fab = this.root && this.root.querySelector('.khin-fab');
-            if (fab && fab.focus) { try { fab.focus({ preventScroll: true }); } catch (err) { /* 老内核 */ } }
+            this.collapseToFab(true);
           });
         }
         /* 【2.0.8.4 需求④】浮窗也有「笔记 / AI」页签，与贴边摘列是同一份会话。 */
@@ -5565,7 +5621,11 @@
 
     /** 这张卡当前是否被单独收起（与 `ignored`/`expandedTags` 同一把钥匙：note 文本）。 */
     isCardCollapsed(item) {
-      return this.collapsedNotes.has(String(item && item.note == null ? '' : item.note));
+      const key = String(item && item.note == null ? '' : item.note);
+      if (this.collapsedNotes.has(key)) return true;
+      if (this.expandedNotes && this.expandedNotes.has(key)) return false;
+      const nc = this.cfg && this.cfg.importantNote;
+      return !!(nc && nc.cardsCollapsed === true);
     },
 
     /** 把收起态落到一个具体卡元素上（**就地**更新，不重建 DOM —— 重建会丢滚动与图片解码）。 */
@@ -5585,8 +5645,10 @@
     /** 点一下收起/展开这张卡（只翻标记 + 就地刷这一个元素，绝不走 render()）。 */
     toggleCard(item) {
       const key = String(item && item.note == null ? '' : item.note);
-      if (this.collapsedNotes.has(key)) this.collapsedNotes.delete(key);
-      else this.collapsedNotes.add(key);
+      const next = !this.isCardCollapsed(item);
+      if (!this.expandedNotes) this.expandedNotes = new Set();
+      if (next) { this.collapsedNotes.add(key); this.expandedNotes.delete(key); }
+      else { this.collapsedNotes.delete(key); this.expandedNotes.add(key); }
       const els = this.cardEls || [];
       for (let i = 0; i < els.length; i++) {
         const cur = this.items[i];
@@ -5606,6 +5668,36 @@
       });
       headEl.appendChild(btn);
       return btn;
+    },
+
+    /* 【2026-12-15 · 用户需求①④】收起 / 展开的唯一面板级实现：
+     * 头部按钮调用时把焦点交给 FAB；全局 Shift 调用时不动焦点、不抢页面输入。 */
+    collapseToFab(focusFab) {
+      if (!this.root) return false;
+      const aiInput = this.aiEl && this.aiEl.querySelector('.khin-chat-in');
+      if (aiInput) this.aiDraftText = aiInput.value;
+      const aiList = this.aiEl && this.aiEl.querySelector('.khin-chat-list');
+      if (aiList) this.aiScrollTop = aiList.scrollTop;
+      this.minimized = true;
+      this.renderContent();
+      this.applyPosition();
+      const fab = this.root && this.root.querySelector('.khin-fab');
+      if (focusFab && fab && fab.focus) { try { fab.focus({ preventScroll: true }); } catch (err) { /* 老内核 */ } }
+      return true;
+    },
+
+    expandFromFab() {
+      if (!this.root) return false;
+      this.minimized = false;
+      this.renderContent();
+      this.applyPosition();
+      return true;
+    },
+
+    /** 单独按一下 Shift：面板在窗口里就收起/展开；从没出现过则不凭空造壳。 */
+    toggleByShiftShortcut() {
+      if (!this.root || !this.host) return false;
+      return this.minimized ? this.expandFromFab() : this.collapseToFab(false);
     },
 
     /* =====================【2.0.8.4 需求④】AI 对话助手 =====================
@@ -7009,6 +7101,7 @@
       this.bodyEl = null;
       this.countEl = null;
       this.collapsedNotes.clear();
+      this.expandedNotes.clear();
       /* 【2.0.8.4 需求④】对话面引用与本次会话的对话一起清（面板都下线了，留着只是悬空引用）。 */
       this.aiEl = null;
       this.aiListEl = null;
@@ -7712,6 +7805,51 @@
       try { onEntityReady(msg); } catch (e) { /* 重画失败不影响主流程 */ }
     });
   }
+
+  /* 【2026-12-15 · 用户需求④】全局 Shift 轻点切换重要笔记面板。
+   * 捕获阶段装在 document 上，不要求面板或其中的按钮有焦点；只认“单独按一下 Shift”：
+   * 按下后若又按了别的键、按住 Shift 点了鼠标、拖选或窗口失焦，这次都不触发。
+   * 输入控件内也不接管（Shift 用于大小写/选字），只在事件冒到页面其它处理器前拦截。 */
+  let shiftTap = null;
+  let panelShiftBound = false;
+  const isShiftKey = (e) => e && (e.key === 'Shift' || e.code === 'ShiftLeft' || e.code === 'ShiftRight');
+  const isTypingTarget = (e) => {
+    const t = (e && e.composedPath && e.composedPath()[0]) || (e && e.target);
+    if (!t || t.nodeType !== 1) return false;
+    if (t.isContentEditable) return true;
+    if (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || '')) return true;
+    return !!(t.closest && t.closest('[contenteditable="true"]'));
+  };
+  function bindPanelShiftShortcut() {
+    if (panelShiftBound || typeof document === 'undefined' || !document.addEventListener) return;
+    panelShiftBound = true;
+    document.addEventListener('keydown', (e) => {
+      if (isShiftKey(e)) {
+        if (e.repeat) return;
+        if (shiftTap) { shiftTap.used = true; return; }
+        shiftTap = { code: e.code || e.key, used: false };
+        return;
+      }
+      if (shiftTap) shiftTap.used = true;
+    }, true);
+    document.addEventListener('keyup', (e) => {
+      if (!shiftTap || !isShiftKey(e)) return;
+      const tap = shiftTap;
+      if (e.code && tap.code && e.code !== tap.code) return; // 另一只 Shift 还按着：等它抬起
+      shiftTap = null;
+      if (tap.used || e.ctrlKey || e.altKey || e.metaKey || e.defaultPrevented) return;
+      if (isTypingTarget(e)) return;
+      let toggled = false;
+      try { toggled = panel.toggleByShiftShortcut(); } catch (err) { toggled = false; }
+      if (toggled) { e.preventDefault(); e.stopPropagation(); }
+    }, true);
+    document.addEventListener('pointerdown', () => { if (shiftTap) shiftTap.used = true; }, true);
+    document.addEventListener('mousedown', () => { if (shiftTap) shiftTap.used = true; }, true);
+    if (typeof window !== 'undefined' && window.addEventListener) {
+      window.addEventListener('blur', () => { shiftTap = null; });
+    }
+  }
+  bindPanelShiftShortcut();
 
   /* `paintHits` 直接导出给单测：灯箱要在垫片里走完 openLightbox 那条路成本太高（宿主/影子根/
    * 相册/停靠都在里面），而这个函数是纯 DOM 构造，喂文本就能验。

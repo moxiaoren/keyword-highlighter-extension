@@ -206,7 +206,7 @@ module.exports = async function run() {
     }
   });
 
-  await test('★ 左键复制反馈：成功复用轻提示，失败给红字说明且都不遮挡内容', async () => {
+  await test('★ 左键复制反馈：原位覆盖显示 ✓ 已复制 / 失败原因，页面不新增遮挡提示', async () => {
     const td = doc.createElement('td');
     const box = doc.createElement('div');
     box.className = 'kh-val-box kh-val-tight';
@@ -215,29 +215,22 @@ module.exports = async function run() {
     td.appendChild(box);
     doc.body.appendChild(td);
     try {
+      const before = box.textContent;
       KH.ImportantNote._flashCopyDone(box, true);
-      const okToast = doc.querySelector('.khin-copy-toast');
-      truthy(okToast, '成功提示节点已创建');
-      eq(okToast.textContent, '✓ 已复制', '成功：图标 + 一句人话');
-      truthy(okToast.classList.contains('is-show') && !okToast.classList.contains('is-fail'));
-      eq(box.getAttribute('data-kh-copied'), '1', '成功同时保留值区域闪绿');
+      eq(doc.querySelector('.khin-copy-toast'), null, '不再在页面底部另起提示节点');
+      eq(box.getAttribute('data-kh-copied'), '1', '成功时值区域原位变浅绿');
+      eq(box.getAttribute('data-kh-copy-text'), '✓ 已复制', '成功回执直接写在被点的值上');
+      eq(box.textContent, before, '回执不改值本身的文字：完整原值仍可再次复制');
       KH.ImportantNote._flashCopyDone(box, false);
-      const failToast = doc.querySelector('.khin-copy-toast');
-      truthy(failToast === okToast, '连续操作复用同一个实时区，不叠出一串提示');
-      eq(failToast.textContent, '! 复制失败，请手动选中复制', '失败不报成功，告诉用户下一步');
-      truthy(failToast.classList.contains('is-show') && failToast.classList.contains('is-fail'));
-      eq(box.getAttribute('data-kh-copied'), null, '失败必须撤掉绿色成功框');
+      eq(box.getAttribute('data-kh-copied'), null, '失败必须撤掉成功态');
+      eq(box.getAttribute('data-kh-copy-failed'), '1', '失败在原位变浅红');
+      eq(box.getAttribute('data-kh-copy-text'), '! 复制失败，请手动选中复制', '失败不报成功，告诉用户下一步');
       const src = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'features', 'important-note.js'), 'utf8');
-      truthy(/\.khin-copy-toast \{[^}]*pointer-events: none;/.test(src), '轻提示不拦截鼠标、不挡内容');
-      truthy(/\.khin-copy-toast \{[^}]*position: fixed;/.test(src), '挂在面板实时区而不是挤进值格');
-      truthy(/\.khin-copy-toast \{[^}]*visibility: hidden;/.test(src), '无操作时不显示空提示');
+      truthy(/content: attr\(data-kh-copy-text\);[^}]*pointer-events: none;/.test(src), '原位回执不拦截鼠标、不挡操作');
+      truthy(src.indexOf('position: fixed;') === -1 || !/\.khin-copy-toast\s*\{/.test(src), '旧的底部 fixed 提示样式已退场');
+      truthy(src.indexOf('① 失败也必须让用户看见，而不是静默吞掉') >= 0 || src.indexOf('data-kh-copy-failed') >= 0, '成功与失败都有原位视觉反馈');
     } finally {
       if (td.parentNode) td.parentNode.removeChild(td);
-      const toast = doc.querySelector('.khin-copy-toast');
-      if (toast) {
-        if (toast.__khCopyToastTimer) clearTimeout(toast.__khCopyToastTimer);
-        if (toast.parentNode) toast.parentNode.removeChild(toast);
-      }
       if (box.__khCopyTimer) { clearTimeout(box.__khCopyTimer); delete box.__khCopyTimer; }
       delete box.__khCopyBound;
     }
