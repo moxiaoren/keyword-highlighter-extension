@@ -1011,6 +1011,7 @@ function regParse(json) {
     state: 'hit',
     owners: String(hit.owners || ''),
     softwareFullName: String(hit.softwareFullName || hit.softwareShortName || ''),
+    softwareShortName: String(hit.softwareShortName || ''),
     registerDate: regDate(hit.registerDate),
     rightScope: String(hit.rightScope || ''),
     rightObtainMode: String(hit.rightObtainMode || ''),

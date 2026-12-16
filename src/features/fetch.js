@@ -2316,7 +2316,12 @@
       return {
         label: m.label, textLines, grid, rows: m.rows || [], opt: opt, budget: budget, ocr: !!m.ocr,
         /* 【2.0.22.11 · 用户优化五】结构化自动行保留来源图片地址：渲染时挂到该图片所在的父行下。 */
-        auto: !!m.auto, sourceSrc: String(m.sourceSrc || '')
+        auto: !!m.auto, sourceSrc: String(m.sourceSrc || ''),
+        /* 【2026-12-16】官方核验回写行的标记必须带过这一层，否则同值合并会把官方著作权人
+         * 和授权书里的同值字段并成一行（标题变成「授权方/著作权人」），后续取数与装饰全断。 */
+        official: m.official || null,
+        /* 官方核验返回的软件全名/简称：子模块名称行把两者当同一条内容渲染。 */
+        officialName: m.officialName || null
       };
     });
 
@@ -2351,7 +2356,10 @@
        * 子项要保留自己的标题和来源图：若和顶层抓取值（例如授权书的授权方）同值合并，
        * 标题会被拼成「著作权人\x01授权方」并被整个收进证书子项，auth 行消失、
        * 证书侧比对基准也读不到原来的标题。自动项之间同一张图出现同名同值也各自保留。 */
-      if (it.auto) { merged.push(it); continue; }
+      /* 【2026-12-16 用户第 1 条】官方核验回写的著作权人也独立成行：它绑定登记号且是「著作权人」
+       * 的权威值，若与授权书里同值的「授权方」合并，标题会变成「授权方/著作权人」，比对装饰器按
+       * 标题取不到官方行，用户也分不清哪行是官方回写。 */
+      if (it.auto || it.official) { merged.push(it); continue; }
       const sig = sigOf(it);
       const csig = contentSigOf(it);
       let prev = bySig.get(sig);
@@ -2407,18 +2415,43 @@
     const PDF_CHILD_RE = new RegExp('\u0001KHPDF\u0001[^|]*\\|([^\u0001]*)\u0001ENDPDF\u0001', 'g');
     const autoKidsHtml = (list) => {
       if (!list || !list.length) return '';
+      const escAttr = (s) => escHtml(String(s == null ? '' : s)).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+      const kindOfLabel = (label) => {
+        const s = String(label == null ? '' : label).replace(/\s+/g, '');
+        if (/登记号|认证号/.test(s) && !/证书号/.test(s)) return 'reg';
+        if (/著作权人|版权所有人|版权人|权利人/.test(s) && !/登记号|认证号|证书号/.test(s)) return 'owner';
+        if (/期限|有效期|到期日|到期时间/.test(s)) return 'term';
+        if (/^(应用名称|软件名称|软件全名|软件简称)$/.test(s)) return 'name';
+        return 'field';
+      };
+      let hasReg = false;
       const rowsHtml = list.map((it) => {
         const cell = (it.rows && it.rows[0] && it.rows[0][0] && it.rows[0][0].t);
-        const valEsc = escHtml(String(cell == null ? '' : cell))
-          + suspectTag(it);
-        return '<div class="kh-auto-kv"><span class="kh-auto-k">' + escHtml(it.label) + '</span>'
-          + '<span class="kh-auto-v">' + valEsc + '</span></div>';
+        const raw = String(cell == null ? '' : cell);
+        const kind = kindOfLabel(it.label);
+        if (kind === 'reg') hasReg = true;
+        if (kind === 'name' && it.officialName) {
+          const full = String(it.officialName.full || raw || '');
+          const short = String(it.officialName.short || '');
+          const fullEsc = escHtml(full);
+          const shortEsc = escHtml(short);
+          /* 全名与简称仍属同一条「应用名称」：全名一行，简称换行缩小；都单行省略，悬停给全文。 */
+          return '<div class="kh-auto-kv kh-auto-name" data-kh-kind="name" data-kh-label="' + escHtml(it.label) + '">'
+            + '<span class="kh-auto-v" title="' + escAttr([full, short].filter(Boolean).join('\n')) + '">'
+            + '<span class="kh-auto-line is-name" title="' + escAttr(full) + '">' + fullEsc + '</span>'
+            + (short ? '<span class="kh-auto-short" title="' + escAttr(short) + '">' + shortEsc + '</span>' : '')
+            + '</span></div>';
+        }
+        const lineCls = kind === 'owner' ? ' is-owner' : (kind === 'reg' ? ' is-reg' : '');
+        const valEsc = escHtml(raw) + suspectTag(it);
+        return '<div class="kh-auto-kv" data-kh-kind="' + kind + '" data-kh-label="' + escHtml(it.label) + '">'
+          + '<span class="kh-auto-v kh-auto-line' + lineCls + '" title="' + escAttr(raw) + '">' + valEsc + '</span></div>';
       }).join('');
-      /* 默认收起：悬窗里只占一行；登记号核验状态由 RegVerify 写到 .kh-auto-status，
-       * 卡片标题行另有一份同样可见的胶囊，整张卡折叠后也不会丢状态。 */
-      return '<details class="kh-auto-kids"><summary><span class="kh-auto-title">自动识别</span>'
-        + '<span class="kh-auto-count">' + list.length + ' 项</span>'
-        + '<span class="kh-auto-status" hidden></span></summary>'
+      /* 【2026-12-16】收起态不再带「自动识别 / N 项」抬头，只留展开箭头与核验三态；
+       * 展开后直接展示各项值，字段名只留在 data-kh-label 供下游读取，不做可见标题。 */
+      return '<details class="kh-auto-kids"><summary>'
+        + (hasReg ? '<span class="kh-auto-status" data-kh-reg-state="idle">核验</span>' : '')
+        + '</summary>'
         + '<div class="kh-auto-list">' + rowsHtml + '</div></details>';
     };
     const autoKidsFor = (shown) => {
@@ -2460,9 +2493,12 @@
       if (parts.length < 2) return escHtml(label);
       let best = parts[0];
       for (const p of parts) if (p.length < best.length) best = p;
-      return '<span class="kh-lbt" title="' + escHtml(parts.join('/')) + '">' + escHtml(best) + '</span>'
-        + '<details class="kh-table-more"><summary title="共 ' + parts.length + ' 个字段名，点开看全部">'
-        + parts.length + '</summary><div class="kh-table-all">' + parts.map(escHtml).join('<br>') + '</div></details>';
+      /* 整格标题（最短名 + 数量胶囊）都是 summary 的一部分：点标题任意位置展开，再点整行标题收起；
+       * 数量胶囊 flex:none + nowrap，标题过长由 .kh-lbt 自己省略，不许把数字挤换行。 */
+      return '<details class="kh-table-more"><summary title="' + escHtml(parts.join('/')) + '">'
+        + '<span class="kh-lbt">' + escHtml(best) + '</span>'
+        + '<span class="kh-table-count">' + parts.length + '</span>'
+        + '</summary><div class="kh-table-all">' + parts.map(escHtml).join('<br>') + '</div></details>';
     };
     const labelHtml = (it, attrs) => '<td class="kh-table-label"' + (attrs || '') + '>' + labelCellHtml(it.label) + '</td>';
 

@@ -96,6 +96,14 @@
      * 箭头是装饰，真实语义挂在这两句悬停说明上（读屏靠 title / aria-expanded）。 */
     cardCollapse: '收起这张卡片',
     cardExpand: '展开这张卡片',
+    /* 【2026-12-16 · 用户需求②】悬窗卡片里直接改“默认收起/展开”，并回填关键词配置。
+     * 按钮文案显示的是**当前默认态**；点击翻成另一态。 */
+    cardDefaultExpanded: '默认展开',
+    cardDefaultCollapsed: '默认收起',
+    cardDefaultTipToCollapse: '当前默认展开，点击改为默认收起并写回关键词配置',
+    cardDefaultTipToExpand: '当前默认收起，点击改为默认展开并写回关键词配置',
+    cardDefaultSavedCollapse: '已设为默认收起，并写回关键词配置',
+    cardDefaultSavedExpand: '已设为默认展开，并写回关键词配置',
     /* 【2.0.8.6 需求①】图文合并里「默认不展示」的那几行：卡片底部一个开关，{n} = 几条。 */
     mergeMore: '显示 {n} 条合并行',
     mergeLess: '收起合并行',

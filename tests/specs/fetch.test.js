@@ -1650,11 +1650,13 @@ module.exports = async function run() {
     ]);
     eq((html.match(/厦门房在线科技有限公司/g) || []).length, 1, '三个同值字段仍只写一次值');
     eq((html.match(/kh-table-more/g) || []).length, 1, '只出一个小标（不是每个名字都摆出来）');
-    truthy(/<summary[^>]*>3<\/summary>/.test(html), '小标写的是**合并进来的字段数**：' + html);
+    truthy(/<details class="kh-table-more"><summary title="开发者\/核准主体名称\/著作权人"><span class="kh-lbt">开发者<\/span><span class="kh-table-count">3<\/span><\/summary>/.test(html),
+      '数量胶囊和最短名一起放进 summary（整行标题都可点展开/收起）：' + html);
     truthy(/<div class="kh-table-all">开发者<br>核准主体名称<br>著作权人<\/div>/.test(html),
       '点开要能看到全部字段名（顺序与配置一致）：' + html);
-    /* 抬头正文 = 最短的那个名字（「开发者」3 字 < 「著作权人」4 字 < 「核准主体名称」6 字） */
-    truthy(/>开发者<\/span><details/.test(html), '★ 抬头只写最短的：' + html);
+    /* 抬头正文 = 最短的那个名字（「开发者」3 字 < 「著作权人」4 字 < 「核准主体名称」6 字），紧邻数量胶囊无空格 */
+    truthy(html.indexOf('<span class="kh-lbt">开发者</span><span class="kh-table-count">3</span></summary>') >= 0,
+      '★ 抬头只写最短的，数量单独 nowrap 胶囊：' + html);
     /* 反例：单个字段名 ⇒ 一个字都不许变（老笔记、未合并的卡都走这条路） */
     const one = F.rowsToTableHtml([{ label: '开发者', rows: [[{ t: '甲' }]] }]);
     eq((one.match(/kh-table-more/g) || []).length, 0, '没合并就不许出小标');
@@ -1746,11 +1748,10 @@ module.exports = async function run() {
     const src = 'https://img.example.com/app-cert.png';
     const html = F.rowsToTableHtml([autoParent(src), autoRow(src)]);
     truthy(html.indexOf('<details class="kh-auto-kids"><summary>') >= 0, '要有默认收起的可折叠子项容器：' + html);
-    truthy(/<span class="kh-auto-status" hidden><\/span><\/summary>/.test(html), '摘要行预留核验状态胶囊：' + html);
-    truthy(html.indexOf('<span class="kh-auto-title">自动识别</span>') >= 0, '容器要有标题');
-    truthy(html.indexOf('<span class="kh-auto-count">1 项</span>') >= 0, '容器要有数量');
-    truthy(html.indexOf('<span class="kh-auto-k">登记号</span>') >= 0, '子项标签在');
-    truthy(html.indexOf('<span class="kh-auto-v">2025SA0239675</span>') >= 0, '子项值在');
+    truthy(html.indexOf('<summary><span class="kh-auto-status" data-kh-reg-state="idle">核验</span></summary>') >= 0, '收起状态只显示「核验」三态胶囊，不再有自动识别抬高字眼：' + html);
+    falsy(html.indexOf('kh-auto-title') >= 0 || html.indexOf('kh-auto-count') >= 0 || html.indexOf(' 项') >= 0, '容器不再显示自动识别抬头与数量');
+    truthy(html.indexOf('<div class="kh-auto-kv" data-kh-kind="reg" data-kh-label="登记号"><span class="kh-auto-v kh-auto-line is-reg" title="2025SA0239675">2025SA0239675</span></div>') >= 0, '子项直接展示值，不再有「登记号」标题：' + html);
+    falsy(/class="kh-auto-k"/.test(html), '子项不渲染可见的字段名标题');
     eq((html.match(/class="kh-table-label"/g) || []).length, 1, '登记号不再占一个顶层字段行');
     const p = html.indexOf('见图'), d = html.indexOf('kh-auto-kids'), v = html.indexOf('2025SA0239675');
     truthy(p >= 0 && d > p && v > d, '子项排在图片父项之后、同一值格内：' + html);
@@ -1784,11 +1785,13 @@ module.exports = async function run() {
     const html = F.rowsToTableHtml([
       { label: '截图', rows: [[{ t: autoPh(src1) + autoPh(src2) }]], opt: null, ocr: false },
       autoRow(src1, '登记号', '2025SA0239675'),
-      autoRow(src2, '著作权人', '<河北广播电视台>')
+      autoRow(src2, '备注', '<河北广播电视台>')
     ]);
     truthy(html.indexOf('kh-auto-kids') >= 0, '有子项容器');
-    truthy(html.indexOf('2 项') >= 0, '两行都挂在同一父项下：' + html);
-    truthy(html.indexOf('&lt;河北广播电视台&gt;') >= 0, '自动值按 HTML 转义');
+    eq((html.match(/class="kh-auto-kv"/g) || []).length, 2, '两行都挂在同一父项下：' + html);
+    eq((html.match(/class="kh-auto-v(?=[" ])/g) || []).length, 2, '两个值直接展示');
+    truthy(html.indexOf('data-kh-label="登记号"') >= 0 && html.indexOf('data-kh-label="备注"') >= 0, '字段名只留在数据属性里作复制依据');
+    truthy(html.indexOf('<span class="kh-auto-v kh-auto-line" title="&lt;河北广播电视台&gt;">&lt;河北广播电视台&gt;</span>') >= 0, '自动值按 HTML 转义');
     falsy(html.indexOf('<河北广播电视台>') >= 0, '不允许原样塞标签');
     eq((html.match(/class="kh-table-label"/g) || []).length, 1, '两条自动行都不再顶层平铺');
   });
@@ -1797,17 +1800,19 @@ module.exports = async function run() {
     + '|' + encodeURIComponent(src) + '\u0001ENDPDF\u0001';
   const autoPdfParent = (src, opt) => ({ label: 'APP电子版权证书', rows: [[{ t: '证书' + autoPdfPh(src) + '下载' }]], opt: opt || null, ocr: false });
 
-  await test('★ PDF 来源：APP电子版权证书的登记号、著作权人挂在 PDF 所在字段下，不平铺', () => {
+  await test('★ PDF 来源：APP电子版权证书的登记号挂在 PDF 所在字段下，不平铺', () => {
     const src = 'https://files.example.com/app-electronic-licence.pdf';
     const html = F.rowsToTableHtml([
       autoPdfParent(src),
-      autoRow(src, '著作权人', '南京大耳狗科技有限公司'),
       autoRow(src, '登记号', '2026SA0129087')
     ]);
     eq((html.match(/class="kh-table-label"/g) || []).length, 1, '只保留 APP电子版权证书 一个顶层字段');
     eq((html.match(/kh-auto-kids/g) || []).length, 1, '两条值同挂一个可折叠容器');
-    truthy(html.indexOf('<details class="kh-auto-kids"><summary>') >= 0, '默认收起子项容器，只露一行摘要：' + html);
-    truthy(html.indexOf('<span class="kh-auto-count">2 项</span>') >= 0, '两条自动值都计数');
+    truthy(html.indexOf('<details class="kh-auto-kids"><summary><span class="kh-auto-status" data-kh-reg-state="idle">核验</span></summary>') >= 0, '默认收起子项容器，只露核验胶囊：' + html);
+    truthy(html.indexOf('<div class="kh-auto-kv" data-kh-kind="reg" data-kh-label="登记号"><span class="kh-auto-v kh-auto-line is-reg" title="2026SA0129087">2026SA0129087</span></div>') >= 0, '登记号值直接展示，无标题：' + html);
+    falsy(html.indexOf('kh-auto-title') >= 0 || html.indexOf('kh-auto-count') >= 0, '不再显示自动识别抬头');
+    eq((html.match(/class="kh-auto-kv"/g) || []).length, 1, '只挂登记号一条自动值');
+    eq(html.indexOf('南京大耳狗科技有限公司'), -1, '著作权人不再由 OCR 自动提取进表');
     truthy(html.indexOf('data-khpdf="' + src + '"') >= 0, '原 PDF 三态占位仍保留');
     const pdf = html.indexOf('data-khpdf="' + src + '"');
     const det = html.indexOf('kh-auto-kids');
@@ -1822,12 +1827,12 @@ module.exports = async function run() {
       autoPdfParent(pdfSrc + '#page=1'),
       { label: '截图', rows: [[{ t: '见图' + autoPh(imgSrc) }]], opt: null, ocr: false },
       autoRow(pdfSrc, '登记号', '2026SA0129087'),
-      autoRow(imgSrc, '著作权人', '南京大耳狗科技有限公司')
+      autoRow(imgSrc, '软件全称', '南京大耳狗科技有限公司')
     ]);
     eq((html.match(/class="kh-table-label"/g) || []).length, 2, '两条父字段 + 不产生自动顶层行');
     eq((html.match(/class="kh-auto-kids"/g) || []).length, 2, 'PDF 与图片各挂自己的子项');
     truthy(html.indexOf('2026SA0129087') > html.indexOf('data-khpdf="' + pdfSrc + '#page=1"'), 'PDF 登记号在 PDF 父项下');
-    truthy(html.indexOf('南京大耳狗科技有限公司') > html.indexOf('<img src="' + imgSrc + '"'), '图片著作权人在图片父项下');
+    truthy(html.indexOf('南京大耳狗科技有限公司') > html.indexOf('<img src="' + imgSrc + '"'), '图片自动子项在图片父项下');
 
     const pendingSrc = '#pend:abc123';
     const pendingHtml = F.rowsToTableHtml([

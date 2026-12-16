@@ -393,11 +393,11 @@ module.exports = async function run() {
       'CSS 的默认宽度必须跟 config 的默认值一致（漂移了，设置页读到的与面板显示的不是一回事）');
     truthy(new RegExp('min-width:\\s*' + KH.Config.PANEL_WIDTH_MIN + 'px').test(panel),
       'min-width 必须等于 config 的下界 ' + KH.Config.PANEL_WIDTH_MIN + 'px（min-width 压过 width，只改 width 白改）');
-    /* 命中词块的上限是**派生**的（需求 3 改卡片后 250 下 ≈ 188：卡片外边距 12 + 边框 2 + 内边距 20 +
-     * 关闭按钮与间隙 28 = 62），不留会过期的字面量 */
+    /* 命中词块的上限是**派生**的：卡片外边距 12 + 边框 2 + 内边距 20 + 卡头按钮 20/22/22 + 间隙 3*3 = 107，
+     * 面板宽度或卡头按钮变化时这个减数必须跟着走，不留会过期的字面量 */
     const kw = (src.match(/\.khin-item-kw \{[\s\S]*?\n    \}/) || [''])[0];
-    truthy(/max-width:\s*calc\(var\(--khin-panel-w\) - 62px\)/.test(kw),
-      '命中词块上限必须跟着面板宽度变量走，且减数 = 卡片外边距 12 + 边框 2 + 内边距 20 + 关闭按钮 28：' + kw);
+    truthy(/max-width:\s*calc\(var\(--khin-panel-w\) - 107px\)/.test(kw),
+      '命中词块上限必须跟着面板宽度变量走，且减数 = 卡片外边距 12 + 边框 2 + 内边距 20 + 卡头三按钮 64 + 间隙 9：' + kw);
     /* 卡片化的那一半契约：减数改了，卡片的内边距/外边距也得是那个口径 —— 两边漂了会截字或溢出。 */
     /* 2.0.8.13 需求③：垂直留白收窄（外 6→5、内 7→5）以露出更多首屏卡片；
      * **水平仍是 10**，与 -62px 减数同源。行首锚定是为了跳过深色主题里的 :host(...) .khin-item 规则。 */
@@ -1079,8 +1079,8 @@ module.exports = async function run() {
 
   /* 【2.0.2.17 需求⑥ → 2.0.4 需求①收严】图片 OCR 命中后把「键：值」行并进抓取字段表，
    * 但**必须先对那个词配后缀标记**（`#表`/`#kv`）：没标记的词只做命中判定，一行都不进表。
-   * 【2.0.10.1】证书/授权书另有结构化自动抽取（ocr-auto.js）：它不看 `#表`，
-   * 认得出文档类型就补行 —— 所以这张证书用例里「著作权人」会被自动抽出来。 */
+   * 【2.0.25 需求①】证书类文档的结构化自动抽取只认 登记号/认证号：
+   * 哪怕写了「著作权人#表」，证书里的著作权人也不再 OCR 提取进表，改由官方核验回写。 */
   await test('★ 需求①：只有配了后缀标记的词走命中词进表；证书类文档另有自动抽取补行', () => {
     const IN = KH.ImportantNote;
     const orig = KH.ImgOcr;
@@ -1096,19 +1096,17 @@ module.exports = async function run() {
       ])
     };
     try {
-      const meta = { pinId: 'r6', imgOcr: true, imgOcrKeyword: '登记号#表|著作权人' };
+      const meta = { pinId: 'r6', imgOcr: true, imgOcrKeyword: '登记号#表|著作权人#表' };
       eq(JSON.stringify(IN.ocrExtraRows(meta)),
         JSON.stringify([
-          { label: '登记号', value: '2018SR458983' },
-          { label: '著作权人', value: '某某公司' }
-        ]),
-        '「登 记 号」被 OCR 读散也要认；「著作权人」没 #表 不走命中词路径，但证书类自动抽取会补它；两张图同值只留一条');
-      eq(JSON.stringify(IN.ocrExtraRows(Object.assign({}, meta, { imgOcrKeyword: '登记号' }))),
-        JSON.stringify([
-          { label: '著作权人', value: '某某公司' },
           { label: '登记号', value: '2018SR458983' }
         ]),
-        '★ 一个 #表 都没配：命中词一行都不进表，只剩证书自动抽取的两行（顺序按证书字段表）');
+        '「登 记 号」被 OCR 读散也要认；证书里的著作权人即使配了 #表 也不再提取，两张图同值只留一条');
+      eq(JSON.stringify(IN.ocrExtraRows(Object.assign({}, meta, { imgOcrKeyword: '登记号' }))),
+        JSON.stringify([
+          { label: '登记号', value: '2018SR458983' }
+        ]),
+        '★ 一个 #表 都没配：命中词一行都不进表，只剩证书自动抽取的登记号一行');
       eq(JSON.stringify(IN.ocrExtraRows(Object.assign({}, meta, { imgOcr: false }))), '[]', '没勾「识别图片文字」⇒ 不补行');
       eq(JSON.stringify(IN.ocrExtraRows(Object.assign({}, meta, { pinId: 'r-none' }))), '[]', '别的规则的结果不许串味');
       eq(JSON.stringify(IN.ocrExtraRows(null)), '[]', '没有 meta ⇒ 安全返回空');
@@ -1898,10 +1896,24 @@ module.exports = async function run() {
       const meta = { pinId: 'r-term', imgOcr: true, imgOcrKeyword: '', fetchLabels: '软件全名|开发者|授权书#图' };
       eq(IN.ocrExtraRows(meta).length, 0, '普通图片字段 + 未配 #期 ⇒ 一行期限都不进表');
       eq(IN.ocrExtraRows(Object.assign({}, meta, { fetchLabels: '授权书#图|授权期限|有效期|#0' })).length, 0, '仅出现“授权期限/有效期”等字样但未带 #期也不得放行');
+      /* 【2026-12-16 需求④】命中词路径 (#表) 只是「词命中 OCR」，不等于「期限允许进表」：
+       * 关键词写了「授权期限#表」但规则没配 #期 时，期限行必须在入口就被拦下；
+       * 也不能因为文档是证书类（自动抽取已认出类型）就放行。 */
+      eq(IN.ocrExtraRows(Object.assign({}, meta, { imgOcrKeyword: '授权期限#表|有效期#表' })).length, 0, '命中词配了 #表 但规则没配 #期 ⇒ 授权期限/有效期仍不得进表');
+      const certTerm = { ruleId: 'r-term', key: 'r-term|c', state: 'done', src: 'https://demo.kh.local/cert.png', label: '电子版权证书',
+        text: '电子版权认证证书\n认证号：2026SA0129087\n授权期限：2024年1月1日至2026年12月31日' };
+      KH.ImgOcr = { kvWords: orig.kvWords, items: () => ([certTerm]) };
+      const certRows = IN.ocrExtraRows(Object.assign({}, meta, { imgOcrKeyword: '授权期限#表|有效期#表' }));
+      eq(certRows.map((r) => r.label).join(','), '登记号', '证书类只有自动抽取的登记号，命中词里的授权期限/有效期无 #期 不进表');
+      KH.ImgOcr = { kvWords: orig.kvWords, items: () => ([auth]) };
       const rows = IN.ocrExtraRows(Object.assign({}, meta, { fetchLabels: '授权书#图|授权期限#期' }));
       eq(rows.length, 1, '显式配置 #期 才收到一行');
       eq(rows[0].label, '授权期限');
       eq(rows[0].value, '至 2026-12-31', '仍统一收成「至 yyyy-mm-dd」');
+      const rowsByHit = IN.ocrExtraRows(Object.assign({}, meta, { imgOcrKeyword: '授权期限#表', fetchLabels: '授权书#图|授权期限#期' }));
+      eq(rowsByHit.length, 1, '配了 #期 后，命中词「授权期限#表」才允许进表');
+      eq(rowsByHit[0].label, '授权期限', '进表标签用用户配置的字段名');
+      eq(rowsByHit[0].value, '至 2026-12-31');
     } finally { KH.ImgOcr = orig; }
   });
 

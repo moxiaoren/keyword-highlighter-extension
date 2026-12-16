@@ -229,7 +229,7 @@ module.exports = async function run() {
     try { return fn(); } finally { O.items = orig; }
   };
 
-  await test('★ 证书图进表的 登记号 / 著作权人 就是比对基准：授权书图上都有 ⇒ 一致', () => {
+  await test('★ 证书图进表的登记号是比对基准；著作权人只认官方核验回写值，不再 OCR 提取', () => {
     const r = certRule();
     const list = [ocrItem(CERT_LABEL, CERT_TEXT, 'http://x/cert.png'), ocrItem(AUTH_LABEL, AUTH_TEXT, 'http://x/auth.png')];
     const j = withItems(list, () => {
@@ -239,9 +239,13 @@ module.exports = async function run() {
       const ok = O.cmpJudge(r, AUTH_TEXT.replace('2026SA0177412', '2026SR0846404').replace('宣城星岑科技有限公司', '云南拓景信息技术有限公司'), AUTH_LABEL, reqs);
       return { reqs: reqs, hit: hit, ok: ok };
     });
-    eq(j.reqs[0].values.join('|'), '2026sr0846404', '基准取证书进表的值，不是授权书自己的');
+    const byName = {};
+    for (const q of j.reqs) byName[q.name] = q;
+    eq(byName['登记号'].values.join('|'), '2026sr0846404', '基准取证书进表的值，不是授权书自己的');
+    eq(byName['著作权人'].values.length, 0, '著作权人 OCR 自动提取已退场：官方核验回写前基准为空，不拿授权书自己的值顶数');
     eq(j.hit.state, 'diff', JSON.stringify(j.hit));
-    eq(j.ok.state, 'same', JSON.stringify(j.ok));
+    eq(j.ok.state, 'diff', '著作权人没有基准时不能判一致');
+    eq(j.ok.items.filter((i) => i.name === '著作权人')[0].values, 0, '著作权人项报没取到值');
   });
 
   await test('★ 没有证书图进表 ⇒ 不拿授权书自己的值顶上（values 0 ⇒ 面板报「没取到值」）', () => {
@@ -270,7 +274,7 @@ module.exports = async function run() {
     }
   });
 
-  await test('★ 2.0.16.4 字段名是「资质证书」时，基准改为读同规则其它条目的「字段名：值」（m19162）', () => {
+  await test('★ 2.0.16.4 字段名是「资质证书」时，登记号基准读同规则其它条目；著作权人不靠 OCR 猜', () => {
     const r = licRule();
     const list = [ocrItem('资质证书', LIC_TEXT, 'http://x/lic.png'), ocrItem('资质证书', LIC_AUTH, 'http://x/lic-auth.png')];
     const j = withItems(list, () => {
@@ -280,9 +284,9 @@ module.exports = async function run() {
     const byName = {};
     for (const q of j.reqs) byName[q.name] = q;
     eq(j.reqs.length, 2, '两个比对项都要在');
-    eq(byName['著作权人'].values.join('|'), '湖南恒硕科技有限公司', '著作权人基准来自证书图，授权书里的「授权人」不算');
+    eq(byName['著作权人'].values.length, 0, '著作权人已不 OCR 自动抽取：未核验回写前不猜基准');
     eq(byName['登记号'].values.join('|'), '2018sr959779');
-    eq(j.judge.state, 'same', JSON.stringify(j.judge));
+    eq(j.judge.state, 'diff', JSON.stringify(j.judge));
   });
 
   await test('★ 2.0.17.5 进表值也当基准：证书 PDF 与授权书跨规则时不再报「还没读到值」（m26374）', () => {

@@ -88,27 +88,27 @@ module.exports = async function run() {
     p.imgItems = [ctxItem({ text: certText, label: '软件著作权登记证书' })];
     const card = p.ctxCard(document);
     const trs = card.querySelectorAll('tr');
-    eq(trs.length, 3, '截图行 + 两条候选');
-    eq(card.querySelectorAll('.khin-ghost-row').length, 2, '候选行有 ghost 标记');
+    eq(trs.length, 2, '截图行 + 只有登记号一条候选（著作权人不再 OCR 提取）');
+    eq(card.querySelectorAll('.khin-ghost-row').length, 1, '候选行有 ghost 标记');
     eq(card.querySelectorAll('.khin-ghost-row')[0].getAttribute('data-kh-ghost'), '1', '行上还要带属性钩子（避免被当成抓取字段）');
     const labels = [];
     for (const tr of card.querySelectorAll('.khin-ghost-row')) {
       labels.push(tr.querySelectorAll('td')[0].textContent.trim());
     }
-    eq(labels.join(','), '著作权人,登记号', '候选行名取自动认类');
+    eq(labels.join(','), '登记号', '候选行名取自动认类：证书只认登记号');
     truthy(card.textContent.indexOf(VIEW.ghostTag) >= 0, '每行都标「来自这张图 · 待确认」');
     falsy(card.querySelector('.khin-ghost-none'), '有候选就不说"没认出来"');
   });
 
   await test('★ 候选行不参与字段解析（不会被当成抓取到的 entity）', () => {
     const p = shadowPanel();
-    /* 2026-11-17：备案核准模板已退场，候选行改用证书（著作权人 / 登记号）来造。 */
+    /* 2026-12-16：著作权人提取退场，证书候选行只剩登记号；ghost 行不参与字段解析的契约不变。 */
     p.imgItems = [ctxItem({ text: certText, label: '软件著作权登记证书' })];
     const card = p.ctxCard(document);
     const table = card.querySelector('table');
     truthy(card.querySelectorAll('.khin-ghost-row').length >= 1, '先确认真有候选行');
     eq(KH.Compare.Sources.readFields(table).entity, '', 'readFields 必须跳过 ghost 行');
-    eq(KH.Compare.Sources.field(table, '著作权人').found, false, '按名取字段也要跳过');
+    eq(KH.Compare.Sources.field(table, '登记号').found, false, '按名取字段也要跳过');
   });
 
   await test('★ 「固定为字段」只复制字段串，并当场把结果说出来', async () => {

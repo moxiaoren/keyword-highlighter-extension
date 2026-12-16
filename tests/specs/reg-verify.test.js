@@ -165,15 +165,14 @@ module.exports = async function run() {
     }
   });
 
-  await test('★ 自动子项仍绑核验：登记号挂在图片字段下也自动查，徽标贴在登记号值上而非父字段', async () => {
+  await test('★ 自动子项仍绑核验：登记号挂在图片字段下也自动查，收起位置只显示核验三态、展开无标题无标识', async () => {
     const card = H.el('div', { class: 'khin-item' }, []);
     card.innerHTML = '<div class="khin-item-head"><div class="khin-item-tags"></div></div>' +
       '<table class="kh-table-fetch"><tbody>' +
       '<tr><td class="kh-table-label">截图</td><td><img alt="图片">' +
-      '<details class="kh-auto-kids"><summary><span class="kh-auto-title">自动识别</span><span class="kh-auto-count">2 项</span><span class="kh-auto-status" hidden></span></summary>' +
+      '<details class="kh-auto-kids"><summary><span class="kh-auto-status" data-kh-reg-state="idle">核验</span></summary>' +
       '<div class="kh-auto-list">' +
-      '<div class="kh-auto-kv"><span class="kh-auto-k">著作权人</span><span class="kh-auto-v">南京大耳狗科技有限公司</span></div>' +
-      '<div class="kh-auto-kv"><span class="kh-auto-k">登记号</span><span class="kh-auto-v">2026SA0129087</span></div>' +
+      '<div class="kh-auto-kv" data-kh-kind="reg" data-kh-label="登记号"><span class="kh-auto-v">2026SA0129087</span></div>' +
       '</div></details></td></tr>' +
       '</tbody></table>';
     const old = chrome.runtime.sendMessage;
@@ -184,73 +183,122 @@ module.exports = async function run() {
     };
     try {
       eq(R.decorate(card, { regVerifyAuto: true }), 1, '真实装饰器必须在自动子项里找到登记号');
-      const kv = card.querySelectorAll('.kh-auto-kv')[1];
+      const kv = card.querySelectorAll('.kh-auto-kv')[0];
       const val = kv.querySelector('.kh-auto-v');
       const badge = val.querySelector('.khin-reg-flag');
       truthy(badge, '核验徽标要贴在自动子项的登记号值上');
       eq(card.querySelectorAll('.khin-reg-flag').length, 1, '父字段与著作权人子项都不许多出徽标');
-      eq(kv.querySelector('.kh-auto-k').querySelector('.khin-reg-flag'), null, '标题文字保持干净');
-      const summary = card.querySelector('.khin-reg-summary');
+      eq(card.querySelector('.kh-auto-k'), null, '子项不再渲染「登记号」标题文字');
+      eq(card.querySelector('.kh-auto-title'), null, '不再渲染「自动识别」抬头');
+      eq(card.querySelector('.kh-auto-count'), null, '不再渲染「N 项」数量');
+      eq(KH.Compare.Sources.autoValue(kv), '2026SA0129087', '展开时登记号只有值本身，徽标文字藏起（收起位置的标识只在 summary）');
+      eq(badge.hidden, false, '核验中的徽标挂在值上但由样式隐藏');
       const inline = card.querySelector('.kh-auto-status');
-      truthy(summary, '标题行要有常驻核验摘要胶囊');
-      truthy(inline, '自动识别单行摘要要带核验摘要');
-      eq(inline.hidden, false, '核验开始后摘要胶囊必须显出来');
-      eq(summary.getAttribute('data-kh-reg-state'), 'wait', '查询中：标题与自动识别摘要同步为等待态');
-      eq(inline.getAttribute('data-kh-reg-state'), 'wait');
-      eq(summary.textContent, '核验中…');
-      eq(inline.textContent, '核验中…');
+      truthy(inline, '收起摘要要带核验状态');
+      eq(card.querySelector('.khin-reg-summary'), null, '卡片抬头不再挂核验状态，状态只出现在子模块标题行右侧');
+      eq(inline.hidden, false, '收起态胶囊始终可见');
+      eq(inline.getAttribute('data-kh-reg-state'), 'wait', '查询中：子模块摘要为等待态');
+      eq(inline.textContent, '核验中');
+      truthy(card.contains(inline), '收起摘要里的核验中胶囊在卡片 DOM 中');
       await new Promise((resolve) => setTimeout(resolve, 30));
       eq(calls.length, 1, '自动识别出的第一个登记号仍会自动核验一次');
       eq(calls[0].type, 'kh:reg:verify');
       eq(calls[0].num, '2026SA0129087');
       eq(badge.getAttribute('data-kh-reg-state'), 'nologin');
       eq(badge.textContent, '? 未查明', '未登录只报未查明，不能伪装成核验通过');
+      truthy(/\.kh-auto-v\s+\.khin-reg-flag\s*\{\s*display:\s*none/.test(require('fs').readFileSync(require('path').join(__dirname, '..', '..', 'src', 'features', 'important-note.js'), 'utf8')), '展开的登记号后徽标由样式隐藏（收起位置的标识只在 summary）');
       truthy(/请先在浏览器登录一次核验站点/.test(badge.title), '悬停说明下一步');
-      eq(summary.textContent, '? 未查明', '标题胶囊复用徽标文案，不另写一套结论');
-      eq(inline.textContent, '? 未查明', '自动识别摘要复用同一状态');
-      truthy(/is-unknown/.test(summary.className) && /is-unknown/.test(inline.className), '摘要与徽标共用状态色');
-      eq(summary.title, badge.title, '标题胶囊悬停展示同一份完整核验详情');
-      eq(inline.title, badge.title, '单行摘要悬停也展示完整详情');
+      eq(inline.textContent, '核验', '未查明时收起位置也只显示「核验」三态之一');
+      eq(inline.getAttribute('data-kh-reg-state'), 'nologin');
+      truthy(/is-unknown/.test(inline.className), '摘要与徽标共用状态色');
+      eq(inline.title, badge.title, '子模块摘要悬停展示完整核验详情');
       eq(val.textContent.indexOf('2026SA0129087'), 0, '原始登记号文字不被徽标破坏');
     } finally {
       chrome.runtime.sendMessage = old;
     }
   });
 
-  await test('★ 自动子项规范输入：按来源配对官方主体，多主体拆行后计数、登记号与徽标来自同一次渲染', () => {
+  await test('★ 官方核验回写：OCR 只出登记号，命中后子项按 应用名称(全名+简称)→著作权人→登记号 排序，重复渲染幂等、不串源', () => {
     const now = 1800000000000;
     const src = 'https://example.test/cert.png';
     const parent = { label: '截图', rows: [[{ t: '见图\u0001KHIMG\u0001' + encodeURIComponent('APP电子版权证书') + '|' + encodeURIComponent(src) + '\u0001ENDIMG\u0001' }]], opt: null, ocr: false };
     const raw = [
       parent,
-      { label: '著作权人', rows: [[{ t: '南京大耳狗科技?限公司' }]], auto: true, sourceSrc: src },
       { label: '登记号', rows: [[{ t: '2026SA0129087' }]], auto: true, sourceSrc: src }
     ];
-    const entry = { state: 'hit', at: now - 1000, owners: '南京大耳狗科技有限公司、南京大耳狗传媒有限公司' };
+    const full = '众创指购AI智能解梦分析系统企业版';
+    const short = '众创指购AI';
+    const entry = { state: 'hit', at: now - 1000, owners: '南京大耳狗科技有限公司、南京大耳狗传媒有限公司', softwareFullName: full, softwareShortName: short };
     const out = R.officialRows(raw, now, { '2026SA0129087': entry });
-    eq(out.length, 4, '父字段一项 + 著作权人两行 + 登记号一行');
-    eq(out[1].rows[0][0].t, '南京大耳狗科技有限公司');
-    eq(out[2].rows[0][0].t, '南京大耳狗传媒有限公司');
-    eq(out[1].auto && out[2].auto, true, '拆行后仍作为来源图片的自动子项');
-    eq(raw[1].rows[0][0].t, '南京大耳狗科技?限公司', '原始 OCR 值不动');
+    eq(out.length, 5, '父字段 + 应用名称 + 官方著作权人两行 + 登记号');
+    eq(raw.length, 2, '原始 OCR 对象不被修改');
+    eq(out.map((it) => it.label).join('|'), '截图|应用名称|著作权人|著作权人|登记号', '应用名称→著作权人→登记号的固定顺序');
+    eq(out[1].officialName.full, full);
+    eq(out[1].officialName.short, short, '简称随全名一起带出');
+    eq(out[1].official.role, 'name');
+    eq(out[2].auto && out[3].auto && out[1].auto, true, '官方名称/著作权人都是来源图片下的自动子项');
+    eq(out[2].sourceSrc, src);
+    eq(out[2].rows[0][0].t, '南京大耳狗科技有限公司');
+    eq(out[3].rows[0][0].t, '南京大耳狗传媒有限公司');
+    truthy(out[2].official && out[3].official, '行上标记官方来源与对应登记号');
+    eq(out[2].official.source, '版权监测站点综合查询');
+    eq(out[2].official.num, '2026SA0129087');
+    eq(out[4].official.role, 'reg', '回写过的登记号行带标记，保证重复渲染幂等');
     const card = H.el('div', { class: 'khin-item' }, []);
     card.innerHTML = KH.Fetch.rowsToTableHtml(raw, { regNow: now, regStore: { '2026SA0129087': entry } });
-    const owners = card.querySelectorAll('.kh-auto-kv');
-    eq(owners.length, 3, '原 OCR 著作权人一行替换为官方两行，登记号一行保留');
-    eq(owners[0].querySelector('.kh-auto-k').textContent, '著作权人');
-    eq(owners[1].querySelector('.kh-auto-k').textContent, '著作权人', '续行标题单元格相同');
-    eq(owners[0].querySelector('.kh-auto-v').textContent, '南京大耳狗科技有限公司');
-    eq(owners[1].querySelector('.kh-auto-v').textContent, '南京大耳狗传媒有限公司');
-    eq(owners[2].querySelector('.kh-auto-k').textContent, '登记号', '登记号子项不被当成著作权人覆盖');
-    eq(owners[2].querySelector('.kh-auto-v').textContent, '2026SA0129087');
-    eq(card.querySelector('.kh-auto-count').textContent, '3 项', '拆行后自动识别计数跟着真实子项数走');
+    const kvs = card.querySelectorAll('.kh-auto-kv');
+    eq(kvs.length, 4, '自动子项：应用名称 + 两个著作权人 + 登记号');
+    eq([...kvs].map((kv) => kv.getAttribute('data-kh-kind')).join('|'), 'name|owner|owner|reg');
+    eq([...kvs].map((kv) => kv.getAttribute('data-kh-label')).join('|'), '应用名称|著作权人|著作权人|登记号');
+    const nameLine = kvs[0].querySelector('.kh-auto-line');
+    truthy(nameLine && nameLine.classList.contains('is-name'), '名称行有独立标识类');
+    eq(nameLine.textContent, full, '第一行应用全名');
+    eq(kvs[0].querySelector('.kh-auto-short').textContent, short, '全名下方小字是简称，仍属同一条应用名称');
+    eq(kvs[0].querySelector('.kh-auto-v').getAttribute('title'), full + '\n' + short, '整条名称悬停给全名+简称完整内容');
+    eq(nameLine.getAttribute('title'), full, '全名行悬停全文（超长省略时可见完整）');
+    eq(kvs[0].querySelector('.kh-auto-short').getAttribute('title'), short);
+    eq(kvs[1].querySelector('.kh-auto-v').textContent, '南京大耳狗科技有限公司');
+    eq(kvs[2].querySelector('.kh-auto-v').textContent, '南京大耳狗传媒有限公司');
+    eq(kvs[3].querySelector('.kh-auto-v').textContent, '2026SA0129087', '登记号子项不被当成著作权人覆盖');
+    eq(kvs[0].querySelector('.kh-auto-k'), null, '子项不渲染任何可见字段标题');
+    const trs = [...card.querySelectorAll('tr')];
+    const topLabels = trs.map((tr) => tr.querySelector('.kh-table-label') && tr.querySelector('.kh-table-label').textContent).filter(Boolean);
+    eq(topLabels.join('|'), '截图', '顶层字段只剩来源图片，官方核验信息全部挂在子项里');
+    eq(card.querySelectorAll('.kh-auto-kids').length, 1);
+    const sum = card.querySelector('.kh-auto-status');
+    eq(card.querySelector('.kh-auto-title'), null);
+    eq(sum.getAttribute('data-kh-reg-state'), 'idle');
+    eq(sum.textContent, '核验');
     eq(R.ownerApplyState(card, entry), 'applied');
-    eq(R.officialRows(out, now, { '2026SA0129087': entry }).length, 4, '重复渲染幂等');
-    const otherSrc = R.officialRows(raw.map((it) => it.label === '著作权人' ? Object.assign({}, it, { sourceSrc: 'https://example.test/other.png' }) : it), now, { '2026SA0129087': entry });
+    eq(R.officialRows(out, now, { '2026SA0129087': entry }).length, 5, '重复渲染幂等');
+    eq(R.officialRows(out, now, { '2026SA0129087': entry }).filter((it) => (it.label === '著作权人')).length, 2, '官方著作权人不叠加');
+    eq(R.officialRows(out, now, { '2026SA0129087': entry }).filter((it) => (it.label === '应用名称')).length, 1, '应用名称也不叠加');
+    /* 旧数据兼容：若历史 OCR 行里还残留著作权人，官方命中时就地替换为官方主体；其它来源的不动。 */
+    const legacyRaw = [parent,
+      { label: '著作权人', rows: [[{ t: '南京大耳狗科技?限公司' }]], auto: true, sourceSrc: src },
+      { label: '登记号', rows: [[{ t: '2026SA0129087' }]], auto: true, sourceSrc: src }];
+    const legacy = R.officialRows(legacyRaw, now, { '2026SA0129087': entry });
+    eq(legacy.length, 5, '旧自动著作权人行被官方两行替换，不再另加顶层行');
+    eq(legacy[1].label, '应用名称');
+    eq(legacy[2].rows[0][0].t, '南京大耳狗科技有限公司');
+    eq(legacy[3].rows[0][0].t, '南京大耳狗传媒有限公司');
+    eq(legacy[4].label, '登记号');
+    eq(legacyRaw[1].rows[0][0].t, '南京大耳狗科技?限公司', '原始 OCR 值不动');
+    const otherSrc = R.officialRows(legacyRaw.map((it) => it.label === '著作权人' ? Object.assign({}, it, { sourceSrc: 'https://example.test/other.png' }) : it), now, { '2026SA0129087': entry });
+    eq(otherSrc.length, 6, '另一来源的旧行原样保留，来源图片的官方子项各自生成');
     eq(otherSrc[1].rows[0][0].t, '南京大耳狗科技?限公司', '另一来源图片的同名/相似编号不得被本图官方主体串写');
-    eq(R.officialRows(raw, now, { '2026SA0129087': { state: 'miss', at: now - 1 } })[1].rows[0][0].t, '南京大耳狗科技?限公司');
+    eq(otherSrc[3].rows[0][0].t, '南京大耳狗科技有限公司');
+    eq(otherSrc[4].rows[0][0].t, '南京大耳狗传媒有限公司');
+    const miss = R.officialRows(raw, now, { '2026SA0129087': { state: 'miss', at: now - 1 } });
+    eq(miss.length, 2, '未命中/未查明不回写著作权人');
+    eq(miss.filter((it) => it.label === '著作权人').length, 0, '没查到官方主体就保持无著作权人行，不拿 OCR 或授权书文字兜底');
+    const none = R.officialRows([{ label: '截图', rows: [[{ t: '没有登记号' }]], ocr: false }], now, { '2026SA0129087': entry });
+    eq(none.length, 1, '没有登记号时官方记录不落任何行');
+    const topRaw = [{ label: '登记号', rows: [[{ t: '2026SA0129087' }]] }];
+    const top1 = R.officialRows(topRaw, now, { '2026SA0129087': entry });
+    eq(top1.map((it) => it.label).join('|'), '登记号|著作权人|著作权人', '顶层登记号命中后补官方著作权人行');
+    eq(R.officialRows(top1, now, { '2026SA0129087': entry }).length, 3, '顶层登记号回写同样幂等，不重复追加著作权人');
   });
-
   await test('★ 接线：唯一查询通道是 searchTotalInfo，证书编号与 verifySingle 零出现', () => {
     /* 注释里提到旧接口不算实现：先剥掉注释再判（门禁看的是可执行代码）。 */
     const code = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
@@ -264,6 +312,25 @@ module.exports = async function run() {
     falsy(/pro__Access-Token/.test(rv), '内容脚本不许碰 token');
     truthy(/pro__Access-Token/.test(sw), 'token 由后台去站点页的页面世界读');
     truthy(/world: 'MAIN'|world:'MAIN'/.test(sw), '必须走页面世界才看得到站点 localStorage');
+  });
+
+  await test('★ 著作权人 ↔ 开发者比对：多个著作权人任一命中即一致，全不命中不一致，缺项或弱证据无法核实', () => {
+    const C = KH.Compare;
+    const hit = R.ownerCompareState('南京大耳狗科技有限公司', '南京大耳狗传媒有限公司、南京大耳狗科技有限公司、多的公司');
+    eq(hit.state, 'same', '多个著作权人中只要有一个对上就算一致');
+    eq(hit.color, C.colorOf('same'), '一致用比对的成功色');
+    eq(hit.matched, '南京大耳狗科技有限公司');
+    const bad = R.ownerCompareState('甲科技有限公司', '乙科技有限公司、丙信息科技有限公司');
+    eq(bad.state, 'diff', '全部对不上就是不一致');
+    eq(bad.color, C.colorOf('diff'), '不一致用比对的失败色');
+    eq(R.ownerCompareState('', '乙科技有限公司').state, 'unknown', '没有开发者无法核实');
+    eq(R.ownerCompareState('甲科技有限公司', '').state, 'unknown', '没有官方著作权人无法核实');
+    eq(R.ownerCompareState('甲', '甲科技有限公司').state, 'unknown', '证据太弱不能给一致/不一致');
+    eq(R.ownerCompareState('甲', '甲科技有限公司').color, C.colorOf('unknown'), '无法核实用中性色');
+    const src = read('src/features/reg-verify.js');
+    truthy(/\.kh-auto-kids \.kh-auto-kv\[data-kh-kind="owner"\]/.test(src), '只给官方著作权人子项单元格着色');
+    truthy(/data-kh-owner-compare/.test(src) && /st === 'ok' \? entry : null/.test(src), '只在编号核验命中时写入比对结论');
+    truthy(/S\.labelsOf\(tds\[0\]\)/.test(src) && /=== '开发者'/.test(src), '开发者与其它字段合并成一行时仍能取到开发者值');
   });
 
   await test('★ 接线：只自动查第一条、其余按钮手动；关自己开的标签前看 active', () => {

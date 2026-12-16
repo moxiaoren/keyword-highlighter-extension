@@ -46,11 +46,11 @@ module.exports = async function run() {
 
   suite('2.0.10.1 · 证书/授权书自动抽取');
 
-  await test('★ 登记证书：自动出 著作权人 + 登记号（登记号优先于证书号）', () => {
+  await test('★ 登记证书：只自动出登记号（登记号优先于证书号），著作权人不再 OCR 提取', () => {
     const rows = A.rowsFor({ state: 'done', label: '计算机软件著作权登记证书', src: 'a.png', text: CERT });
-    eq(rows.map((r) => r.label).join(','), '著作权人,登记号');
+    eq(rows.map((r) => r.label).join(','), '登记号', '只出登记号一行');
     const m = map(rows);
-    eq(m['著作权人'], '北京知行灵动科技有限公司');
+    eq(m['著作权人'], undefined, '著作权人改由官方核验回写，OCR 侧完全剔除');
     eq(m['登记号'], '2019SR0456789', '同一张证书上「证书号」在前，但用户点名的是登记号');
     eq(rows[0].doc, 'cert');
   });
@@ -73,14 +73,16 @@ module.exports = async function run() {
     const m = map(A.rowsFor({ state: 'done', label: '电子版权认证证书', src: 'a.png', text }));
     eq(m['登记号'], '2026SA0129087', '信用代码在前也不许抢；认证号才是登记号');
     truthy(m['登记号'].indexOf('MAE') < 0, '信用代码片段绝不许出现在登记号里');
-    eq(m['著作权人'], '南京大耳狗科技有限公司');
+    eq(m['著作权人'], undefined, '著作权人不再从 OCR 提取');
   });
 
   /* 【2026-11-17 用户第 3 条】除「计算机软件著作权登记证书」（含 APP 电子版权证书）与软著
    * 「登记事项变更或补充证明」外，授权书 / 备案核准 / 合作协议 / 营业执照 / 承诺函的自动进表
    * 全部退场，这些内容改由关键词配置表达。唯一例外：授权期限仍要自动进表。 */
-  await test('★ 授权书模板已退场：只留「授权期限」，不再出授权方/被授权方/应用名称/包名', () => {
-    const rows = A.rowsFor({ state: 'done', label: '计算机软件著作权登记证书授权书', src: 'b.png', text: AUTH });
+  await test('★ 授权书模板已退场：配了 #期 才留「授权期限」，不再出授权方/被授权方/应用名称/包名', () => {
+    const it = { state: 'done', label: '计算机软件著作权登记证书授权书', src: 'b.png', text: AUTH };
+    eq(A.rowsFor(it).length, 0, '未配 #期 ⇒ 授权期限也不得自动进表');
+    const rows = A.rowsFor(it, { allowTerm: true, termNames: ['授权期限'] });
     eq(rows.map((r) => r.label).join(','), '授权期限', '退场后只剩授权期限这一行');
     truthy((rows[0].value || '').indexOf('2024年1月1日') >= 0, '期限照旧认得出');
   });
@@ -96,7 +98,7 @@ module.exports = async function run() {
   await test('★ 标签独占一行、值在下一行也能取到', () => {
     const text = ['计算机软件著作权登记证书', '著作权人', '北京知行灵动科技有限公司', '登记号', '2019SR0456789'].join('\n');
     const m = map(A.rowsFor({ state: 'done', label: '登记证书', src: 'e.png', text }));
-    eq(m['著作权人'], '北京知行灵动科技有限公司');
+    eq(m['著作权人'], undefined, '著作权人不进 OCR 自动行');
     eq(m['登记号'], '2019SR0456789');
   });
 
@@ -104,7 +106,7 @@ module.exports = async function run() {
     const text = ['APP电子版权证书', '著作权人：北京知行灵动科技有限公司', '登记号：2020SR0123456'].join('\n');
     eq(A.docOf({ label: '', text }), 'cert');
     const m = map(A.rowsFor({ state: 'done', label: '', src: 'f.png', text }));
-    eq(m['著作权人'], '北京知行灵动科技有限公司');
+    eq(m['著作权人'], undefined);
     eq(m['登记号'], '2020SR0123456');
   });
 
@@ -118,7 +120,9 @@ module.exports = async function run() {
     const regText = ['计算机软件著作权登记证书', '著作权人：北京知行灵动科技有限公司', '编号 2019SR0456789'].join('\n');
     eq(map(A.rowsFor({ state: 'done', label: '登记证书', src: 'h.png', text: regText }))['登记号'], '2019SR0456789');
     const termText = ['计算机软件著作权登记证书授权书', '授权有效期从 2024-01-01 至 2026-12-31'].join('\n');
-    eq(map(A.rowsFor({ state: 'done', label: '授权书', src: 'i.png', text: termText }))['授权期限'], '2024-01-01 至 2026-12-31');
+    const termIt = { state: 'done', label: '授权书', src: 'i.png', text: termText };
+    eq(A.rowsFor(termIt).length, 0, '未配 #期 ⇒ 形状兜底也不行');
+    eq(map(A.rowsFor(termIt, { allowTerm: true, termNames: ['授权期限'] }))['授权期限'], '2024-01-01 至 2026-12-31');
   });
 
   await test('★ 登记号必须是编号形状：2026SA0112833 出，纯数字不出', () => {
@@ -136,7 +140,7 @@ module.exports = async function run() {
    * 真机截图前面常压着「中华人民共和国国家版权局」➕扫描件水印/编号等噪声行，
    * 标题被挤出「前 4 行」窗口后 docOf 认不出证书，整条自动抽取就不跑。
    * 现在窗口放到 6 行，并加了「前 12 行里有一行本身就是证书标题」的兜底。 */
-  await test('★ 证书标题被水印噪声行挤到第 7 行也认得出，照样出著作权人 + 登记号', () => {
+  await test('★ 证书标题被水印噪声行挤到第 7 行也认得出，照样只出登记号', () => {
     const USER = [
       '扫描件 仅供核对',
       '中华人民共和国国家版权局',
@@ -153,16 +157,16 @@ module.exports = async function run() {
       '登 记 号： 2021SR0418265'
     ].join('\n');
     const rows = A.rowsFor({ state: 'done', label: '', text: USER });
-    eq(rows.map((r) => r.label).join(','), '著作权人,登记号', '标题被压在噪声行下面也要抽两行');
+    eq(rows.map((r) => r.label).join(','), '登记号', '标题被压在噪声行下面也只抽登记号');
     const m = map(rows);
-    eq(m['著作权人'], '北京智慧星光信息技术有限公司', '著作权人取到公司全名');
+    eq(m['著作权人'], undefined, '著作权人不再由 OCR 提取');
     eq(m['登记号'], '2021SR0418265', '登记号取年号+字母+数字，不取证书号');
     /* 反向：标题根本没出现（只有水印与正文片段）⇒ 一行都不许出。 */
     const junk = ['扫描件', 'NO.07625320', '著作权人：北京智慧星光信息技术有限公司', '登记号：2021SR0418265'].join('\n');
     eq(A.rowsFor({ state: 'done', label: '', text: junk }).length, 0, '认不出文档类型就不许猜');
   });
 
-  await test('★ APP 电子版权证书：同一行被 OCR 读了两遍 ⇒ 著作权人只留一行，不出「限责任公司」「核验中心」残片', () => {
+  await test('★ APP 电子版权证书：只出登记号，不出著作权人与「限责任公司」「核验中心」残片', () => {
     /* 2026-11-17 用户报障：这张图的 OCR 把同一行读了两遍拼在一起
      * （芯聆启悦（南玲启悦（南京）网络科技有限公司：两个左括号一个右括号），
      * 全文兜底又把每行的公司片段收进来，进表多出 `限责任公司` `cn）核验中心` 两行。 */
@@ -192,9 +196,9 @@ module.exports = async function run() {
       'cn）核验中心'
     ].join('\n');
     const rows = A.rowsFor({ state: 'done', label: 'APP电子版权证书', text });
-    eq(rows.map(r => r.label).join(','), '著作权人,登记号', '只出 著作权人 + 登记号 两行');
-    eq(rows[0].value, '芯聆启悦（南京）网络科技有限公司', '括号不成对的那串是两遍 OCR 拼的，不当名字');
-    eq(rows[1].value, '2026SA0103191', '登记号照取');
+    eq(rows.map(r => r.label).join(','), '登记号', '只出登记号一行');
+    eq(rows[0].value, '2026SA0103191', '登记号照取');
+    eq(rows.some(r => r.label === '著作权人'), false, '著作权人不再由 OCR 提取');
     eq(rows.some(r => /限责任公司|核验中心|^\(?cn/.test(r.value)), false, '不许出公司名残片或页面尾巴');
   });
 
@@ -232,13 +236,15 @@ module.exports = async function run() {
     const rows = A.rowsFor({ state: 'done', label: '计算机软件著作权登记证书授权书', text });
     const m = map(rows);
     eq(m['登记号'], '2026SR0846404', '登记号要抽出来');
-    eq(m['著作权人'], '云南拓景信息技术有限公司');
+    eq(m['著作权人'], undefined, '著作权人不再从证书正文自动提取');
   });
   /* 【2026-11-18 用户口径】授权书挂在证书字段下也不许把「授权方」抽成著作权人。 */
-  await test('★ 授权书正文挂在证书字段下 ⇒ 不抽著作权人 / 登记号（只留授权期限）', () => {
+  await test('★ 授权书正文挂在证书字段下 ⇒ 不抽著作权人 / 登记号；配了 #期 才留授权期限', () => {
     const auth = '计算机软件著作权\n授权书\n授权方：宣城星岑科技有限公司\n被授权方：安徽普类智能科技有限公司\n'
       + '授权方系《录音无损转文字》(登记号：\n2026SA0177412)作品的唯一合法人著作权方。\n授权期限：2026年11月4日至2029年11月4日';
-    const m = map(A.rowsFor({ state: 'done', label: '计算机软件著作权登记证书', text: auth }));
+    const it = { state: 'done', label: '计算机软件著作权登记证书', text: auth };
+    eq(A.rowsFor(it).length, 0, '未配 #期 ⇒ 一行都不出');
+    const m = map(A.rowsFor(it, { allowTerm: true, termNames: ['授权期限'] }));
     eq(m['著作权人'], undefined, '授权方不是著作权人');
     eq(m['登记号'], undefined, '授权书里的登记号只用于比对，不进表');
     eq(/^2026年11/.test(String(m['授权期限'] || '')), true, '授权期限仍照旧');
@@ -257,7 +263,7 @@ module.exports = async function run() {
   /* 【2026-11-16 用户样图】两张真实软著证书的共同版式：四字标签**逐字拉开**
    * （`著 作 权 人：` / `登 记 号：`），而且证书号（软著登字第…号）排在登记号之前。
    * 用户口径：「可以参考这两个。格式一般都是这样的。有例外后面再补充。」 */
-  await test('★ 真实软著版式：标签逐字带空格（著 作 权 人 / 登 记 号）也照取', () => {
+  await test('★ 真实软著版式：标签逐字带空格（登 记 号）也照取，著作权人不进 OCR 行', () => {
     const S1 = [
       '中华人民共和国国家版权局',
       '计算机软件著作权登记证书',
@@ -272,9 +278,9 @@ module.exports = async function run() {
       'No. 12564021'
     ].join('\n');
     const rows1 = A.rowsFor({ state: 'done', label: '', text: S1 });
-    eq(rows1.map((r) => r.label).join(','), '著作权人,登记号', '一张证书只出这两行');
+    eq(rows1.map((r) => r.label).join(','), '登记号', '一张证书只出登记号一行');
     const m1 = map(rows1);
-    eq(m1['著作权人'], '湖南小快智造电子科技有限公司', '标签被拉开也要取到公司');
+    eq(m1['著作权人'], undefined, '著作权人不再由 OCR 提取');
     eq(m1['登记号'], '2023SR0488550', '证书号在前，登记号不许被它顶掉');
 
     const S2 = [
@@ -289,7 +295,7 @@ module.exports = async function run() {
       'No. 05677359'
     ].join('\n');
     const m2 = map(A.rowsFor({ state: 'done', label: '', text: S2 }));
-    eq(m2['著作权人'], '深圳喜格实业有限公司');
+    eq(m2['著作权人'], undefined);
     eq(m2['登记号'], '2020SR0455725');
   });
 
@@ -301,7 +307,7 @@ module.exports = async function run() {
       '在授权期限内，贵司对授权应用享有非独家、不可转让、可分授权的、有限的权利。',
       '授权期限：2025年9月12日至2050年12月31 日'
     ].join('\n');
-    const rows = A.rowsFor({ state: 'done', label: '计算机软件著作权登记证书授权书', src: 'b.png', text: SAMPLE });
+    const rows = A.rowsFor({ state: 'done', label: '计算机软件著作权登记证书授权书', src: 'b.png', text: SAMPLE }, { allowTerm: true, termNames: ['授权期限'] });
     eq(rows.map((r) => r.label).join(','), '授权期限', '被授权方 / 授权方 / 应用名称都不再自动出');
     truthy((rows[0].value || '').indexOf('2025年9月12日') >= 0, '期限仍认得出');
   });
@@ -329,14 +335,14 @@ module.exports = async function run() {
       '合作期限：2025年9月12日至2026年9月11日',
       '合作内容：在指定渠道推广并运营授权应用'
     ].join('\n');
-    const rows = A.rowsFor({ state: 'done', label: '软件合作推广协议', src: 'a.png', text: SAMPLE });
+    const rows = A.rowsFor({ state: 'done', label: '软件合作推广协议', src: 'a.png', text: SAMPLE }, { allowTerm: true, termNames: ['授权期限'] });
     eq(rows.map((r) => r.label).join(','), '授权期限');
     truthy((rows[0].value || '').indexOf('2025年9月12日') >= 0);
   });
 
   /* 【2026-11-17 用户优化1】软著「登记事项变更或补充证明」：主体名在「著作权人姓名或名称」
    * 下面那条「变更后内容：」里，上面还有一条软件名称的「变更后内容」，不能拿错。 */
-  await test('★ 软著变更证明：著作权人取「变更后内容」里的新主体，登记号照取', () => {
+  await test('★ 软著变更证明：只取登记号，著作权人取「变更后内容」的提取已退场', () => {
     const text = [
       '中华人民共和国国家版权局',
       '计算机软件著作权登记事项变更或补充证明',
@@ -352,13 +358,13 @@ module.exports = async function run() {
     const it = { state: 'done', label: '', src: 'a.png', text };
     eq(A.docOf(it), 'amend');
     const rows = A.rowsFor(it);
-    eq(rows.map((r) => r.label).join(','), '著作权人,登记号');
+    eq(rows.map((r) => r.label).join(','), '登记号');
     const m = map(rows);
-    eq(m['著作权人'], '安庆市选点到家网络科技有限公司', '拿著作权人下面那条，不拿软件名称那条');
+    eq(m['著作权人'], undefined, '变更证明的著作权人不再由 OCR 提取');
     eq(m['登记号'], '2022SR1484008');
   });
 
-  await test('★ APP 电子版权认证证书：字段名写着证书也认得出，只出著作权人 + 认证号，不出企业名称', () => {
+  await test('★ APP 电子版权认证证书：字段名写着证书也认得出，只出认证号，不出著作权人与企业名称', () => {
     const text = [
       '电子版权认证证书',
       '证书号：电子认证第R20260000153077号',
@@ -369,7 +375,8 @@ module.exports = async function run() {
     const it = { state: 'done', label: 'APP电子版权认证证书', src: 'b.png', text };
     eq(A.docOf(it), 'cert', '「认证证书」不能把它判成营业执照类');
     const rows = A.rowsFor(it);
-    eq(rows.map((r) => r.label).join(','), '著作权人,登记号');
+    eq(rows.map((r) => r.label).join(','), '登记号');
+    eq(rows.length, 1, '只有登记号一行');
     eq(map(rows)['登记号'], '2026SA0151284');
   });
 
@@ -385,7 +392,7 @@ module.exports = async function run() {
    *    2026SR0635345 这种固定形状的编号，就能直接定位；公司或者人名属于著作权人
    *    （也可能出现多个，存在转移关系 a 转给 b）。」
    * ========================================================================== */
-  await test('★ 真实软著①：登记号被噪声粘住、著作权人没冒号，仍然取对', () => {
+  await test('★ 真实软著①：登记号被噪声粘住仍然取对，著作权人不进 OCR 行', () => {
     const T1 = [
       '中华人民共和国国家版权局',
       '计算机软件著作权登记证书',
@@ -402,12 +409,12 @@ module.exports = async function run() {
     ].join('\n');
     const rows = A.rowsFor({ state: 'done', label: '计算机软件著作权登记证书', text: T1 });
     const m = map(rows);
-    eq(m['著作权人'], '吉林省边疆新电商科技有限公司', '没有冒号也要取到');
+    eq(m['著作权人'], undefined, '著作权人不再由 OCR 提取');
     eq(m['登记号'], '2026SR0635345', '尾巴上的 OCR 噪声不影响；证书号不许顶上来');
     truthy(rows.every((r) => r.value !== '软著登字第17849626号'), '证书号不是登记号');
   });
 
-  await test('★ 真实软著②：标签被读成「记 号」、著作权人是人名，仍然取对', () => {
+  await test('★ 真实软著②：标签被读成「记 号」仍然取对，著作权人是人名也不再抽取', () => {
     const T2 = [
       '中华人民共和国国家版权局',
       '计算机软件著作权登记证书',
@@ -418,50 +425,49 @@ module.exports = async function run() {
     ].join('\n');
     const rows = A.rowsFor({ state: 'done', label: '计算机软件著作权登记证书', text: T2 });
     const m = map(rows);
-    eq(m['著作权人'], '李天');
+    eq(m['著作权人'], undefined, '著作权人（含人名）不再由 OCR 提取');
     eq(m['登记号'], '2026SR0631929', '「登」被 OCR 吃掉也要按形状定位');
   });
 
-  await test('★ 完全没有标签：公司名 + 固定形状编号也能进表', () => {
+  await test('★ 完全没有标签：固定形状编号能进表，公司名不再被当成著作权人抽取', () => {
     const text = [
       '计算机软件著作权登记证书',
       '北京知行灵动科技有限公司',
       '2026SR0635345'
     ].join('\n');
     const m = map(A.rowsFor({ state: 'done', label: '', text }));
-    eq(m['著作权人'], '北京知行灵动科技有限公司', '公司名本身就是著作权人');
+    eq(m['著作权人'], undefined, '公司名不再由 OCR 猜成著作权人');
     eq(m['登记号'], '2026SR0635345');
   });
 
-  await test('★ 多个著作权人 / 转移关系：A 转让给 B，两个主体都保留', () => {
+  await test('★ 多个著作权人 / 转移关系：OCR 不再抽任何著作权人行，只留登记号', () => {
     const text = [
       '计算机软件著作权登记证书',
       '著作权人：北京甲科技有限公司（转让给上海乙信息技术有限公司）',
       '登记号：2026SR0635345'
     ].join('\n');
-    const owners = A.rowsFor({ state: 'done', label: '计算机软件著作权登记证书', text })
-      .filter((r) => r.label === '著作权人').map((r) => r.value);
-    eq(owners.join('|'), '北京甲科技有限公司|上海乙信息技术有限公司');
+    const rows = A.rowsFor({ state: 'done', label: '计算机软件著作权登记证书', text });
+    eq(rows.map((r) => r.label).join(','), '登记号');
+    eq(map(rows)['登记号'], '2026SR0635345');
   });
 
   /* 【2026-11-19 用户报障】惰性后缀把一家公司切成两个主体：`南京楷灿科技有限公司` + `杭州分公司`、
    * `鼎信数智技术集团` + `股份有限公司`，进表成了两行。相邻片段必须合并成同一个名字，括号里的分公司也要保留。 */
-  await test('★ 著作权人相邻片段合并：分公司 / 集团+股份有限公司 不再拆成两家', () => {
+  await test('★ 著作权人相邻片段合并逻辑已退场：OCR 不再产出著作权人行', () => {
     const cert = (owner) => ['计算机软件著作权登记证书', '著作权人：' + owner, '登记号：2024SR0242674'].join('\n');
     const ownersOf = (owner) => A.rowsFor({ state: 'done', src: 'a.png', label: '计算机软件著作权登记证书', text: cert(owner) })
       .filter((r) => r.label === '著作权人').map((r) => r.value);
-    eq(ownersOf('南京楷灿科技有限公司杭州分公司').join('|'), '南京楷灿科技有限公司杭州分公司');
-    eq(ownersOf('鼎信数智技术集团股份有限公司').join('|'), '鼎信数智技术集团股份有限公司');
-    eq(ownersOf('南京楷灿科技有限公司（杭州分公司）').join('|'), '南京楷灿科技有限公司（杭州分公司）');
+    eq(ownersOf('南京楷灿科技有限公司杭州分公司').length, 0);
+    eq(ownersOf('鼎信数智技术集团股份有限公司').length, 0);
+    eq(ownersOf('南京楷灿科技有限公司（杭州分公司）').length, 0);
   });
 
   /* 合并只在同一行内做：OCR 把公司名切成两行时，两行各算各的，不许拼成一家。 */
-  await test('★ 跨行不合并：分行的两个片段不许拼成一家公司', () => {
+  await test('★ 跨行不合并（已退场）：分行的两个片段都不再产出著作权人行', () => {
     const text = ['计算机软件著作权登记证书', '著作权人：南京楷灿科技有限公司', '杭州分公司'].join('\n');
     const owners = A.rowsFor({ state: 'done', src: 'c.png', label: '计算机软件著作权登记证书', text })
       .filter((r) => r.label === '著作权人').map((r) => r.value);
-    eq(owners.indexOf('南京楷灿科技有限公司杭州分公司'), -1, '跨行片段不合并');
-    eq(owners[0], '南京楷灿科技有限公司');
+    eq(owners.length, 0, '不再产出任何著作权人行');
   });
   /* 【2026-11-19 用户报障】证书上是 `2024SR0242674`，OCR 末尾多读一位（`2024SR02426747:`），
    * 自动进表跟着多一位。软著/认证登记号固定 7 位流水号，超出部分要裁掉。 */
@@ -531,7 +537,9 @@ module.exports = async function run() {
       '甲方盖章：2026年1月1日',
       '乙方盖章：2026年1月2日'
     ].join('\n');
-    const rows = A.rowsFor({ state: 'done', src: 't1.png', label: '合作授权协议', text });
+    const it = { state: 'done', src: 't1.png', label: '合作授权协议', text };
+    eq(A.rowsFor(it).length, 0, '未配 #期 ⇒ 期限推算值也不得进表');
+    const rows = A.rowsFor(it, { allowTerm: true, termNames: ['授权期限'] });
     const term = rows.filter((r) => r.label === '授权期限');
     eq(term.length, 1, '要进表一行授权期限');
     eq(term[0].value, '2026-01-02 至 2029-01-02（有效期3年）');
@@ -605,7 +613,7 @@ module.exports = async function run() {
   await test('★ 2.0.19.3 期限抓取是字段级（#期）：名单来自字段串，进表统一格式（m03229 ④）', () => {
     const root = path.join(__dirname, '..', '..');
     const note = fs.readFileSync(path.join(root, 'src/features/important-note.js'), 'utf8');
-    truthy(note.indexOf('const TERM_RE = /期限|有效期|到期日/;') >= 0, '期限行按标签识别');
+    truthy(note.indexOf('const TERM_RE = /期限|有效期|到期日|到期时间|到期日期|授权期|起止日期/;') >= 0, '期限行按标签识别');
     truthy(note.indexOf('const names6 = [];') >= 0, '★ 名单来自字段串，不再来自关键词级开关');
     truthy(note.indexOf('if (!sp6 || !sp6.term) continue;') >= 0, '只有写了 #期 的字段才进名单');
     truthy(note.indexOf('(sp6.termLabels || []).forEach') >= 0, '别名跟着字段走');
@@ -623,34 +631,36 @@ module.exports = async function run() {
     truthy(comp.indexOf('autoTerm') < 0, 'meta 里不再有 autoTerm');
   });
 
-  await test('★ 2.0.22.15 期限在抽取入口即受开关控制：未授权不产出，显式关闭连未知文档也不漏', () => {
+  await test('★ 期限在抽取入口即受 #期 控制：不传选项 / 显式关闭 / 只开 allowTerm 都不产出，必须给已配置的字段名', () => {
     const unknown = { state: 'done', label: '授权文件', src: 'u.png', text: '授权期限：2024年1月1日至2026年12月31日' };
-    eq(A.rowsFor(unknown).map((r) => r.label).join(','), '授权期限', '不传选项的历史 raw 调用供 OCR 命中/右键候选使用，行为保留');
+    eq(A.rowsFor(unknown).length, 0, '不传选项的 raw 调用（OCR 命中 / 右键候选 / 公证基准）默认不产出期限');
     eq(A.rowsFor(unknown, { allowTerm: false }).length, 0, '明确关闭后，即使认不出文档类型也不产出期限');
     eq(A.rowsFor({ state: 'done', label: '授权书', src: 'a.png', text: AUTH }, { allowTerm: false }).length, 0, '已识别的授权书同样不产出任何授权元信息');
-    eq(A.rowsFor({ state: 'done', label: '授权书', src: 'a.png', text: AUTH }, { allowTerm: true }).map((r) => r.label).join(','), '授权期限', '显式开启才产出期限');
+    eq(A.rowsFor(unknown, { allowTerm: true }).length, 0, '只开 allowTerm 却没有字段名（没配 #期）⇒ 仍不产出');
+    eq(A.rowsFor(unknown, { allowTerm: true, termNames: [] }).length, 0, '字段名单为空 ⇒ 不产出');
+    eq(A.rowsFor({ state: 'done', label: '授权书', src: 'a.png', text: AUTH }, { allowTerm: true, termNames: ['授权期限'] }).map((r) => r.label).join(','), '授权期限', '配了 #期 且传入字段名才产出期限');
   });
 
-  await test('★ T-03 真实模型黄金输入：APP 证书 → 著作权人与认证号（不捏造 OCR 文本）', () => {
+  await test('★ T-03 真实模型黄金输入：APP 证书 → 只出认证号，不出著作权人（不捏造 OCR 文本）', () => {
     const real = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'fixtures', 'ocr-real-ocr-app.json'), 'utf8'));
     eq(real.engine, 'ppocr', '黄金输入来自真实 PP-OCR 回执');
     truthy(real.lineList.length >= 30, '真实回执保留逐行识别与坐标');
     eq(real.lineList.map((l) => l.t).join('\n'), real.text, 'lineList 与原样 text 对得上');
-    const rows = A.rowsFor({ state: 'done', label: 'APP 电子版权认证证书', src: 'app.png', text: real.text, lineList: real.lineList }, { allowTerm: true });
-    eq(map(rows)['著作权人'], '南京大耳狗科技有限公司', '官方登记主体自动进表');
+    const rows = A.rowsFor({ state: 'done', label: 'APP 电子版权认证证书', src: 'app.png', text: real.text, lineList: real.lineList }, { allowTerm: true, termNames: ['授权期限'] });
+    eq(map(rows)['著作权人'], undefined, '著作权人不从 OCR 提取，改由官方核验回写');
     eq(map(rows)['登记号'], '2026SA0129087', '认证号别被证书号/软著号抢走');
-    eq(rows.filter((r) => !/^(著作权人|登记号)$/.test(r.label)).length, 0, '普通证书只出这两个结构化字段');
+    eq(rows.map((r) => r.label).join(','), '登记号', '普通证书只出登记号这一个结构化字段');
   });
 
-  await test('★ T-03 真实模型黄金输入：软著证书 → 著作权人与登记号（不依赖伪造回执）', () => {
+  await test('★ T-03 真实模型黄金输入：软著证书 → 只出登记号，不出著作权人（不依赖伪造回执）', () => {
     const real = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'fixtures', 'ocr-real-ocr-soft.json'), 'utf8'));
     eq(real.engine, 'ppocr', '黄金输入来自真实 PP-OCR 回执');
     truthy(real.lineList.length >= 15, '真实回执保留逐行识别与坐标');
     eq(real.lineList.map((l) => l.t).join('\n'), real.text, 'lineList 与原样 text 对得上');
-    const rows = A.rowsFor({ state: 'done', label: '计算机软件著作权登记证书', src: 'soft.png', text: real.text, lineList: real.lineList }, { allowTerm: true });
-    eq(map(rows)['著作权人'], '厦门众创指购科技股份有限公司');
+    const rows = A.rowsFor({ state: 'done', label: '计算机软件著作权登记证书', src: 'soft.png', text: real.text, lineList: real.lineList }, { allowTerm: true, termNames: ['授权期限'] });
+    eq(map(rows)['著作权人'], undefined, '著作权人不从 OCR 提取');
     eq(map(rows)['登记号'], '2025SR1291477');
-    eq(rows.length, 2, '软著证书只出主体与登记号');
+    eq(rows.map((r) => r.label).join(','), '登记号', '软著证书只出登记号');
   });
 
   await test('★ T-03 真实模型黄金输入：授权书期限受 #期 入口控制并统一成「至 yyyy-mm-dd」', () => {
@@ -659,12 +669,14 @@ module.exports = async function run() {
     truthy(real.lineList.length >= 20, '真实回执保留逐行识别与坐标');
     eq(real.lineList.map((l) => l.t).join('\n'), real.text, 'lineList 与原样 text 对得上');
     const it = { state: 'done', label: '授权书', src: 'auth.png', text: real.text, lineList: real.lineList };
-    const on = A.rowsFor(it, { allowTerm: true });
+    const on = A.rowsFor(it, { allowTerm: true, termNames: ['授权期限'] });
     eq(on.length, 1, '开启后才产出期限');
     eq(on[0].label, '授权期限');
     eq(A.termEnd(on[0].value), '至 2028-08-31', '真实授权书终期统一格式');
     eq(on[0].doc, 'auth');
-    eq(A.rowsFor(it, { allowTerm: false }).length, 0, '未配置 #期：真实回执也不能自动抓期限');
+    eq(A.rowsFor(it).length, 0, '未配置 #期（默认调用）：真实回执也不能自动抓期限');
+    eq(A.rowsFor(it, { allowTerm: true }).length, 0, '未传已配置字段名同样不抓期限');
+    eq(A.rowsFor(it, { allowTerm: false, termNames: ['授权期限'] }).length, 0, '显式关闭优先');
   });
 
   await test('★ T-03 消息装置只对登记过的后台请求给回执，未知/拼错类型直接失败', () => {

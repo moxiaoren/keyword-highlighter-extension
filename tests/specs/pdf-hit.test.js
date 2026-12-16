@@ -454,7 +454,7 @@ module.exports = async function run() {
     eq(rows[0].value, '2025SR0456628', '值不许把下一行（著作权人）吞进来');
   });
 
-  await test('★ m12710：PDF 里有「著作权人：X / 登记号：Y」但认不出证书标题时，#比 仍取得到值', () => {
+  await test('★ m12710：PDF 认不出证书标题时，#比 只取登记号；著作权人已不 OCR 提取', () => {
     KH.features.get('img-ocr').clear(null, { reason: 'destroy' });
     const a = pdfRow([link('https://x.test/plain.pdf')],
       { imgOcrKeyword: '著作权人#比|登记号#比', fetchLabels: '报告|著作权人|登记号' });
@@ -470,10 +470,12 @@ module.exports = async function run() {
     eq(KH.OcrAuto.rowsFor(it).length, 0, '前提：没有证书标题 ⇒ 结构化抽行一条都没有');
     const owner = (it.cmpReqs || []).filter((r) => r.name === '著作权人')[0];
     truthy(owner, '著作权人这一项要进比对清单');
-    truthy(owner.values.some((v) => String(v).indexOf('北京山禾') >= 0),
-      '★ 值要能从这条 PDF 的文本里取到（结构化抽行认不出文档类型时的兜底）');
+    eq(owner.values.length, 0, '著作权人 OCR 自动提取已退场：官方核验回写前基准为空，普通 PDF 兜底也不再猜著作权人');
     truthy(owner.values.every((v) => String(v).indexOf('\u0001') < 0),
       '值里不许混进 PDF 占位串（那会把「没取到」说成「有值但不同」）');
+    const reg = (it.cmpReqs || []).filter((r) => r.name === '登记号')[0];
+    truthy(reg && reg.values.some((v) => String(v).toLowerCase().indexOf('2025sr0456628') >= 0),
+      '★ 登记号要能从这条 PDF 的文本里取到（结构化抽行认不出文档类型时的兜底）');
   });
 
   suite('2.0.6.5 需求②：PDF 占位三态（蓝=读中 / 绿=没命中 / 红=命中）');

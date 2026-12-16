@@ -144,7 +144,7 @@
     return v;
   };
 
-  /** 来源图片下的自动识别子项（`.kh-auto-kv`）也是「字段名 + 值」的字段行，
+  /** 来源图片下的自动子项（`.kh-auto-kv`）也是「字段名 + 值」的字段行（值可见、字段名在 data-kh-label），
    * 只是它们是 div，不再是独立的 <tr>（2.0.22.11 起收进父字段的 details 里）。
    * 比对取数必须认得这两层，否则证书自动识别出的著作权人 / 登记号看得见却读不到。 */
   Sources.autoValue = function (kv) {
@@ -179,10 +179,11 @@
       const kvs = tr.querySelectorAll('.kh-auto-kv');
       for (let j = 0; j < kvs.length; j += 1) {
         const kv = kvs[j];
-        const k = kv.querySelector('.kh-auto-k');
+        const k = kv.querySelector('.kh-auto-k') || kv;
         const v = kv.querySelector('.kh-auto-v');
         if (!k || !v) continue;
-        const label = String(k.textContent || '').trim();
+        /* 【2026-12-16】子项不再显示字段名抬头，归属从 data-kh-label 读；旧 DOM 的 .kh-auto-k 仍作回退。 */
+        const label = String((kv.getAttribute && kv.getAttribute('data-kh-label')) || k.textContent || '').trim();
         if (!label) continue;
         out.push({ row: kv, labelTd: k, valueTd: v, labels: [label] });
       }

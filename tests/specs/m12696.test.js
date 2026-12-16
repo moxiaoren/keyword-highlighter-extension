@@ -37,7 +37,7 @@ module.exports = async function run() {
       eq(regOf('登记号', '2024SR02426747'), '2024SR0242674', '两位字母 + 多读一位 ⇒ 裁回 7 位');
     });
 
-    await test('★ 图一电子版权认证证书：企业类型「股份有限公司」不许进表当著作权人', () => {
+    await test('★ 图一电子版权认证证书：只抽登记号，著作权人（含企业类型残片）一律不再进表', () => {
       const text = [
         '电子版权认证证书',
         'APP 软件名称：',
@@ -48,9 +48,8 @@ module.exports = async function run() {
         '登记号：2024S40034739'
       ].join('\n');
       const rows = A.rowsFor({ state: 'done', label: 'APP电子版权证书', text });
-      const owners = rows.filter((r) => r.label === '著作权人').map((r) => r.value);
-      eq(owners.indexOf('股份有限公司'), -1, '企业类型那一格的残片不许当著作权人');
-      truthy(owners.some((v) => v.indexOf('上海易屿辰智能科技股份有限公司') >= 0), '真正的公司全名要在');
+      eq(rows.filter((r) => r.label === '著作权人').length, 0, '著作权人不再 OCR 提取进表：全名与残片都不出现，改由官方核验回写');
+      eq(rows.length, 1, '证书自动抽取只有登记号一条');
       eq(map(rows)['登记号'], '2024S40034739', '登记号一位都不许少');
     });
 

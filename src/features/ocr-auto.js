@@ -422,7 +422,8 @@
    * 【2026-11-13】`证书号` 不再是登记号的别名：证书号是 `软著登字第…号`，与用户点名的
    * 登记号是两件事；证书类的登记号改走形状优先（`regNoValues`）。 */
   var DEFS = [
-    { id: 'owner', label: '著作权人', words: ['著作权人', '著作权所有者', '版权所有人', '版权人'], line: /(著作权人|著作权所有者|版权所有人|版权人)/, ok: okName },
+    /* 【2026-12-16 用户口径】著作权人不再从证书 OCR 自动提取；改由登记号核验命中后从官方渠道
+     * 取回（KH.RegVerify.officialRows），这里不再保留 owner 定义，任何调用都无法再抽出它。 */
     /* 【2026-11-16】APP 电子版权证书上的编号常叫「认证号」（也写「认证编号」），
      * 与软著的「登记号」是同一种东西：都必须是「年号 + 字母 + 数字」形状，不进这形状的一律不收。 */
     { id: 'regNo', label: '登记号', words: ['登记号', '认证号', '认证编号'], line: /(登记号|认证号|认证编号|软著登字第)/, strong: /登\s*记\s*号|认\s*证\s*号|认\s*证\s*编\s*号/, ok: okCode },
@@ -481,9 +482,9 @@
    * 的自动进表全部退场（这些内容改由关键词配置表达）。
    * 唯一例外是「授权期限」：见 rowsFor 末尾 —— 它对任何非证书文档仍单独抽一次。 */
   var SETS = {
-    cert: ['owner', 'regNo'],
-    /* 软著「登记事项变更或补充证明」：同一份文件给出变更后的主体名与原本的登记号 */
-    amend: ['owner', 'regNo']
+    cert: ['regNo'],
+    /* 软著「登记事项变更或补充证明」：只取登记号；主体信息由核验时官方返回。 */
+    amend: ['regNo']
   };
 
   /* 授权方/被授权方进表时必须写明是**哪一种**授权（2026-11-12 用户点名）：
@@ -860,114 +861,6 @@
     if (op !== cl) return false;
     return true;
   }
-  /* 变更或补充证明：主体名不在「著作权人：X」里，而在
-   *   `著作权人姓名或名称` 下面那条 `变更后内容：X` 里（上面还有一条软件名称的「变更后内容」，
-   *   所以必须跟着标签行定位，不能全文扫）。登记号仍是「登记号：2022SR1484008」，走 regNoValues。 */
-  function amendOwnerValues(lines) {
-    var out = [];
-    function addRest(rest) {
-      var s = clean(rest).replace(/[（(]?\[?简称[^\]}]*\]?[)）]?/g, '').replace(/\s*[Vv]\d+(\.\d+)*\s*$/, '').trim();
-      if (!s) return;
-      var os = orgsIn(s);
-      if (os.length) { for (var i = 0; i < os.length; i++) add(os[i]); return; }
-      var pn = okPersonName(s);
-      if (pn) add(pn);
-    }
-    function add(v) {
-      var s = clean(v);
-      if (!okOwnerName(s)) return;
-      if (out.indexOf(s) >= 0) return;
-      out.push(s);
-    }
-    for (var i = 0; i < lines.length; i++) {
-      var line = String(lines[i] || '');
-      if (!/著作权人/.test(line)) continue;
-      var same = /变更后内容\s*[：:]\s*(.+)$/.exec(line);
-      if (same) { addRest(same[1]); continue; }
-      for (var j = i + 1; j < lines.length && j <= i + 4; j++) {
-        var m = /变更后内容\s*[：:]\s*(.+)$/.exec(String(lines[j] || ''));
-        if (m) { addRest(m[1]); break; }
-      }
-    }
-    /* 兜底：整份文件只有一条「变更后内容」，且正文里没出现「著作权人」标签。 */
-    if (!out.length) {
-      var only = [];
-      for (var k = 0; k < lines.length; k++) {
-        var mm = /变更后内容\s*[：:]\s*(.+)$/.exec(String(lines[k] || ''));
-        if (mm) only.push(mm[1]);
-      }
-      if (only.length === 1) addRest(only[0]);
-    }
-    return out.slice(0, 8);
-  }
-
-  function ownerValues(lines, full) {
-    var out = [];
-    var fromLabel = 0;
-    function add(v) {
-      var s = clean(v).replace(/^[\s:：，,、；;]+/, '').trim();
-      if (!okOwnerName(s)) return;
-      if (ISSUER_RE.test(s)) return;
-      for (var i = 0; i < out.length; i++) if (out[i] === s) return;
-      out.push(s);
-    }
-    function addRest(rest) {
-      var s = clean(rest);
-      if (!s) return;
-      /* 转移关系：A 转让给 B —— 两个主体都算权利人（用户点名的场景）。
-       * 允许 OCR 把关系写在括号里：`A（转让给 B）`。 */
-      var tm = /^(.{2,30}?)[（(]?(?:转让给|转移给|变更给|转给|受让给)(.{2,30})[）)]?$/.exec(s);
-      if (tm) {
-        var a = orgsIn(tm[1]);
-        var b = orgsIn(tm[2]);
-        var pa = okPersonName(tm[1]);
-        var pb = okPersonName(tm[2]);
-        if (a.length) { for (var ai = 0; ai < a.length; ai++) add(a[ai]); } else if (pa) add(pa);
-        if (b.length) { for (var bi = 0; bi < b.length; bi++) add(b[bi]); } else if (pb) add(pb);
-        if (a.length || b.length || pa || pb) return;
-      }
-      var orgs = orgsIn(s);
-      if (orgs.length) {
-        for (var oi = 0; oi < orgs.length; oi++) add(orgs[oi]);
-        return;
-      }
-      /* 人名：`著作权人：张三、李四` 或 `著作权人：李天`。 */
-      var parts = s.split(/[、,，;；和及与]/);
-      var any = false;
-      for (var i = 0; i < parts.length; i++) {
-        var p = okPersonName(parts[i]);
-        if (p) { add(p); any = true; }
-      }
-      /* 不像句式、也不含数字/字段词的短名字（如没有单位后缀的「华为」）原样收下。 */
-      if (!any && s.length <= 20 && !/\d/.test(s) && !/[：:，,。；;]/.test(s) &&
-          !/转让|转移|变更|受让|权利|取得|方式|范围|日期|版本|登记|证书|软件|应用/.test(s)) {
-        add(s);
-      }
-    }
-    /* ① 标签值（`著作权人：X` / `著作权人X` / 标签一行、值在下一行）。 */
-    for (var i = 0; i < lines.length; i++) {
-      var hit = firstHit(lines[i], BY_ID.owner);
-      if (!hit) continue;
-      var rest = valueOfHit(lines[i], BY_ID.owner, hit.m);
-      if (!rest) rest = valueNextLineRaw(lines, i);
-      var before = out.length;
-      addRest(rest);
-      if (out.length > before) fromLabel = 1;
-    }
-    /* ② 只在「① 一个都没取到」时才兜底：标签已经给出权利人时，正文里每行都再扫一遍
-     *    只会把重复拼接的残片、页面尾巴也收进来（2026-11-17 用户报障的多余行）。
-     *    标签被 OCR 认坏 / 根本没出现时的兜底：正文里的单位名都按著作权人处理。
-     *    跳过软件名称、代理机构、审核发证这些行，避免把无关主体当成权利人。 */
-    if (fromLabel) return out.slice(0, 8);
-    for (var j = 0; j < lines.length; j++) {
-      var ln = lines[j];
-      if (/软件名称|应用名称|APP\s*名称|简称|版本|代理|经办|受理|发证|登记机关|审核|地址|电话|邮编|邮箱|日期/i.test(ln)) continue;
-      var os = orgsIn(ln);
-      for (var k = 0; k < os.length; k++) add(os[k]);
-    }
-    return out.slice(0, 8);
-  }
-
   /* 登记号：形状优先（2026-11-13 用户口径）。
    *   `证书号：软著登字第17849626号` 在第 3 行，`2026SR0635345` 在第 7 行 —— 前者不许抢后者。 */
   function regNoValues(lines, full) {
@@ -1179,20 +1072,20 @@
    */
   function rowsFor(it, opts) {
     if (!it || it.state !== 'done' || !it.text) return [];
-    /* 【2.0.22.15 · 用户 bug】期限行默认不在进表路径生成：只有调用方明确传入
-     * `allowTerm: true`（重要笔记已从当前关键词的抓取字段解析到 #期）才收。
-     * 历史实现无条件产出、再由 ocrExtraRows 事后 splice；底层抽取与展示开关分离，
-     * 任何绕过清理的调用都会把「授权期限」漏进表。需要原始候选的内部调用（OCR 命中、
-     * 右键候选）不传该选项，行为不变。 */
-    var allowTerm = !(opts && opts.allowTerm === false);
+    /* 【2026-12-16 · 用户 bug 复盘】期限行必须显式开启才产出：默认关闭（历史 raw 调用
+     * 不传选项也不再得到期限）；唯一允许开启的来源是当前关键词的抓取字段里确实配了 #期
+     * （重要笔记解析出字段名后传入 allowTerm:true，并在 termNames 里带上字段名/别名）。
+     * 抽取入口与 ocrExtraRows 出口双重校验，杜绝「没配 #期 也进表」。 */
+    var allowTerm = !!(opts && opts.allowTerm === true && Array.isArray(opts.termNames) && opts.termNames.length > 0);
+    var termDef0 = BY_ID.term;
     var doc = docOf(it);
     if (!doc) {
-      /* 认不出文档类型时只留一条活口：授权期限（授权书版式千变万化，标题常常认不出来）。 */
+      /* 认不出文档类型时只留一条活口：已配 #期 时的授权期限（授权书版式千变万化）。 */
       if (!allowTerm) return [];
       var lines0 = textOf(it).split(/\r?\n/);
-      var tv0 = singleValue(BY_ID.term, lines0, lines0.join('\n'));
-      return (tv0 && BY_ID.term.ok(tv0))
-        ? [{ label: BY_ID.term.label, value: tv0, doc: '', kind: '', src: String(it.src || '') }]
+      var tv0 = singleValue(termDef0, lines0, lines0.join('\n'));
+      return (tv0 && termDef0.ok(tv0))
+        ? [{ label: termDef0.label, value: tv0, doc: '', kind: '', src: String(it.src || '') }]
         : [];
     }
     var kind = kindOf(it);
@@ -1206,11 +1099,9 @@
       var def = BY_ID[ids[k]];
       if (!def) continue;
       var vals = [];
-      if (def.id === 'owner' && doc === 'cert') {
-        vals = ownerValues(lines, full);
-      } else if (def.id === 'owner' && doc === 'amend') {
-        vals = amendOwnerValues(lines, full);
-      } else if (def.id === 'regNo' && doc === 'cert') {
+      if (def.id === 'regNo' && doc === 'cert') {
+        vals = regNoValues(lines, full);
+      } else if (def.id === 'regNo' && doc === 'amend') {
         vals = regNoValues(lines, full);
       } else if (def.id === 'company' && doc === 'license') {
         vals = companyValues(lines, full);
@@ -1234,7 +1125,7 @@
         out.push({ label: label, value: v, doc: doc, kind: kind, src: String(it.src || '') });
       }
     }
-    /* 授权期限：授权书等模板已退场，但这一行仍要自动进表（用户 2026-11-17 点名保留）。 */
+    /* 授权期限：只有显式开启（当前关键词配了 #期）才抽。 */
     if (allowTerm && (doc === 'auth' || doc === 'agreement')) {
       var termDef = BY_ID.term;
       var tv = termDef ? singleValue(termDef, lines, full) : '';

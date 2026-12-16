@@ -499,26 +499,67 @@
       background: #f8fafc; border: 1px solid #eef1f6; border-radius: 8px;
     }
     .khin-item:last-child { margin-bottom: 0; }
-    .khin-item-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; margin-bottom: 2px; }
-    .khin-item-tags { position: relative; display: flex; flex-wrap: wrap; gap: 4px; flex: 1; min-width: 0; }
-    /* 命中词块的上限是**派生的**：一个词块不许超过面板里那一行的可用宽度
-     * （- 62px ≈ 卡片外边距 12 + 边框 2 + 内边距 20 + 关闭按钮与间隙 28），250px 面板下 ≈ 188px ——
-     * 面板宽度一改它自己跟着走，不留会过期的字面量；卡片内边距一改也必须回来改这个减数。 */
+    .khin-item-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 3px;
+      margin: -2px -4px 2px; padding: 2px 3px; border-radius: 6px; cursor: pointer;
+      user-select: none; -webkit-user-select: none; transition: background .12s ease;
+    }
+    .khin-item-head:hover { background: #eef5fd; }
+    .khin-item-tags { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; flex: 1; min-width: 0; }
+      /* 命中词块的上限是**派生的**：一个词块不许超过面板里那一行的可用宽度
+     * （- 107px = 卡片外边距 12 + 边框 2 + 内边距 20 + 三个卡头按钮 20/22/22 + 三处间隙 3*3），
+     * 面板宽度一改它自己跟着走，不留会过期的字面量；卡头按钮/内边距一改也必须回来改这个减数。 */
     .khin-item-kw {
-      font-size: 12px; font-weight: 600; color: #2f6fb5; background: #eaf1fb;
-      border-radius: 4px; padding: 1px 6px; max-width: calc(var(--khin-panel-w) - 62px);
+      font-size: 11px; line-height: 17px; font-weight: 600; color: #2f6fb5; background: #eaf1fb;
+      border-radius: 4px; padding: 0 5px; max-width: calc(var(--khin-panel-w) - 107px);
       overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex-shrink: 0;
     }
     .khin-item-adj {
-      font-size: 12px; font-weight: 600; color: #2e7d32; background: #e8f5e9;
-      border-radius: 4px; padding: 1px 6px; max-width: calc(var(--khin-panel-w) - 62px);
+      font-size: 11px; line-height: 17px; font-weight: 600; color: #2e7d32; background: #e8f5e9;
+      border-radius: 4px; padding: 0 5px; max-width: calc(var(--khin-panel-w) - 107px);
       overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex-shrink: 0;
     }
     .khin-item-close {
       background: none; border: none; cursor: pointer; color: #bbb;
-      font-size: 13px; padding: 2px 4px; border-radius: 4px; line-height: 1; flex-shrink: 0;
+      width: 22px; height: 22px; padding: 0; border-radius: 5px; line-height: 1; flex-shrink: 0;
+      display: inline-flex; align-items: center; justify-content: center; font-family: inherit; font-size: 11px;
     }
     .khin-item-close:hover { color: #e53935; background: #ffe9e9; }
+    /* 【2026-12-16】默认展开/收起收进卡头⋯二级菜单，避免误触；菜单 fixed 定位，不被滚动容器裁掉。 */
+    .khin-item-more {
+      background: none; border: none; cursor: pointer; color: #7c8fa7;
+      width: 22px; height: 22px; padding: 0; border-radius: 5px; line-height: 1; flex-shrink: 0;
+      display: inline-flex; align-items: center; justify-content: center; font-family: inherit;
+      font-size: 13px; letter-spacing: 1px;
+    }
+    .khin-item-more:hover, .khin-item-more[aria-expanded="true"] { color: #2f6fb5; background: #dceaf9; }
+    .khin-default-menu {
+      position: fixed; z-index: 60; width: 174px; box-sizing: border-box; padding: 5px;
+      background: #fff; border: 1px solid #dce6f2; border-radius: 10px;
+      box-shadow: 0 14px 34px rgba(15, 23, 42, .2), 0 2px 6px rgba(15, 23, 42, .08);
+      text-align: left; cursor: default;
+    }
+    .khin-default-menu[hidden] { display: none; }
+    .khin-dm-head { font-size: 10px; line-height: 15px; color: #7b8da3; padding: 2px 6px 4px; }
+    .khin-dm-item {
+      width: 100%; display: flex; align-items: flex-start; gap: 6px; padding: 6px 7px;
+      border: 0; border-radius: 6px; background: none; cursor: pointer; text-align: left; font-family: inherit;
+    }
+    .khin-dm-item:hover { background: #eff5fd; }
+    .khin-dm-radio {
+      flex: 0 0 auto; width: 13px; height: 13px; margin-top: 1px; box-sizing: border-box;
+      border: 1.5px solid #c2cfdf; border-radius: 50%; background: #fff; display: inline-flex;
+      align-items: center; justify-content: center;
+    }
+    .khin-dm-item.is-on .khin-dm-radio { border-color: #2f6fb5; }
+    .khin-dm-item.is-on .khin-dm-radio::after {
+      content: ''; width: 5px; height: 5px; border-radius: 50%; background: #2f6fb5;
+    }
+    .khin-dm-text { min-width: 0; display: flex; flex-direction: column; }
+    .khin-dm-title { font-size: 12px; line-height: 17px; font-weight: 600; color: #334155; }
+    .khin-dm-item.is-on .khin-dm-title { color: #1f5f9e; }
+    .khin-dm-desc { font-size: 9.5px; line-height: 13px; color: #8796a9; margin-top: 1px; }
+    .khin-dm-foot { margin: 4px 6px 1px; padding-top: 5px; border-top: 1px solid #edf2f8; font-size: 9px; line-height: 13px; color: #94a3b8; }
     /* 【2.0.18 · 用户 m24795】抬头风险徽标 + 卡尾一行详情：本地词库先筛，
      * 结论只写「哪一类、哪个词」；图标是像不像知名应用这种像素级判断本地做不了，
      * 留给卡内「AI 深查」（名称与图标一起交给太极AI 联网核验）。 */
@@ -640,11 +681,14 @@
      * 按钮比 ✕ 弱一档：灰色、更小；收起后正文整块不占位（不是 max-height:0 的动画，
      * 免得面板高度跟着动一下）。 */
     .khin-item-fold {
-      background: none; border: none; cursor: pointer; color: #94a3b8;
-      font-size: 12px; padding: 2px 4px; border-radius: 4px; line-height: 1; flex-shrink: 0;
-      font-family: inherit;
+      background: none; border: none; cursor: pointer; color: #6b8fc2;
+      width: 20px; height: 20px; padding: 0; border-radius: 4px; line-height: 1; flex-shrink: 0;
+      display: inline-flex; align-items: center; justify-content: center; font-family: inherit; font-size: 9px;
     }
     .khin-item-fold:hover { color: #2f6fb5; background: #eaf1fb; }
+    .khin-item-fold:focus-visible, .khin-item-more:focus-visible, .khin-item-close:focus-visible, .khin-dm-item:focus-visible {
+      outline: 2px solid #2563eb; outline-offset: 1px;
+    }
     .khin-item.khin-folded .khin-item-note { display: none; }
     /* [2.0.8.7 口径 A1] 合并行并进「进表」那张表：靠一条虚线分隔，不再另起一张表 */
     .kh-table-fetch tr.kh-merge-first > td { border-top: 1px dashed #dbe2ec; }
@@ -662,49 +706,112 @@
       content: '▸'; flex: 0 0 auto; color: #6b8fc2; font-size: 9px; transition: transform .12s ease;
     }
     .kh-auto-kids[open] > summary::before { transform: rotate(90deg); }
-    /* 【2.0.23.6 · 侧栏证书摘要】宽面板里把紧凑摘要放到缩略图右侧：
-     * 收起时与 70px 缩略图同高，不再额外占一行；展开时明细仍在右侧，不改字段/字号/核验口径。
-     * 阈值按容器自己的内容宽判断：默认面板外宽 320px 含左右各 1px 边框，内容宽 318px。
-     * 所以用 318px 才能让默认尺寸并排；更窄（含 280px 上下字段布局）保持原上下排列。 */
+    .kh-auto-kids:not([open]) { padding: 2px 6px 3px; }
+    /* 【2026-12-16 · 收起在右；内容少仍留右侧，内容多才换行】宽面板里收起态放缩略图右侧一行（只有箭头 + 核验三态）；
+     * 2026-12-16 实机测量（320/480/280，真实 OCR + 7 条长内容压测）：无条件换行会让只有 1~2 项的常见展开态
+     * 白白多出缩略图那一行（320 单登记号卡高 199.5 vs 并排 143.5）；480 宽面板右栏够宽（约 298px）时并排还更矮。
+     * 因此只在中等偏窄容器（318~429px）且展开后子项 ≥3 个时换到下一行占满字段格宽；1~2 项与 ≥430px 宽面板留在右侧。
+     * 容器窄于 318px（含 280px 上下字段布局）始终上下排列，由基础布局决定。 */
     .kh-auto-sidecar { min-width: 0; }
     @container (min-width: 318px) {
-      .kh-auto-sidecar { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+      .kh-auto-sidecar { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 8px; min-width: 0; }
       .kh-auto-sidecar > .kh-auto-sidecar-main { flex: 0 1 auto; min-width: 0; max-width: 100%; }
       .kh-auto-sidecar > .kh-auto-kids { flex: 1 1 0%; min-width: 0; margin: 0; align-self: center; }
     }
-    .kh-auto-title { font-weight: 600; }
-    .kh-auto-count { color: #7b8aa3; }
-    .kh-auto-status {
-      margin-left: auto; flex: 0 0 auto; max-width: 58%; min-width: 0; font-size: 9.5px; font-weight: 700; line-height: 16px;
-      padding: 0 5px; border-radius: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-      color: #5a6572; background: #e9edf2; cursor: help;
+    @container (min-width: 318px) and (max-width: 429px) {
+      .kh-auto-sidecar > .kh-auto-kids[open]:has(.kh-auto-kv:nth-child(3)) { flex: 1 1 100%; align-self: stretch; }
     }
+    .kh-auto-status {
+      margin-left: auto; flex: 0 0 auto; min-width: 0; font-size: 8.5px; font-weight: 700; line-height: 14px;
+      padding: 0 4px; border: 0; border-radius: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      color: #5a6572; background: #e9edf2; cursor: pointer; font-family: inherit;
+    }
+    .kh-auto-status:focus-visible { outline: 2px solid #2563eb; outline-offset: 1px; }
     .kh-auto-status[hidden] { display: none; }
     .kh-auto-status.is-ok { color: #2e7d32; background: #e8f5e9; }
     .kh-auto-status.is-bad { color: #c62828; background: #ffe9e9; }
     .kh-auto-status.is-unknown { color: #8a6d3b; background: #f7f2e7; }
     .kh-auto-status.is-wait { color: #1d4ed8; background: #e8efff; }
+    /* 【2026-12-16】核验结果点击展示为可拖动卡片；再次点同一状态或右上角 ✕ 关闭。 */
+    .kh-verify-card {
+      position: fixed; z-index: 2147483000; width: 322px; max-width: calc(100vw - 16px); background: #fff;
+      border-radius: 13px; border: 1px solid #d5e1ef; box-sizing: border-box;
+      box-shadow: 0 24px 64px rgba(15,23,42,.26), 0 3px 10px rgba(15,23,42,.10); overflow: hidden;
+      font-size: 12px; color: #1f2937; text-align: left; line-height: normal; font-family: inherit;
+    }
+    .kh-verify-card.is-dragging { box-shadow: 0 30px 72px rgba(15,23,42,.34); }
+    .kh-vc-head {
+      display: flex; align-items: center; gap: 7px; padding: 9px 9px 9px 11px; cursor: grab; user-select: none;
+      background: linear-gradient(180deg,#f8fbff 0%,#eef5fe 100%); border-bottom: 1px solid #dbe7f5;
+    }
+    .kh-verify-card.is-dragging .kh-vc-head { cursor: grabbing; }
+    .kh-vc-grip { flex: 0 0 auto; color: #93a9c4; font-size: 12px; line-height: 14px; letter-spacing: -1px; }
+    .kh-vc-title { font-size: 12.5px; font-weight: 700; color: #17395f; letter-spacing: .2px; white-space: nowrap; }
+    .kh-vc-sub { font-size: 9.5px; color: #7c8fa7; margin-left: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+    .kh-vc-state {
+      margin-left: auto; flex: 0 0 auto; font-size: 9.5px; font-weight: 700; color: #5a6572; background: #e9edf2;
+      padding: 1px 7px; border-radius: 9px; line-height: 15px; white-space: nowrap;
+    }
+    .kh-vc-state.is-ok { color: #24703b; background: #e3f3e8; }
+    .kh-vc-state.is-bad { color: #c62828; background: #ffe9e9; }
+    .kh-vc-state.is-unknown { color: #8a6d3b; background: #f7f2e7; }
+    .kh-vc-state.is-wait { color: #1d4ed8; background: #e8efff; }
+    .kh-vc-close {
+      flex: 0 0 auto; width: 22px; height: 22px; border: 0; border-radius: 6px; background: transparent;
+      color: #8da0b8; font-size: 14px; line-height: 1; cursor: pointer; display: inline-flex; align-items: center;
+      justify-content: center; font-family: inherit; padding: 0;
+    }
+    .kh-vc-close:hover { color: #e53935; background: #ffe9e9; }
+    .kh-vc-body { padding: 12px 13px 11px; }
+    .kh-vc-app { padding-bottom: 10px; border-bottom: 1px solid #edf2f8; margin-bottom: 9px; }
+    .kh-vc-k { font-size: 9.5px; color: #7b8ba1; line-height: 14px; letter-spacing: .2px; }
+    .kh-vc-full { font-size: 15.5px; font-weight: 700; color: #0f233b; line-height: 22px; margin-top: 1px; word-break: break-word; }
+    .kh-vc-short {
+      display: inline-flex; align-items: center; gap: 4px; margin-top: 4px; font-size: 11px; font-weight: 600;
+      color: #2f6fb5; background: #eaf3ff; border-radius: 5px; padding: 1px 6px; line-height: 17px;
+    }
+    .kh-vc-short-tag { font-size: 9px; font-weight: 500; color: #6d8db3; }
+    .kh-vc-grid { display: grid; grid-template-columns: 54px 1fr; row-gap: 7px; column-gap: 6px; align-items: start; margin: 0; }
+    .kh-vc-grid dt { color: #7b8ba1; font-size: 10.5px; line-height: 17px; margin: 0; font-weight: 400; }
+    .kh-vc-grid dd { margin: 0; color: #1f2937; font-size: 11.5px; line-height: 17px; font-weight: 500; word-break: break-word; }
+    .kh-vc-grid dd.kh-vc-num { font-variant-numeric: tabular-nums; letter-spacing: .25px; font-weight: 600; }
+    .kh-vc-note { font-size: 11.5px; line-height: 18px; color: #42526b; margin-bottom: 8px; }
+    .kh-vc-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 4px; padding: 8px 13px 9px; border-top: 1px solid #edf2f8; }
+    .kh-vc-when { font-size: 9.5px; color: #8b9aae; line-height: 15px; }
+    .kh-vc-recheck {
+      border: 0; background: transparent; font-family: inherit; font-size: 10.5px; font-weight: 600; color: #2f6fb5;
+      cursor: pointer; padding: 2px 4px; border-radius: 5px; white-space: nowrap;
+    }
+    .kh-vc-recheck:hover { background: #eaf3ff; }
+    .kh-vc-recheck[disabled] { opacity: .45; cursor: default; }
     .kh-auto-list {
       margin-top: 3px; padding-top: 5px; border-top: 1px dashed #d5e2f1;
-      display: flex; flex-direction: column; gap: 6px;
+      display: flex; flex-direction: column; gap: 2px;
     }
-    /* 【2026-12-15 · 用户需求③】300–320px 的悬窗里，自动子项被嵌在来源格的折叠框内，横向很紧。
-     * 旧版“字段名 + 值 + 核验徽标”挤在同一行：著作权人较长时值只剩半行宽，登记号的徽标也会被挤掉。
-     * 改成紧凑的“微标题在上、完整值独占一行”：保留字段名便于分辨多项，但不再与长值/徽标争宽度。
-     * 用左侧细竖线把一项的标题与值绑定；值仍可整块选中与点击复制，宽度不够时只在值内部自然换行。 */
+    /* 【2026-12-16】子项不再显示字段名抬头（归属在 data-kh-label），展开后直接是一行行值；
+     * 值独占整行宽度，窄面板里自然换行，不再有「标题在上、值挤在下面」的两层。 */
     .kh-auto-kv {
-      display: flex; flex-direction: column; align-items: stretch; gap: 0; min-width: 0;
-      padding-left: 7px; border-left: 2px solid #d7e4f4;
-    }
-    .kh-auto-k {
-      flex: 0 0 auto; max-width: none; color: #6b7c93; font-size: 9px; line-height: 13px;
-      letter-spacing: .03em; word-break: normal; overflow-wrap: anywhere;
+      display: block; min-width: 0; padding-left: 7px; border-left: 2px solid #d7e4f4;
     }
     .kh-auto-v {
-      flex: 0 0 auto; width: 100%; min-width: 0; color: #1f2937; font-size: 11px; font-weight: 500;
-      line-height: 16px; word-break: break-word; overflow-wrap: anywhere; user-select: text;
+      display: block; width: 100%; min-width: 0; color: #1f2937; font-size: 11px; font-weight: 500;
+      line-height: 16px; user-select: text;
     }
-    .kh-auto-v .khin-reg-flag { vertical-align: 1px; }
+    /* 【2026-12-16】子模块展开后每行不换行：超长省略，悬停 title 给完整内容；名称行 = 全名 + 小字简称两行，仍是一条。 */
+    .kh-auto-line {
+      display: block; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      font-size: 11px; line-height: 16px; font-weight: 500; color: #1f2937;
+    }
+    .kh-auto-line.is-owner { color: #29384c; }
+    .kh-auto-line.is-name { color: #14263d; font-weight: 600; }
+    .kh-auto-name { padding-bottom: 1px; }
+    .kh-auto-name .kh-auto-v { line-height: normal; }
+    .kh-auto-short {
+      display: block; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      color: #64748b; font-size: 9.5px; line-height: 13px; font-weight: 500;
+    }
+    /* 【2026-12-16】登记号后面不再挂核验徽标（徽标只作为状态与点击锚点留在 DOM）；收起处的摘要独一份展示状态。 */
+    .kh-auto-v .khin-reg-flag { display: none; }
     /* 【2.0.8.18 需求②·P1】两路值不一致的行：左侧 3px 警示条 + 淡底 + 值尾一个圆点感叹号。
      * 只用 CSS 伪元素做记号（不进 textContent ⇒ 复制/导出拿到的还是干净的值）。
      * 颜色沿用设置页警告色（#b45309 / #fef5e7），与现有卡片底色同明度，不抢命中词的蓝。 */
@@ -1024,14 +1131,21 @@
     :host([data-kh-theme="dark"]) .kh-table .kh-val-suspect { background: #4a3a12; color: #f2d28a; }
     /* 【2.0.6.1 需求⑥】同值字段合并后的抬头：只写最短那个名字，后面跟一个「共 N 个」的小标，
      * 点开（原生 details 元素，无需 JS）列出全部字段名。老笔记里没有它，就照旧只显示 .kh-lbt。 */
-    .kh-table .kh-table-more { position: relative; display: inline-block; margin-left: 3px; vertical-align: bottom; }
+    /* 2026-12-16：合并行标题整格就是 <summary>（最短名 + 数量胶囊）。点标题任意位置展开/收起；
+     * 胶囊 flex:none + nowrap 永远不换行，长标题由 .kh-lbt 自己省略，不再挤压数量。 */
+    .kh-table .kh-table-more { display: block; width: 100%; min-width: 0; }
     .kh-table .kh-table-more > summary {
-      display: inline-block; cursor: pointer; list-style: none; font-weight: 400; font-size: 9px;
-      line-height: 1.6; padding: 0 4px; border-radius: 7px;
+      display: flex; align-items: center; gap: 3px; width: 100%; min-width: 0;
+      cursor: pointer; list-style: none; font-weight: 400; white-space: nowrap;
+    }
+    .kh-table .kh-table-more > summary::-webkit-details-marker { display: none; }
+    .kh-table .kh-table-more > summary .kh-lbt { flex: 1 1 auto; min-width: 0; max-width: none; }
+    .kh-table .kh-table-count {
+      flex: 0 0 auto; display: inline-block; white-space: nowrap; font-size: 9px;
+      line-height: 1.6; padding: 0 4px; border-radius: 7px; font-weight: 400;
       color: var(--kh-brand, #2563eb); background: var(--kh-bg, #fff);
       border: 1px solid var(--kh-brand-soft, #eaf1fb);
     }
-    .kh-table .kh-table-more > summary::-webkit-details-marker { display: none; }
     /* 【2.0.6.4 需求③】点开是**浮层**（绝对定位），不许把表格这一行顶下去。 */
     .kh-table .kh-table-all {
       position: absolute; top: calc(100% + 4px); left: 0; z-index: 60;
@@ -2101,7 +2215,9 @@
     for (let i = 0; i < kvs.length; i += 1) {
       const k = kvs[i].querySelector ? kvs[i].querySelector('.kh-auto-k') : null;
       const v = kvs[i].querySelector ? kvs[i].querySelector('.kh-auto-v') : null;
-      const label = String((k && k.textContent) || '').replace(/\s+/g, '');
+      /* 【2026-12-16】子项值不再带可见字段名，归属优先读 data-kh-label；旧 DOM 仍回退 .kh-auto-k。 */
+      const label = String((kvs[i].getAttribute && kvs[i].getAttribute('data-kh-label'))
+        || (k && k.textContent) || '').replace(/\s+/g, '');
       if (!v || FIELD_COPY_LABELS.indexOf(label) < 0) continue;
       ensureDirectCopy(v, () => fieldCopyText(v));
     }
@@ -3408,11 +3524,11 @@
   function setCheckTip(row, tip) {
     if (!row || !row.querySelectorAll) return;
     const tds = row.querySelectorAll('td');
-    /* 自动识别子项是 .kh-auto-kv（div，不是 tr）：说明挂到整项以及标题/值两段，
-     * 让鼠标停在字段名或值上都能看到结论。值上的「点击复制」底提示仍由 data-kh-base-title 保留。 */
+    /* 自动子项是 .kh-auto-kv（div，不是 tr）：说明挂到整项与值段（可见内容只有值），
+     * 让鼠标停在值上就能看到结论。值上的「点击复制」底提示仍由 data-kh-base-title 保留。 */
     if (!tds.length && row.classList && row.classList.contains('kh-auto-kv')) {
       row.title = tip || '';
-      const kids = row.querySelectorAll('.kh-auto-k, .kh-auto-v');
+      const kids = row.querySelectorAll('.kh-auto-v');
       for (let i = 0; i < kids.length; i++) {
         const k = kids[i];
         if (!k.getAttribute || !k.setAttribute) continue;
@@ -3510,32 +3626,190 @@
     return KH.Config.pinRankOf(item, pins);
   }
 
-  /** 页表：置顶页（有置顶卡才出）→ 各分组页（按首次出现顺序，不是字典序）→ 未分组页（恒最后）。
-   * 置顶卡只出现在置顶页（用户 2026-11-19 口径），不重复。hasCtx 为真时未分组页也要在
-   * ——右键截图卡归它。 */
-  function buildPages(items, pins, hasCtx) {
-    const pages = [];
-    const byKey = new Map();
-    const add = (key, label, kind) => {
-      const page = { key: key, label: label, kind: kind, count: 0 };
-      byKey.set(key, page);
-      pages.push(page);
-      return page;
-    };
-    const list = items || [];
-    let pinCount = 0;
-    for (const it of list) if (pinRankOf(it, pins) >= 0) pinCount += 1;
-    if (pinCount) add('pin', '置顶', 'pin').count = pinCount;
-    for (const it of list) {
-      if (pinRankOf(it, pins) >= 0) continue;
-      const full = catFullOf(it);
-      const key = full ? 'g:' + full : 'other';
-      let page = byKey.get(key);
-      if (!page) page = add(key, full || '未分组', full ? 'group' : 'other');
-      page.count += 1;
+  /* 【2026-12-16 · 分页按关键词管理分组】旧分页只读命中项 meta.label（组合词的备注），
+   * 普通关键词的 groupId 完全没参与，结果不同分组的词全挤进唯一一页「未分组」。
+   * 现在页的唯一依据是：置顶（置顶排序命中）→ 关键词管理分组（cfg.groups 顺序）→ 未分组。
+   * 页 key 用分组 id（改名不换页）；组被删掉/组名为空/关键词不再属于有效组时归未分组；
+   * 空组不出页。一张卡由多个关键词合并而成且它们分属多组时，只归**配置顺序最靠前**的那一组，
+   * 不重复出现在多页；右键截图卡不属于任何分组，仍归未分组。 */
+  function cardGroupOf(item, cfg) {
+    const groups = (cfg && Array.isArray(cfg.groups)) ? cfg.groups : [];
+    if (!groups.length) return null;
+    const ids = new Set(((item && item.pinIds) || []).map((x) => String(x).toLowerCase()));
+    if (!ids.size) return null;
+    const kws = (cfg && Array.isArray(cfg.keywords)) ? cfg.keywords : [];
+    const byId = new Map();
+    for (const k of kws) {
+      if (k && k.id != null) byId.set(String(k.id).toLowerCase(), k);
     }
-    if (hasCtx && !byKey.get('other')) add('other', '未分组', 'other');
+    for (const g of groups) {
+      if (!g || g.id == null) continue;
+      const name = String(g.name == null ? '' : g.name).trim();
+      if (!name) continue;
+      const gid = String(g.id);
+      for (const id of ids) {
+        const k = byId.get(id);
+        if (k && k.groupId != null && String(k.groupId) === gid) return { id: gid, name: name };
+      }
+    }
+    return null;
+  }
+
+  /** 这张卡由哪些关键词（规则）合成：只认配置里真实存在的关键词 id（统一小写）。 */
+  function cardKeywordIds(item) {
+    const raw = (item && item.pinIds) || [];
+    const out = [];
+    for (const id of raw) {
+      const s = String(id == null ? '' : id).trim().toLowerCase();
+      if (s && out.indexOf(s) < 0) out.push(s);
+    }
+    return out;
+  }
+
+  /** 单张卡在分页视图里的唯一归属：'pin' / 'gid:<分组id>' / 'other'。 */
+  function pageKeyOf(item, pins, cfg) {
+    if (pinRankOf(item, pins) >= 0) return 'pin';
+    const g = cardGroupOf(item, cfg);
+    return g ? 'gid:' + g.id : 'other';
+  }
+
+  /** 页表：置顶页（有置顶卡才出）→ 各配置分组页（按分组管理顺序，只出有卡的组）→ 未分组（恒最后）。
+   * 置顶卡只出现在置顶页，不重复；hasCtx 为真时未分组页也要在——右键截图卡归它。 */
+  function buildPages(items, pins, hasCtx, cfg) {
+    const list = items || [];
+    const groupCounts = new Map();
+    let pinCount = 0;
+    let otherCount = 0;
+    for (const it of list) {
+      if (pinRankOf(it, pins) >= 0) { pinCount += 1; continue; }
+      const g = cardGroupOf(it, cfg);
+      if (g) groupCounts.set(g.id, (groupCounts.get(g.id) || 0) + 1);
+      else otherCount += 1;
+    }
+    const pages = [];
+    if (pinCount) pages.push({ key: 'pin', label: '置顶', kind: 'pin', count: pinCount });
+    const emitted = new Set();
+    const groups = (cfg && Array.isArray(cfg.groups)) ? cfg.groups : [];
+    for (const g of groups) {
+      if (!g || g.id == null) continue;
+      const name = String(g.name == null ? '' : g.name).trim();
+      const gid = String(g.id);
+      if (!name || emitted.has(gid)) continue;
+      const n = groupCounts.get(gid) || 0;
+      if (!n) continue;
+      emitted.add(gid);
+      pages.push({ key: 'gid:' + gid, label: name, kind: 'group', count: n });
+    }
+    if (otherCount || hasCtx) pages.push({ key: 'other', label: '未分组', kind: 'other', count: otherCount });
     return pages;
+  }
+
+  /* ===================== 笔记表格 HTML 白名单净化 =====================
+   * 抓取表格是存进笔记的 HTML 字符串。旧 noteFragment 直接 `tmp.innerHTML = m[0]`，
+   * 页面抓到的值若被拼成 `<img onerror=…>` 等结构，就会在扩展的 shadow DOM 里执行
+   * （甚至继承 chrome.runtime 权限）。这里统一走 DOMParser（惰性文档，不执行脚本/不加载资源）
+   * 再按**标签 + 属性 + URL 协议**白名单逐节点重建：只保留本插件自产的表格结构与样式类，
+   * 事件属性/内联样式/脚本/外链对象一律丢弃。 */
+  const NOTE_ALLOWED_TAGS = new Set([
+    'TABLE', 'TBODY', 'THEAD', 'TFOOT', 'TR', 'TD', 'TH', 'COLGROUP', 'COL',
+    'SPAN', 'DIV', 'DETAILS', 'SUMMARY', 'IMG', 'A', 'BR', 'B', 'STRONG', 'EM', 'I', 'U', 'S',
+    'CODE', 'PRE', 'P', 'UL', 'OL', 'LI', 'SUP', 'SUB', 'SMALL'
+  ]);
+  const NOTE_DROP_TAGS = new Set([
+    'SCRIPT', 'STYLE', 'IFRAME', 'OBJECT', 'EMBED', 'SVG', 'MATH', 'TEMPLATE', 'NOSCRIPT',
+    'LINK', 'META', 'BASE', 'INPUT', 'BUTTON', 'SELECT', 'TEXTAREA', 'OPTION', 'VIDEO',
+    'AUDIO', 'SOURCE', 'CANVAS', 'FORM'
+  ]);
+  function noteSafeClass(v) {
+    const out = [];
+    for (const tok of String(v == null ? '' : v).split(/\s+/)) {
+      if (!tok || out.indexOf(tok) >= 0) continue;
+      if (/^(?:kh-[a-z0-9-]+|khin-(?:imgph|pdf|pdf-pending))$/.test(tok)) out.push(tok);
+    }
+    return out.join(' ');
+  }
+  function noteSafeUrl(raw, forSrc) {
+    const v = String(raw == null ? '' : raw).trim();
+    if (!v) return null;
+    /* 浏览器解析 URL 时会忽略 ASCII 控制字符与空白 ⇒ 比对协议前先去掉它们，防 `java\tscript:` 绕过。 */
+    const compact = v.replace(/[\u0000-\u0020]+/g, '');
+    if (forSrc) {
+      if (/^(https?:|blob:)/i.test(compact)) return v;
+      if (/^data:image\/(?:png|jpe?g|gif|webp);base64,/i.test(compact)) return v;
+      if (/^(?:\/(?!\/)|\.\.?\/|[A-Za-z0-9_-]+\/)/.test(compact)) return v;
+      return null;
+    }
+    if (/^(https?:|mailto:)/i.test(compact)) return v;
+    if (/^(?:#|\/(?!\/)|\.\/|\.\.\/)/.test(compact)) return v;
+    return null;
+  }
+  function noteSafeAttr(name, value, tag) {
+    const n = String(name == null ? '' : name).toLowerCase();
+    const v = String(value == null ? '' : value);
+    if (!/^[a-z][a-z0-9:-]*$/.test(n)) return null;
+    if (n.indexOf('data-') === 0) return /^data-kh[a-z0-9-]*$/.test(n) ? v : null;
+    if (n === 'class') return noteSafeClass(v);
+    if (n === 'title' || n === 'alt') return v;
+    if (n === 'colspan' || n === 'rowspan' || n === 'width' || n === 'height') {
+      return /^\d{1,4}$/.test(v.trim()) ? v.trim() : null;
+    }
+    if (n === 'open') return '';
+    if (n === 'href') { const u = noteSafeUrl(v, false); return u == null ? null : u; }
+    if (n === 'src') { const u = noteSafeUrl(v, true); return u == null ? null : u; }
+    if (n === 'target') return (v === '_blank' || v === '_self') ? v : null;
+    if (n === 'loading') return v === 'lazy' ? 'lazy' : null;
+    return null;
+  }
+  function noteCopySafeNode(node, doc, parent) {
+    if (node.nodeType === 3) { parent.appendChild(doc.createTextNode(node.nodeValue || '')); return; }
+    if (node.nodeType !== 1) return;
+    const tag = String(node.tagName || '').toUpperCase();
+    if (NOTE_DROP_TAGS.has(tag)) return;
+    if (!NOTE_ALLOWED_TAGS.has(tag)) {
+      for (const ch of Array.from(node.childNodes || [])) noteCopySafeNode(ch, doc, parent);
+      return;
+    }
+    let el;
+    try { el = doc.createElement(tag.toLowerCase()); } catch (e) { return; }
+    for (const a of Array.from(node.attributes || [])) {
+      const an = String(a.name || '').toLowerCase();
+      if (tag === 'A' && (an === 'target' || an === 'rel')) continue;
+      const v = noteSafeAttr(an, a.value, tag);
+      if (v === null) continue;
+      try { el.setAttribute(an, v); } catch (e) { /* 非法属性名直接丢弃 */ }
+    }
+    if (tag === 'IMG') {
+      if (!el.getAttribute('src')) return;
+      if (!el.getAttribute('alt')) el.setAttribute('alt', '');
+      el.setAttribute('loading', 'lazy');
+    }
+    if (tag === 'A') {
+      if (el.getAttribute('href')) {
+        el.setAttribute('target', '_blank');
+        el.setAttribute('rel', 'noopener noreferrer');
+      } else {
+        el.removeAttribute('target');
+      }
+    }
+    parent.appendChild(el);
+    for (const ch of Array.from(node.childNodes || [])) noteCopySafeNode(ch, doc, el);
+  }
+  /** 把一段已匹配到的表格 HTML 解析并净化成新节点；解析失败/不是本插件表格返回 null。 */
+  function safeNoteTable(doc, html) {
+    if (typeof DOMParser === 'undefined') return null;
+    let parsed = null;
+    try { parsed = new DOMParser().parseFromString(String(html), 'text/html'); } catch (e) { return null; }
+    const first = parsed && parsed.body ? parsed.body.firstElementChild : null;
+    if (!first || String(first.tagName || '').toUpperCase() !== 'TABLE') return null;
+    const cls = String(first.getAttribute('class') || '').split(/\s+/);
+    if (cls.indexOf('kh-table') < 0 || cls.some((c) => c && c !== 'kh-table' && c !== 'kh-table-fetch' && c !== 'kh-table-check')) return null;
+    const out = doc.createElement('table');
+    for (const a of Array.from(first.attributes || [])) {
+      const v = noteSafeAttr(a.name, a.value, 'TABLE');
+      if (v !== null) out.setAttribute(String(a.name).toLowerCase(), v);
+    }
+    for (const ch of Array.from(first.childNodes || [])) noteCopySafeNode(ch, doc, out);
+    return out;
   }
 
   const panel = {
@@ -3558,7 +3832,7 @@
     notePage: '',
     pages: [],
     pageScroll: {},
-    pagedSig: false,
+    pagedSig: '',
     /* 【2.0.4 需求④】卡片复用缓存（见 `renderItems`）：上一轮每张卡对应的**正文串**。
      * 正文没变的卡留用原元素（连里面的 `<img>` 一起），只重画标签区；
      * 旧版每次 `textContent=''` 整块重建 ⇒ 图重新解码、滚动位置归零 = 用户看到的"闪"。 */
@@ -3887,9 +4161,13 @@
       /* 【2.0.14 需求二】分页开关一变必须整块重画（页签与「只挂当前页」的落位都变了）。
        * 与 pinSig 同理：卡片内容没变时 head.changed 返回 false，光靠它屏上不会换成页签视图。 */
       const pagedOn = !!(cfg && cfg.importantNote && cfg.importantNote.pagedTabs);
-      const pagedChanged = this.pagedSig !== pagedOn;
-      this.pagedSig = pagedOn;
       const sorted = pins.length ? head.sortByPins(items, pins) : items;
+      /* 分页签名不只看开关：分组改名/换组/调整分组顺序/删组都会改变页签或卡片归属，
+       * 而卡片内容本身没变（head.changed 为 false）⇒ 必须靠完整页表签名触发重画。 */
+      const previewPages = pagedOn ? buildPages(sorted, pins, !!this.ctxEl, cfg) : [];
+      const pagedSig = previewPages.map((p) => p.key + '\u0001' + p.label + '\u0001' + p.count).join('\u0002');
+      const pagedChanged = this.pagedSig !== pagedSig;
+      this.pagedSig = pagedSig;
 
       if (!sorted.length && !this.ctxItems().length) {
         this.items = sorted;
@@ -4029,6 +4307,8 @@
       el.className = 'khin-item';
       const headEl = doc.createElement('div');
       headEl.className = 'khin-item-head';
+      headEl.__khinCardItem = item;
+      headEl.__khinPanel = this;
       const tagsEl = doc.createElement('div');
       tagsEl.className = 'khin-item-tags';
       this.renderTags(tagsEl, item);
@@ -4042,8 +4322,12 @@
         this.refresh();
       });
       headEl.appendChild(tagsEl);
+      /* 【2026-12-16】抬头顺序与示范一致：关键词 → ▾ → ⋯ → ✕。 */
+      this.addFoldBtn(headEl, item);
+      this.addDefaultBtn(headEl, item);
       headEl.appendChild(closeBtn);
       el.appendChild(headEl);
+      this.bindCardHead(el, headEl, item);
       const noteEl = doc.createElement('div');
       noteEl.className = 'khin-item-note';
       noteEl.appendChild(this.noteFragment(doc, item.note));
@@ -4059,6 +4343,7 @@
       try { if (KH.RegVerify) KH.RegVerify.decorate(el, this.cfg && this.cfg.importantNote); } catch (e) { /* 徽标不影响卡片 */ }
       this.decorateRisk(el);
       this.decorateQr(el);
+      this.applyCardCollapsed(el, item);
       return el;
     },
 
@@ -5581,8 +5866,25 @@
       const key = String(item && item.note == null ? '' : item.note);
       if (this.collapsedNotes.has(key)) return true;
       if (this.expandedNotes && this.expandedNotes.has(key)) return false;
-      /* 【2.0.22.15 · 用户纠正】初始状态只认**这张卡自己的规则**（build 时从命中规则的
-       * meta.cardCollapsed 带进来）；不再读任何全局开关。手动点过的卡优先（上面两行）。 */
+      /* 手动点过的卡优先（上面两行）；没点过就按这张卡对应关键词当前保存的默认态。 */
+      return this.isCardDefaultCollapsed(item);
+    },
+
+    /** 这张卡当前的**默认态**（配置口径）：由组成它的关键词 noteDefaultCollapsed 决定；
+     * 多条规则合成同一张卡时任一为收起即收起（与 head.build 一致）。读不到配置时回退
+     * 命中时带进来的 item.cardCollapsed（单测替身 / 老路径）。 */
+    isCardDefaultCollapsed(item) {
+      const ids = cardKeywordIds(item);
+      if (ids.length) {
+        const kws = (this.cfg && Array.isArray(this.cfg.keywords)) ? this.cfg.keywords : [];
+        let any = false;
+        for (const k of kws) {
+          if (!k || k.id == null || ids.indexOf(String(k.id).toLowerCase()) < 0) continue;
+          any = true;
+          if (k.noteDefaultCollapsed === true) return true;
+        }
+        if (any) return false;
+      }
       return !!(item && item.cardCollapsed === true);
     },
 
@@ -5598,6 +5900,18 @@
         btn.title = folded ? KH.OcrCopy.VIEW.cardExpand : KH.OcrCopy.VIEW.cardCollapse;
         btn.setAttribute('aria-expanded', folded ? 'false' : 'true');
       }
+      const menu = head ? head.querySelector('.khin-default-menu') : null;
+      if (menu) {
+        const defFolded = this.isCardDefaultCollapsed(item);
+        const opts = menu.querySelectorAll('.khin-dm-item');
+        for (let i = 0; i < opts.length; i++) {
+          const on = (opts[i].getAttribute('data-kh-default-opt') === 'collapsed') === defFolded;
+          if (opts[i].classList) opts[i].classList.toggle('is-on', on);
+          opts[i].setAttribute('aria-checked', on ? 'true' : 'false');
+        }
+        const more = head.querySelector('.khin-item-more');
+        if (more) more.setAttribute('aria-expanded', menu.hidden ? 'false' : 'true');
+      }
     },
 
     /** 点一下收起/展开这张卡（只翻标记 + 就地刷这一个元素，绝不走 render()）。 */
@@ -5612,6 +5926,12 @@
         const cur = this.items[i];
         if (cur && String(cur.note == null ? '' : cur.note) === key) this.applyCardCollapsed(els[i], cur);
       }
+      /* 折叠时收起该卡的默认态菜单，避免浮在已折叠的卡头下方。 */
+      for (let i = 0; i < els.length; i++) {
+        const h = els[i] && els[i].firstElementChild;
+        const m = h && h.querySelector ? h.querySelector('.khin-default-menu') : null;
+        if (m && !m.hidden && typeof m.__close === 'function') m.__close();
+      }
     },
 
     /** 往卡头塞那颗「收起/展开」按钮（新建卡时调用一次）。 */
@@ -5622,10 +5942,206 @@
       btn.type = 'button';
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
-        this.toggleCard(item);
+        this.toggleCard(headEl.__khinCardItem || item);
       });
       headEl.appendChild(btn);
       return btn;
+    },
+
+    /** 【2026-12-16 · 用户需求①】默认展开/收起收进卡头 ⋯ 二级菜单：不直接占卡头位置，避免误触；
+     * 选任一项即写回关键词配置（setCardDefault），菜单内用单选圆点标出当前默认态。 */
+    addDefaultBtn(headEl, item) {
+      const doc = headEl.ownerDocument || document;
+      const btn = doc.createElement('button');
+      btn.type = 'button';
+      btn.className = 'khin-item-more';
+      btn.textContent = '⋯';
+      btn.title = '默认展开 / 默认收起';
+      btn.setAttribute('aria-haspopup', 'menu');
+      btn.setAttribute('aria-expanded', 'false');
+      btn.setAttribute('aria-label', '默认展开或收起设置');
+      const menu = doc.createElement('div');
+      menu.className = 'khin-default-menu';
+      menu.setAttribute('role', 'menu');
+      menu.hidden = true;
+      menu.__btn = btn;
+      const head = doc.createElement('div');
+      head.className = 'khin-dm-head';
+      head.textContent = '这张卡的默认状态';
+      menu.appendChild(head);
+      const closeMenu = () => {
+        if (menu.hidden) return;
+        menu.hidden = true;
+        btn.setAttribute('aria-expanded', 'false');
+        const d = menu.__doc;
+        if (d && menu.__outside) d.removeEventListener('click', menu.__outside, true);
+        if (d && menu.__esc) d.removeEventListener('keydown', menu.__esc, true);
+      };
+      menu.__close = closeMenu;
+      const opts = [
+        { want: false, title: '默认展开', desc: '打开页面就显示完整正文' },
+        { want: true, title: '默认收起', desc: '打开页面只显示这行抬头' }
+      ];
+      opts.forEach((o) => {
+        const ob = doc.createElement('button');
+        ob.type = 'button';
+        ob.className = 'khin-dm-item';
+        ob.setAttribute('role', 'menuitemradio');
+        ob.setAttribute('aria-checked', 'false');
+        ob.setAttribute('data-kh-default-opt', o.want ? 'collapsed' : 'expanded');
+        const radio = doc.createElement('span');
+        radio.className = 'khin-dm-radio';
+        const txt = doc.createElement('span');
+        txt.className = 'khin-dm-text';
+        const tt = doc.createElement('span');
+        tt.className = 'khin-dm-title';
+        tt.textContent = o.title;
+        const dd = doc.createElement('span');
+        dd.className = 'khin-dm-desc';
+        dd.textContent = o.desc;
+        txt.appendChild(tt);
+        txt.appendChild(dd);
+        ob.appendChild(radio);
+        ob.appendChild(txt);
+        ob.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (ob.disabled) return;
+          const cur = headEl.__khinCardItem || item;
+          closeMenu();
+          ob.disabled = true;
+          Promise.resolve(this.setCardDefault(cur, o.want)).then(() => {
+            ob.disabled = false;
+          }, () => { ob.disabled = false; });
+        });
+        menu.appendChild(ob);
+      });
+      const foot = doc.createElement('div');
+      foot.className = 'khin-dm-foot';
+      foot.textContent = '写入关键词配置，只改默认值';
+      menu.appendChild(foot);
+      const place = () => {
+        const win = doc.defaultView || (typeof window !== 'undefined' ? window : null);
+        const vw = (win && win.innerWidth) || 1024;
+        const vh = (win && win.innerHeight) || 768;
+        let r = { left: 0, right: 8, top: 0, bottom: 8 };
+        try { r = btn.getBoundingClientRect(); } catch (e) { /* 测试替身无布局 */ }
+        const w = 174;
+        const h = menu.offsetHeight || 0;
+        let left = Math.round((r.right || 8) - w);
+        left = Math.max(8, Math.min(left, vw - w - 8));
+        let top = Math.round((r.bottom || 8) + 4);
+        if (h && top + h > vh - 8) top = Math.max(8, Math.round((r.top || 0) - h - 4));
+        menu.style.left = left + 'px';
+        menu.style.top = top + 'px';
+      };
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!menu.hidden) { closeMenu(); return; }
+        try {
+          const rn = headEl.getRootNode ? headEl.getRootNode() : doc;
+          const others = rn && rn.querySelectorAll ? rn.querySelectorAll('.khin-default-menu') : [];
+          for (let i = 0; i < others.length; i++) {
+            const m = others[i];
+            if (m !== menu && !m.hidden && typeof m.__close === 'function') m.__close();
+          }
+        } catch (err) { /* 关闭旧菜单失败不影响当前菜单 */ }
+        menu.hidden = false;
+        btn.setAttribute('aria-expanded', 'true');
+        menu.__doc = doc;
+        menu.__outside = (ev) => {
+          if (menu.hidden) return;
+          const t = ev.target;
+          if (t === btn || (menu.contains && menu.contains(t))) return;
+          closeMenu();
+        };
+        menu.__esc = (ev) => {
+          if (ev.key !== 'Escape') return;
+          ev.stopPropagation();
+          closeMenu();
+          if (btn.focus) btn.focus();
+        };
+        doc.addEventListener('click', menu.__outside, true);
+        doc.addEventListener('keydown', menu.__esc, true);
+        place();
+        place();
+      });
+      headEl.appendChild(btn);
+      headEl.appendChild(menu);
+      return btn;
+    },
+
+    /** 卡片抬头整块可点：标题/标签/空白处都切换展开收起；✕、默认态菜单、置顶手柄、
+     * 命中词块与“更多”下拉各有自己的动作，不触发折叠。正文（表格/图片/子模块/链接/复制）
+     * 一律不参与折叠 —— 收起态下也不靠点正文来展开，统一走抬头。 */
+    bindCardHead(el, headEl, item) {
+      headEl.addEventListener('click', (e) => {
+        for (let cur = e.target; cur && cur !== headEl; cur = cur.parentNode) {
+          if (cur.nodeType !== 1 || !cur.classList) continue;
+          if (cur.classList.contains('khin-item-close') || cur.classList.contains('khin-item-more') ||
+              cur.classList.contains('khin-item-fold') || cur.classList.contains('khin-pin-grip') ||
+              cur.classList.contains('khin-tag-item') || cur.classList.contains('khin-default-menu') ||
+              cur.classList.contains('khin-dm-item') || cur.classList.contains('khin-risk-flag')) return;
+        }
+        this.toggleCard(headEl.__khinCardItem || item);
+      });
+    },
+
+    /** 把这张卡的默认收起/展开写回组成它的全部关键词（一张卡只认一份默认态；
+     * 多条规则合成同卡时若只改一个，另一条仍会把它拉回收起）。保存成功后同步本地配置、
+     * 清掉该卡的手动临时覆盖并就地刷新显示。 */
+    async setCardDefault(item, collapsed) {
+      const ids = cardKeywordIds(item);
+      const want = collapsed === true;
+      if (!ids.length) return false;
+      const idSet = new Set(ids);
+      const kws = (this.cfg && Array.isArray(this.cfg.keywords)) ? this.cfg.keywords : [];
+      const targets = [];
+      for (const k of kws) {
+        if (k && k.id != null && idSet.has(String(k.id).toLowerCase())) targets.push(k.id);
+      }
+      if (!targets.length) return false;
+      const store = (typeof KH !== 'undefined' && KH && KH.Store) || null;
+      if (!store || typeof store.patchKeywords !== 'function') return false;
+      const key = String(item && item.note == null ? '' : item.note);
+      if (!this._defaultSaving) this._defaultSaving = new Set();
+      if (this._defaultSaving.has(key)) return false;
+      this._defaultSaving.add(key);
+      let ok = false;
+      try {
+        await store.patchKeywords(targets, () => ({ noteDefaultCollapsed: want }));
+        ok = true;
+      } catch (e) {
+        ok = false;
+      } finally {
+        this._defaultSaving.delete(key);
+      }
+      if (!ok) return false;
+      /* 本地配置对象立即对齐（storage.onChanged → applyConfig 的整页刷新稍后才到）。 */
+      for (const k of kws) {
+        if (k && k.id != null && idSet.has(String(k.id).toLowerCase())) k.noteDefaultCollapsed = want;
+      }
+      const touched = new Set();
+      for (const cur of this.items || []) {
+        if (!cur) continue;
+        const cids = cardKeywordIds(cur);
+        if (!cids.some((id) => idSet.has(id))) continue;
+        const ck = String(cur.note == null ? '' : cur.note);
+        touched.add(ck);
+        this.collapsedNotes.delete(ck);
+        if (this.expandedNotes) this.expandedNotes.delete(ck);
+        cur.cardCollapsed = want;
+      }
+      const els = this.cardEls || [];
+      for (let i = 0; i < els.length; i++) {
+        const cur = this.items[i];
+        if (cur && touched.has(String(cur.note == null ? '' : cur.note))) this.applyCardCollapsed(els[i], cur);
+      }
+      if (this.liveEl) {
+        this.liveEl.textContent = want ? KH.OcrCopy.VIEW.cardDefaultSavedCollapse : KH.OcrCopy.VIEW.cardDefaultSavedExpand;
+      }
+      return true;
     },
 
     /* 【2026-12-15 · 用户需求①④】收起 / 展开的唯一面板级实现：
@@ -6789,7 +7305,7 @@
        * 不会因为隐藏页宽度为 0 把内容误收成一行。 */
       const paging = !!(this.cfg && this.cfg.importantNote && this.cfg.importantNote.pagedTabs);
       const pins = head.parsePins(this.cfg);
-      this.pages = paging ? buildPages(this.items, pins, !!this.ctxEl) : [];
+      this.pages = paging ? buildPages(this.items, pins, !!this.ctxEl, this.cfg) : [];
       if (paging) {
         const keys = this.pages.map((p) => p.key);
         if (keys.indexOf(this.notePage) < 0) this.notePage = keys[0] || '';
@@ -6840,18 +7356,23 @@
             this.ignored.add(item.note);
             this.refresh();
           });
-          headEl.appendChild(tagsEl);
-          /* 【2.0.8.4 需求③】逐卡收起：按钮在 ✕ 左边，只作用于浮窗卡片。 */
-          this.addFoldBtn(headEl, item);
-          headEl.appendChild(closeBtn);
-          el.appendChild(headEl);
-          const noteEl = doc.createElement('div');
-          noteEl.className = 'khin-item-note';
-          noteEl.appendChild(this.noteFragment(doc, note));
-          el.appendChild(noteEl);
-          carryImgs(prevEl, el);
-        }
-        styleOf(el, item);
+        headEl.appendChild(tagsEl);
+        /* 【2026-12-16】抬头顺序与示范一致：关键词 → ▾ → ⋯ → ✕。 */
+        this.addFoldBtn(headEl, item);
+        this.addDefaultBtn(headEl, item);
+        headEl.appendChild(closeBtn);
+        el.appendChild(headEl);
+        this.bindCardHead(el, headEl, item);
+        const noteEl = doc.createElement('div');
+        noteEl.className = 'khin-item-note';
+        noteEl.appendChild(this.noteFragment(doc, note));
+        el.appendChild(noteEl);
+        carryImgs(prevEl, el);
+      }
+      /* 复用旧卡时把当前 item 挂到卡头上：按钮监听器通过它读最新配置/身份，不吃建卡时的旧闭包。 */
+      const headNow = el.firstElementChild;
+      if (headNow) { headNow.__khinCardItem = item; headNow.__khinPanel = this; }
+      styleOf(el, item);
         /* 【2.0.8.4 需求③】收起态每轮都对一遍：复用旧卡时也要跟上（新建卡则补上初始箭头）。 */
         this.applyCardCollapsed(el, item);
         /* 【2.0.22.11】置顶卡拖动排序：置顶卡挂手柄，其余卡片不挂。 */
@@ -6875,7 +7396,7 @@
         notes.push(note);
         /* 落位：同一位置已经是对的元素就跳过，避免无谓的 DOM 移动（移动即重排）。
          * 分页时只落当前页的卡，别的页的卡先不挂（仍在 els 里，切页时复用）。 */
-        const pageKey = !paging ? '' : (pinRankOf(item, pins) >= 0 ? 'pin' : (catFullOf(item) ? 'g:' + catFullOf(item) : 'other'));
+        const pageKey = !paging ? '' : pageKeyOf(item, pins, this.cfg);
         if (!paging || pageKey === this.notePage) {
           keepSet.add(el);
           const cur = this.bodyEl.children[insertAt];
@@ -7026,13 +7547,46 @@
       };
       while ((m = re.exec(src)) !== null) {
         pushMd(src.slice(last, m.index));
-        const tmp = doc.createElement('div');
-        tmp.innerHTML = m[0];          // 本插件自产表格（值已在 Fetch 内转义，图片已走协议白名单）
+        /* 【2026-12-16】不再把存进笔记的 HTML 直接塞 innerHTML：经 DOMParser 惰性解析后
+         * 按白名单逐节点重建（去脚本/事件属性/内联样式/危险协议），防页面内容伪造表格注入。 */
+        const tmp = safeNoteTable(doc, m[0]);
+        if (!tmp) { pushMd(m[0]); last = m.index + m[0].length; continue; }
         /* 字段标题格补一层 .kh-lbt：抓取表格是**存进笔记**的 HTML，历史笔记里没有这层包裹，
          * 只改生成侧等于只对新笔记生效。这里就地补（幂等：已包裹的不重复包），
          * 「标题可截断、内容不截断」才对**所有**笔记一致（见 STYLE 里 .kh-lbt 的说明）。 */
-        for (const td of tmp.querySelectorAll('td.kh-table-label')) {
+        const labelCells = tmp.querySelectorAll('td.kh-table-label');
+        for (const td of Array.from(labelCells)) {
           const first = td.firstElementChild;
+          /* 2026-12-16 新版合并行：整格已是 details>summary（内含 .kh-lbt），不再补包裹。 */
+          if (first && first.tagName === 'DETAILS' && first.className === 'kh-table-more'
+            && first.querySelector('summary .kh-lbt')) continue;
+          /* 旧版合并行（span.kh-lbt + 旁边 details 数量胶囊）：就地迁成新版结构，
+           * 历史笔记也变成整格标题可点、胶囊不换行；数据不丢，幂等。 */
+          if (first && first.tagName === 'SPAN' && first.className === 'kh-lbt') {
+            const next = first.nextElementSibling;
+            if (next && next.tagName === 'DETAILS' && next.className === 'kh-table-more') {
+              const det = doc.createElement('details');
+              det.className = 'kh-table-more';
+              const sum = doc.createElement('summary');
+              sum.title = first.title || first.textContent || '';
+              const clip = doc.createElement('span');
+              clip.className = 'kh-lbt';
+              clip.textContent = first.textContent || '';
+              clip.title = first.title || first.textContent || '';
+              const cnt = doc.createElement('span');
+              cnt.className = 'kh-table-count';
+              const oldSum = next.querySelector('summary');
+              cnt.textContent = String((oldSum && oldSum.textContent) || '').trim() || '2';
+              sum.appendChild(clip); sum.appendChild(cnt);
+              det.appendChild(sum);
+              const all = next.querySelector('.kh-table-all');
+              if (all) det.appendChild(all);
+              td.insertBefore(det, first);
+              td.removeChild(first);
+              if (next.parentNode) next.parentNode.removeChild(next);
+            }
+            continue;
+          }
           if (first && first.className === 'kh-lbt') continue;
           /* 【2.0.2.17 需求①】字段名格只剩名字（后缀不再进笔记），于是这里回到最简单的一步：
            * 整格文本包进 `.kh-lbt` —— 截断只发生在视觉上，全文在 `title` 里可悬停读回。 */
@@ -7044,7 +7598,7 @@
           td.textContent = '';
           td.appendChild(span);
         }
-        while (tmp.firstChild) frag.appendChild(tmp.firstChild);
+        frag.appendChild(tmp);
         last = m.index + m[0].length;
       }
       pushMd(src.slice(last));
@@ -7434,7 +7988,9 @@
         }
       }
     } catch (e0) { /* 解析不出来就当没写（= 不抓） */ }
-    const autoOpts = { allowTerm: names6.length > 0 };
+    /* 【2026-12-16】期限开关 + 字段名/别名一并传进抽取入口：底层默认不再产出期限，
+     * 只有当前关键词确实配了 #期（names6 非空）才允许。 */
+    const autoOpts = { allowTerm: names6.length > 0, termNames: names6.concat(alias6) };
     /* 【2.0.7.1 需求②】`#表` 词也认 `@字段名` 作用域：某字段配了限定词，就只用限定词补行。
      * 同一个 label 只算一次（`kvLiteralRe` 要编译正则）。 */
     /* 【2.0.8.6 需求③ 提速】`kvLiteralRe` 每次都要编译正则，而 `ocrExtraRows` 在每张卡、每轮
@@ -7470,7 +8026,29 @@
     try { list = KH.ImgOcr.items() || []; } catch (e) { return []; }
     const out = [];
     const seen = new Set();
+    /* 【2026-12-16 用户第 1 条】著作权人彻底退出 OCR 提取：即使是用户在 OCR 关键词里显式写了
+     * `著作权人#表`，只要这张图被认作软著登记证书 / 电子版权证书 / 变更或补充证明，关键词路径
+     * 也不许把它送进表。著作权人只由登记号核验命中后经 KH.RegVerify.officialRows 从官方回写。
+     * 其它文档（授权书等）的既有 #表 关键词行为不变，避免误伤与证书无关的配置。 */
+    const curDoc = { value: '' };
+    const OWNER_LABEL_RE = /^(著作权人|版权所有人|版权人|软件著作权人)$/;
     const pushRow = (label, value, src, kind, doc) => {
+      const rawOwnerLabel = String(label == null ? '' : label).replace(/\s+/g, '');
+      const docKind = doc || curDoc.value;
+      if ((docKind === 'cert' || docKind === 'amend') && OWNER_LABEL_RE.test(rawOwnerLabel)) return;
+      /* 【2026-12-16 用户第 4 条】期限类字段的唯一闸门：没配 #期（names6 为空）⇒ 无论来自
+       * 结构化抽取还是用户 OCR 关键词命中，一律不进表；配了 #期 也要过 termLabelFor 归属校验
+       * （默认名 / 字段名 / 别名），并归到用户起的字段名下。放在去重与清洗之前，早拦截。 */
+      const rawLabel = String(label == null ? '' : label);
+      const looksTerm = /期限|有效期|到期日|到期时间|到期日期|授权期|起止日期/.test(rawLabel)
+        || names6.indexOf(rawLabel) >= 0 || alias6.indexOf(rawLabel) >= 0;
+      if (looksTerm) {
+        if (!names6.length) return;
+        const termWant = (KH.OcrAuto && typeof KH.OcrAuto.termLabelFor === 'function')
+          ? KH.OcrAuto.termLabelFor(rawLabel, names6, alias6) : '';
+        if (!termWant) return;
+        if (termWant !== rawLabel) label = termWant;
+      }
       /* 【2026-11-11 需求④】进表前按字段语义收窄：授权方/被授权方只留公司名、登记号只留代码。
        * 放在这一处，三条取值路径（表格格 / 文本行 / 下一行）一起生效。 */
       const v = kvTrimValue(label, value);
@@ -7516,6 +8094,10 @@
        * 静态词明明命中、表里却一行不出 —— 用户报的「#表 偶发不生效」）。
        * `matched` 缺失 = 老条目（没有判决信息），按 done 照旧放行。 */
       if (!it || it.ruleId !== ruleId || it.state !== 'done' || !it.text) continue;
+      curDoc.value = '';
+      try {
+        curDoc.value = (autoOn && typeof autoApi.docOf === 'function') ? String(autoApi.docOf(it) || '') : '';
+      } catch (eDoc) { curDoc.value = ''; }
       /* 【2026-11-17】证书的结构化行（著作权人 / 登记号）不该被「图片命中词没中」连坐：
        * 没配或没中命中词时，rowsFor 仍会按文档类型给出这两行，用户报的「没自动提取进表」就是这条门禁吞的。
        * 但**词表行（词 | 值）仍要求命中**，否则出现「表格有行、图上却没有红框」的自相矛盾画面。 */
@@ -7574,6 +8156,7 @@
         for (const ar of autoRows) pushRow(ar.label, ar.value, ar.src, 'auto', ar.doc);
       }
     }
+    curDoc.value = '';
     /* 【2.0.19.2 · m02412 需求⑤】同一登记号既有证书又有「变更或补充证明」时，**旧主体不进表**：
      * 用户现场（图二）：证书写 上海能诚商务咨询有限公司、变更证明写「变更后内容：上海能诚一数健康
      * 科技有限公司」，两条都进表 ⇒ 动态词比对拿到的是旧著作权人。
@@ -7627,7 +8210,7 @@
      * 进表的值统一成「至 yyyy-mm-dd」（终期）。用户口径 m02473：「自动抓取的期限字段改为可配置
      * （指定哪些抓、哪些不抓），进表统一为『至yyyy-mm-dd』」。 */
     try {
-      const TERM_RE = /期限|有效期|到期日/;
+      const TERM_RE = /期限|有效期|到期日|到期时间|到期日期|授权期|起止日期/;
       const m6 = meta || {};
       /* 【2.0.19.3 · m03229 ④】改成**字段级**：抓取字段里写了 `#期` 才自动收期限行（`#期=别名` 补证书里的叫法）。
        * 【2.0.19.6 · 用户 m04768】一个字段都没写 ⇒ **一行期限都不收**。原话：「既然改成了可配置，
@@ -7636,7 +8219,8 @@
       for (let i = out.length - 1; i >= 0; i--) {
         const row = out[i];
         const lab = String((row && row.label) || '');
-        if (!TERM_RE.test(lab)) continue;
+        const configuredTerm = names6.indexOf(lab) >= 0 || alias6.indexOf(lab) >= 0;
+        if (!TERM_RE.test(lab) && !configuredTerm) continue;
         /* 【2.0.19.7 · 用户 m05263】归属判据收在 ocr-auto.termLabelFor 里（纯函数，可单测）：
          * 旧判据只认"字段名 == 行标签"，而行标签固定是「授权期限」⇒ 字段起名「有效期#期」就整行被删，
          * 用户看到的就是"配了不生效"。返回 '' = 这次不抓这一行。 */
