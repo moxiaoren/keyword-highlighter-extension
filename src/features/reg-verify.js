@@ -360,7 +360,51 @@
     return L.join('\n');
   }
 
-  function paint(badge, num, entry, card) {
+  /* 状态不只住在登记号后面：标题行常驻一枚胶囊，自动识别区的单行摘要也带同一枚。
+   * 两处都只读 badge 已算好的状态/文案/详情，不另做一套判定；详情全文走 title 悬停。 */
+  function syncSummary(card, badge, isPrimary) {
+    if (!card || !badge) return;
+    const st = badge.getAttribute('data-kh-reg-state') || 'idle';
+    /* 待核验在摘要里说清楚状态；其余直接复用徽标的同一份文案，绝不二次判定。 */
+    const text = st === 'idle' ? '待核验' : (String(badge.textContent || '').trim() || badgeText(st));
+    const cls = 'khin-reg-summary' + (CLS[st] ? ' ' + CLS[st] : '');
+    const tip = badge.title || tipFor(badge.getAttribute('data-kh-reg-num') || '', null, st, null);
+    if (isPrimary) {
+      let sum = card.querySelector('.khin-reg-summary');
+      if (!sum) {
+        const tags = card.querySelector('.khin-item-tags');
+        if (tags) {
+          /* 面板住在 Shadow DOM，节点由卡片所属文档创建；不触碰宿主页面的高亮 DOM。 */
+          sum = badge.ownerDocument.createElement('span');
+          sum.className = 'khin-reg-summary';
+          sum.setAttribute('role', 'status');
+          sum.setAttribute('tabindex', '0');
+          tags.appendChild(sum);
+        }
+      }
+      if (sum) {
+        sum.className = cls;
+        sum.textContent = text;
+        sum.title = tip;
+        sum.setAttribute('aria-label', text + '。' + tip);
+        sum.setAttribute('data-kh-reg-state', st);
+        sum.setAttribute('data-kh-reg-num', badge.getAttribute('data-kh-reg-num') || '');
+      }
+    }
+    /* 自动识别摘要只更新徽标所属的那一组；同卡另一张证书不强挂这一枚状态。 */
+    let group = badge.parentNode;
+    while (group && !(group.classList && group.classList.contains('kh-auto-kids'))) group = group.parentNode;
+    const el = group && group.querySelector ? group.querySelector('.kh-auto-status') : null;
+    if (!el) return;
+    el.hidden = false;
+    el.className = 'kh-auto-status' + (CLS[st] ? ' ' + CLS[st] : '');
+    el.textContent = text;
+    el.title = tip;
+    el.setAttribute('data-kh-reg-state', st);
+    el.setAttribute('data-kh-reg-num', badge.getAttribute('data-kh-reg-num') || '');
+  }
+
+  function paint(badge, num, entry, card, isPrimary) {
     const vd = verdictOf(entry);
     const st = vd.state;
     badge.textContent = badgeText(st);
@@ -375,6 +419,7 @@
       badge.removeAttribute('data-kh-owner-status');
     }
     badge.title = tipFor(num, entry, st, applyState);
+    syncSummary(card, badge, isPrimary);
     return st;
   }
 
@@ -449,13 +494,20 @@
       /* 已经画过且不是「没在查」的就别重画（卡片复用会反复进这里）。 */
       const cur = badge.getAttribute('data-kh-reg-state');
       if (cur && cur !== 'idle') { if (cur === 'wait') continue; }
+      if (!cur) {
+        badge.textContent = badgeText('idle');
+        badge.className = 'khin-reg-flag';
+        badge.setAttribute('data-kh-reg-state', 'idle');
+        badge.title = tipFor(item.num, null, 'idle', null);
+      }
       const run = function (force) {
         badge.textContent = badgeText('wait');
         badge.className = 'khin-reg-flag is-wait';
         badge.setAttribute('data-kh-reg-state', 'wait');
         badge.title = tipFor(item.num, null, 'wait', null);
+        if (isFirst) syncSummary(card, badge, true);
         check(item.num, base, !!force).then(function (entry) {
-            paint(badge, item.num, entry, card);
+            paint(badge, item.num, entry, card, isFirst);
         });
       };
       badge.onclick = function (ev) {
@@ -466,17 +518,18 @@
       /* 只自动查第一条；其余显示「核验」等用户点（点一下扣一次配额）。 */
       if (isFirst && auto) {
         const known = store[item.num];
-        if (isFresh(known, Date.now())) paint(badge, item.num, known, card);
+        if (isFresh(known, Date.now())) paint(badge, item.num, known, card, isFirst);
         else run(false);
       } else if (isFresh(store[item.num], Date.now())) {
-        paint(badge, item.num, store[item.num], card);
+        paint(badge, item.num, store[item.num], card, isFirst);
       }
       loadCache().then(function () {
         /* 缓存读完再补画一次（与深查 2.0.22.4 同一课：读完前不判定「没查过」）。 */
         if (badge.getAttribute('data-kh-reg-state') === 'wait') return;
         const e = store[item.num];
-        if (isFresh(e, Date.now())) paint(badge, item.num, e, card);
+        if (isFresh(e, Date.now())) paint(badge, item.num, e, card, isFirst);
       });
+      if (isFirst) syncSummary(card, badge, true);
     }
     return regRows.length;
   }

@@ -364,7 +364,7 @@
 
       <div class="kh-sub-card">
         <h3 class="kh-sub">面板大小与字号</h3>
-      <p class="kh-sec-lead">页面左上角「<strong>重要笔记</strong>」悬浮面板的默认外观：上方是右键识别进来的「<strong>截图</strong>」表，下方是笔记正文，两边各自带滚动条，收起笔记就把空间全让给截图。<br>
+      <p class="kh-sec-lead">页面左上角「<strong>重要笔记</strong>」悬浮面板的默认外观：上方是右键识别进来的「<strong>截图</strong>」表，下方是笔记正文。整个面板收成左上角圆球只留标题栏；圆球单击或按 Enter 即可展开。<br>
         下面四项都只是<strong>默认值</strong>：单个关键词或分组<strong>留空即继承</strong>这里。「图片尺寸」管抓取字段值格里的缩略图/识别图；「字号」管面板里的<strong>笔记正文与表格</strong>；「面板宽度」是长期值，拖面板右下角只算当前这一次 —— 两条口径的完整解释见「帮助与隐私 → 常见」Q12 / Q13。</p>
       <div class="kh-form-row">
         <div class="kh-form-fld">
@@ -399,11 +399,11 @@
         </div>
       </div>
       <p class="kh-muted">命中的卡片按上面胶囊里的先后固定排在面板最前，其余卡片保持原顺序；同一个词只能置顶一次。也可以直接在重要笔记面板的置顶卡片上拖动左侧手柄（⋮⋮）调整顺序，松开后自动保存。</p>
-      <!-- 【2.0.14 需求二】重要笔记分页：默认关 = 与旧版逐字节一致（一条长列表）。
-           开着时面板顶部多一排页签：置顶 → 各分组（按配置里分组的先后）→ 未分组；
+       <!-- 【2.0.14 需求二】重要笔记分页：默认关 = 与旧版逐字节一致（一条长列表）。
+           开着时面板顶部多一排页签：置顶 → 各命中分类（按命中字段首次出现顺序）→ 未分组；
            置顶卡只出现在置顶页，不重复。 -->
-      <label class="kh-check"><input type="checkbox" id="pf-notePaged"> 重要笔记按页收录（置顶一页、分组各一页）</label>
-      <p class="kh-muted">开着时面板顶部多一排页签：<strong>置顶</strong> → <strong>各分组</strong>（按分组的先后）→ <strong>未分组</strong>。置顶卡只出现在置顶页；停在某页时该页被删空会落到相邻页，只有一页时整条页签隐藏。</p>
+      <label class="kh-check"><input type="checkbox" id="pf-notePaged"> 重要笔记按命中分类分页（置顶、命中的组合词、未分组各占一页）</label>
+      <p class="kh-muted">开着时面板顶部多一排页签：<strong>置顶</strong> → <strong>各命中分类</strong>（按命中的字段分页）→ <strong>未分组</strong>。关键词管理里的「分组」不影响这里的切页；置顶卡只出现在置顶页，停在某页时该页被删空会落到相邻页，只有一页时整条页签隐藏。</p>
       </div>
 
       <div class="kh-sub-card">

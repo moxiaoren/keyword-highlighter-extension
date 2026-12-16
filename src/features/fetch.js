@@ -2414,8 +2414,11 @@
         return '<div class="kh-auto-kv"><span class="kh-auto-k">' + escHtml(it.label) + '</span>'
           + '<span class="kh-auto-v">' + valEsc + '</span></div>';
       }).join('');
-      return '<details class="kh-auto-kids" open><summary><span class="kh-auto-title">自动识别</span>'
-        + '<span class="kh-auto-count">' + list.length + ' 项</span></summary>'
+      /* 默认收起：悬窗里只占一行；登记号核验状态由 RegVerify 写到 .kh-auto-status，
+       * 卡片标题行另有一份同样可见的胶囊，整张卡折叠后也不会丢状态。 */
+      return '<details class="kh-auto-kids"><summary><span class="kh-auto-title">自动识别</span>'
+        + '<span class="kh-auto-count">' + list.length + ' 项</span>'
+        + '<span class="kh-auto-status" hidden></span></summary>'
         + '<div class="kh-auto-list">' + rowsHtml + '</div></details>';
     };
     const autoKidsFor = (shown) => {

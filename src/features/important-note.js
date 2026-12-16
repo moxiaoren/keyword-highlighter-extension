@@ -341,9 +341,6 @@
   :host([data-kh-theme="dark"]) .khin-ocrprog-stop { color: var(--khin-brand-on-soft); }
     :host([data-kh-theme="dark"]) .khin-header-btn { color: var(--khin-text-4); }
     :host([data-kh-theme="dark"]) .khin-header-btn:hover { color: var(--khin-text); background: var(--khin-hover-on-dark); }
-    :host([data-kh-theme="dark"]) .khin-notebar { color: var(--khin-text); }
-    :host([data-kh-theme="dark"]) .khin-notebar .khin-notecount,
-    :host([data-kh-theme="dark"]) .khin-notebar .khin-notearrow { color: var(--khin-text-3); }
     :host([data-kh-theme="dark"]) .khin-item { background: var(--khin-card-2); border-color: var(--khin-border); }
     :host([data-kh-theme="dark"]) .khin-item-note { color: var(--khin-note); }
     :host([data-kh-theme="dark"]) .khin-item-note a { color: var(--khin-brand-deep); }
@@ -440,20 +437,7 @@
       color: #8a8a8a; padding: 2px 4px; border-radius: 4px; line-height: 1;
     }
     .khin-header-btn:hover { color: #333; background: rgba(0,0,0,.05); }
-    /* ---- 📝 笔记区题头（2026-10-11 用户：笔记与图片都很长时互相抢占 ⇒ 两边都能收起，
-            收一边就把空间让给另一边）---- */
-    .khin-notebar {
-      display: flex; align-items: center; gap: 4px; cursor: pointer; user-select: none;
-      padding: 5px 10px 4px; font-size: 12px; font-weight: 600; color: var(--kh-text, #1f2937);
-      flex: 0 0 auto; white-space: nowrap;
-    }
-    .khin-notebar[hidden] { display: none; }
-    .khin-notebar .khin-notecount { color: #64748b; font-weight: 500; }
-    /* 次要灰字统一 #64748b（白底 ≈4.76:1，过 WCAG AA 的 4.5:1）：原来四处用 #94a3b8
-     * （≈2.57:1，连大字门槛 3:1 都不到）⇒「展开/收起」这类唯一的操作线索读不出来。
-     * T29 / F4.5：本行 + 题头箭头 + 空说明行 + 耗时徽标四处同批改。 */
-    .khin-notebar .khin-notearrow { margin-left: auto; color: #64748b; font-size: 12px; }
-    /* 正文至少留得住一行（用户 2026-10-07 的"被挤没"就是缩到 0 了）—— 再多交给它自己滚 */
+    /* 笔记区不再有第二个「收起笔记」入口：整块面板只保留题头按钮收成 FAB。 */
     /* 【2.0.22.9 · P1-3】图片识别进度：一行小字 + 「全部取消」。只在还有图在排队/失败时出现，
    * 全部识别完自动消失 —— 常驻一句"已完成 8/8"是纯噪声。 */
   .khin-ocrprog {
@@ -470,7 +454,6 @@
   }
   .khin-ocrprog-stop:hover { color: #1b4f8a; }
   .khin-body { flex: 1 1 auto; min-height: 60px; overflow-y: auto; padding: 6px 0; }
-    .khin-body.khin-collapsed { display: none; }
     /* 【2.0.14 需求二】重要笔记分页（默认关；开着才有这些节点）。
      * 分页条放在 .khin-body 外面 —— 放里面会被卡片一起滚走。
      * 页容器不许有水平 padding：.khin-item 的 10px 内边距与 .khin-item-kw 的 -62px
@@ -558,6 +541,17 @@
     .khin-reg-flag.is-bad { color: #c62828; background: #ffe9e9; }
     .khin-reg-flag.is-unknown { color: #8a6d3b; background: #f7f2e7; }
     .khin-reg-flag.is-wait { color: #1d4ed8; background: #e8efff; }
+    /* 标题行里的常驻核验胶囊：卡片折叠 / 自动识别区收起时仍可见，悬停复用完整核验详情。 */
+    .khin-reg-summary {
+      flex: 0 0 auto; max-width: 100%; font-size: 10px; font-weight: 700; line-height: 15px;
+      padding: 0 5px; border-radius: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      color: #5a6572; background: #eef1f4; cursor: help;
+    }
+    .khin-reg-summary.is-ok { color: #2e7d32; background: #e8f5e9; }
+    .khin-reg-summary.is-bad { color: #c62828; background: #ffe9e9; }
+    .khin-reg-summary.is-unknown { color: #8a6d3b; background: #f7f2e7; }
+    .khin-reg-summary.is-wait { color: #1d4ed8; background: #e8efff; }
+    .khin-reg-summary:focus-visible { outline: 2px solid #2563eb; outline-offset: 1px; }
     /* 2.0.22.11：置顶卡片拖动排序手柄（仅置顶页/置顶卡出现）。 */
     .khin-pin-grip {
       flex: 0 0 auto; margin-left: 4px; padding: 0 3px; border: 0; border-radius: 4px; background: none;
@@ -662,6 +656,16 @@
     .kh-auto-kids[open] > summary::before { transform: rotate(90deg); }
     .kh-auto-title { font-weight: 600; }
     .kh-auto-count { color: #7b8aa3; }
+    .kh-auto-status {
+      margin-left: auto; flex: 0 0 auto; max-width: 58%; min-width: 0; font-size: 9.5px; font-weight: 700; line-height: 16px;
+      padding: 0 5px; border-radius: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      color: #5a6572; background: #e9edf2; cursor: help;
+    }
+    .kh-auto-status[hidden] { display: none; }
+    .kh-auto-status.is-ok { color: #2e7d32; background: #e8f5e9; }
+    .kh-auto-status.is-bad { color: #c62828; background: #ffe9e9; }
+    .kh-auto-status.is-unknown { color: #8a6d3b; background: #f7f2e7; }
+    .kh-auto-status.is-wait { color: #1d4ed8; background: #e8efff; }
     .kh-auto-list {
       margin-top: 3px; padding-top: 5px; border-top: 1px dashed #d5e2f1;
       display: flex; flex-direction: column; gap: 6px;
@@ -3548,13 +3552,10 @@
     /* 右键「截图」卡的内容签名（见 `renderCtxCard`）：OCR 状态每变一次都会调它，
      * 签名没变就不拆不建，省掉一次 `<img>` 重载。 */
     ctxSigCache: null,
-    /* 📝 笔记区收起（2026-10-11 用户：笔记很长时把空间让给别的部分）。
-     * 只翻转标记，用户收起就保持收起 —— 它是用户对视图的选择，不该被下一批结果自动弹开。 */
-    noteCollapsed: false,
     ignored: new Set(),  // 本次页面会话内已被用户关闭的笔记（按 note 文本）
     /* 【2.0.8.4 需求③】浮窗（非贴边）里被用户单独收起的卡片，同样按 note 文本挂面板侧。
      * 语义是"这张卡先只看标题"：正文整块藏起来、标签行留着，便于一眼认出是哪张卡；
-     * 用户收起就保持收起，不因为下一次结果刷新自动弹开（与 `noteCollapsed` 同一口径）。 */
+     * 用户收起就保持收起，不因为下一次结果刷新自动弹开。 */
     collapsedNotes: new Set(),
     /* 【2026-12-15 · 用户需求①】与默认值相反的“单卡显式选择”。
      * 默认展开时 collapsedNotes 记被点收起的卡；默认收起时 expandedNotes 记被点展开的卡。
@@ -5454,11 +5455,6 @@
               '<button class="khin-tab" type="button" role="tab" data-tab="ai"></button>' +
             '</div>' +
             '<div class="khin-pane khin-pane-note">' +
-              '<div class="khin-notebar" role="button" tabindex="0" aria-expanded="true" aria-controls="khin-note-body" hidden>' +
-                '<span class="khin-notetitle">' + ico('remark', 13) + ' 笔记</span>' +
-                '<span class="khin-notecount"></span>' +
-                '<span class="khin-notearrow">' + KH.OcrCopy.VIEW.noteCollapse + '</span>' +
-              '</div>' +
               /* 【2.0.14 需求二】分页条（默认关；开着且有 2 页以上才显示）。放在 body 外面，
                * 否则卡片一滚它就跟着滚走。 */
               '<div class="khin-ptabs" role="tablist" hidden></div>' +
@@ -5494,19 +5490,7 @@
         this.bodyEl = this.root.querySelector('.khin-body');
         this.ocrProgEl = this.root.querySelector('.khin-ocrprog');
         this.countEl = this.root.querySelector('.khin-header-count');
-        this.noteBarEl = this.root.querySelector('.khin-notebar');
-        this.noteCountEl = this.root.querySelector('.khin-notecount');
-        this.noteArrowEl = this.root.querySelector('.khin-notearrow');
         this.ptabsEl = this.root.querySelector('.khin-ptabs');
-        /* 笔记题头是"整行可点的 div"，键盘完全够不着（T29 / F4.2）：补 role/tabindex/
-         * aria-expanded 之后，回车与空格要跟点击做同一件事（给元素直接绑，不用 closest 反查）。 */
-        const onActivate = (el, fn) => el.addEventListener('keydown', (e) => {
-          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); fn(); }
-        });
-        const toggleNotes = () => {
-          this.noteCollapsed = !this.noteCollapsed;
-          this.applyNoteCollapsed();
-        };
         /* 【2.0.14 需求二】分页页签走事件委托（页签每次重画，逐个绑监听会跟着丢）。 */
         if (this.ptabsEl) this.ptabsEl.addEventListener('click', (e) => {
           const btn = e.target && e.target.closest ? e.target.closest('.khin-ptab') : null;
@@ -5514,14 +5498,6 @@
           e.stopPropagation();
           this.setNotePage(btn.getAttribute('data-page') || '');
         });
-        /* 笔记区收起/展开（2026-10-11 用户：两边都很长时互相抢占，收一边让另一边）。
-         * 只翻转标记 + 换类名，不重建 DOM —— 展开时正文还在（收起期间不重渲染也不清空）。 */
-        this.noteBarEl.addEventListener('click', (e) => {
-          e.stopPropagation();
-          toggleNotes();
-        });
-        onActivate(this.noteBarEl, toggleNotes);
-
         const header = this.panelEl.querySelector('.khin-header');
         header.addEventListener('pointerdown', (e) => this.startDrag(e));
         /* 【台账 #2】收起只有一条路径：头部按钮 → 换回 FAB（原来的「双击标题栏」也是收起，已删）。
@@ -5541,18 +5517,12 @@
       }
 
       if (this.countEl) this.countEl.textContent = count + ' 条';
-      /* 笔记区题头：只在**真有笔记**时露出来（整页只有图片命中时，多一行「📝 笔记 0 条」是噪声） */
-      if (this.noteBarEl) {
-        this.noteBarEl.hidden = !this.items.length;
-        if (this.noteCountEl) this.noteCountEl.textContent = this.items.length + ' 条';
-      }
       /* 笔记列表整块没有时也要藏（T29 / F6.1）：它带 min-height:60px，空着就是面板顶部
        * 一条 60px 白带（整页只有图片命中时最明显）。[hidden] 的规则与收起态并列写在 CSS 里。
        * 【2.0.2.13】右键识别的那张「截图」卡也住在这一块里 ⇒ 只有它时不能藏（否则点了右键，
        * 主模块整块消失，图只留在底部附属区）。 */
       const ctxN = this.ctxItems().length;
       if (this.bodyEl) this.bodyEl.hidden = !(this.items.length || ctxN);
-      this.applyNoteCollapsed();
       this.renderItems();
       /* 命中红框跟着卡片一起重建：卡片是整体换新的，标记必须在这一趟重算（旧框也在这趟摘掉） */
       this.applyImgMarks();
@@ -6371,21 +6341,6 @@
       }
     },
 
-    /** 笔记区的收起态落到 DOM（收起时正文整块藏起来，只留题头一行） */
-    applyNoteCollapsed() {
-      if (!this.bodyEl) return;
-      const collapsed = this.noteCollapsed === true;
-      this.bodyEl.classList.toggle('khin-collapsed', collapsed);
-      if (this.noteArrowEl) {
-        this.noteArrowEl.textContent = collapsed ? KH.OcrCopy.VIEW.noteExpand : KH.OcrCopy.VIEW.noteCollapse;
-      }
-      /* 收起态也要说给读屏听（T29 / F4.2）：视觉上换了箭头字符，aria-expanded 才是
-       * 辅助技术读得懂的那一位。这里已确保 bodyEl（= 面板在展开态）存在，题头就在。 */
-      if (this.noteBarEl) this.noteBarEl.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
-      /* 【2.0.14 需求二】收起时整条分页条一起收；展开时按页数决定显不显。 */
-      if (this.ptabsEl) this.ptabsEl.hidden = collapsed || (this.pages || []).length <= 1;
-    },
-
     /**
      * 把 OCR 结果标到卡片里那些图上（2.0.2.7 用户 m00292：命中的图加红框）。
      *
@@ -6418,9 +6373,13 @@
       /* `firstChild` 在老内核/测试垫片上不一定实现，两种口径都认，避免"签名一致但空节点也早退"。 */
       const hasKids = !!(tagsEl.firstChild || (tagsEl.children && tagsEl.children.length));
       if (tagsEl.__khTagSig === sig && hasKids) return;
+      /* 核验状态胶囊住在标签区末尾；重画命中标签时先摘下来再放回，不能把它一起清掉。 */
+      const regSummary = tagsEl.querySelector ? tagsEl.querySelector('.khin-reg-summary') : null;
+      if (regSummary && regSummary.parentNode) regSummary.parentNode.removeChild(regSummary);
       tagsEl.__khTagSig = sig;
       tagsEl.innerHTML = head.tagHtml(entries, picked);
       if (open) tagsEl.insertAdjacentHTML('beforeend', head.tagListHtml(entries));
+      if (regSummary) tagsEl.appendChild(regSummary);
       const more = tagsEl.querySelector('[data-kh-tag-more]');
       if (more) {
         more.setAttribute('aria-expanded', open ? 'true' : 'false');
@@ -6909,7 +6868,6 @@
         this.ptabsEl.textContent = '';
         return;
       }
-      this.ptabsEl.hidden = this.noteCollapsed === true;
       const frag = doc.createDocumentFragment();
       pages.forEach((p, i) => {
         const btn = doc.createElement('button');

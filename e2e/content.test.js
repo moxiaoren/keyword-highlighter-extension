@@ -1250,42 +1250,54 @@ module.exports = async function runContent(ctx) {
     await shot(page, '23-panel-width');
   });
 
-  await test('★ 笔记区可收起（用户 2026-10-11：图片分区与笔记都很长时互相抢占 → 两边都能收）', async () => {
-    /* 用户原话："重要笔记也需要支持收起，避免图片命中和重要笔记内容都很长，导致互相挤压抢占
-     * （改了之后可以收起一方，展开另一方）"。这条在真机上点一次、量一次几何 ——
-     * 只看源码串会漏掉"类名挂上了但 CSS 没生效"这一类假绿。 */
+  await test('★ 只保留收成圆球一个收起入口：旧「收起笔记」条已移除，点题头仍可收成 FAB 再展开', async () => {
+    /* 2.0.23.4：旧笔记区题头与题头右上角「收起」语义重复，只保留后者（收成圆形 FAB）。
+     * 真机核对旧条不存在、正文仍在，再真实点击题头收起与展开。 */
     await fresh('list.html');
-    const readBar = () => page.evaluate(() => {
+    const readCollapse = () => page.evaluate(() => {
       const host = document.getElementById('kh-important-note-host');
       const sr = host && host.shadowRoot;
       if (!sr) return null;
       const bar = sr.querySelector('.khin-notebar');
+      const button = sr.querySelector('.khin-header-btn[data-act="collapse"]');
       const body = sr.querySelector('.khin-body');
+      const fab = sr.querySelector('.khin-fab');
       return {
-        barShown: !!bar && !bar.hidden && bar.getBoundingClientRect().height > 0,
-        arrow: bar ? ((bar.querySelector('.khin-notearrow') || {}).textContent || '') : '',
-        bodyVisible: !!body && body.getBoundingClientRect().height > 0
+        legacyBar: !!bar,
+        buttonShown: !!button && button.getBoundingClientRect().height > 0,
+        bodyVisible: !!body && body.getBoundingClientRect().height > 0,
+        fabShown: !!fab && fab.getBoundingClientRect().height > 0
       };
     });
-    const clickBar = () => page.evaluate(() => {
+    const clickHeaderCollapse = () => page.evaluate(() => {
       const host = document.getElementById('kh-important-note-host');
-      const bar = host && host.shadowRoot && host.shadowRoot.querySelector('.khin-notebar');
-      if (!bar) return false;
-      bar.click();
+      const button = host && host.shadowRoot && host.shadowRoot.querySelector('.khin-header-btn[data-act="collapse"]');
+      if (!button) return false;
+      button.click();
       return true;
     });
+    const readFab = () => page.evaluate(() => {
+      const host = document.getElementById('kh-important-note-host');
+      const sr = host && host.shadowRoot;
+      const f = sr && sr.querySelector('.khin-fab');
+      return { hasPanel: !!(sr && sr.querySelector('.khin-body')), fab: !!f && f.getBoundingClientRect().height > 0 };
+    });
 
-    const before = await readBar();
-    truthy(before && before.barShown, '有笔记卡时笔记区题头必须出现（收起入口就在这），实际 ' + JSON.stringify(before));
+    const before = await readCollapse();
+    eq(before.legacyBar, false, '旧「笔记 N 条 / 收起笔记」条不得再渲染');
+    truthy(before.buttonShown, '题头只保留一个收起按钮，实际 ' + JSON.stringify(before));
     truthy(before.bodyVisible, '初始状态正文可见，实际 ' + JSON.stringify(before));
-    truthy(await clickBar(), '笔记区题头要能点到');
-    const collapsed = await readBar();
-    truthy(collapsed.bodyVisible === false, '★ 点一下 ⇒ 正文整块收起（空间让给图片分区），实际 ' + JSON.stringify(collapsed));
-    includes(collapsed.arrow, '展开', '收起后箭头要写「展开」（不然用户不知道再点一下能回来）');
-    truthy(await clickBar(), '再点一下要能展开');
-    const back = await readBar();
-    truthy(back.bodyVisible === true, '★ 再点一下 ⇒ 正文回来，实际 ' + JSON.stringify(back));
-    includes(back.arrow, '收起', '展开后箭头要写「收起」');
+    truthy(await clickHeaderCollapse(), '唯一收起按钮要能点到');
+    await page.waitForTimeout(400);
+    const folded = await readFab();
+    truthy(folded.fab && !folded.hasPanel, '点题头收起后整块收成圆球，实际 ' + JSON.stringify(folded));
+    await page.evaluate(() => {
+      const host = document.getElementById('kh-important-note-host');
+      host.shadowRoot.querySelector('.khin-fab').click();
+    });
+    await page.waitForTimeout(300);
+    const back = await readCollapse();
+    truthy(back && back.bodyVisible === true && back.legacyBar === false, '点圆球回来后正文与唯一收起入口恢复，实际 ' + JSON.stringify(back));
   });
 
   /* 【2.0.21.5 · 用户现场】徽标必须由**真实面板卡**（renderItems）挂上，而不是只测 decorate()。

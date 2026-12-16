@@ -167,9 +167,10 @@ module.exports = async function run() {
 
   await test('★ 自动子项仍绑核验：登记号挂在图片字段下也自动查，徽标贴在登记号值上而非父字段', async () => {
     const card = H.el('div', { class: 'khin-item' }, []);
-    card.innerHTML = '<table class="kh-table-fetch"><tbody>' +
+    card.innerHTML = '<div class="khin-item-head"><div class="khin-item-tags"></div></div>' +
+      '<table class="kh-table-fetch"><tbody>' +
       '<tr><td class="kh-table-label">截图</td><td><img alt="图片">' +
-      '<details class="kh-auto-kids" open><summary><span class="kh-auto-title">自动识别</span><span class="kh-auto-count">2 项</span></summary>' +
+      '<details class="kh-auto-kids"><summary><span class="kh-auto-title">自动识别</span><span class="kh-auto-count">2 项</span><span class="kh-auto-status" hidden></span></summary>' +
       '<div class="kh-auto-list">' +
       '<div class="kh-auto-kv"><span class="kh-auto-k">著作权人</span><span class="kh-auto-v">南京大耳狗科技有限公司</span></div>' +
       '<div class="kh-auto-kv"><span class="kh-auto-k">登记号</span><span class="kh-auto-v">2026SA0129087</span></div>' +
@@ -189,6 +190,15 @@ module.exports = async function run() {
       truthy(badge, '核验徽标要贴在自动子项的登记号值上');
       eq(card.querySelectorAll('.khin-reg-flag').length, 1, '父字段与著作权人子项都不许多出徽标');
       eq(kv.querySelector('.kh-auto-k').querySelector('.khin-reg-flag'), null, '标题文字保持干净');
+      const summary = card.querySelector('.khin-reg-summary');
+      const inline = card.querySelector('.kh-auto-status');
+      truthy(summary, '标题行要有常驻核验摘要胶囊');
+      truthy(inline, '自动识别单行摘要要带核验摘要');
+      eq(inline.hidden, false, '核验开始后摘要胶囊必须显出来');
+      eq(summary.getAttribute('data-kh-reg-state'), 'wait', '查询中：标题与自动识别摘要同步为等待态');
+      eq(inline.getAttribute('data-kh-reg-state'), 'wait');
+      eq(summary.textContent, '核验中…');
+      eq(inline.textContent, '核验中…');
       await new Promise((resolve) => setTimeout(resolve, 30));
       eq(calls.length, 1, '自动识别出的第一个登记号仍会自动核验一次');
       eq(calls[0].type, 'kh:reg:verify');
@@ -196,6 +206,11 @@ module.exports = async function run() {
       eq(badge.getAttribute('data-kh-reg-state'), 'nologin');
       eq(badge.textContent, '? 未查明', '未登录只报未查明，不能伪装成核验通过');
       truthy(/请先在浏览器登录一次核验站点/.test(badge.title), '悬停说明下一步');
+      eq(summary.textContent, '? 未查明', '标题胶囊复用徽标文案，不另写一套结论');
+      eq(inline.textContent, '? 未查明', '自动识别摘要复用同一状态');
+      truthy(/is-unknown/.test(summary.className) && /is-unknown/.test(inline.className), '摘要与徽标共用状态色');
+      eq(summary.title, badge.title, '标题胶囊悬停展示同一份完整核验详情');
+      eq(inline.title, badge.title, '单行摘要悬停也展示完整详情');
       eq(val.textContent.indexOf('2026SA0129087'), 0, '原始登记号文字不被徽标破坏');
     } finally {
       chrome.runtime.sendMessage = old;

@@ -1745,7 +1745,8 @@ module.exports = async function run() {
   await test('★ 来源图片匹配：自动行挂在图片父项的详情容器里，不再平铺成顶层字段', () => {
     const src = 'https://img.example.com/app-cert.png';
     const html = F.rowsToTableHtml([autoParent(src), autoRow(src)]);
-    truthy(html.indexOf('<details class="kh-auto-kids" open>') >= 0, '要有可折叠子项容器：' + html);
+    truthy(html.indexOf('<details class="kh-auto-kids"><summary>') >= 0, '要有默认收起的可折叠子项容器：' + html);
+    truthy(/<span class="kh-auto-status" hidden><\/span><\/summary>/.test(html), '摘要行预留核验状态胶囊：' + html);
     truthy(html.indexOf('<span class="kh-auto-title">自动识别</span>') >= 0, '容器要有标题');
     truthy(html.indexOf('<span class="kh-auto-count">1 项</span>') >= 0, '容器要有数量');
     truthy(html.indexOf('<span class="kh-auto-k">登记号</span>') >= 0, '子项标签在');
@@ -1805,7 +1806,7 @@ module.exports = async function run() {
     ]);
     eq((html.match(/class="kh-table-label"/g) || []).length, 1, '只保留 APP电子版权证书 一个顶层字段');
     eq((html.match(/kh-auto-kids/g) || []).length, 1, '两条值同挂一个可折叠容器');
-    truthy(html.indexOf('<details class="kh-auto-kids" open>') >= 0, '默认展开子项容器：' + html);
+    truthy(html.indexOf('<details class="kh-auto-kids"><summary>') >= 0, '默认收起子项容器，只露一行摘要：' + html);
     truthy(html.indexOf('<span class="kh-auto-count">2 项</span>') >= 0, '两条自动值都计数');
     truthy(html.indexOf('data-khpdf="' + src + '"') >= 0, '原 PDF 三态占位仍保留');
     const pdf = html.indexOf('data-khpdf="' + src + '"');
