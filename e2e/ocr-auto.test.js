@@ -174,7 +174,7 @@ module.exports = async function runOcrAuto(ctx) {
       const again = await api.context.newPage();
       try {
         await again.goto(origin + '/ocr-auto.html', { waitUntil: 'load' });
-        after = await waitPanel(api, again, 3);
+        after = await waitPanel(api, again, 2);
         const compact = (s) => s.kvs.map((x) => [x.sourceField, x.label, x.value].join('=')).sort().join('|');
         eq(compact(after), compact(snap), '关闭重开后从已存配置重新识别，显示结果一致');
         truthy(stored.keywords[0].id === 'kT03App', 'storage 中仍是保存的规则');
