@@ -375,7 +375,7 @@
         const tags = card.querySelector('.khin-item-tags');
         if (tags) {
           /* 面板住在 Shadow DOM，节点由卡片所属文档创建；不触碰宿主页面的高亮 DOM。 */
-          sum = badge.ownerDocument.createElement('span');
+          sum = (badge.ownerDocument || document).createElement('span');
           sum.className = 'khin-reg-summary';
           sum.setAttribute('role', 'status');
           sum.setAttribute('tabindex', '0');

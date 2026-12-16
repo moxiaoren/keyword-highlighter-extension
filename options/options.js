@@ -2097,7 +2097,7 @@
    *  浏览器不禁手填，真值只认 config 的边界常量（T26 立的样板，2.0.2.6 需求③ 补齐其余字段）。 */
   function limitInput(el, min, max) { el.min = min; el.max = max; }
 
-  /* ---- 置顶排序（2.0.2.6 需求②）：下拉框选择 + 胶囊展示 ---- */
+  /* ---- 置顶排序：下拉追加 + 有序管理列表（序号/全名/拖动/上移下移/移除） ---- */
 
   /** 候选分组：label 与筛选栏「全部类型」逐字一致（类型判定只认 `typeOf` 一处，别养第二套说法）。 */
   const PIN_GROUPS = [
@@ -2128,9 +2128,9 @@
    *   ② 「普通词 价格」与「组合词 价格×单价」的卡片文本都是「价格」（`head.build` 里 `kw` 取
    *      `meta.text`，组合词只有命中时才带上片段），只有 id 分得开。
    * 面板按 `meta.pinId`（= 规则 `ruleId`）匹配：id 是配置侧与卡片侧**唯一都有的**稳定键。
-   * 2.0.2.5 存下来的手写文本仍然生效（`head.sortByPins` 两路都认）。A-04：设置页不再自己写
-   * `cur.some(...id...)` / `byId.get(...)` 两套比较，统一把配置词映射成 `{pinIds, entries}` 交给
-   * `KH.Config.pinRankOf`；认不出任何词的历史值才原样显示，不做"未生效"判定。
+   * 2.0.2.5 存下来的手写文本仍然生效（`head.sortByPins` 两路都认）。A-04 起匹配统一走
+   * `KH.Config.pinRankOf`。界面不再把长名称挤进胶囊：每项独占一行，显示完整名称与类型，
+   * 用拖动或 ↑/↓ 调整顺序，✕ 只取消置顶。所有写操作都经 normalizePinOrder 并走 mutate 重绘。
    */
   function renderPinOrder() {
     const sel = $('pf-notePinOrder');
@@ -2141,38 +2141,112 @@
     /** 种类 → 分组标题（`PIN_GROUPS` 是唯一真源；下面两处都要用它，别各查一遍） */
     const groupLabel = new Map(PIN_GROUPS);
 
+    const takenOf = (kw) => KH.Config.pinRankOf(pinItem(kw), cur) >= 0;
+    const remaining = live.filter((kw) => !takenOf(kw)).length;
+
     clear(sel);
-    sel.appendChild(h('option', { value: '', text: '选择要置顶的关键词…' }));
+    sel.appendChild(h('option', {
+      value: '',
+      text: !live.length ? '暂无可置顶的关键词' : (remaining ? '选择要置顶的关键词…' : '全部关键词都已置顶')
+    }));
     for (const [t, glabel] of PIN_GROUPS) {
       const list = live.filter((kw) => typeOf(kw) === t);
       if (!list.length) continue;
       const og = h('optgroup', { label: glabel });
       for (const kw of list) {
         const id = String(kw.id);
-        /* 已置顶的不再出现在候选里：同一个词只能占一个位次，要换位置先 ✕ 掉再选。 */
-        const taken = KH.Config.pinRankOf(pinItem(kw), cur) >= 0;
+        /* 同一个词只能占一个位次；已置顶项仍列在候选里但置灰，换顺序用下方 ↑/↓ 或拖动。 */
+        const taken = takenOf(kw);
         og.appendChild(h('option', { value: id, disabled: taken, text: pinLabel(kw, t) + (taken ? '（已置顶）' : '') }));
       }
       sel.appendChild(og);
     }
     sel.value = '';
+    sel.disabled = remaining === 0;
 
     clear(caps);
+    const saveOrder = async (next, focusKey, focusAct) => {
+      await saveNested({ importantNote: { pinOrder: KH.Config.normalizePinOrder(next) } });
+      if (!focusKey || !focusAct) return;
+      const buttons = Array.from(caps.querySelectorAll('[data-pin-action]'));
+      const hit = buttons.find((b) => b.dataset.pinKey === focusKey && b.dataset.pinAction === focusAct && !b.disabled)
+        || buttons.find((b) => b.dataset.pinKey === focusKey && !b.disabled);
+      if (hit) hit.focus();
+    };
+
+    if (!cur.length) {
+      caps.appendChild(h('div', { class: 'kh-pin-empty', text: '还没有置顶卡片。从下拉框选择关键词，它会成为面板最前的置顶卡片。' }));
+      return;
+    }
+    caps.appendChild(h('div', { class: 'kh-pin-head' }, [
+      h('span', { class: 'kh-pin-count', text: '已置顶 ' + cur.length + ' 项' }),
+      h('span', { class: 'kh-pin-order-hint', text: '从上到下即面板顺序' })
+    ]));
+    const list = h('ol', { class: 'kh-pin-list', 'aria-label': '已置顶关键词（按面板显示顺序）' });
+    let dragFrom = -1;
     cur.forEach((v, i) => {
       const kw = live.find((item) => KH.Config.pinRankOf(pinItem(item), [v]) >= 0);
       const t = kw ? typeOf(kw) : '';
-      const name = kw ? ((groupLabel.get(t) || '') + ' · ' + pinLabel(kw, t)) : v;
-      /* 胶囊骨架走共享工厂（与「抓取字段」那排胶囊同一份结构，见 fields.js labelChip）。
-       * 这里**不传 onClick** —— 置顶位次不可原地改，要换先 ✕ 再选。 */
-      caps.appendChild(ui.Fields.labelChip({
-        name: (i + 1) + '. ' + name,
-        chipTitle: kw ? ('置顶第 ' + (i + 1) + ' 位 · ' + name) : ('按关键词文字匹配（旧写法）· ' + v),
-        delTitle: kw ? ('取消置顶：' + name) : ('取消这一项（按文字匹配的旧写法）'),
-        onDelete: async () => {
-          await saveNested({ importantNote: { pinOrder: KH.Config.normalizePinOrder(cur.filter((x) => x !== v)) } });
-        }
-      }));
+      const typeName = kw ? (groupLabel.get(t) || '关键词') : '旧写法';
+      const shortName = kw ? pinLabel(kw, t) : v;
+      const fullLabel = typeName + ' · ' + shortName;
+      const act = (kind, glyph, label, disabled, next, key) => h('button', {
+        type: 'button', class: 'kh-pin-btn kh-pin-btn-' + kind,
+        dataset: { pinAction: kind, pinKey: v },
+        title: label, 'aria-label': label, disabled: !!disabled, text: glyph,
+        on: { click: () => saveOrder(next, key || v, kind) }
+      });
+      /* 拖动手柄是独立元素；键盘用户走 ↑/↓ 按钮即可，不强制依赖拖拽。 */
+      const handle = h('span', {
+        class: 'kh-pin-handle', 'aria-hidden': 'true', draggable: cur.length > 1 ? 'true' : null,
+        title: cur.length > 1 ? '拖动调整顺序' : '', text: '⠿'
+      });
+      const li = h('li', {
+        class: 'kh-pin-item', dataset: { pinKey: v }
+      }, [
+        h('span', { class: 'kh-pin-rank', text: String(i + 1) }),
+        handle,
+        h('span', { class: 'kh-pin-main' }, [
+          h('span', { class: 'kh-pin-type', text: typeName }),
+          h('span', { class: 'kh-pin-name', title: fullLabel, text: shortName })
+        ]),
+        h('span', { class: 'kh-pin-actions' }, [
+          act('up', '↑', '上移：' + fullLabel, i === 0, ui.Fields.computeMoveOrder(cur, i, i - 1, true)),
+          act('down', '↓', '下移：' + fullLabel, i === cur.length - 1, ui.Fields.computeMoveOrder(cur, i, i + 1, false)),
+          act('remove', '✕', (kw ? '取消置顶：' : '移除旧写法：') + fullLabel, false, cur.filter((x, idx) => idx !== i))
+        ])
+      ]);
+      if (cur.length > 1) {
+        handle.addEventListener('dragstart', (e) => {
+          dragFrom = i;
+          li.classList.add('is-dragging');
+          try { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(i)); } catch (e2) { /* 部分环境无 dataTransfer */ }
+        });
+        handle.addEventListener('dragend', () => {
+          dragFrom = -1;
+          li.classList.remove('is-dragging');
+          Array.from(list.children).forEach((row) => row.classList.remove('is-pin-over'));
+        });
+        li.addEventListener('dragover', (e) => {
+          if (dragFrom < 0 || dragFrom === i) return;
+          e.preventDefault();
+          if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+          li.classList.add('is-pin-over');
+        });
+        li.addEventListener('dragleave', () => li.classList.remove('is-pin-over'));
+        li.addEventListener('drop', (e) => {
+          if (dragFrom < 0) return;
+          e.preventDefault();
+          const from = dragFrom;
+          dragFrom = -1;
+          li.classList.remove('is-pin-over');
+          if (from === i) return;
+          saveOrder(ui.Fields.computeMoveOrder(cur, from, i, from > i), v, from < i ? 'up' : 'down');
+        });
+      }
+      list.appendChild(li);
     });
+    caps.appendChild(list);
   }
 
   function renderPerf() {
@@ -2992,7 +3066,7 @@
     await saveNested({ ai: { enabled: !!e.target.checked } });
   });
 
-  /* 置顶排序（2.0.2.6 需求②）：**选中即追加到末位**（顺序 = 选择先后），要换位置先 ✕ 掉再选。
+/* 置顶排序：下拉**选中即追加到末位**；已置顶项在下方列表里用 ↑/↓ 或拖动调整顺序、✕ 取消。
    * 口径（trim / 丢空 / 去重，不限数量）只由 `KH.Config.normalizePinOrder` 一处判，这里不抄。
    * 落盘走嵌套子键 `importantNote.pinOrder`（不新增顶层键 ⇒ 导出/导入、字段单源、UI_ONLY_KEYS 都不用动）。 */
   $('pf-notePinOrder').addEventListener('change', async () => {

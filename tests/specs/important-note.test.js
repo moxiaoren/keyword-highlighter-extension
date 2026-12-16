@@ -1046,27 +1046,35 @@ module.exports = async function run() {
   });
 
 
-  suite('important-note · 置顶排序：设置页接线（2.0.2.6 需求②：下拉框 + 胶囊）');
+  suite('important-note · 置顶排序：设置页有序管理列表（2.0.23.5）');
 
 
-  await test('★ 设置页接线：候选来自关键词表、选中追加到末位、落盘过同一处归一', () => {
+  await test('★ 设置页接线：候选来自关键词表、完整顺序列表可拖动/↑↓/✕，全部落盘过同一处归一', () => {
     const js = read('options/options.js');
     truthy(js.indexOf("$('pf-notePinOrder')") >= 0, '下拉框必须在 options.js 里接线');
     truthy(/KH\.Config\.pinOrderKeys\(\(cfg\.importantNote \|\| \{\}\)\.pinOrder\)/.test(js),
       '★ 回显与"再加一个"都要从 pinOrderKeys 现取（上限 / 拆项 / 去重只在这一处判）');
     truthy(/saveNested\(\{ importantNote: \{ pinOrder: KH\.Config\.normalizePinOrder\(cur\.concat\(\[id\]\)\) \} \}\)/.test(js),
       '新增走 normalizePinOrder（上限 3 / 去重一处判），落盘走嵌套子键 importantNote.pinOrder');
-    truthy(/saveNested\(\{ importantNote: \{ pinOrder: KH\.Config\.normalizePinOrder\(cur\.filter/.test(js),
-      '胶囊上的 ✕ 也要走同一个归一函数回来');
-    truthy(/renderPinOrder\(\)/.test(js), '候选与胶囊必须在 renderAll 里重建（关键词增删改后要跟着变）');
-    truthy(/disabled: taken/.test(js) && /const taken = KH\.Config\.pinRankOf\(pinItem\(kw\), cur\) >= 0/.test(js),
+    truthy(/const saveOrder = async \(next, focusKey, focusAct\)/.test(js)
+      && /saveNested\(\{ importantNote: \{ pinOrder: KH\.Config\.normalizePinOrder\(next\) \} \}\)/.test(js),
+      '★ 拖动/上移/下移/取消都经 saveOrder 调同一个 normalizePinOrder');
+    truthy(/ui\.Fields\.computeMoveOrder\(cur, i, i - 1, true\)/.test(js)
+      && /ui\.Fields\.computeMoveOrder\(cur, i, i \+ 1, false\)/.test(js)
+      && /ui\.Fields\.computeMoveOrder\(cur, from, i, from > i\)/.test(js),
+      '★ 拖动和 ↑/↓ 都复用 computeMoveOrder（视觉上下移动，不另写一套下标交换）');
+    truthy(/cur\.filter\(\(x, idx\) => idx !== i\)/.test(js), '✕ 取消置顶只移除当前项，顺序仍走 saveOrder 归一');
+    truthy(/h\('ol', \{ class: 'kh-pin-list', 'aria-label': '已置顶关键词（按面板显示顺序）' \}\)/.test(js)
+      && /class: 'kh-pin-name'/.test(js), '★ 已置顶项渲染为有序列表，全名可换行完整显示而非压缩进截断胶囊');
+    truthy(/h\('button', \{[\s\S]*?pinAction: kind/.test(js) && /draggable: cur\.length > 1/.test(js),
+      '每项提供原生按钮 ↑/↓/✕；拖动把手只在多项时列为可拖拽');
+    truthy(/renderPinOrder\(\)/.test(js), '候选与顺序列表必须在 renderAll 里重建（关键词增删改后要跟着变）');
+    truthy(/disabled: taken/.test(js) && /const takenOf = \(kw\) => KH\.Config\.pinRankOf\(pinItem\(kw\), cur\) >= 0/.test(js),
       '★ 已置顶的不再出现在候选里；A-04 起判定只走共享 pinRankOf，不再由设置页另写比较');
     truthy(js.indexOf('NOTE_PIN_MAX') < 0, '设置页不再保留截断上限检查');
     truthy(fs.readFileSync(path.join(ROOT, 'options/options.html'), 'utf8').indexOf('不限数量') >= 0, '设置页文案明确不限数量');
-    /* 【2.0.2.7】胶囊骨架**只有一份**（fields.js 的 labelChip）—— 这里曾照抄过一份，
-     * 于是改结构要改两处、漏一处的表现是"设置页的胶囊长得不一样" */
-    truthy(/ui\.Fields\.labelChip\(\{/.test(js), '★ 胶囊骨架必须走共享工厂 ui.Fields.labelChip（不许在这里手抄第二份）');
-    falsy(js.indexOf("class: 'kh-lbl-chip'") >= 0, '★ 设置页里不许再出现手写的胶囊结构（`class: \'kh-lbl-chip\'`）');
+    falsy(js.indexOf('ui.Fields.labelChip({') >= 0 && /function renderPinOrder\(\)[\s\S]*?labelChip/.test(js.slice(js.indexOf('function renderPinOrder()'), js.indexOf('function renderPerf()'))),
+      '★ 置顶列表不再借用会截断的 labelChip 胶囊工厂');
   });
 
   /* 【2.0.2.17 需求⑥ → 2.0.4 需求①收严】图片 OCR 命中后把「键：值」行并进抓取字段表，
@@ -1916,5 +1924,123 @@ module.exports = async function run() {
     eq(p.isCardCollapsed(no), false, 'A 的手动展开不影响 B');
     const plain = head.build([hit('丙', '', '未配置的笔记', {})], new Set())[0];
     eq(p.isCardCollapsed(plain), false, '旧规则没这个字段 ⇒ 保持原有默认展开');
+  });
+
+  suite('important-note · 2.0.23.5 置顶键盘排序与分页可访问性');
+
+  await test('★ 置顶手柄：↑↓ 经同一归一出口改顺序、保持焦点位置并播报；边界/组合键不改', async () => {
+    const p = shadowPanel();
+    p.bodyEl = H.el('div');
+    p.liveEl = H.el('div');
+    p.cfg = cfgPin('甲,乙,丙');
+    p.items = head.sortByPins(fiveCards(), head.parsePins('甲,乙,丙'));
+    p.renderItems();
+    const grips = p.bodyEl.querySelectorAll('.khin-pin-grip');
+    eq(grips.length, 3, '三张置顶卡各有一个可聚焦把手');
+    eq(grips[0].getAttribute('aria-label'), '置顶第1位：拖动或按上下方向键调整顺序', '读屏能听到当前名次和操作方式');
+    const calls = [];
+    p.savePinOrder = async (keys, focus) => { calls.push({ keys, focus }); };
+    /* 轻量 DOM 垫片只派发 addEventListener 监听，不调用 onkeydown 属性；
+     * 真浏览器两种都会调用。这里直接调用生产代码挂上的 onkeydown，并等它 await 写回完成。 */
+    const press = async (el, key, mods) => {
+      await el.onkeydown(Object.assign({ type: 'keydown', key, preventDefault() {}, stopPropagation() {} }, mods || {}));
+    };
+    await press(grips[0], 'ArrowDown');
+    eq(calls.length, 1, '↓ 触发一次写回');
+    eq(JSON.stringify(calls[0].keys), JSON.stringify(['乙', '甲', '丙']), '第一项下移一位');
+    eq(calls[0].focus.rank, 1, '重绘后焦点跟到新名次（第 2 位）');
+    truthy(/甲/.test(calls[0].focus.message) && /下移/.test(calls[0].focus.message) && /第2位/.test(calls[0].focus.message),
+      'aria-live 播报卡片与移动后的名次');
+    await press(grips[2], 'ArrowUp');
+    eq(JSON.stringify(calls[1].keys), JSON.stringify(['甲', '丙', '乙']), '末项上移一位');
+    eq(calls[1].focus.rank, 1);
+    truthy(/上移/.test(calls[1].focus.message) && /第2位/.test(calls[1].focus.message));
+    await press(grips[0], 'ArrowUp');
+    await press(grips[2], 'ArrowDown');
+    eq(calls.length, 2, '首项↑、末项↓ 在边界不得写回或循环');
+    await press(grips[0], 'ArrowDown', { altKey: true });
+    eq(calls.length, 2, 'Alt+↓ 不属于排序手势');
+  });
+
+  await test('★ 置顶手柄：28px 命中区以负外边距抵消，不增加置顶卡行高；焦点有可见环', () => {
+    const src = read('src/features/important-note.js');
+    const grip = (src.match(/\.khin-pin-grip \{[\s\S]*?\n    \}/) || [''])[0];
+    truthy(/width:\s*28px/.test(grip) && /height:\s*28px/.test(grip), '手柄实际命中区 28×28，不靠伪元素放大');
+    truthy(/margin:\s*-5px 0 -5px 2px/.test(grip), '上下 -5px 抵消 28px 高度，原 18px 行高与卡片高度不变');
+    truthy(/\.khin-pin-grip:focus-visible \{[^}]*outline:\s*2px solid/.test(src), '键盘聚焦时保留 2px 可见环');
+    truthy(/\.khin-sr \{[^}]*position:\s*absolute/.test(src) && /role="status" aria-live="polite"/.test(src), '有独立的读屏播报区');
+  });
+
+  await test('★ 分页页签：roving tabindex / aria-controls / 完整名称提示，方向键 Home End 接线齐全', () => {
+    const src = read('src/features/important-note.js');
+    const p = shadowPanel();
+    p.ptabsEl = H.el('div');
+    p.bodyEl = H.el('div');
+    p.pages = [
+      { key: 'pin', label: '置顶', count: 2 },
+      { key: 'g:这是一个很长的内容分类名称', label: '这是一个很长的内容分类名称', count: 3 },
+      { key: 'other', label: '未分组', count: 1 }
+    ];
+    p.notePage = 'g:这是一个很长的内容分类名称';
+    /* 2.0.23.5 回归：从单页/关闭分页状态切到多页时，必须解除 hidden，否则页签虽存在却完全不可见、不可点。 */
+    p.ptabsEl.hidden = true;
+    p.renderPageTabs();
+    const tabs = p.ptabsEl.querySelectorAll('.khin-ptab');
+    eq(tabs.length, 3);
+    eq(p.ptabsEl.hidden, false, '多页时必须解除隐藏，页签才能显示并接受键盘/点击');
+    eq(tabs[0].tabIndex, -1);
+    eq(tabs[1].tabIndex, 0, '只有当前页签进入 Tab 顺序');
+    eq(tabs[2].tabIndex, -1);
+    eq(tabs[1].getAttribute('aria-selected'), 'true');
+    eq(tabs[0].getAttribute('aria-selected'), 'false');
+    for (const t of tabs) eq(t.getAttribute('aria-controls'), 'khin-note-body', '每个页签声明所控内容区');
+    truthy(tabs[1].title.indexOf('这是一个很长的内容分类名称') === 0 && tabs[1].title.indexOf('3 条') > 0, 'title 保留完整名称与条数');
+    truthy(tabs[1].getAttribute('aria-label').indexOf('3 条') > 0, 'aria-label 同样读出条数');
+    eq(p.bodyEl.getAttribute('aria-labelledby'), 'khin-ptab-1', '内容区由当前页签命名');
+    for (const key of ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp', 'Home', 'End']) {
+      truthy(src.indexOf("e.key === '" + key + "'") > 0, '键盘处理包含 ' + key);
+    }
+    truthy(/setNotePage\(tabs\[next\]\.getAttribute\('data-page'\) \|\| '', true\)/.test(src), '方向键切页后保留焦点');
+    truthy(/scrollIntoView\(\{ block: 'nearest', inline: 'nearest' \}\)/.test(src), '切页后把当前页签滚入可见区');
+    truthy(/\.khin-ptabs\.can-scroll-right \{[^\n]*mask-image:/.test(src)
+      && /\.khin-ptabs\.can-scroll-left\.can-scroll-right \{[^\n]*mask-image:/.test(src),
+      '横向溢出两端用渐隐提示；能出现左、右、双端三种状态');
+  });
+
+  await test('★ 分页页签显隐：零页/单页隐藏，重新出现第二页时恢复显示', () => {
+    const p = shadowPanel();
+    p.ptabsEl = H.el('div');
+    p.bodyEl = H.el('div');
+    p.pages = [{ key: 'pin', label: '置顶', count: 1 }];
+    p.ptabsEl.hidden = false;
+    p.renderPageTabs();
+    eq(p.ptabsEl.hidden, true, '单页时隐藏整条分页栏');
+    p.pages.push({ key: 'other', label: '未分组', count: 2 });
+    p.notePage = 'pin';
+    p.renderPageTabs();
+    eq(p.ptabsEl.hidden, false, '多页时重新显示分页栏');
+    eq(p.ptabsEl.querySelectorAll('.khin-ptab').length, 2);
+  });
+
+  await test('★ 分页切页保留焦点：页签重绘后聚焦新的 is-on，而不是留在已被删除的旧按钮上', () => {
+    const p = shadowPanel();
+    p.pageScroll = {};
+    p.notePage = 'pin';
+    p.bodyEl = H.el('div'); p.bodyEl.scrollTop = 12;
+    p.ptabsEl = H.el('div');
+    const a = H.el('button', { class: 'khin-ptab', 'data-page': 'pin' });
+    const b = H.el('button', { class: 'khin-ptab is-on', 'data-page': 'dev' });
+    let focused = 0; let scrolled = 0;
+    b.focus = () => { focused += 1; };
+    b.scrollIntoView = () => { scrolled += 1; };
+    p.ptabsEl.appendChild(a); p.ptabsEl.appendChild(b);
+    /* 轻量垫片的 querySelector 不支持复合类选择器；真实浏览器支持 `.khin-ptab.is-on`。 */
+    p.ptabsEl.querySelector = (sel) => (sel === '.khin-ptab.is-on' ? b : null);
+    p.renderItems = () => {};
+    p.setNotePage('dev', true);
+    eq(p.notePage, 'dev');
+    eq(focused, 1, '焦点转到当前页签');
+    eq(scrolled, 1, '并尝试滚入可见区');
+    eq(p.pageScroll.pin, 12, '旧页滚动位置仍按原逻辑保存');
   });
 };

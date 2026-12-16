@@ -377,8 +377,8 @@ module.exports = async function runUi(ctx) {
     await waitCh({ sogou: true, ai: true });
   });
 
-  await test('★ 2.0.2.6 置顶排序：下拉框选词 → 胶囊展示 → 落盘是关键词 id', async () => {
-    /* 需求② 的落地形态：**下拉框选择 + 胶囊展示**（2.0.2.5 是手填文本框，用户得自己敲分隔符）。
+  await test('★ 2.0.2.6 置顶排序：下拉框选词 → 有序列表展示 → 落盘是关键词 id', async () => {
+    /* 2.0.23.5 起已置顶项从易截断的胶囊升级为**有序管理列表**，下拉只负责追加候选。
      * 落盘值也从"卡片文本"换成**关键词 id**：正则词的卡片文本是运行时命中的页面文本、罕见字的
      * 卡片文本就是那个生僻字，配置侧枚举不出来；「普通词 价格」与「组合词 价格×单价」的卡片文本
      * 都是「价格」，也只有 id 分得开。面板按 `meta.pinId`（= 规则 ruleId）匹配。 */
@@ -406,8 +406,8 @@ module.exports = async function runUi(ctx) {
     truthy(shape, '★ 设置页「样式 → 重要笔记」要有 #pf-notePinOrder（没有它用户没法配置顶）');
     eq(shape.tag, 'SELECT', '★ 需求②：置顶排序必须是下拉框选择，实际 ' + shape.tag);
     includes(shape.label, '置顶', '字段标签要带「置顶」');
-    truthy(shape.caps && shape.capCls.indexOf('kh-lbl-preview') >= 0,
-      '胶囊容器 #pin-caps 复用既有的 .kh-lbl-preview 控件语言（不新造一套），实际 ' + JSON.stringify(shape.capCls));
+    truthy(shape.caps && shape.capCls.indexOf('kh-pin-manager') >= 0,
+      '置顶容器 #pin-caps 使用有序管理列表 .kh-pin-manager，实际 ' + JSON.stringify(shape.capCls));
     truthy(shape.nCand >= 2, '下拉里应至少 2 个可选关键词，实际 ' + shape.nCand);
 
     const pick = (i) => opt.evaluate((idx) => {
@@ -418,9 +418,9 @@ module.exports = async function runUi(ctx) {
       el.dispatchEvent(new Event('change', { bubbles: true }));
       return { id: o.value, label: o.textContent.trim() };
     }, i);
-    const caps = () => opt.evaluate(() => Array.from(document.querySelectorAll('#pin-caps .kh-lbl-chip')).map((c) => ({
-      text: (c.querySelector('.kh-lbl-name') || c).textContent.trim(),
-      hasDel: !!c.querySelector('.kh-lbl-del')
+    const caps = () => opt.evaluate(() => Array.from(document.querySelectorAll('#pin-caps .kh-pin-item')).map((c) => ({
+      text: (c.querySelector('.kh-pin-name') || c).textContent.trim(),
+      hasDel: !!c.querySelector('.kh-pin-btn-remove')
     })));
     const nCand = () => opt.evaluate(() => Array.from(document.querySelectorAll('#pf-notePinOrder optgroup > option')).filter((o) => o.value && !o.disabled).length);
 
@@ -429,23 +429,23 @@ module.exports = async function runUi(ctx) {
       eq(await waitPO(a.id), a.id, '★ 选中的关键词 id 必须进 importantNote.pinOrder（面板按 id 匹配），实际 ' + JSON.stringify(await readPO()));
       eq((await noteObj()).imgSize, 70, '★ 走嵌套子键保存，不许把同一层的 imgSize 冲掉（storage 只做一层合并）');
       const c1 = await caps();
-      eq(c1.length, 1, '选一个词必须出现一个胶囊，实际 ' + JSON.stringify(c1));
-      truthy(c1[0].hasDel, '胶囊上要有 ✕ 取消入口');
-      truthy(c1[0].text.indexOf(a.label) >= 0, '胶囊上要显示那个关键词，实际 ' + JSON.stringify(c1[0].text));
+      eq(c1.length, 1, '选一个词必须出现一行置顶项，实际 ' + JSON.stringify(c1));
+      truthy(c1[0].hasDel, '置顶项上要有 ✕ 取消入口');
+      truthy(c1[0].text.indexOf(a.label) >= 0, '置顶项上要显示那个关键词，实际 ' + JSON.stringify(c1[0].text));
 
       const b = await pick(0);
       eq(await waitPO(a.id + ', ' + b.id), a.id + ', ' + b.id, '★ 第二个词要落在末位（顺序 = 选择先后）');
-      eq((await caps()).length, 2, '两个词两个胶囊');
+      eq((await caps()).length, 2, '两个词两行置顶项');
       eq(await nCand(), shape.nCand - 2, '★ 已置顶的不再出现在候选里（同一个词只能占一个位次），实际 ' + (await nCand()) + ' / 原 ' + shape.nCand);
 
-      await opt.evaluate(() => { const d = document.querySelector('#pin-caps .kh-lbl-chip .kh-lbl-del'); if (d) d.click(); });
+      await opt.evaluate(() => { const d = document.querySelector('#pin-caps .kh-pin-item .kh-pin-btn-remove'); if (d) d.click(); });
       eq(await waitPO(b.id), b.id, '✕ 取消第一个后只剩另一个，实际 ' + JSON.stringify(await readPO()));
-      eq((await caps()).length, 1, '取消一个只剩一个胶囊');
+      eq((await caps()).length, 1, '取消一个只剩一行置顶项');
     } finally {
-      /* 收尾走**界面**清空（直接改 storage 页面的 cfg 缓存是旧的，胶囊不会跟着消失） */
+      /* 收尾走**界面**清空（直接改 storage 页面的 cfg 缓存是旧的，列表不会跟着消失） */
       for (let i = 0; i < 4; i++) {
         const done = await opt.evaluate(() => {
-          const d = document.querySelector('#pin-caps .kh-lbl-del');
+          const d = document.querySelector('#pin-caps .kh-pin-btn-remove');
           if (!d) return true;
           d.click();
           return false;

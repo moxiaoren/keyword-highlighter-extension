@@ -385,25 +385,24 @@
 
       <div class="kh-sub-card">
         <h3 class="kh-sub">置顶与分页</h3>
-      <!-- 置顶排序（2.0.2.6 需求② → 2.0.2.7 需求④ 改成"下拉框内部展示胶囊"）：胶囊与下拉框
-           装在**同一个框**里 —— 常态就是"一行胶囊 + 末尾那个下拉"，比原来"下拉框一行、胶囊另起
-           一行"两截更省地方，点下拉直接接着加。落盘的是**关键词 id**（面板按 `meta.pinId` 匹配），
-           上限 / 去重由 options.js 调 KH.Config.normalizePinOrder 一处判。 -->
+      <!-- 置顶排序：下拉只负责“追加一个”；已置顶项在同一个盒子里渲染成有序管理列表，
+           完整显示类型与关键词全名，可拖动或 ↑/↓ 调序、✕ 取消。落盘的是关键词 id/旧写法，
+           归一与去重仍只由 KH.Config.normalizePinOrder 一处判。 -->
       <div class="kh-form-row">
         <div class="kh-form-fld kh-pin-fld">
-          <label class="kh-fld-label" for="pf-notePinOrder">置顶排序（不限数量；面板内可拖动调整顺序）</label>
+          <label class="kh-fld-label" for="pf-notePinOrder">置顶顺序（不限数量；从上到下排在面板最前）</label>
           <div class="kh-pin-box">
-            <div class="kh-lbl-preview" id="pin-caps"></div>
+            <div class="kh-pin-manager" id="pin-caps"></div>
             <select class="kh-input" id="pf-notePinOrder"></select>
           </div>
         </div>
       </div>
-      <p class="kh-muted">命中的卡片按上面胶囊里的先后固定排在面板最前，其余卡片保持原顺序；同一个词只能置顶一次。也可以直接在重要笔记面板的置顶卡片上拖动左侧手柄（⋮⋮）调整顺序，松开后自动保存。</p>
+      <p class="kh-muted">从下拉框选择关键词会追加到末位；在列表里拖动左侧把手（⠿）或点 ↑ / ↓ 调整顺序，点 ✕ 取消置顶。同一个词只能置顶一次。设置页与重要笔记面板共用同一份顺序，在任一处调整都会自动保存并同步。</p>
        <!-- 【2.0.14 需求二】重要笔记分页：默认关 = 与旧版逐字节一致（一条长列表）。
            开着时面板顶部多一排页签：置顶 → 各命中分类（按命中字段首次出现顺序）→ 未分组；
            置顶卡只出现在置顶页，不重复。 -->
-      <label class="kh-check"><input type="checkbox" id="pf-notePaged"> 重要笔记按命中分类分页（置顶、命中的组合词、未分组各占一页）</label>
-      <p class="kh-muted">开着时面板顶部多一排页签：<strong>置顶</strong> → <strong>各命中分类</strong>（按命中的字段分页）→ <strong>未分组</strong>。关键词管理里的「分组」不影响这里的切页；置顶卡只出现在置顶页，停在某页时该页被删空会落到相邻页，只有一页时整条页签隐藏。</p>
+      <label class="kh-check"><input type="checkbox" id="pf-notePaged"> 重要笔记按命中分类分页（置顶、各命中分类、未分组各占一页）</label>
+      <p class="kh-muted">开着时面板顶部依次出现：<strong>置顶</strong> → <strong>各命中分类</strong>（按卡片实际命中的类别，如内容分类、开发者）→ <strong>未分组</strong>。置顶卡只出现在置顶页；某个分类的卡全部关闭后该页消失，停在某页时该页被删空会落到相邻页，只有一页时整条页签隐藏。<strong>关键词管理里的「分组」不影响这里的分页。</strong></p>
       </div>
 
       <div class="kh-sub-card">

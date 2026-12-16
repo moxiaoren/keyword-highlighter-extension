@@ -460,8 +460,13 @@
      * 派生宽度是同一套契约，多一层横向留白会让关键词标签溢出。 */
     .khin-ptabs { display: flex; gap: 4px; padding: 4px 10px 2px; overflow-x: auto; flex: 0 0 auto; touch-action: pan-x; }
     .khin-ptabs[hidden] { display: none; }
+    /* 2.0.23.5：长分类仍单行省略（完整名称在 title / aria-label），但滚动条可横向滚动；
+     * 两端用渐隐提示“还有页签”，避免用户误以为就这么几个。 */
+    .khin-ptabs.can-scroll-right { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 18px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 18px), transparent); }
+    .khin-ptabs.can-scroll-left { -webkit-mask-image: linear-gradient(to right, transparent, #000 18px); mask-image: linear-gradient(to right, transparent, #000 18px); }
+    .khin-ptabs.can-scroll-left.can-scroll-right { -webkit-mask-image: linear-gradient(to right, transparent, #000 18px, #000 calc(100% - 18px), transparent); mask-image: linear-gradient(to right, transparent, #000 18px, #000 calc(100% - 18px), transparent); }
     .khin-ptab {
-      flex: 0 0 auto; max-width: 9em; display: inline-flex; align-items: center; gap: 4px;
+      flex: 0 0 auto; max-width: 11em; display: inline-flex; align-items: center; gap: 4px;
       padding: 3px 9px; border: 1px solid #e2e8f0; border-radius: 999px; background: #fff;
       color: #334155; font-size: 12px; line-height: 1.4; cursor: pointer; font-family: inherit;
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -554,12 +559,15 @@
     .khin-reg-summary:focus-visible { outline: 2px solid #2563eb; outline-offset: 1px; }
     /* 2.0.22.11：置顶卡片拖动排序手柄（仅置顶页/置顶卡出现）。 */
     .khin-pin-grip {
-      flex: 0 0 auto; margin-left: 4px; padding: 0 3px; border: 0; border-radius: 4px; background: none;
-      color: #8a94a6; font: inherit; font-size: 13px; line-height: 16px; cursor: grab;
-      user-select: none; -webkit-user-select: none;
+      flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center;
+      width: 28px; height: 28px; margin: -5px 0 -5px 2px; padding: 0; border: 0; border-radius: 6px; background: none;
+      color: #8a94a6; font: inherit; font-size: 13px; line-height: 1; cursor: grab;
+      user-select: none; -webkit-user-select: none; touch-action: none;
     }
     .khin-pin-grip:hover { color: #2563eb; background: #e8efff; }
     .khin-pin-grip.is-dragging { cursor: grabbing; color: #2563eb; background: #dbeafe; }
+    .khin-pin-grip:focus-visible { outline: 2px solid #2563eb; outline-offset: 1px; }
+    .khin-sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
     .khin-item.is-pin-drop { box-shadow: inset 0 2px 0 #2563eb; }
     /* 体检条：标题 / 法人 / 隐私 三格固定顺序；通过的静音，出问题才上色，绝不被截断词。 */
     .khin-verdicts { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0 3px; }
@@ -5460,9 +5468,10 @@
               '<div class="khin-ptabs" role="tablist" hidden></div>' +
               /* 【2.0.22.9 · P1-3】图片识别进度条：只在有图在排队/失败时露出（见 syncOcrProgress） */
               '<div class="khin-ocrprog" hidden></div>' +
-              '<div class="khin-body" id="khin-note-body"></div>' +
+              '<div class="khin-body" id="khin-note-body" role="tabpanel"></div>' +
             '</div>' +
             '<div class="khin-ai" hidden></div>' +
+            '<div class="khin-sr" role="status" aria-live="polite" aria-atomic="true"></div>' +
           '</div>';
         this.panelEl = this.root.querySelector('.khin-panel');
         /* 【2.0.21.1】拖拽改变的是内联 width，--khin-panel-w 仍停在配置值；
@@ -5488,16 +5497,36 @@
         }
         playEnter(this.panelEl);   // 【2.0.8.14 需求②】入场动画只播这一次
         this.bodyEl = this.root.querySelector('.khin-body');
+        this.liveEl = this.root.querySelector('.khin-sr');
         this.ocrProgEl = this.root.querySelector('.khin-ocrprog');
         this.countEl = this.root.querySelector('.khin-header-count');
         this.ptabsEl = this.root.querySelector('.khin-ptabs');
         /* 【2.0.14 需求二】分页页签走事件委托（页签每次重画，逐个绑监听会跟着丢）。 */
-        if (this.ptabsEl) this.ptabsEl.addEventListener('click', (e) => {
-          const btn = e.target && e.target.closest ? e.target.closest('.khin-ptab') : null;
-          if (!btn) return;
-          e.stopPropagation();
-          this.setNotePage(btn.getAttribute('data-page') || '');
-        });
+        if (this.ptabsEl) {
+          this.ptabsEl.addEventListener('click', (e) => {
+            const btn = e.target && e.target.closest ? e.target.closest('.khin-ptab') : null;
+            if (!btn) return;
+            e.stopPropagation();
+            this.setNotePage(btn.getAttribute('data-page') || '', true);
+          });
+          this.ptabsEl.addEventListener('keydown', (e) => {
+            const btn = e.target && e.target.closest ? e.target.closest('.khin-ptab') : null;
+            if (!btn) return;
+            const tabs = Array.prototype.slice.call(this.ptabsEl.querySelectorAll('.khin-ptab'));
+            const cur = tabs.indexOf(btn);
+            if (cur < 0 || !tabs.length) return;
+            let next = -1;
+            if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = (cur + 1) % tabs.length;
+            else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = (cur - 1 + tabs.length) % tabs.length;
+            else if (e.key === 'Home') next = 0;
+            else if (e.key === 'End') next = tabs.length - 1;
+            if (next < 0) return;
+            e.preventDefault();
+            e.stopPropagation();
+            this.setNotePage(tabs[next].getAttribute('data-page') || '', true);
+          });
+          this.ptabsEl.addEventListener('scroll', () => this.syncTabOverflow(), { passive: true });
+        }
         const header = this.panelEl.querySelector('.khin-header');
         header.addEventListener('pointerdown', (e) => this.startDrag(e));
         /* 【台账 #2】收起只有一条路径：头部按钮 → 换回 FAB（原来的「双击标题栏」也是收起，已删）。
@@ -6624,7 +6653,7 @@
     },
 
     /* 2.0.22.11：置顶顺序拖动落盘。只改 importantNote.pinOrder，其余嵌套键原样合并。 */
-    async savePinOrder(keys) {
+    async savePinOrder(keys, focus) {
       const order = KH.Config.normalizePinOrder(keys);
       if (!this.cfg) this.cfg = {};
       if (!this.cfg.importantNote) this.cfg.importantNote = {};
@@ -6637,6 +6666,11 @@
         } catch (e) { return; }
       }
       try { this.refresh(); } catch (e) { /* 存储订阅也会触发热更新 */ }
+      if (focus && this.bodyEl) {
+        const grips = this.bodyEl.querySelectorAll('.khin-pin-grip');
+        if (grips[focus.rank] && typeof grips[focus.rank].focus === 'function') grips[focus.rank].focus();
+        if (this.liveEl && focus.message) this.liveEl.textContent = focus.message;
+      }
     },
     clearPinDragMarks() {
       if (!this.bodyEl || !this.bodyEl.querySelectorAll) return;
@@ -6662,11 +6696,26 @@
         grip.textContent = '⋮⋮';
         grip.setAttribute('draggable', 'true');
         grip.title = '拖动调整置顶顺序';
-        grip.setAttribute('aria-label', '拖动调整置顶顺序');
         const closeBtn = headEl.querySelector('.khin-item-close');
         if (closeBtn) headEl.insertBefore(grip, closeBtn); else headEl.appendChild(grip);
       }
       el.classList.add('khin-pin-draggable');
+      grip.setAttribute('aria-label', '置顶第' + (rank + 1) + '位：拖动或按上下方向键调整顺序');
+      grip.onkeydown = async function (e) {
+        if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+        if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+        const itemNow = el.__khinPinItem;
+        const pinsNow = el.__khinPinPins || [];
+        const from = pinRankOf(itemNow, pinsNow);
+        const to = from + (e.key === 'ArrowUp' ? -1 : 1);
+        if (from < 0 || to < 0 || to >= pinsNow.length) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const title = String((itemNow && itemNow.entries && itemNow.entries[0] && itemNow.entries[0].kw) || '置顶卡片');
+        await panel.savePinOrder(head.reorderPins(pinsNow, from, to), {
+          rank: to, message: '已将“' + title + '”' + (e.key === 'ArrowUp' ? '上移' : '下移') + '到第' + (to + 1) + '位'
+        });
+      };
       grip.ondragstart = function (e) {
         e.stopPropagation();
         panel._pinDragRank = rank;
@@ -6845,6 +6894,8 @@
       } else if (this.ptabsEl) {
         this.ptabsEl.hidden = true;
         this.ptabsEl.textContent = '';
+        this.ptabsEl.classList.remove('can-scroll-left', 'can-scroll-right');
+        if (this.bodyEl) this.bodyEl.removeAttribute('aria-labelledby');
       }
       /* 【2.0.8.13 需求①】整块重排之后统一量一次：超出一行的内容格才收成一行。
        * 【2.0.8.14 需求②】先**同步**量一次：旧写法只挂双 rAF，新卡会先按"未收行"的展开态
@@ -6866,8 +6917,13 @@
       if (pages.length <= 1) {
         this.ptabsEl.hidden = true;
         this.ptabsEl.textContent = '';
+        this.ptabsEl.classList.remove('can-scroll-left', 'can-scroll-right');
+        if (this.bodyEl) this.bodyEl.removeAttribute('aria-labelledby');
         return;
       }
+      /* 2.0.23.5 回归：上一批删掉「收起笔记条」时，把这里的解除隐藏一并删了，
+       * 导致分页开启后页签仍保持 hidden。分页开关只负责是否生成页签，显隐由这里统一决定。 */
+      this.ptabsEl.hidden = false;
       const frag = doc.createDocumentFragment();
       pages.forEach((p, i) => {
         const btn = doc.createElement('button');
@@ -6876,8 +6932,11 @@
         btn.setAttribute('role', 'tab');
         btn.setAttribute('data-page', p.key);
         btn.setAttribute('aria-selected', p.key === this.notePage ? 'true' : 'false');
+        btn.tabIndex = p.key === this.notePage ? 0 : -1;
+        btn.setAttribute('aria-controls', 'khin-note-body');
         btn.id = 'khin-ptab-' + i;
-        btn.title = p.label;
+        btn.title = p.label + ' · ' + (p.count || 0) + ' 条';
+        btn.setAttribute('aria-label', p.label + '，' + (p.count || 0) + ' 条');
         const name = doc.createElement('span');
         name.className = 'khin-ptab-name';
         name.textContent = p.label;
@@ -6890,15 +6949,48 @@
       });
       this.ptabsEl.textContent = '';
       this.ptabsEl.appendChild(frag);
+      if (this.bodyEl) {
+        const active = this.pages.find((p) => p.key === this.notePage);
+        if (active) this.bodyEl.setAttribute('aria-labelledby', 'khin-ptab-' + this.pages.indexOf(active));
+      }
+      this.syncTabOverflow();
+    },
+
+    /* 横向可滚提示：只有真的溢出才加渐隐类；由 scroll 事件继续同步左右两端状态。 */
+    syncTabOverflow() {
+      const el = this.ptabsEl;
+      if (!el || el.hidden) return;
+      const max = el.scrollWidth - el.clientWidth;
+      const left = max > 1 && el.scrollLeft > 1;
+      const right = max > 1 && el.scrollLeft < max - 1;
+      el.classList.toggle('can-scroll-left', left);
+      el.classList.toggle('can-scroll-right', right);
     },
 
     /** 切页：先存旧页滚动位置，重画后还原新页那次的位置（会话内记忆）。 */
-    setNotePage(key) {
-      if (!key || key === this.notePage) return;
+    setNotePage(key, keepFocus) {
+      if (!key) return;
+      if (key === this.notePage) {
+        if (keepFocus && this.ptabsEl) {
+          const on = this.ptabsEl.querySelector('.khin-ptab.is-on');
+          if (on && typeof on.focus === 'function') on.focus();
+        }
+        return;
+      }
       if (this.bodyEl) this.pageScroll[this.notePage || ''] = this.bodyEl.scrollTop || 0;
       this.notePage = key;
       this.renderItems();
       if (this.bodyEl) this.bodyEl.scrollTop = this.pageScroll[key] || 0;
+      if (keepFocus && this.ptabsEl) {
+        const on = this.ptabsEl.querySelector('.khin-ptab.is-on');
+        if (on) {
+          if (typeof on.focus === 'function') on.focus();
+          if (typeof on.scrollIntoView === 'function') {
+            try { on.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (e) { /* jsdom 无布局 */ }
+          }
+        }
+        this.syncTabOverflow();
+      }
     },
 
     /**
