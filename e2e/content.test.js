@@ -3967,7 +3967,7 @@ module.exports = async function runContent(ctx) {
       }, null, { timeout: 20000 }).then((h) => h.jsonValue()).catch(() => null);
 
       truthy(ghost, '★ 识别完就该出现候选行（不要求先配「抓取字段」）');
-      eq(ghost.labels.join(','), '著作权人,登记号', '候选行名来自自动认类；实际 ' + JSON.stringify(ghost.labels));
+      eq(ghost.labels.join(','), '登记号', '2.0.23.7 起软著/电子版权证书只自动认登记号，著作权人不再走 OCR 提取；实际 ' + JSON.stringify(ghost.labels));
       eq(ghost.tag, '来自这张图 · 待确认', '每行都标清"这是认出来的草稿"');
       eq(ghost.btn, '固定为字段：证书', '给出固定入口（右键路径只能复制字段串）');
       eq(ghost.none, '', '有候选就不该说"没认出来"');

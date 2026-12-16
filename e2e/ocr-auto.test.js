@@ -26,8 +26,8 @@ const BASE_RULE = {
 const KW_APP = Object.assign({}, BASE_RULE, {
   id: 'kT03App', text: 'OCR样机APP', important: true,
   importantNote: 'T-03 真实 APP 证书与授权书',
-  /* 授权书上的授权方与证书自动识别出的著作权人做 #比，锁住真实渲染链路的嵌套证书基准。 */
-  fetchLabels: '软件全名|截图#图|授权方|授权书#图|授权期限#期|著作权人#比=授权方',
+  /* 授权期限显式配了 #期 才进表；证书只自动提取登记号，著作权人不再由 OCR 提取。 */
+  fetchLabels: '软件全名|截图#图|授权方|授权书#图|授权期限#期',
   fetchEnabled: true
 });
 const KW_SOFT = Object.assign({}, BASE_RULE, {
@@ -87,13 +87,14 @@ async function readPanel(page) {
         const td = det && det.closest('td');
         const srcRow = td && td.closest('tr');
         const lab = srcRow && srcRow.querySelector(':scope > td.kh-table-label');
-        const k = kv.querySelector('.kh-auto-k');
+          /* 2.0.23.7 起子项不再展示字段标题；语义仍由 data-kh-label 保留，供核验/比对与回归定位。 */
+          const k = kv.querySelector('.kh-auto-k');
           const v = kv.querySelector('.kh-auto-v');
           /* 值节点末尾可能挂着同级的“核验”按钮；读数据值时必须只取原始值，不把动作文案当 OCR 文本。 */
           const clean = v ? v.cloneNode(true) : null;
           if (clean) clean.querySelectorAll('.khin-reg-flag,button').forEach((el) => el.remove());
           kvs.push({
-            label: (k && k.textContent) || '', value: clean ? clean.textContent.trim() : '',
+            label: (k && k.textContent.trim()) || kv.getAttribute('data-kh-label') || '', value: clean ? clean.textContent.trim() : '',
             sourceField: (lab && lab.textContent) || '', verdict: kv.getAttribute('data-kh-verdict') || ''
           });
       }
@@ -149,27 +150,23 @@ module.exports = async function runOcrAuto(ctx) {
     let stored = null;
     try {
       await page.goto(origin + '/ocr-auto.html', { waitUntil: 'load' });
-      const snap = await waitPanel(api, page, 3);
+      /* 2.0.23.7：证书自动子项只保留登记号，授权书子项为已配 #期 的授权期限。 */
+      const snap = await waitPanel(api, page, 2);
       await shot(page, 'audit-t03-app');
       const kv = snap.kvs;
-      const owner = kv.find((x) => x.label === '著作权人');
       const reg = kv.find((x) => x.label === '登记号');
       const term = kv.find((x) => x.label === '授权期限');
-      truthy(owner && reg && term, '真实 APP 证书应自动产出著作权人/登记号，授权书产出期限；实际 ' + JSON.stringify(kv));
-      eq(owner.value, '南京大耳狗科技有限公司', 'APP 证书著作权人读自真实 OCR');
+      truthy(reg && term, '真实 APP 证书应自动产出登记号，授权书产出期限；实际 ' + JSON.stringify(kv));
       eq(reg.value, '2026SA0129087', 'APP 证书认证号读自真实 OCR');
-      eq(owner.sourceField, '截图', '著作权人挂在证书图所在字段下');
       eq(reg.sourceField, '截图', '登记号挂在证书图所在字段下');
       eq(term.value, '至 2028-08-31', '授权期限统一终期格式');
       eq(term.sourceField, '授权书', '授权期限挂在授权书字段下，不被平铺为顶层');
+      truthy(!kv.some((x) => x.label === '著作权人' || /南京大耳狗/.test(x.value)), '证书 OCR 不再提取著作权人；著作权人只应由核验命中后从官方结果填入：' + JSON.stringify(kv));
+      eq(kv.length, 2, 'APP 证书 + 授权书自动子项只应有登记号与授权期限；实际 ' + JSON.stringify(kv));
       truthy(!snap.rows.some((r) => /^(著作权人|登记号|授权期限)$/.test(r.label)), '顶层字段不出现自动子项同名行：' + JSON.stringify(snap.rows));
       /* 配了 #期 的授权期限也按来源归档：顶层只剩来源三行，期限只在授权书子项里，
        * 不把同一原始值再平铺一份到顶层。 */
       eq(JSON.stringify(snap.rows.map((r) => r.label)), JSON.stringify(['软件全名', '截图', '授权方', '授权书']), '顶层只保留原始来源字段；实际 ' + JSON.stringify(snap.rows));
-      const ownerKv = snap.kvs.find((x) => x.label === '著作权人');
-      eq(ownerKv && ownerKv.verdict, 'same', '授权方与证书自动子项的著作权人一致，结论 ' + (ownerKv && ownerKv.verdict));
-      const party = snap.rows.find((r) => r.label === '授权方');
-      eq(party && party.verdict, 'same', '授权方行与证书自动子项的基准一致：' + JSON.stringify(party));
       stored = await cfgFromStorage(api);
       eq(stored.keywords && stored.keywords[0] && stored.keywords[0].fetchLabels, KW_APP.fetchLabels, '配置保存进 chrome.storage.local');
       eq(stored.keywords[0].text, KW_APP.text);
@@ -188,21 +185,19 @@ module.exports = async function runOcrAuto(ctx) {
     }
   });
 
-  await test('★ T-03 真实软著证书：真实模型 OCR 自动抽出著作权人与登记号并归属截图', async () => {
+  await test('★ T-03 真实软著证书：真实模型 OCR 只自动抽登记号并归属截图（不再抽著作权人）', async () => {
     await api.setConfig(cfgFor(KW_SOFT));
     const page = await api.context.newPage();
     try {
       await page.goto(origin + '/ocr-auto.html', { waitUntil: 'load' });
-      const snap = await waitPanel(api, page, 2);
+      const snap = await waitPanel(api, page, 1);
       await shot(page, 'audit-t03-soft');
-      const owner = snap.kvs.find((x) => x.label === '著作权人');
       const reg = snap.kvs.find((x) => x.label === '登记号');
-      truthy(owner && reg, '真实软著证书应自动产出两行；实际 ' + JSON.stringify(snap.kvs));
-      eq(owner.value, '厦门众创指购科技股份有限公司');
+      truthy(reg, '真实软著证书应自动产出登记号；实际 ' + JSON.stringify(snap.kvs));
       eq(reg.value, '2025SR1291477');
-      eq(owner.sourceField, '截图');
       eq(reg.sourceField, '截图');
-      eq(snap.kvs.length, 2, '软著证书只产主体与登记号');
+      eq(snap.kvs.length, 1, '软著证书只产登记号，著作权人不再自动提取');
+      truthy(!snap.kvs.some((x) => /厦门众创|著作权人/.test(x.label + x.value)), '软著证书自动子项里不应出现著作权人名称或字段');
       truthy(!snap.kvs.some((x) => x.label === '授权期限'), '未配 #期 时真实软著自动行里不出现期限');
     } finally {
       await page.close().catch(() => {});
