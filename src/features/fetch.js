@@ -2497,7 +2497,7 @@
     const suspectTag = (it) => (it && it.suspect)
       ? '<span class="kh-val-suspect" title="' + escHtml(it.suspectTip || '') + '">⚠</span>'
       : '';
-    const valInner = (it, raw) => {
+    const valInner = (it, raw, asSide) => {
       const href = hrefOf(it, raw);
       const lim = limOf(it);
       /* 展示字数：先把图片占位符压成空白再数字数（占位符是内部标记，不该算进"字数"）。
@@ -2514,7 +2514,7 @@
       const body = (href
         ? '<a class="kh-val-link" href="' + escHtml(href) + '" target="_blank" rel="noopener noreferrer">' + html + '</a>'
         : html) + suspectTag(it);
-      if (!clipOn(it)) return body;
+      if (!clipOn(it)) return asSide ? '<div class="kh-auto-sidecar-main">' + body + '</div>' : body;
       const full = stripImgPlaceholders(raw).replace(/\s+/g, ' ').trim();
       /* 【2.0.19.8 · 用户 m05608】裁切只影响**看**，不许影响**用**：
        * 值格以后会被 readFields / 比对基准 / 隐私政策链接读取，若它们拿 textContent，
@@ -2522,10 +2522,15 @@
        * 所以把完整值同时写进 data-khfull，读取方优先用它。 */
       /* 【2.0.20.5 · 用户 m17806】真按字数裁过才写 `data-khtrunc="1"`：复制按钮靠它
        * 判断「看得见的不等于全文」，否则「前 N 字 + …」常常不满一行，卡片侧量不出溢出就不挂按钮。 */
-      return '<div class="kh-val-box"' + (cut ? ' data-khtrunc="1"' : '') + ' data-khfull="' + escHtml(full) + '" title="' + escHtml(full) + '">' + body + '</div>';
+      return '<div class="kh-val-box' + (asSide ? ' kh-auto-sidecar-main' : '') + '"' + (cut ? ' data-khtrunc="1"' : '') + ' data-khfull="' + escHtml(full) + '" title="' + escHtml(full) + '">' + body + '</div>';
     };
+    /* 【2.0.23.6】只有带自动识别子项的来源格才多包一层：
+     * 窄面板仍上下排列；面板外宽达到默认 320px（去 2px 边框后的内容宽 318px）时并排（见 important-note.js）。
+     * 普通值格 DOM 完全不动，复制/裁切/图片手势的选择器仍能从 td 找到原节点。 */
     const valCell = (it, attrs, raw, extra) =>
-      '<td' + (attrs || '') + (clipOn(it) ? ' class="kh-val-clip"' : '') + '>' + valInner(it, raw) + (extra || '') + '</td>';
+      '<td' + (attrs || '') + (clipOn(it) ? ' class="kh-val-clip"' : '') + '>'
+      + (extra ? '<div class="kh-auto-sidecar">' + valInner(it, raw, true) + extra + '</div>' : valInner(it, raw))
+      + '</td>';
 
     let body = '';
     for (const it of merged) {

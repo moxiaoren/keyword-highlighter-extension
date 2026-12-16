@@ -662,6 +662,16 @@
       content: '▸'; flex: 0 0 auto; color: #6b8fc2; font-size: 9px; transition: transform .12s ease;
     }
     .kh-auto-kids[open] > summary::before { transform: rotate(90deg); }
+    /* 【2.0.23.6 · 侧栏证书摘要】宽面板里把紧凑摘要放到缩略图右侧：
+     * 收起时与 70px 缩略图同高，不再额外占一行；展开时明细仍在右侧，不改字段/字号/核验口径。
+     * 阈值按容器自己的内容宽判断：默认面板外宽 320px 含左右各 1px 边框，内容宽 318px。
+     * 所以用 318px 才能让默认尺寸并排；更窄（含 280px 上下字段布局）保持原上下排列。 */
+    .kh-auto-sidecar { min-width: 0; }
+    @container (min-width: 318px) {
+      .kh-auto-sidecar { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+      .kh-auto-sidecar > .kh-auto-sidecar-main { flex: 0 1 auto; min-width: 0; max-width: 100%; }
+      .kh-auto-sidecar > .kh-auto-kids { flex: 1 1 0%; min-width: 0; margin: 0; align-self: center; }
+    }
     .kh-auto-title { font-weight: 600; }
     .kh-auto-count { color: #7b8aa3; }
     .kh-auto-status {
