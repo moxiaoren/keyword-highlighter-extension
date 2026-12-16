@@ -1359,6 +1359,9 @@ if (manifest && manifest.version) {
   const offenders = [];
   for (const rel of walk('.', r => r.endsWith('.css'))) {
     if (rel === 'src/ui/tokens.css') continue;
+    /* 历史更新说明是独立静态归档（含旧版自带配色），由 release-notes-dedupe 按原字节外置；
+     * 它们不调用产品组件，也不参与 tokens.css 注入。这里只检查产品自身 CSS 的单源。 */
+    if (rel.startsWith('release/notes/assets/')) continue;
     let text = '';
     try { text = read(rel); } catch (err) { continue; }
     const blk = /\/\* @inject:tokens:start \*\/[\s\S]*?\/\* @inject:tokens:end \*\//.exec(text);
@@ -1974,6 +1977,24 @@ if (manifest && manifest.version) {
   if (!/if \(extra\) \{ body \+= '\\n' \+ extra; scriptChars = Math\.max\(scriptChars, extra\.length\); \}/.test(POL)) probs.push('没统计脚本串占比，scriptHeavy 永远是 0');
   if (probs.length) bad('隐私政策仍会误判 / OCR 编码与观测可能回退', probs.join('\n      '));
   else ok('隐私政策截断不再误判（未闭合块先砍 + truncated 降级）；P2 落地（JPEG 编码 / 可注销监听 / 有上限表 / 诊断读数 / 面板合并刷新）');
+}
+
+/* 17z. 历史说明页公共资源不得重复内联（2026-12-16 体积红线）
+ * 158 个富说明页曾经每个都复制同一套框架 CSS/JS，release/notes 涨到 26.5 MB 的主要来源。
+ * 固定入口：scripts/release-notes-dedupe.js --write（内容寻址外置到 notes/assets，文案/版本一个不删）。 */
+{
+  const D = require('./release-notes-dedupe');
+  try {
+    const r = D.dedupeNotes({ dir: path.join(root, 'release', 'notes'), write: false });
+    if (r.changed.length) {
+      bad('历史说明页还有可外置的重复内联资源（' + r.changed.length + ' 页）：先运行 node scripts/release-notes-dedupe.js --write',
+        r.changed.slice(0, 5).map((x) => x.file + ' ' + x.before + ' → ' + x.after + ' B').join('\n      '));
+    } else {
+      ok('说明页共享资源已去重（无重新长回来的重复内联 CSS/JS）');
+    }
+  } catch (err) {
+    bad('说明页资源去重检查失败：' + (err && err.message || err));
+  }
 }
 
 /* ------------------------------------------------------------------ 输出 */

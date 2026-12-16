@@ -49,10 +49,12 @@ const DEEP = ARGV.indexOf('--deep') >= 0;   // 需与 --live 同用：真的下�
 const REQUEST_TIMEOUT_MS = Number(process.env.KH_CHECK_TIMEOUT_MS) > 0 ? Number(process.env.KH_CHECK_TIMEOUT_MS) : 15000;
 /* --deep 要下完整安装包。超时计时器必须覆盖“读完 body”，不能只覆盖收到响应头：
  * 2026-12-16 实测响应头 200 后 body 卡住，旧包装器提前 clearTimeout，进程永不返回并阻断发布。
- * 支持 Range 的站点按 256 KiB 分片并发下载；不支持 Range 则单连接读完整个 body。 */
+ * 支持 Range 的站点按 128 KiB 分片并发下载；不支持 Range 则单连接读完整个 body。 */
 const DOWNLOAD_TIMEOUT_MS = Number(process.env.KH_CHECK_DOWNLOAD_TIMEOUT_MS) > 0 ? Number(process.env.KH_CHECK_DOWNLOAD_TIMEOUT_MS) : 60000;
-const DOWNLOAD_CHUNK = Number(process.env.KH_CHECK_DOWNLOAD_CHUNK) > 0 ? Number(process.env.KH_CHECK_DOWNLOAD_CHUNK) : 262144;
-const DOWNLOAD_CONCURRENCY = Number(process.env.KH_CHECK_DOWNLOAD_CONCURRENCY) > 0 ? Number(process.env.KH_CHECK_DOWNLOAD_CONCURRENCY) : 12;
+const DOWNLOAD_CHUNK = Number(process.env.KH_CHECK_DOWNLOAD_CHUNK) > 0 ? Number(process.env.KH_CHECK_DOWNLOAD_CHUNK) : 131072;
+const DOWNLOAD_CONCURRENCY = Number(process.env.KH_CHECK_DOWNLOAD_CONCURRENCY) > 0 ? Number(process.env.KH_CHECK_DOWNLOAD_CONCURRENCY) : 6;
+const DOWNLOAD_ATTEMPTS = Number(process.env.KH_CHECK_DOWNLOAD_ATTEMPTS) > 0 ? Number(process.env.KH_CHECK_DOWNLOAD_ATTEMPTS) : 8;
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 async function requestBuffer(url, headers, timeoutMs) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs || DOWNLOAD_TIMEOUT_MS);
@@ -60,11 +62,35 @@ async function requestBuffer(url, headers, timeoutMs) {
     const res = await fetch(url, { cache: 'no-store', headers: headers || {}, signal: ctrl.signal });
     const buf = Buffer.from(await res.arrayBuffer()); // 计时器必须覆盖到这里，body 停滞也会被中止
     return { ok: res.ok, status: res.status, headers: res.headers, buf };
+  } catch (e) {
+    /* undici 的 "fetch failed" 把真正的 socket/timeout 原因藏在 cause 里；否则线上只看得到一句
+     * fetch failed，既无法区分 CDN 慢与分片不完整，也无法判断该不该重试。 */
+    if (ctrl.signal.aborted) throw new Error('请求/读取超时 ' + (timeoutMs || DOWNLOAD_TIMEOUT_MS) + 'ms');
+    const why = e && e.cause ? ((e.cause.code || e.cause.name || '') + (e.cause.message ? ' ' + e.cause.message : '')).trim() : '';
+    throw new Error((e && e.message || String(e)) + (why ? '（' + why + '）' : ''));
   } finally { clearTimeout(timer); }
 }
+/* 2026-12-16 实测：Pages 的 Range 可用，但个别分片会超过 60 秒或报 fetch failed。
+ * 旧实现只重试 2..N 片，第一片失败直接把整份深检判死；随后所有分片走同一套有限重试，
+ * 但 12 路 × 256 KiB 时仍有一个固定 URL 连续 6 次全部超时（用 curl 直接取同范围 5.9 秒成功）。
+ * 现在同时：降低并发、缩小分片、每次尝试更换缓存键（attempt 参与 query，绝不复用卡死的连接/缓存对象），
+ * 并把最后一次错误原因带出门禁。失败仍是失败，不放宽哈希或完整性判据。 */
+async function withAttempts(label, fn) {
+  let lastErr = null;
+  for (let attempt = 0; attempt < DOWNLOAD_ATTEMPTS; attempt++) {
+    try { return await fn(attempt); } catch (e) {
+      lastErr = e;
+      if (attempt + 1 < DOWNLOAD_ATTEMPTS) await sleep(Math.min(3000, 400 * (attempt + 1)));
+    }
+  }
+  throw new Error(label + '重试 ' + DOWNLOAD_ATTEMPTS + ' 次仍失败：' + (lastErr && lastErr.message || lastErr));
+}
 async function downloadArtifact(url, t) {
-  const first = await requestBuffer(withCacheBust(url, t), { Range: 'bytes=0-' + (DOWNLOAD_CHUNK - 1) });
-  if (!first.ok) throw new Error('HTTP ' + first.status);
+  const first = await withAttempts('首片', async (attempt) => {
+    const r = await requestBuffer(withCacheBust(url, t + '-try' + (attempt + 1)), { Range: 'bytes=0-' + (DOWNLOAD_CHUNK - 1) });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r;
+  });
   if (first.status !== 206) return first.buf; // 站点不支持 Range：这一份就是完整响应
   const cr = String(first.headers.get('content-range') || '');
   const total = Number((cr.match(/\/(\d+)$/) || [])[1]);
@@ -77,18 +103,14 @@ async function downloadArtifact(url, t) {
   async function worker() {
     while (next < chunks.length) {
       const c = chunks[next++];
-      let lastErr = null;
-      for (let attempt = 0; attempt < 3; attempt++) {
-        try {
-          const r = await requestBuffer(withCacheBust(url, t + '-' + c.start), { Range: 'bytes=' + c.start + '-' + c.end });
+      try {
+        await withAttempts('分片 ' + c.start + '-' + c.end + ' ', async (attempt) => {
+          const r = await requestBuffer(withCacheBust(url, t + '-' + c.start + '-try' + (attempt + 1)), { Range: 'bytes=' + c.start + '-' + c.end });
           if (r.status !== 206 || r.buf.length !== c.end - c.start + 1) throw new Error('分片响应不完整 HTTP ' + r.status + ' ' + r.buf.length + '/' + (c.end - c.start + 1));
-          if (Number(r.headers.get('content-range') || '').toString().split('/').pop() !== String(total)) {
-            if (!String(r.headers.get('content-range') || '').endsWith('/' + total)) throw new Error('分片总长度改变');
-          }
-          r.buf.copy(out, c.start); lastErr = null; break;
-        } catch (e) { lastErr = e; }
-      }
-      if (lastErr) throw lastErr;
+          if (!String(r.headers.get('content-range') || '').endsWith('/' + total)) throw new Error('分片总长度改变');
+          r.buf.copy(out, c.start);
+        });
+      } catch (e) { throw e; }
     }
   }
   await Promise.all(Array.from({ length: Math.min(DOWNLOAD_CONCURRENCY, chunks.length) }, worker));
@@ -308,18 +330,24 @@ async function checkLive(label, expectId, xmlName, manifestName) {
   /* **先拿线上清单**：--deep 的 sha256 比对必须以线上清单为基准（仓库镜像可能落后，见 checkArtifact 注释）。 */
   let online = null;
   try {
-    const mres = await request(withCacheBust(SITE + '/' + manifestName, t));
-    if (!mres.ok) throw new Error('HTTP ' + mres.status);
-    online = await mres.json();
+    const mres = await withAttempts('线上 ' + manifestName + ' ', async () => {
+      const r = await requestBuffer(withCacheBust(SITE + '/' + manifestName, t), {});
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r;
+    });
+    online = JSON.parse(mres.buf.toString('utf8'));
     if (!online || typeof online !== 'object' || Array.isArray(online)) throw new Error('响应不是 JSON 对象');
   } catch (e) {
     online = null;
     bad('线上 ' + manifestName + ' 拉取失败：' + (e && e.message || e) + '（--live 要求必须核对到线上，拉不到即判不一致；网络/CDN 恢复后重跑，或去掉 --live 只看本地）');
   }
   try {
-    const xres = await request(withCacheBust(SITE + '/' + xmlName, t));
-    if (!xres.ok) throw new Error('HTTP ' + xres.status);
-    const x = await xres.text();
+    const xres = await withAttempts('线上 ' + xmlName + ' ', async () => {
+      const r = await requestBuffer(withCacheBust(SITE + '/' + xmlName, t), {});
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r;
+    });
+    const x = xres.buf.toString('utf8');
     const appid = (x.match(/<app\s[^>]*appid="([^"]+)"/i) || [])[1];
     const version = (x.match(/<updatecheck\s[^>]*version="([^"]+)"/i) || [])[1];
     if (appid !== expectId) bad('线上 ' + label + ' ' + xmlName + ' 的 appid=' + appid + ' ≠ ' + expectId + '（线上更新源指向的是另一个扩展，该通道实际不会升级；注意 CDN 缓存，稍后可重跑）');
@@ -384,4 +412,4 @@ if (require.main === module) {
   main().catch((e) => { console.error('异常：' + (e && e.message || e)); process.exit(1); });
 }
 
-module.exports = { checkChannel, checkLive, checkArtifact, checkVersionInvariant, request };
+module.exports = { checkChannel, checkLive, checkArtifact, checkVersionInvariant, request, downloadArtifact };

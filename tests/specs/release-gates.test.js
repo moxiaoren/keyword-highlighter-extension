@@ -428,13 +428,26 @@ module.exports = async function run() {
       const bat = fs.readFileSync(path.join(ROOT, 'scripts', 'kh-autoupdate.bat')).toString('latin1');
       const stableId = /set STABLE_ID=([a-z0-9]+)/.exec(bat)[1];
       const betaId = /set BETA_ID=([a-z0-9]+)/.exec(bat)[1];
-      const state = { files: {}, hang: new Set(), head404: new Set(), site: '' };
+      const state = { files: {}, hang: new Set(), head404: new Set(), site: '', ranges: false, hangFirstAttempt: false, rangeGets: 0 };
       const server = http.createServer((req, res) => {
         const pathname = new URL(req.url, 'http://x').pathname;
         if (state.hang.has(pathname)) return; // 永不响应，由客户端的超时守护负责中止
         if (req.method === 'HEAD' && state.head404.has(pathname)) { res.writeHead(404); res.end('no head'); return; }
         if (!Object.prototype.hasOwnProperty.call(state.files, pathname)) { res.writeHead(404); res.end('no'); return; }
         const data = Buffer.isBuffer(state.files[pathname]) ? state.files[pathname] : Buffer.from(state.files[pathname], 'utf8');
+        if (state.ranges && req.method === 'GET' && req.headers.range) {
+          /* 模拟 2026-12-16 Pages 实测：同一缓存键的连接会卡住；只有换新键（-try2 起）才正常返回。 */
+          state.rangeGets += 1;
+          if (state.hangFirstAttempt && !/-try[2-9](?:&|$)/.test(req.url)) return;
+          const m = /^bytes=(\d+)-(\d+)$/.exec(req.headers.range);
+          if (m) {
+            const start = Number(m[1]), end = Math.min(Number(m[2]), data.length - 1);
+            res.writeHead(206, { 'Content-Type': 'application/octet-stream', 'Content-Length': end - start + 1,
+              'Content-Range': 'bytes ' + start + '-' + end + '/' + data.length, 'Accept-Ranges': 'bytes' });
+            res.end(data.subarray(start, end + 1));
+            return;
+          }
+        }
         res.writeHead(200, { 'Content-Type': /\.json$/.test(pathname) ? 'application/json' : /\.xml$/.test(pathname) ? 'application/xml' : 'application/octet-stream', 'Content-Length': data.length });
         if (req.method === 'HEAD') res.end(); else res.end(data);
       });
@@ -474,6 +487,18 @@ module.exports = async function run() {
     const r = await c.run();
     eq(r.status, 0, (r.stdout || '') + (r.stderr || ''));
     truthy(/CHANNELS ok stable=.* beta=/.test(r.stdout), r.stdout);
+  }));
+
+  await test('★ Pages 分片同一缓存键卡住：每次重试换键，最终完整下载并通过 sha256 深检', () => withLiveSite(async (c) => {
+    c.state.ranges = true;
+    c.state.hangFirstAttempt = true;
+    const r = await c.run({
+      KH_CHECK_DOWNLOAD_CHUNK: '8', KH_CHECK_DOWNLOAD_CONCURRENCY: '2',
+      KH_CHECK_DOWNLOAD_TIMEOUT_MS: '180', KH_CHECK_DOWNLOAD_ATTEMPTS: '3', KH_CHECK_TIMEOUT_MS: '900'
+    });
+    eq(r.status, 0, (r.stdout || '') + (r.stderr || ''));
+    truthy(/CHANNELS ok stable=.* beta=/.test(r.stdout), r.stdout);
+    truthy(c.state.rangeGets >= 8, '必须真走了分片下载与重试，实际 Range 请求 ' + c.state.rangeGets + ' 次');
   }));
 
   await test('★ 测试通道 XML 版本落后于线上清单：以前只提示，现在 exit 1', () => withLiveSite(async (c) => {
