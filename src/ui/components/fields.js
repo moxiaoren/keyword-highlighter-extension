@@ -2491,7 +2491,6 @@
           /* 头两行整块吸顶：列表再长，「快加」框与筛选也不滚出视野（主路径是录词，addbar 在前）。 */
           const headEl2 = h('div', { class: 'kh-list-head' }, [
             h('div', { class: 'kh-list-addbar' + (presetKind ? ' has-preset' : '') + (isTok ? ' has-pos' : '') }, [addInp, presetSel, presetBtn, posSel, addBtn2].filter(Boolean)),
-            presetPanel,
             h('div', { class: 'kh-list-toolbar' }, [
               filter,
               mkBtn('全选', () => pick('all')),
@@ -2511,9 +2510,11 @@
             scopePanel
           ]);
           wbBodyEl = h('div', { class: 'kh-wb-body' }, [listCol, detailCol]);
+          /* 【2026-12-17】后缀预设面板是临时编辑区，不进吸顶头（头保持「快加框 + 筛选」两行，
+           * 展开面板时也不把大面板钉在顶上）；排在吸顶头之后的正文顶部，紧贴快加框下方。 */
           const body = h('div', { class: 'kh-list-box' + (workbench ? ' kh-list-wb' : ''), 'data-rowtype': rowType }, workbench
-            ? [kickerEl, headEl2, wbBodyEl, isTok ? legendEl() : null]
-            : [kickerEl, headEl2, scopePanel, opsBar, bulkWarn, issueEl, listEl, noResEl, isTok ? legendEl() : null]);
+            ? [kickerEl, headEl2, presetPanel, wbBodyEl, isTok ? legendEl() : null]
+            : [kickerEl, headEl2, presetPanel, scopePanel, opsBar, bulkWarn, issueEl, listEl, noResEl, isTok ? legendEl() : null]);
           renderAll();
           paintDetail();
           const commit = () => {
