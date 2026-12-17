@@ -73,7 +73,8 @@ function die(m) { console.error('\n✗ ' + m); process.exit(1); }
 async function api(method, url, body) {
   const res = await net.fetchWithRetry(url.startsWith('http') ? url : 'https://api.github.com' + url, {
     method: method,
-    timeoutMs: 20000,
+    /* 大文件（测试版 zip 约 23 MB）经 GitHub blob API 上传，慢上行时 20s 不够；默认放宽到 5 分钟，可用 KH_PUBLISH_TIMEOUT_MS 覆盖。 */
+    timeoutMs: Number(process.env.KH_PUBLISH_TIMEOUT_MS) || 300000,
     maxAttempts: 4,
     baseDelayMs: 600,
     retryOn401: true,
