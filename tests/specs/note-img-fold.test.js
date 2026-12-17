@@ -204,6 +204,18 @@ module.exports = async function run() {
     eq(el.querySelector('mark.kh-lb-hit').textContent, '一对一', '取最长的那个词');
   });
 
+  await test('★ 高亮不区分大小写：比对用词与原文大小写不同也要标出来，原文大小写不改', () => {
+    const el = H.el('div');
+    paint(el, 'Software: MyAppName v2', ['myappname']);
+    eq(el.querySelectorAll('mark.kh-lb-hit').length, 1, '大小写不同也算命中');
+    eq(el.querySelector('mark.kh-lb-hit').textContent, 'MyAppName', '标出来的是原文那一段');
+    eq(el.textContent, 'Software: MyAppName v2', '原文内容一个字不动');
+    const b = H.el('div');
+    paint(b, 'ACME 科技有限公司', ['acme 科技有限公司']);
+    eq(b.querySelectorAll('mark.kh-lb-hit').length, 1, '多字符大小写混排整段命中');
+    eq(b.querySelector('mark.kh-lb-hit').textContent, 'ACME 科技有限公司');
+  });
+
   await test('★ OCR 原文里的尖括号只是文本（不拼 HTML）；没有命中就整段原文', () => {
     const a = H.el('div');
     paint(a, '<b>x</b> 交友', ['交友']);

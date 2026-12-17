@@ -2425,28 +2425,60 @@
         return 'field';
       };
       let hasReg = false;
-      const rowsHtml = list.map((it) => {
+      let rowsHtml = '';
+      for (let i = 0; i < list.length; i += 1) {
+        const it = list[i];
         const cell = (it.rows && it.rows[0] && it.rows[0][0] && it.rows[0][0].t);
         const raw = String(cell == null ? '' : cell);
         const kind = kindOfLabel(it.label);
         if (kind === 'reg') hasReg = true;
+        /* 【2026-12-17 需求②】核验成功后的多著作权人：同一个登记号下连续的官方主体收成一条，
+         * 平时只展示一个；点内容展开完整名单可切换。默认选谁（与开发者一致的那个）由 JS 在
+         * 核验着色时决定（这里先渲染第一个），datasets 带全名单供切换。 */
+        if (kind === 'owner' && it.official && it.official.role === 'owner' && it.official.num) {
+          const group = [];
+          let j = i;
+          while (j < list.length) {
+            const nx = list[j];
+            if (kindOfLabel(nx && nx.label) !== 'owner' || !nx.official || nx.official.role !== 'owner'
+              || nx.official.num !== it.official.num
+              || String(nx.sourceSrc || '') !== String(it.sourceSrc || '')
+              || !!nx.auto !== !!it.auto) break;
+            group.push(String((nx.rows && nx.rows[0] && nx.rows[0][0] && nx.rows[0][0].t) == null ? '' : nx.rows[0][0].t));
+            j += 1;
+          }
+          i = j - 1;
+          if (group.length > 1) {
+            rowsHtml += '<div class="kh-auto-kv kh-auto-owner" data-kh-kind="owner" data-kh-label="' + escHtml(it.label) + '"'
+              + ' data-kh-owner-num="' + escAttr(it.official.num) + '" data-kh-owner-count="' + group.length + '" data-kh-owner-selected="0">'
+              + '<details class="kh-owner-pick"><summary class="kh-auto-v kh-auto-line is-owner" title="' + escAttr(group[0]) + '">'
+              + '<span class="kh-owner-cur">' + escHtml(group[0]) + '</span></summary>'
+              + '<div class="kh-owner-menu" role="listbox" aria-label="著作权人">'
+              + group.map((n, k) => '<button type="button" class="kh-owner-opt' + (k === 0 ? ' is-on' : '') + '" role="option"'
+                + ' aria-selected="' + (k === 0 ? 'true' : 'false') + '" data-kh-owner-idx="' + k + '" title="' + escAttr(n) + '">'
+                + escHtml(n) + '</button>').join('')
+              + '</div></details></div>';
+            continue;
+          }
+        }
         if (kind === 'name' && it.officialName) {
           const full = String(it.officialName.full || raw || '');
           const short = String(it.officialName.short || '');
           const fullEsc = escHtml(full);
           const shortEsc = escHtml(short);
           /* 全名与简称仍属同一条「应用名称」：全名一行，简称换行缩小；都单行省略，悬停给全文。 */
-          return '<div class="kh-auto-kv kh-auto-name" data-kh-kind="name" data-kh-label="' + escHtml(it.label) + '">'
+          rowsHtml += '<div class="kh-auto-kv kh-auto-name" data-kh-kind="name" data-kh-label="' + escHtml(it.label) + '">'
             + '<span class="kh-auto-v" title="' + escAttr([full, short].filter(Boolean).join('\n')) + '">'
             + '<span class="kh-auto-line is-name" title="' + escAttr(full) + '">' + fullEsc + '</span>'
             + (short ? '<span class="kh-auto-short" title="' + escAttr(short) + '">' + shortEsc + '</span>' : '')
             + '</span></div>';
+          continue;
         }
         const lineCls = kind === 'owner' ? ' is-owner' : (kind === 'reg' ? ' is-reg' : '');
         const valEsc = escHtml(raw) + suspectTag(it);
-        return '<div class="kh-auto-kv" data-kh-kind="' + kind + '" data-kh-label="' + escHtml(it.label) + '">'
+        rowsHtml += '<div class="kh-auto-kv" data-kh-kind="' + kind + '" data-kh-label="' + escHtml(it.label) + '">'
           + '<span class="kh-auto-v kh-auto-line' + lineCls + '" title="' + escAttr(raw) + '">' + valEsc + '</span></div>';
-      }).join('');
+      }
       /* 【2026-12-16】收起态不再带「自动识别 / N 项」抬头，只留展开箭头与核验三态；
        * 展开后直接展示各项值，字段名只留在 data-kh-label 供下游读取，不做可见标题。 */
       return '<details class="kh-auto-kids"><summary>'

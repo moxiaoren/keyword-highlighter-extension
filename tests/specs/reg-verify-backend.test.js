@@ -142,4 +142,51 @@ module.exports = async function run() {
       await b.api.regVerify({ num: NUM, base: ORIGIN }); eq(b.calls.fetch.length, 2);
     } finally { release(); b.cleanup(); }
   });
+
+  await test('变更记录 R41：软件名称/简称变更后以新值为准，原 R11 旧名称不再冒出（需求④）', async () => {
+    const r11 = {
+      errorCode: 0, publicityRegisterType: 'R11', registerNumber: '2024SR1876916', owners: '某某科技有限公司',
+      softwareFullName: '旧应用名称', softwareShortName: '旧简称', version: 'V1.0', registerDate: '2024-11-20', rightScope: '全部权利'
+    };
+    const r41 = {
+      errorCode: 0, publicityRegisterType: 'R41', registerNumber: '2024SR1876916', changeNumber: '1',
+      items: '软件全称,软件简称,版本号', beforeContent: '旧应用名称,旧简称,V1.0', afterContent: '新应用名称,新简称,V2.0',
+      registerDate: '2025-03-01'
+    };
+    const b = makeBackend({ tabs: [{ id: 7, url: ORIGIN, status: 'complete' }], json: [r41, r11] });
+    try {
+      const r = await b.api.regVerify({ num: '2024SR1876916', base: ORIGIN });
+      eq(r.ok, true); eq(r.data.state, 'hit');
+      eq(r.data.softwareFullName, '新应用名称', '必须取变更后的软件全称');
+      eq(r.data.softwareShortName, '新简称');
+      eq(r.data.version, 'V2.0');
+      eq(r.data.owners, '某某科技有限公司', '未变更的著作权人保持原样');
+      eq(r.data.changeAware, 1, '新版结果带标记，前端才敢用这份缓存');
+      eq(r.data.changes.length, 1);
+      eq(r.data.changes[0].changeNumber, '1');
+      eq(r.data.changes[0].beforeContent, '旧应用名称,旧简称,V1.0');
+      eq(r.data.changes[0].applied.softwareFullName, '新应用名称');
+      eq(r11.softwareFullName, '旧应用名称', '原始记录不许被改写');
+    } finally { b.cleanup(); }
+
+    const own = Object.assign({}, r41, { items: '著作权人', beforeContent: '旧版权方', afterContent: '新版权方', registerDate: '2025-06-01' });
+    const b2 = makeBackend({ tabs: [{ id: 7, url: ORIGIN, status: 'complete' }], json: [r11, r41, own] });
+    try {
+      const r = await b2.api.regVerify({ num: '2024SR1876916', base: ORIGIN });
+      eq(r.data.owners, '新版权方', '著作权人变更同样以最新 R41 为准');
+      eq(r.data.softwareFullName, '新应用名称', '更早的名称变更继续生效');
+      eq(r.data.changes.map((c) => c.registerDate).join('|'), '2025-03-01|2025-06-01', '多条变更按登记日期升序累加');
+    } finally { b2.cleanup(); }
+
+    /* 著作权人名单本身带逗号、与 items 项数对不上：名称按位、著作权人取中间整段，不许错位贴到名称上 */
+    const listChange = Object.assign({}, r41, { items: '软件全称,著作权人,版本号', beforeContent: '旧应用名称,旧版权方,V1.0', afterContent: '新应用名称,新版权方甲,新版权方乙,V3.0', registerDate: '2025-08-01' });
+    const parsed = b.api.regParse([r11, listChange]);
+    eq(parsed.softwareFullName, '新应用名称');
+    eq(parsed.owners, '新版权方甲,新版权方乙');
+    eq(parsed.version, 'V3.0');
+
+    /* 只有 R41、没有 R11（换发/补发场景）：拿 R41 当底仍能给出新名称 */
+    const only = b.api.regParse([Object.assign({}, r41, { softwareFullName: '旧应用名称', owners: '' })]);
+    eq(only.state, 'hit'); eq(only.softwareFullName, '新应用名称');
+  });
 };

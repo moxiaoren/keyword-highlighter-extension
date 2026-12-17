@@ -994,31 +994,107 @@ function regBase(raw) {
   } catch (e) { return ''; }
 }
 
+/** R41 变更记录的 items 文案 → 统一字段名；不认识的项返回空串（不动）。 */
+function regChangeKey(name) {
+  const s = String(name == null ? '' : name).replace(/\s+/g, '');
+  if (/软件全称|软件名称|应用名称/.test(s) && !/简称/.test(s)) return 'softwareFullName';
+  if (/软件简称|应用简称/.test(s)) return 'softwareShortName';
+  if (/版本/.test(s)) return 'version';
+  if (/著作权人|版权人|版权所有人|权利人/.test(s)) return 'owners';
+  return '';
+}
+
+/** 把 R41 变更记录按登记日期升序并入原始登记：只覆盖变更后的非空值，原记录不改。
+ *  afterContent 的逗号值与 items 按顺序对应；只有一项时整串就是该项的值。
+ *  值个数与项数对不上（如著作权人名单本身带逗号）时，名称类按开头位置、版本号按末尾位置，
+ *  著作权人取两者之间的那段，避免把别的项目错位贴到名称上。 */
+function regApplyChanges(base, list) {
+  const out = Object.assign({}, base);
+  const changes = [];
+  const recs = list.filter((x) => x && String(x.publicityRegisterType || '').toUpperCase() === 'R41');
+  recs.map((x, i) => ({ x: x, i: i, d: regDate(x.registerDate) }))
+    .sort((a, b) => (a.d < b.d ? -1 : (a.d > b.d ? 1 : a.i - b.i)))
+    .forEach((wrap) => {
+      const rec = wrap.x;
+      const items = String(rec.items || '').split(/[,，、;；\n]+/).map((x) => x.trim()).filter(Boolean);
+      const rawAfter = String(rec.afterContent || '').trim();
+      const after = rawAfter.split(/[,，;；\n]+/).map((x) => x.trim()).filter(Boolean);
+      const assign = {};
+      if (items.length === 1) {
+        if (rawAfter) assign[items[0]] = rawAfter;
+      } else if (items.length && after.length === items.length) {
+        items.forEach((it, i) => { assign[it] = after[i]; });
+      } else if (items.length && after.length) {
+        let head = 0;
+        while (head < items.length && head < after.length &&
+          (regChangeKey(items[head]) === 'softwareFullName' || regChangeKey(items[head]) === 'softwareShortName')) {
+          assign[items[head]] = after[head]; head += 1;
+        }
+        let tail = 0;
+        while (tail < items.length - head && after.length - 1 - tail >= head &&
+          regChangeKey(items[items.length - 1 - tail]) === 'version' &&
+          /^[vV]?\d/.test(after[after.length - 1 - tail])) {
+          assign[items[items.length - 1 - tail]] = after[after.length - 1 - tail]; tail += 1;
+        }
+        const ownerIdx = items.findIndex((it) => regChangeKey(it) === 'owners');
+        if (ownerIdx >= 0 && ownerIdx >= head && ownerIdx < items.length - tail && after.length - tail > head) {
+          assign[items[ownerIdx]] = after.slice(head, after.length - tail).join(',');
+        }
+      }
+      const applied = {};
+      Object.keys(assign).forEach((it) => {
+        const k = regChangeKey(it);
+        const v = String(assign[it] == null ? '' : assign[it]).trim();
+        if (!k || !v) return;
+        if (k === 'owners') out.owners = v;
+        else out[k] = v;
+        applied[k] = v;
+      });
+      changes.push({
+        changeNumber: String(rec.changeNumber || ''),
+        items: String(rec.items || ''),
+        beforeContent: String(rec.beforeContent || ''),
+        afterContent: rawAfter,
+        registerDate: regDate(rec.registerDate),
+        applied: applied
+      });
+    });
+  return { hit: out, changes: changes };
+}
+
 /** 站点返回 → 统一形状（纯函数，测试直接抽出来跑）。
- *  查不到：数组里只有 {errorCode:204, publicityRegisterType:'error'}（HTTP 仍是 200）。 */
+ *  查不到：数组里只有 {errorCode:204, publicityRegisterType:'error'}（HTTP 仍是 200）。
+ *  同一登记号会同时带回原始登记（R11）和后续变更（R41）：必须以变更后的值为准。 */
 function regParse(json) {
   const list = Array.isArray(json) ? json
     : (json && Array.isArray(json.result) ? json.result : (json ? [json] : []));
   if (!list.length) return { state: 'error' };
-  const hit = list.filter((x) => x && typeof x === 'object' &&
-    x.publicityRegisterType !== 'error' && Number(x.errorCode) !== 204)[0];
-  if (!hit) {
+  const valid = list.filter((x) => x && typeof x === 'object' &&
+    x.publicityRegisterType !== 'error' && Number(x.errorCode) !== 204);
+  if (!valid.length) {
     const e = list[0] || {};
     if (Number(e.errorCode) === 204 || e.publicityRegisterType === 'error') return { state: 'miss' };
     return { state: 'error' };
   }
-  return {
+  const isChange = (x) => String(x.publicityRegisterType || '').toUpperCase() === 'R41';
+  const hit = valid.filter((x) => !isChange(x))[0] || valid[0];
+  const merged = regApplyChanges(hit, valid);
+  const cur = merged.hit;
+  const res = {
     state: 'hit',
-    owners: String(hit.owners || ''),
-    softwareFullName: String(hit.softwareFullName || hit.softwareShortName || ''),
-    softwareShortName: String(hit.softwareShortName || ''),
-    registerDate: regDate(hit.registerDate),
-    rightScope: String(hit.rightScope || ''),
-    rightObtainMode: String(hit.rightObtainMode || ''),
-    version: String(hit.version || ''),
-    registerNumber: String(hit.registerNumber || ''),
-    publicityRegisterType: String(hit.publicityRegisterType || '')
+    owners: String(cur.owners || ''),
+    softwareFullName: String(cur.softwareFullName || cur.softwareShortName || ''),
+    softwareShortName: String(cur.softwareShortName || ''),
+    registerDate: regDate(cur.registerDate),
+    rightScope: String(cur.rightScope || ''),
+    rightObtainMode: String(cur.rightObtainMode || ''),
+    version: String(cur.version || ''),
+    registerNumber: String(hit.registerNumber || cur.registerNumber || ''),
+    publicityRegisterType: String(hit.publicityRegisterType || ''),
+    changeAware: 1
   };
+  if (merged.changes.length) res.changes = merged.changes;
+  return res;
 }
 
 /** 日期归一：软著登记号是 ISO（2026-06-01），APP 认证号是中文形（2026年08月04日）。 */

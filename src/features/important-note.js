@@ -713,6 +713,36 @@
      * 因此只在中等偏窄容器（318~429px）且展开后子项 ≥3 个时换到下一行占满字段格宽；1~2 项与 ≥430px 宽面板留在右侧。
      * 容器窄于 318px（含 280px 上下字段布局）始终上下排列，由基础布局决定。 */
     .kh-auto-sidecar { min-width: 0; }
+    /* 【2026-12-17 需求①】自动子项里很长的应用名称 / 著作权人不得把自动布局的表格列撑宽：
+     * 与二维码侧栏同一招——侧栏自身不贡献最小内容宽度（width:0 + min-width:100%），
+     * 内部值一律单行省略、悬停看全文，不再横向积压超出重要笔记悬窗。 */
+    .kh-auto-sidecar:has(> .kh-auto-kids) { width: 0; min-width: 100%; max-width: 100%; }
+    .kh-auto-kids,
+    .kh-auto-kids .kh-auto-list,
+    .kh-auto-kids .kh-auto-v { min-width: 0; max-width: 100%; overflow: hidden; box-sizing: border-box; }
+    .kh-auto-kids .kh-auto-list > .kh-auto-kv { max-width: 100%; box-sizing: border-box; }
+    /* 【2026-12-17 需求②】多著作权人收成一条：平时只显示当前主体（单行省略），点开下拉看完整名单并切换。 */
+    .kh-auto-owner { min-width: 0; max-width: 100%; }
+    .kh-owner-pick { margin: 0; min-width: 0; max-width: 100%; }
+    .kh-owner-pick > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; }
+    .kh-owner-pick > summary::-webkit-details-marker { display: none; }
+    .kh-owner-pick > summary::after {
+      content: '▾'; flex: 0 0 auto; font-size: 9px; line-height: 13px; color: #6b8fc2; transition: transform .12s ease;
+    }
+    .kh-owner-pick[open] > summary::after { transform: rotate(180deg); }
+    .kh-owner-cur { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .kh-owner-menu {
+      display: flex; flex-direction: column; gap: 2px; margin-top: 4px; padding: 3px; max-width: 100%; box-sizing: border-box;
+      border: 1px solid #d5e2f1; border-radius: 6px; background: #fff; box-shadow: 0 4px 12px rgba(15,23,42,.08);
+    }
+    .kh-owner-opt {
+      display: block; width: 100%; box-sizing: border-box; text-align: left; border: 0; background: transparent; padding: 3px 6px;
+      border-radius: 4px; font-family: inherit; font-size: 10.5px; line-height: 15px; color: #29384c;
+      white-space: normal; word-break: break-all; cursor: pointer;
+    }
+    .kh-owner-opt:hover { background: #f1f6fd; }
+    .kh-owner-opt.is-on { background: #e8f1fd; color: #17395f; font-weight: 600; }
+    .kh-owner-opt.is-on::before { content: '✓ '; color: #2f6fb5; }
     @container (min-width: 318px) {
       .kh-auto-sidecar { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 8px; min-width: 0; }
       .kh-auto-sidecar > .kh-auto-sidecar-main { flex: 0 1 auto; min-width: 0; max-width: 100%; }
@@ -1694,15 +1724,20 @@
     const list = (words || []).map((w) => String(w == null ? '' : w)).filter((w) => w)
       .sort((a, b) => b.length - a.length);
     if (!list.length) { el.appendChild(doc.createTextNode(full)); return; }
+    /* 【2026-12-17 需求⑥】比对一致后原文里要高亮，但大小写可能不同（判一致时不区分大小写）。
+     * 旧实现用区分大小写的 indexOf，`AppName` 匹配不上原文里的 `appname` ⇒ 判定通过却没有高亮。
+     * 改用不区分大小写的正则：字面量转义后按原词长优先排列（同位置取最长），正则直接返回
+     * **原文下标**，所以大小写扩展（如 İ）也不会把下标错位；高亮文本仍取原文那一段，不改内容。 */
+    const escRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    let re = null;
+    try { re = new RegExp(list.map(escRe).join('|'), 'gi'); } catch (e) { re = null; }
+    if (!re) { el.appendChild(doc.createTextNode(full)); return; }
     let at = 0;
-    while (at < full.length) {
-      let best = -1;
-      let hit = '';
-      for (const w of list) {
-        const i = full.indexOf(w, at);
-        if (i >= 0 && (best < 0 || i < best)) { best = i; hit = w; }
-      }
-      if (best < 0) break;
+    let m;
+    while ((m = re.exec(full))) {
+      const hit = m[0];
+      if (!hit.length) { re.lastIndex++; continue; }
+      const best = m.index;
       if (best > at) el.appendChild(doc.createTextNode(full.slice(at, best)));
       const mk = doc.createElement('mark');
       mk.className = 'kh-lb-hit';

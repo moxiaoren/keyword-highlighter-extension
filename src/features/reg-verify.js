@@ -87,6 +87,9 @@
       const a = out[k];
       const b = src[k];
       if (!b) return;
+      /* 【2026-12-17】旧版缓存里的 hit 只存了原始登记（R11）的旧名称/旧著作权人，没有合并 R41 变更；
+       * 升级后第一次读到直接丢弃，让这张卡按需重查一次（不扣没必要的配额：只有真被看到的编号才重查）。 */
+      if (b.state === 'hit' && !b.changeAware) return;
       if (!a || !a.at || (b.at && b.at > a.at)) out[k] = b;
     });
     return out;
@@ -243,6 +246,45 @@
       row.setAttribute('data-kh-owner-compare', res.state);
       row.style.background = res.color || '';
       row.title = tip;
+      /* 【2026-12-17 需求②】多条官方著作权人收成一条后：默认展示与开发者一致的那个（都不一致就第一个）；
+       * 用户手动切换后记住选择，直到卡片重绘。点当前内容展开完整名单（<details>），点某一项即切换并收起。 */
+      if (!row.classList || !row.classList.contains('kh-auto-owner')) continue;
+      const opts = Array.prototype.slice.call(row.querySelectorAll('.kh-owner-opt'));
+      if (opts.length < 2) continue;
+      const names = opts.map(function (o) { return String(o.textContent || '').trim(); });
+      const num = row.getAttribute('data-kh-owner-num') || '';
+      const picked = card._khOwnerPick || (card._khOwnerPick = {});
+      let pick = (picked[num] != null) ? Number(picked[num]) : -1;
+      if (!(pick >= 0 && pick < names.length)) {
+        pick = 0;
+        if (res.state === 'same' && res.matched) {
+          const mi = names.findIndex(function (n) { return normOwner(n) === normOwner(res.matched); });
+          if (mi >= 0) pick = mi;
+        }
+      }
+      const curEl = row.querySelector('.kh-owner-cur');
+      const sumEl = row.querySelector('.kh-owner-pick > summary');
+      const choose = function (idx) {
+        const name = names[idx] || '';
+        if (curEl) curEl.textContent = name;
+        if (sumEl) sumEl.title = name;
+        row.setAttribute('data-kh-owner-selected', String(idx));
+        for (let k = 0; k < opts.length; k += 1) {
+          const on = k === idx;
+          if (opts[k].classList) opts[k].classList.toggle('is-on', on);
+          opts[k].setAttribute('aria-selected', on ? 'true' : 'false');
+        }
+      };
+      choose(pick);
+      for (let k = 0; k < opts.length; k += 1) {
+        opts[k].onclick = function (ev) {
+          if (ev) { ev.preventDefault(); ev.stopPropagation(); }
+          choose(k);
+          picked[num] = k;
+          const d = row.querySelector('details.kh-owner-pick');
+          if (d) d.open = false;
+        };
+      }
     }
   }
 
@@ -485,6 +527,12 @@
       const label = autoKvs[i].getAttribute('data-kh-label')
         || (autoKvs[i].querySelector('.kh-auto-k') || {}).textContent || '';
       if (!v || !isOwnerLabel(label)) continue;
+      /* 多著作权人收成一条下拉后，完整名单在选项里（当前只显示一个）；覆盖核对要认全部选项。 */
+      const opts = autoKvs[i].querySelectorAll ? autoKvs[i].querySelectorAll('.kh-owner-opt') : [];
+      if (opts.length) {
+        for (let k = 0; k < opts.length; k++) ownerList(opts[k].textContent).forEach(function (x) { got.push(x); });
+        continue;
+      }
       ownerList(cellText(v)).forEach(function (x) { got.push(x); });
     }
     if (!got.length) return 'missing';
@@ -933,6 +981,7 @@
     officialMap: officialMap,
     officialRows: officialRows,
     ownerApplyState: ownerApplyState,
+    applyOwnerCompare: applyOwnerCompare,
     ownerCompareState: ownerCompareState,
     tipFor: tipFor,
     badgeText: badgeText,

@@ -43,7 +43,10 @@ module.exports = async function run() {
     const box = boxOf(modal);
     const head = box.querySelector('.kh-list-head');
     truthy(head, '要有一个整块吸顶的头容器');
-    const kids = head.children.map((el) => el.className || '');
+    /* 【2026-12-17】后缀预设面板（.kh-preset-panel，默认 hidden）也挂在头容器里、排在两行之后；
+     * 结构断言只看两行主体，面板不算一行。 */
+    const rows = head.children.filter((el) => !/kh-preset-panel/.test(String(el.className || '')));
+    const kids = rows.map((el) => el.className || '');
     eq(kids.length, 2, '头容器里正好两行');
     truthy(/kh-list-addbar/.test(kids[0]), '第一行是快加框（主路径是录词）');
     truthy(/kh-list-toolbar/.test(kids[1]), '第二行才是筛选/全选/计数');

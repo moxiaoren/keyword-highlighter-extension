@@ -41,14 +41,19 @@ module.exports = async function run() {
   });
 
   await test('★ 缓存合并：同键取 at 新的、不改入参、读盘期间刚写的 pending 不被整表盖掉', () => {
-    const mem = { A: { at: 5, state: 'hit' }, B: { at: 9, state: 'miss' } };
-    const disk = { A: { at: 7, state: 'miss' }, C: { at: 1, state: 'hit' } };
+    const mem = { A: { at: 5, state: 'hit', changeAware: 1 }, B: { at: 9, state: 'miss' } };
+    const disk = { A: { at: 7, state: 'miss' }, C: { at: 1, state: 'hit', changeAware: 1 } };
     const out = R.mergeStore(mem, disk);
     eq(out.A.at, 7, '磁盘更新的胜出');
     eq(out.B.at, 9, '内存更新的留着');
     eq(out.C.at, 1, '磁盘独有的要合进来');
     eq(mem.A.at, 5, '不许改入参');
     eq(Object.keys(R.mergeStore(null, null)).length, 0, '空进空出');
+    /* 【2026-12-17 需求④】旧版缓存 hit 没合并过 R41 变更 → 视为过期丢弃，强制重查；
+     * 新版（changeAware:1）的 hit 与 miss 照常合并。 */
+    const legacy = R.mergeStore({}, { OLD: { at: 100, state: 'hit' }, NEW: { at: 100, state: 'hit', changeAware: 1 }, MISS: { at: 100, state: 'miss' } });
+    eq(legacy.OLD, undefined, '旧版 hit 缓存（未合并变更）必须丢弃');
+    truthy(legacy.NEW && legacy.MISS, '新版 hit 与 miss 保留');
   });
 
   await test('★ 缓存有效期：hit 30 天、miss 7 天，nologin / error 根本不写', () => {
@@ -247,9 +252,10 @@ module.exports = async function run() {
     const card = H.el('div', { class: 'khin-item' }, []);
     card.innerHTML = KH.Fetch.rowsToTableHtml(raw, { regNow: now, regStore: { '2026SA0129087': entry } });
     const kvs = card.querySelectorAll('.kh-auto-kv');
-    eq(kvs.length, 4, '自动子项：应用名称 + 两个著作权人 + 登记号');
-    eq([...kvs].map((kv) => kv.getAttribute('data-kh-kind')).join('|'), 'name|owner|owner|reg');
-    eq([...kvs].map((kv) => kv.getAttribute('data-kh-label')).join('|'), '应用名称|著作权人|著作权人|登记号');
+    /* 【2026-12-17 需求②】多著作权人在渲染层收成一条下拉，数据层仍按主体逐行。 */
+    eq(kvs.length, 3, '自动子项：应用名称 + 著作权人（多条收成一条）+ 登记号');
+    eq([...kvs].map((kv) => kv.getAttribute('data-kh-kind')).join('|'), 'name|owner|reg');
+    eq([...kvs].map((kv) => kv.getAttribute('data-kh-label')).join('|'), '应用名称|著作权人|登记号');
     const nameLine = kvs[0].querySelector('.kh-auto-line');
     truthy(nameLine && nameLine.classList.contains('is-name'), '名称行有独立标识类');
     eq(nameLine.textContent, full, '第一行应用全名');
@@ -257,13 +263,40 @@ module.exports = async function run() {
     eq(kvs[0].querySelector('.kh-auto-v').getAttribute('title'), full + '\n' + short, '整条名称悬停给全名+简称完整内容');
     eq(nameLine.getAttribute('title'), full, '全名行悬停全文（超长省略时可见完整）');
     eq(kvs[0].querySelector('.kh-auto-short').getAttribute('title'), short);
-    eq(kvs[1].querySelector('.kh-auto-v').textContent, '南京大耳狗科技有限公司');
-    eq(kvs[2].querySelector('.kh-auto-v').textContent, '南京大耳狗传媒有限公司');
-    eq(kvs[3].querySelector('.kh-auto-v').textContent, '2026SA0129087', '登记号子项不被当成著作权人覆盖');
+    truthy(kvs[1].classList.contains('kh-auto-owner'), '多著作权人收成一条');
+    eq(kvs[1].getAttribute('data-kh-owner-count'), '2');
+    eq([...kvs[1].querySelectorAll('.kh-owner-opt')].map((o) => o.textContent).join('|'), '南京大耳狗科技有限公司|南京大耳狗传媒有限公司', '点开后的完整名单');
+    eq(kvs[1].querySelector('.kh-owner-cur').textContent, '南京大耳狗科技有限公司', '默认先展示第一个');
+    eq(kvs[1].querySelectorAll('.kh-owner-opt').filter((o) => o.classList.contains('is-on')).length, 1, '当前选中有且只有一个');
+    eq(kvs[2].querySelector('.kh-auto-v').textContent, '2026SA0129087', '登记号子项不被当成著作权人覆盖');
+    {
+      const trs0 = [...card.querySelectorAll('tr')];
+      const topLabels0 = trs0.map((tr) => tr.querySelector('.kh-table-label') && tr.querySelector('.kh-table-label').textContent).filter(Boolean);
+      eq(topLabels0.join('|'), '截图', '顶层字段只剩来源图片，官方核验信息全部挂在子项里');
+    }
+    /* 默认展示与开发者一致的那个；都没有一致的任选一个；点选项可切换。 */
+    const tblEl = card.querySelector('table.kh-table-fetch');
+    (tblEl.querySelector('tbody') || tblEl).insertAdjacentHTML('afterbegin', '<tr><td class="kh-table-label">开发者</td><td>南京大耳狗传媒有限公司</td></tr>');
+    eq(R.ownerApplyState(card, entry), 'applied', '覆盖核对认的是完整名单而不是当前只显示的一个');
+    R.applyOwnerCompare(card, entry);
+    eq(kvs[1].querySelector('.kh-owner-cur').textContent, '南京大耳狗传媒有限公司', '默认展示与开发者一致的那个著作权人');
+    eq(kvs[1].getAttribute('data-kh-owner-selected'), '1');
+    eq(kvs[1].querySelectorAll('.kh-owner-opt')[1].getAttribute('aria-selected'), 'true');
+    const det = kvs[1].querySelector('details.kh-owner-pick');
+    det.open = true;
+    kvs[1].querySelectorAll('.kh-owner-opt')[0].onclick({ preventDefault() {}, stopPropagation() {} });
+    eq(kvs[1].querySelector('.kh-owner-cur').textContent, '南京大耳狗科技有限公司', '点另一项即切换当前展示');
+    eq(kvs[1].getAttribute('data-kh-owner-selected'), '0');
+    eq(det.open, false, '选完收起下拉');
+    /* 都不一致：任意展示第一个（不报错、不空白） */
+    const card2 = H.el('div', { class: 'khin-item' }, []);
+    card2.innerHTML = KH.Fetch.rowsToTableHtml(raw, { regNow: now, regStore: { '2026SA0129087': entry } });
+    const t2 = card2.querySelector('table.kh-table-fetch');
+    (t2.querySelector('tbody') || t2).insertAdjacentHTML('afterbegin', '<tr><td class="kh-table-label">开发者</td><td>完全无关的公司</td></tr>');
+    R.applyOwnerCompare(card2, entry);
+    eq(card2.querySelector('.kh-auto-owner .kh-owner-cur').textContent, '南京大耳狗科技有限公司', '都不一致时任意展示第一个');
+    eq(card2.querySelector('.kh-auto-owner').getAttribute('data-kh-owner-selected'), '0');
     eq(kvs[0].querySelector('.kh-auto-k'), null, '子项不渲染任何可见字段标题');
-    const trs = [...card.querySelectorAll('tr')];
-    const topLabels = trs.map((tr) => tr.querySelector('.kh-table-label') && tr.querySelector('.kh-table-label').textContent).filter(Boolean);
-    eq(topLabels.join('|'), '截图', '顶层字段只剩来源图片，官方核验信息全部挂在子项里');
     eq(card.querySelectorAll('.kh-auto-kids').length, 1);
     const sum = card.querySelector('.kh-auto-status');
     eq(card.querySelector('.kh-auto-title'), null);
