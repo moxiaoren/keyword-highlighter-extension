@@ -337,7 +337,7 @@ module.exports = async function run() {
     } finally { doc.body.removeChild(wrap); }
   });
 
-  await test('★ 返工⑥：标签格带额外装饰（`.cell > span.label + span.req`）⇒ 假表格不抓，**真表格同样不抓**（既有整格口径，不是本轮回归）', () => {
+  await test('★ 返工⑥（2026-12-18 需求②更新）：标签格带必填星号装饰（`.cell > span.label + span.req`）⇒ 假表格与真表格都抓，值不改', () => {
     /* 假表格 */
     const s = fakeRowOf(
       () => { const c = el('div', 'cell'); c.appendChild(txt(el('span', 'label'), '驳回原因')); c.appendChild(txt(el('span', 'req'), '*')); return c; },
@@ -356,10 +356,11 @@ module.exports = async function run() {
       const fakeGot = flat(F.extractFromFakeTable(firstTextNode(s.hit).parentElement, F.parseLabels('驳回原因')));
       const realGot = flat(F.extractFor(firstTextNode(c2), '驳回原因', 'self'));
       console.log('        标签带装饰: 假表格=' + JSON.stringify(fakeGot) + ' 真表格=' + JSON.stringify(realGot));
-      /* 真表格的 `findLabelCell` 判据是 `td.textContent.trim() === label` ⇒ '驳回原因*' 也不匹配。
-       * 所以两条路径对"标签格带装饰"的口径一致 ⇒ 属引擎既有口径，登记（黄牌），不判红。 */
-      deepEq(fakeGot, [], '假表格：标签格带装饰 ⇒ 不抓（登记为既有口径的保守边界）');
-      deepEq(realGot, [], '真表格：同样的标签格文本也不匹配 ⇒ 两条路径口径一致（证明不是 K75 引入的）');
+      /* 2026-12-18 需求②：标签格末尾的必填星号（如 `应用功能类型<span class="textred">*</span>`）
+       * 不再导致整个字段抓不到；两条路径都只对标签侧容忍末尾星号/空白，取值保持原样。 */
+      deepEq(fakeGot, ['驳回原因=值-R6'], '假表格：标签格带必填星号装饰 ⇒ 仍能抓到右侧值');
+      deepEq(realGot, ['驳回原因=真表值-R6/命中-R6b'],
+        '真表格：标签格带必填星号装饰 ⇒ 同样能抓到标签右侧同一行各格（含命中格），不再是整条抓不到');
     } finally { doc.body.removeChild(s.wrap); doc.body.removeChild(real); }
   });
 

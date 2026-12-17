@@ -83,7 +83,8 @@ async function readPanel(page) {
         rows.push({ label: String(lab.textContent || '').trim(), value: String((vtd && vtd.textContent) || '').replace(/\s+/g, ' ').trim(), verdict: tr.getAttribute('data-kh-verdict') || '' });
       }
       for (const kv of table.querySelectorAll('.kh-auto-kv')) {
-        const det = kv.closest('details.kh-auto-kids');
+        /* 2026-12-18：期限子项改为无抬头的静态 .kh-auto-kids 块（不再是 details），来源仍按同一容器定位。 */
+        const det = kv.closest('.kh-auto-kids');
         const td = det && det.closest('td');
         const srcRow = td && td.closest('tr');
         const lab = srcRow && srcRow.querySelector(':scope > td.kh-table-label');

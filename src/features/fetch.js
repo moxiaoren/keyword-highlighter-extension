@@ -1698,7 +1698,7 @@
    * 判据：从命中元素**向上**找第一个满足下面三条的祖先 `el` ——
    *   ① `el` 不是 `body` / `html`（不许整页找）；
    *   ② `el` 有 **≥2 个元素子节点**（"一行里至少两格"）；
-   *   ③ `el` 的某个**直接子节点** `k` 满足 `k.textContent.trim() === label`
+   *   ③ `el` 的某个**直接子节点** `k` 的文本匹配 `label`（容忍标签格末尾的必填星号，见 `labelTextMatches`）
    *   ⇒ 作用域 = `el`（那一行），标签元素 = `k`（值 = `k` 的右邻）。
    *
    * 【为什么从"命中元素"向上走、而不是拿"命中节点的父元素"回退（K75 返工 · R4 红牌）】
@@ -1710,6 +1710,17 @@
    * 同时 ③ 天然挡住"标签在别的行"（那一行的整段文本 ≠ 单个标签）、"标题里的命中"
    * （祖先的孩子里没有整段等于标签的）与"裸文本"（`<p>` 没有 ≥2 个元素子节点）。
    */
+  /* 【2026-12-18 需求②】标签格文本与配置字段名比较：先精确匹配；表单常把必填星号渲染成单独的 `<span>*</span>`
+   * （如「应用功能类型<span class="textred">*</span>」），textContent 会拼成「应用功能类型*」，因此再容忍
+   * 标签末尾的必填星号（半角 * / 全角 ＊）与空白。只归一标签侧用于比较，不改单元格文本，也不碰抓取到的值。 */
+  function labelTextMatches(text, label) {
+    const s = String(text == null ? '' : text).trim();
+    const want = String(label == null ? '' : label).trim();
+    if (!want) return false;
+    if (s === want) return true;
+    return s.replace(/[\s*＊]+$/, '') === want;
+  }
+
   function findFakeLabelInRow(startEl, label) {
     if (!startEl || startEl.nodeType !== 1 || !label) return null;
     let el = startEl;
@@ -1719,7 +1730,7 @@
       if (kids.length >= 2) {
         for (let i = 0; i < kids.length; i++) {
           const k = kids[i];
-          if ((k.textContent || '').trim() === label) return { scope: el, labelEl: k };
+          if (labelTextMatches(k.textContent, label)) return { scope: el, labelEl: k };
         }
       }
       el = el.parentElement;
@@ -1817,7 +1828,7 @@
     if (!table || !label) return null;
     const cells = ownCellsOf(table);
     for (let i = 0; i < cells.length; i++) {
-      if ((cells[i].textContent || '').trim() === label) return cells[i];
+      if (labelTextMatches(cells[i].textContent, label)) return cells[i];
     }
     return null;
   }
@@ -1834,7 +1845,7 @@
     if (row) {
       const own = ownCellsIn(row, table);
       for (let i = 0; i < own.length; i++) {
-        if ((own[i].textContent || '').trim() === label) return { cell: own[i], fromRow: true };
+        if (labelTextMatches(own[i].textContent, label)) return { cell: own[i], fromRow: true };
       }
     }
     const k = String(scope) + '\u0001' + label;
@@ -2321,7 +2332,9 @@
          * 和授权书里的同值字段并成一行（标题变成「授权方/著作权人」），后续取数与装饰全断。 */
         official: m.official || null,
         /* 官方核验返回的软件全名/简称：子模块名称行把两者当同一条内容渲染。 */
-        officialName: m.officialName || null
+        officialName: m.officialName || null,
+        /* 期限行（标签未必叫「授权期限」，例如 #期 挂在「授权书」字段下）显式带标记，供子模块静态直显。 */
+        term: !!m.term
       };
     });
 
@@ -2426,11 +2439,16 @@
       };
       let hasReg = false;
       let rowsHtml = '';
+      /* 【2026-12-18 需求①】期限子项只有一条「至 yyyy-mm-dd」：不收进可折叠 details、不设抬头，
+       * 单独渲染成静态值块直接展示；其它自动子项（登记号/著作权人/应用名称等）保持原折叠结构。 */
+      let termHtml = '';
       for (let i = 0; i < list.length; i += 1) {
         const it = list[i];
         const cell = (it.rows && it.rows[0] && it.rows[0][0] && it.rows[0][0].t);
         const raw = String(cell == null ? '' : cell);
-        const kind = kindOfLabel(it.label);
+        const kind0 = kindOfLabel(it.label);
+        const isTerm = kind0 === 'term' || !!(it && it.term);
+        const kind = isTerm ? 'term' : kind0;
         if (kind === 'reg') hasReg = true;
         /* 【2026-12-17 需求②】核验成功后的多著作权人：同一个登记号下连续的官方主体收成一条，
          * 平时只展示一个；点内容展开完整名单可切换。默认选谁（与开发者一致的那个）由 JS 在
@@ -2474,17 +2492,31 @@
             + '</span></div>';
           continue;
         }
-        const lineCls = kind === 'owner' ? ' is-owner' : (kind === 'reg' ? ' is-reg' : '');
         const valEsc = escHtml(raw) + suspectTag(it);
+        if (isTerm) {
+          termHtml += '<div class="kh-auto-kv" data-kh-kind="term" data-kh-label="' + escHtml(it.label) + '">'
+            + '<span class="kh-auto-v kh-auto-line" title="' + escAttr(raw) + '">' + valEsc + '</span></div>';
+          continue;
+        }
+        const lineCls = kind === 'owner' ? ' is-owner' : (kind === 'reg' ? ' is-reg' : '');
         rowsHtml += '<div class="kh-auto-kv" data-kh-kind="' + kind + '" data-kh-label="' + escHtml(it.label) + '">'
           + '<span class="kh-auto-v kh-auto-line' + lineCls + '" title="' + escAttr(raw) + '">' + valEsc + '</span></div>';
       }
       /* 【2026-12-16】收起态不再带「自动识别 / N 项」抬头，只留展开箭头与核验三态；
        * 展开后直接展示各项值，字段名只留在 data-kh-label 供下游读取，不做可见标题。 */
-      return '<details class="kh-auto-kids"><summary>'
-        + (hasReg ? '<span class="kh-auto-status" data-kh-reg-state="idle">核验</span>' : '')
-        + '</summary>'
-        + '<div class="kh-auto-list">' + rowsHtml + '</div></details>';
+      let out = '';
+      if (rowsHtml) {
+        out += '<details class="kh-auto-kids"><summary>'
+          + (hasReg ? '<span class="kh-auto-status" data-kh-reg-state="idle">核验</span>' : '')
+          + '</summary>'
+          + '<div class="kh-auto-list">' + rowsHtml + '</div></details>';
+      }
+      if (termHtml) {
+        /* 静态期限块：没有 summary/details，不可折叠、无抬头；保留 .kh-auto-kids 容器让来源 td 与样式口径一致。 */
+        out += '<div class="kh-auto-kids kh-auto-term" data-kh-auto-term="1">'
+          + '<div class="kh-auto-list">' + termHtml + '</div></div>';
+      }
+      return out;
     };
     const autoKidsFor = (shown) => {
       if (!autoBySrc.size) return '';
@@ -2734,7 +2766,9 @@
         label: e && e.label, rows: [[{ t: e && e.value }]], opt: null, ocr: true,
         suspect: !!(e && e.suspect), suspectTip: String((e && e.suspectTip) || ''),
         /* 【2.0.22.11 · 用户优化五】自动抽取行带来源图片，渲染时挂到来源图片的父项下。 */
-        auto: isAuto, sourceSrc: isAuto ? String(from.src || '') : ''
+        auto: isAuto, sourceSrc: isAuto ? String(from.src || '') : '',
+        /* 【2026-12-18 需求①】#期 归属的期限行带 termOf（标签可能是「授权书」等字段名），把期限语义带到渲染层。 */
+        term: !!(e && (e.termOf || e.term))
       };
     });
     if (!fetched.length && !extraItems.length) return null;
