@@ -1164,21 +1164,31 @@ input[type="radio"]:focus-visible {
 }
 
 /* ============================================================================
- * 【2026-12-17 需求③⑤】列表弹窗：用户级后缀预设 + 抓取字段插入位置 / 批量移动 / 快捷排序
+ * 【2026-12-17 需求③⑤】列表弹窗：本批新增设置（界面配置、仅本次生效）+ 抓取字段插入位置 / 批量移动 / 快捷排序
  * ========================================================================= */
-.kh-list-addbar.has-preset, .kh-list-addbar.has-pos { flex-wrap: wrap; }
-.kh-add-preset { flex: 0 1 9em; min-width: 5.5em; max-width: 12em; }
+.kh-list-addbar.has-cfg, .kh-list-addbar.has-pos { flex-wrap: wrap; }
 .kh-add-pos { flex: 0 1 7.2em; min-width: 5.5em; max-width: 9em; }
-.kh-add-preset-btn { flex: 0 0 auto; }
-.kh-preset-panel {
-  display: flex; flex-direction: column; gap: 6px; min-width: 0;
-  padding: 8px; border: 1px solid var(--border); border-radius: var(--r-sm);
+.kh-add-cfgbtn { flex: 0 0 auto; }
+.kh-add-cfgbtn.is-active { border-color: var(--brand); color: var(--brand); }
+.kh-addcfg {
+  display: flex; flex-direction: column; gap: 8px; min-width: 0;
+  max-height: 44vh; overflow: auto;
+  padding: 10px; border: 1px solid var(--border); border-radius: var(--r-sm);
   background: var(--overlay-ink-4);
 }
-.kh-preset-hint { font-size: 12px; line-height: 1.5; color: var(--text-3); word-break: break-word; }
-.kh-preset-ta { width: 100%; min-height: 64px; resize: vertical; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; }
-.kh-preset-foot { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.kh-preset-tip { flex: 1 1 auto; font-size: 12px; color: var(--text-4); text-align: right; }
+.kh-addcfg[hidden] { display: none; }
+.kh-addcfg-headrow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.kh-addcfg-title { flex: 0 0 auto; font-size: var(--fs-sm); font-weight: 600; }
+.kh-addcfg-sum { flex: 1 1 12em; min-width: 0; font-size: 12px; color: var(--text-3); word-break: break-word; }
+.kh-addcfg-reset { flex: 0 0 auto; margin-left: auto; }
+.kh-addcfg-hint { font-size: 12px; line-height: 1.5; color: var(--text-3); word-break: break-word; }
+.kh-addcfg-body { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.kh-addcfg-sec { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.kh-addcfg-sectitle { font-size: 12px; font-weight: 600; color: var(--text-2); }
+.kh-addcfg-scope { min-width: 0; }
+.kh-addcfg-foot { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.kh-addcfg-tip { flex: 1 1 auto; min-width: 0; font-size: 12px; color: var(--text-4); text-align: right; }
+.kh-addcfg-done { flex: 0 0 auto; }
 .kh-move-panel {
   display: flex; flex-direction: column; gap: 6px; min-width: 0;
   padding: 8px; border: 1px solid var(--brand); border-radius: var(--r-sm);
@@ -1194,4 +1204,4 @@ input[type="radio"]:focus-visible {
 .kh-wb-posbar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
 .kh-wb-postip { font-size: 12px; color: var(--text-4); }
 .kh-wb-posbtn.is-off { opacity: .45; }
-.kh-preset-panel[hidden], .kh-move-panel[hidden], .kh-move-anchor[hidden], .kh-move-index[hidden] { display: none; }
+.kh-move-panel[hidden], .kh-move-anchor[hidden], .kh-move-index[hidden] { display: none; }

@@ -1,15 +1,13 @@
 /* tests/specs/fields-suffix-preset-move.test.js — 2026-12-17 新测试版需求③⑤
- * ③ 三个带后缀的列表接入用户级后缀预设（含 @字段 指向）：
- *    · 抓取后续字段（fetchLabels）→ 预设后缀接在字段名后（#图3~ 等）；
- *    · 图片命中关键词（imgOcrKeyword）→ 预设后缀可含 @字段 指向 / #表 / #比；
- *    · 图上须有的字段值（imgOcrNeed）→ 预设后缀可含取值后缀 + @字段 指向 + #表/#比；
- *    · 预设存 chrome.storage.local 的 khSuffixPresetsV1（fetch/img/need），无 storage 时本页内存生效；
- *    · 普通词条（text）不出现预设控件。
+ * ③ 三个带后缀的列表接入「本批新增设置」（每次添加时界面配置、只作用于这次新加的条目、不落盘、不是预设）：
+ *    · 抓取后续字段（fetchLabels）→ 面板里用可视化取值表单配好后缀（#图 / @2 等），本批新字段统一套用；
+ *    · 图片命中关键词（imgOcrKeyword）→ 本批设置可配 @字段 指向 / #表 / #比；
+ *    · 图上须有的字段值（imgOcrNeed）→ 本批设置可配取值后缀 + @字段 指向 + #表/#比；
+ *    · 不改已有行、关掉弹窗即失效、不写 chrome.storage.local；普通词条（text）不出现这些控件。
  * ⑤ 抓取后续字段排序体验：
  *    · 快加可指定插入位置（末尾/选中行之后/选中行之前/最前）；
  *    · 批量「移动…」：筛选找同类后一次移动到最前/最后/某字段前或后/第 N 位；
- *    · 右侧详情提供 置顶/上移/下移/置底 快捷按钮。
- */
+ *    · 右侧详情提供 置顶/上移/下移/置底 快捷按钮。 */
 'use strict';
 const path = require('path');
 const H = require('../harness');
@@ -56,68 +54,86 @@ module.exports = async function run() {
     face.setAttribute('data-raw', raw);
   };
 
-  suite('新测试版需求③⑤ · 用户级后缀预设 / 抓取字段排序');
+  suite('新测试版需求③⑤ · 本批新增设置（界面配置后缀/指向） / 抓取字段排序');
 
-  await test('③ 抓取后续字段：保存预设（去重）→ 选预设 → 一次加多个词自动带后缀并正确落盘', async () => {
+  await test('③ 抓取后续字段：界面配置本批取值后缀 → 一次加多个词统一套用并正确落盘', async () => {
     const ctrl = mk('fetchLabels', '');
     const modal = openList(ctrl);
-    const btn = modal.querySelector('.kh-add-preset-btn');
-    truthy(btn, '抓取字段列表要有「预设…」按钮');
-    const panel = modal.querySelector('.kh-preset-panel');
-    truthy(panel && (panel.hidden === true || panel.hasAttribute('hidden')), '预设面板默认收起');
+    const btn = modal.querySelector('.kh-add-cfgbtn');
+    truthy(btn, '抓取字段列表要有「本批新增设置」按钮');
+    const panel = modal.querySelector('.kh-addcfg');
+    truthy(panel && (panel.hidden === true || panel.hasAttribute('hidden')), '本批设置面板默认收起');
     btn.dispatchEvent({ type: 'click' });
-    eq(panel.hidden, false, '点「预设…」要展开面板');
-    const ta = modal.querySelector('.kh-preset-ta');
-    truthy(ta, '要有预设编辑框');
-    ta.value = '#图3~\n^关键词%4\n  #图3~  ';
-    modal.querySelector('.kh-preset-save').dispatchEvent({ type: 'click' });
-    eq(panel.hidden, true, '保存后收起面板');
-    const sel = modal.querySelector('.kh-add-preset');
-    truthy(sel, '快加栏要有预设下拉');
-    const vals = optVals(sel);
-    truthy(vals.indexOf('#图3~') >= 0 && vals.indexOf('^关键词%4') >= 0, '保存的两条预设要出现在下拉里：' + vals.join(' / '));
-    eq(vals.filter((v) => v === '#图3~').length, 1, '重复预设要去重');
-    eq(vals[0], '', '第一项是「不加预设后缀」');
-    sel.value = '#图3~';
-    sel.dispatchEvent({ type: 'change' });
+    eq(panel.hidden, false, '点「本批新增设置」要展开面板');
+    const mode = panel.querySelector('.kh-sfx-mode');
+    mode.value = '#图'; mode.dispatchEvent({ type: 'change' });
+    const off = panel.querySelector('.kh-sfx-offset');
+    off.value = '2'; off.dispatchEvent({ type: 'input' });
+    eq(namesOf(modal).length, 0, '只配置本批设置不会凭空新增行');
+    const sum = panel.querySelector('.kh-addcfg-sum');
+    truthy(/取值：/.test(String(sum.textContent)), '面板要展示当前生效取值摘要：' + sum.textContent);
     const add = modal.querySelector('.kh-list-add');
     add.value = '开发者|版本号';
     add.dispatchEvent({ type: 'keydown', key: 'Enter' });
-    eq(namesOf(modal).join('|'), '开发者|版本号', '行里显示的是干净字段名（后缀解析进取值设置）');
+    eq(namesOf(modal).join('|'), '开发者|版本号', '行里显示的是干净字段名');
     const saved = await saveModal(ctrl);
-    eq(saved, '开发者#图3~|版本号#图3~', '每个新词都要自动带上选中的预设后缀：' + saved);
+    eq(saved, '开发者#图@2|版本号#图@2', '每个新词都要套用本批取值后缀：' + saved);
     eq(add.value, '', '加完清空输入框');
     KH.ui.Modal.closeAll();
   });
 
-  await test('③ 抓取后续字段：不选预设时保持旧行为（不拼后缀）', async () => {
-    const ctrl = mk('fetchLabels', '');
+  await test('③ 本批设置只作用于新增、不改已有行，关掉弹窗即失效（不是预设、不落盘）', async () => {
+    const ctrl = mk('fetchLabels', '旧字段@2');
     const modal = openList(ctrl);
-    const sel = modal.querySelector('.kh-add-preset');
-    truthy(optVals(sel).indexOf('#图3~') >= 0, '上一次保存的预设保存在本机配置里，重新打开列表还在');
-    sel.value = '';
-    sel.dispatchEvent({ type: 'change' });
+    const btn = modal.querySelector('.kh-add-cfgbtn');
+    const panel = modal.querySelector('.kh-addcfg');
+    truthy(panel && (panel.hidden === true || panel.hasAttribute('hidden')), '重新打开默认收起');
+    btn.dispatchEvent({ type: 'click' });
+    const off = panel.querySelector('.kh-sfx-offset');
+    off.value = '3'; off.dispatchEvent({ type: 'input' });
     const add = modal.querySelector('.kh-list-add');
     add.value = '新字段';
     add.dispatchEvent({ type: 'keydown', key: 'Enter' });
-    eq(await saveModal(ctrl), '新字段', '不加预设时只写字段名');
+    eq(await saveModal(ctrl), '旧字段@2|新字段@3', '已有行原样保留，只有新加的套用本批设置');
     KH.ui.Modal.closeAll();
+    const mem = global.__MEM__ || {};
+    falsy(mem.khSuffixPresetsV1, '本批设置不是用户级预设，不写 chrome.storage.local');
+    const ctrl2 = mk('fetchLabels', '');
+    const modal2 = openList(ctrl2);
+    const panel2 = modal2.querySelector('.kh-addcfg');
+    truthy(panel2 && (panel2.hidden === true || panel2.hasAttribute('hidden')), '新弹窗里本批设置回到默认收起态');
+    const add2 = modal2.querySelector('.kh-list-add');
+    add2.value = '默认字段';
+    add2.dispatchEvent({ type: 'keydown', key: 'Enter' });
+    eq(await saveModal(ctrl2), '默认字段', '不配置时保持旧行为（只写字段名，不带上次设置）');
+    KH.ui.Modal.closeAll();
+    const src = read('src/ui/components/fields.js');
+    falsy(/khSuffixPresetsV1|PRESET_KEY|presetKind/.test(src), '源码里不应再有旧预设存储/选择器');
   });
 
-  await test('③ 图片命中关键词：预设可含 @字段 指向 + #表，保存为 词@字段#表', async () => {
+  await test('③ 图片命中关键词：本批设置可配 @字段 指向 + #表，连续添加多个词统一生效', async () => {
     ensureFetchFace('开发者|截图');
     const ctrl = mk('imgOcrKeyword', '开发者');
     const modal = openList(ctrl);
-    const btn = modal.querySelector('.kh-add-preset-btn');
-    truthy(btn, '图片命中关键词列表要有「预设…」按钮');
-    btn.dispatchEvent({ type: 'click' });
-    modal.querySelector('.kh-preset-ta').value = '@开发者#表';
-    modal.querySelector('.kh-preset-save').dispatchEvent({ type: 'click' });
-    const sel = modal.querySelector('.kh-add-preset');
-    const vals = optVals(sel);
-    truthy(vals.indexOf('@开发者#表') >= 0, '预设要出现在下拉里：' + vals.join(' / '));
-    sel.value = '@开发者#表';
-    sel.dispatchEvent({ type: 'change' });
+    const panel = modal.querySelector('.kh-addcfg');
+    truthy(panel, '图片命中关键词列表要有本批新增设置面板');
+    modal.querySelector('.kh-add-cfgbtn').dispatchEvent({ type: 'click' });
+    const scopeBtn = panel.querySelector('.kh-addcfg-scope-btn');
+    truthy(scopeBtn, '本批设置里要有「指向」按钮');
+    scopeBtn.dispatchEvent({ type: 'click' });
+    const sp = modal.querySelector('.kh-scope-panel');
+    truthy(sp && sp.hidden === false, '点指向打开面板');
+    truthy(panel.querySelector('.kh-scope-panel') === sp, '指向面板嵌在本批设置里，不跑右栏');
+    const allCb = sp.querySelector('.kh-scope-all').children[0];
+    allCb.checked = false; allCb.dispatchEvent({ type: 'change' });
+    const opt = sp.querySelectorAll('.kh-scope-opt').filter((l) => String(l.textContent).trim().indexOf('开发者') === 0)[0];
+    truthy(opt, '指向候选里要有「开发者」');
+    const cb = opt.children[0];
+    cb.checked = true; cb.dispatchEvent({ type: 'change' });
+    const markLab = panel.querySelectorAll('.kh-sfx-check').filter((l) => String(l.textContent).indexOf('进表：') === 0)[0];
+    truthy(markLab, '本批设置里要有「进表」勾选');
+    const markCb = markLab.children[0];
+    markCb.checked = true; markCb.dispatchEvent({ type: 'change' });
     const add = modal.querySelector('.kh-list-add');
     add.value = '一对一|高价';
     add.dispatchEvent({ type: 'keydown', key: 'Enter' });
@@ -126,54 +142,62 @@ module.exports = async function run() {
     KH.ui.Modal.closeAll();
   });
 
-  await test('③ 图上须有的字段值：预设可含取值后缀 + @字段 指向 + #表', async () => {
+  await test('③ 图上须有的字段值：本批设置可配取值后缀 + @字段 指向 + #表', async () => {
     ensureFetchFace('开发者#图|截图#图');
     const ctrl = mk('imgOcrNeed', '开发者');
     const modal = openList(ctrl);
-    truthy(modal.querySelector('.kh-add-preset-btn'), '图上须有的字段值列表要有「预设…」按钮');
-    modal.querySelector('.kh-add-preset-btn').dispatchEvent({ type: 'click' });
-    modal.querySelector('.kh-preset-ta').value = '#图3@开发者#表';
-    modal.querySelector('.kh-preset-save').dispatchEvent({ type: 'click' });
-    const sel = modal.querySelector('.kh-add-preset');
-    truthy(optVals(sel).indexOf('#图3@开发者#表') >= 0, '预设要出现在下拉里');
-    sel.value = '#图3@开发者#表';
-    sel.dispatchEvent({ type: 'change' });
+    const panel = modal.querySelector('.kh-addcfg');
+    truthy(panel && modal.querySelector('.kh-add-cfgbtn'), '图上须有的字段值列表要有本批设置面板');
+    modal.querySelector('.kh-add-cfgbtn').dispatchEvent({ type: 'click' });
+    const mode = panel.querySelector('.kh-sfx-mode');
+    mode.value = '#图'; mode.dispatchEvent({ type: 'change' });
+    panel.querySelector('.kh-addcfg-scope-btn').dispatchEvent({ type: 'click' });
+    const sp = modal.querySelector('.kh-scope-panel');
+    const allCb = sp.querySelector('.kh-scope-all').children[0];
+    allCb.checked = false; allCb.dispatchEvent({ type: 'change' });
+    const opt = sp.querySelectorAll('.kh-scope-opt').filter((l) => String(l.textContent).trim().indexOf('开发者') === 0)[0];
+    truthy(opt, '指向候选里要有「开发者」');
+    const cb = opt.children[0];
+    cb.checked = true; cb.dispatchEvent({ type: 'change' });
+    const markLab = panel.querySelectorAll('.kh-sfx-check').filter((l) => String(l.textContent).indexOf('进表：') === 0)[0];
+    truthy(markLab, '本批设置里要有「进表」勾选');
+    const markCb = markLab.children[0];
+    markCb.checked = true; markCb.dispatchEvent({ type: 'change' });
     const add = modal.querySelector('.kh-list-add');
     add.value = '升级到';
     add.dispatchEvent({ type: 'keydown', key: 'Enter' });
     const saved = await saveModal(ctrl);
-    eq(saved, '开发者|升级到#图3@开发者#表', '图上须有的字段值自动带取值后缀与指向：' + saved);
+    eq(saved, '开发者|升级到#图@开发者#表', '图上须有的字段值自动带取值后缀与指向：' + saved);
     KH.ui.Modal.closeAll();
   });
 
-  await test('③ 普通词条列表不出现预设/排序控件；预设走 chrome.storage.local（键 khSuffixPresetsV1）', async () => {
-    const plain = openList(mk('text', ''));
-    falsy(plain.querySelector('.kh-add-preset'), '普通词条不需要后缀预设下拉');
-    falsy(plain.querySelector('.kh-add-preset-btn'), '普通词条不需要预设按钮');
+  await test('③ 清空本批设置后恢复默认；普通词条列表不出现本批设置控件', async () => {
+    ensureFetchFace('开发者#图|截图#图');
+    const ctrl = mk('imgOcrKeyword', '');
+    const modal = openList(ctrl);
+    const panel = modal.querySelector('.kh-addcfg');
+    modal.querySelector('.kh-add-cfgbtn').dispatchEvent({ type: 'click' });
+    panel.querySelector('.kh-addcfg-scope-btn').dispatchEvent({ type: 'click' });
+    const sp = modal.querySelector('.kh-scope-panel');
+    const allCb = sp.querySelector('.kh-scope-all').children[0];
+    allCb.checked = false; allCb.dispatchEvent({ type: 'change' });
+    const opt = sp.querySelectorAll('.kh-scope-opt').filter((l) => String(l.textContent).trim().indexOf('开发者') === 0)[0];
+    const cb = opt.children[0]; cb.checked = true; cb.dispatchEvent({ type: 'change' });
+    const markLab = panel.querySelectorAll('.kh-sfx-check').filter((l) => String(l.textContent).indexOf('进表：') === 0)[0];
+    const markCb = markLab.children[0]; markCb.checked = true; markCb.dispatchEvent({ type: 'change' });
+    const reset = panel.querySelector('.kh-addcfg-reset');
+    reset.dispatchEvent({ type: 'click' });
+    truthy(/默认设置/.test(String(panel.querySelector('.kh-addcfg-sum').textContent)), '清空后摘要回到默认');
+    const add = modal.querySelector('.kh-list-add');
+    add.value = '随便一个词';
+    add.dispatchEvent({ type: 'keydown', key: 'Enter' });
+    eq(await saveModal(ctrl), '随便一个词', '清空后新词按默认添加（不带指向/进表/后缀）');
     KH.ui.Modal.closeAll();
 
-    /* 测试装置的 chrome.storage.local 是内存实现（global.__MEM__），直接查它验证真正落盘到哪 */
-    const mem = global.__MEM__ || {};
-    const prevPreset = mem.khSuffixPresetsV1;
-    delete mem.khSuffixPresetsV1;
-    try {
-      const ctrl = mk('fetchLabels', '');
-      const modal = openList(ctrl);
-      modal.querySelector('.kh-add-preset-btn').dispatchEvent({ type: 'click' });
-      modal.querySelector('.kh-preset-ta').value = '@字段A%4~';
-      modal.querySelector('.kh-preset-save').dispatchEvent({ type: 'click' });
-      const savedObj = mem.khSuffixPresetsV1;
-      truthy(savedObj, '要写入 chrome.storage.local 的 khSuffixPresetsV1');
-      const arr = savedObj.fetch || [];
-      truthy(arr.indexOf('@字段A%4~') >= 0, 'fetch 一类要包含新保存的预设：' + JSON.stringify(savedObj));
-      truthy(!savedObj.img || Array.isArray(savedObj.img), '结构按三类分开存，互不覆盖');
-      KH.ui.Modal.closeAll();
-    } finally {
-      if (prevPreset === undefined) delete mem.khSuffixPresetsV1; else mem.khSuffixPresetsV1 = prevPreset;
-    }
-    /* 预设对象结构必须是按类分桶的普通对象，而不是单一数组（三类后缀语法各不相同） */
-    truthy(/PRESET_KEY = 'khSuffixPresetsV1'/.test(read('src/ui/components/fields.js')), '键名常量存在');
-    truthy(/presetKind = isTok \? 'fetch' : \(isKv \? \(spec\.suffixChip \? 'need' : 'img'\) : ''\)/.test(read('src/ui/components/fields.js')), '三类映射到三个桶');
+    const plain = openList(mk('text', ''));
+    falsy(plain.querySelector('.kh-add-cfgbtn'), '普通词条不需要本批设置按钮');
+    falsy(plain.querySelector('.kh-addcfg'), '普通词条不需要本批设置面板');
+    KH.ui.Modal.closeAll();
   });
 
   await test('⑤ 抓取后续字段：快加支持 末尾/选中行之后/之前/最前，连续多条保持输入顺序', async () => {

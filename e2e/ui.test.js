@@ -2638,8 +2638,8 @@ module.exports = async function runUi(ctx) {
     await rowsOf().nth(i0).locator('.kh-lrow-suffix').click();
     await opt.waitForTimeout(220);
     /* 抓取字段的右栏现在是两块：取值设置 + 比对/和谁比（2.0.19.6 统一口径） */
-    eq(await opt.locator('.kh-wb-form').count(), 2, '点一行，右侧要装出取值表单 + 比对表单');
-    await opt.locator('.kh-wb-form .kh-sfx-offset').first().fill('2');
+    eq(await opt.locator('.kh-wb-detail .kh-wb-form').count(), 2, '点一行，右侧要装出取值表单 + 比对表单');
+    await opt.locator('.kh-wb-detail .kh-wb-form .kh-sfx-offset').first().fill('2');
     await opt.waitForTimeout(220);
     const sfx0 = await rowsOf().nth(i0).locator('.kh-lrow-suffix').textContent();
     truthy(/第 2 格/.test(String(sfx0)), '这一行的取值说明要跟着变：' + sfx0);

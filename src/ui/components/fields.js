@@ -30,12 +30,6 @@
   const ui = (KH.ui = KH.ui || {});
   const D = () => ui.dom;
 
-  /* 【2026-12-17 需求③】用户级后缀预设（抓取后续字段 / 图片命中关键词 / 图上须有字段值 共用一套本机配置）：
-   * 存在 chrome.storage.local 的 khSuffixPresetsV1 里，形如 { fetch:[…], img:[…], need:[…] }，每项是一条后缀纯文本
-   * （可含 @字段 指向）。没有 storage（单测垫片 / 无扩展环境）时退化为本页内存。 */
-  const PRESET_KEY = 'khSuffixPresetsV1';
-  const presetMem = { fetch: [], img: [], need: [], last: {} };
-
   /**
    * @param {object} spec  字段声明
    * @param {*} value      初值
@@ -676,108 +670,52 @@
           });
           const addInp = h('input', {
             class: 'kh-input kh-list-add', type: 'text',
-            placeholder: isKv ? '输入新词，回车添加（可写 @字段 #表）'
-              : isTok ? '输入新字段名，回车添加（后缀在行里设置）' : '输入后回车添加'
+            placeholder: isKv ? '输入新词，回车添加（后缀/指向可在「本批新增设置」里统一配）'
+              : isTok ? '输入新字段名，回车添加（后缀可在「本批新增设置」里统一配）' : '输入后回车添加'
           });
 
           const alive = () => rows.filter((r) => !r.gone);
           const pickedRows = () => alive().filter((r) => r.picked);
 
-          /* ---------- 【2026-12-17 需求③】用户级后缀预设（仅带后缀的三类列表显示） ---------- */
-          const presetKind = isTok ? 'fetch' : (isKv ? (spec.suffixChip ? 'need' : 'img') : '');
-          let presets = presetKind ? (presetMem[presetKind] || []).slice() : [];
-          let presetSel = null, presetBtn = null, presetPanel = null, presetTa = null;
-          let posSel = null;
-          const presetArea = () => {
-            try {
-              return (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) ? chrome.storage.local : null;
-            } catch (e) { return null; }
-          };
-          const presetFill = () => {
-            if (!presetSel) return;
-            presetSel.textContent = '';
-            presetSel.appendChild(h('option', { value: '', text: presets.length ? '不加预设后缀' : '（还没有后缀预设）' }));
-            for (const p of presets) presetSel.appendChild(h('option', { value: p, text: p }));
-            const want = String(presetMem.last[presetKind] || '');
-            presetSel.value = presets.indexOf(want) >= 0 ? want : '';
-          };
-          const presetSave = (list) => {
-            presets = list.slice();
-            presetMem[presetKind] = presets.slice();
-            if (presets.indexOf(presetMem.last[presetKind]) < 0) presetMem.last[presetKind] = '';
-            presetFill();
-            const area = presetArea();
-            if (!area) return;
-            try {
-              area.get(PRESET_KEY, (v) => {
-                const o = (v && v[PRESET_KEY] && typeof v[PRESET_KEY] === 'object') ? Object.assign({}, v[PRESET_KEY]) : {};
-                o[presetKind] = presets.slice();
-                const w = {}; w[PRESET_KEY] = o;
-                try { area.set(w); } catch (e) { /* 写不进就本页生效 */ }
-              });
-            } catch (e) { /* 写不进就本页生效 */ }
-          };
-          if (presetKind) {
-            const area = presetArea();
-            if (area) {
-              try {
-                area.get(PRESET_KEY, (v) => {
-                  const raw = v && v[PRESET_KEY];
-                  if (!raw || typeof raw !== 'object') return;
-                  const arr = Array.isArray(raw[presetKind]) ? raw[presetKind] : [];
-                  presets = arr.map((x) => String(x == null ? '' : x).trim()).filter(Boolean);
-                  presetMem[presetKind] = presets.slice();
-                  presetFill();
-                  if (presetPanel && !presetPanel.hidden && presetTa) presetTa.value = presets.join('\n');
-                });
-              } catch (e) { /* 读不到用内存 */ }
+          /* ---------- 【2026-12-17 需求③·重做】本批新增设置（不是预设） ----------
+           * 每次添加前在界面上临时配好「这一批新词」统一的后缀/指向/进表/比对：
+           * 只作用于这次弹窗里新加的条目（点保存后生效），不落盘、不改已有行，关掉弹窗就清空。 */
+          let posSel = null, cfgBtn = null, cfgPanel = null, cfgScopeSlot = null;
+          const batchCfg = (isKv || isTok) ? {
+            name: '本批新增', spec: specOf(''),
+            scopes: [], mark: false, cmp: false
+          } : null;
+          /* 把本批取值设置盖到某个新条目的 spec 上（label 保留词条自己的名字） */
+          const CFG_SPEC_KEYS = ['noImg', 'imgOnly', 'imgLimit', 'imgPick', 'simple', 'offset', 'offsetInvalid',
+            'stripSpace', 'anchor', 'anchorMode', 'anchorTo', 'sliceSpec', 'clip', 'clipChars', 'ph', 'term',
+            'termLabels', 'link', 'linkTpl'];
+          const applyCfgSpec = (sp, src) => {
+            for (const k of CFG_SPEC_KEYS) {
+              if (Object.prototype.hasOwnProperty.call(src, k)) {
+                sp[k] = Array.isArray(src[k]) ? src[k].slice() : src[k];
+              }
             }
-            presetSel = h('select', {
-              class: 'kh-input kh-add-preset',
-              title: '用户级后缀预设：选中的预设会自动拼到这次添加的每个词后面（可含 @字段 指向）；配置对所有关键词共用'
+            return sp;
+          };
+          const cfgSpecActive = () => {
+            if (!batchCfg) return false;
+            if (typeof F.suffixTextOf === 'function') {
+              try { if (String(F.suffixTextOf(batchCfg.spec) || '')) return true; } catch (e) { /* 忽略 */ }
+            }
+            return CFG_SPEC_KEYS.some((k) => {
+              const v = batchCfg.spec[k];
+              if (v && typeof v === 'object') return Object.keys(v).length > 0;
+              return v !== '' && v !== false && v !== 0 && v != null;
             });
-            presetFill();
-            presetSel.addEventListener('change', () => {
-              presetMem.last[presetKind] = String(presetSel.value == null ? '' : presetSel.value);
-            });
-            presetBtn = h('button', {
-              class: 'kh-mini-btn kh-add-preset-btn', type: 'button', text: '预设…',
-              title: '管理本类后缀预设：每行一条，可写 @字段 指向'
-            });
-            presetTa = h('textarea', {
-              class: 'kh-input kh-preset-ta', rows: 3, spellcheck: 'false',
-              placeholder: presetKind === 'fetch' ? '每行一条后缀，例如：#图3~ 或 ^关键词%4'
-                : (presetKind === 'need' ? '每行一条后缀，例如：#图3@字段A#表 或 ^关键词' : '每行一条后缀，例如：@字段A@字段B#表#比')
-            });
-            const pSave = h('button', { class: 'kh-btn kh-preset-save', type: 'button', text: '保存预设' });
-            const pCancel = h('button', { class: 'kh-mini-btn kh-preset-cancel', type: 'button', text: '收起' });
-            const presetHint = presetKind === 'fetch' ? '抓取后续字段 · 每行一条「字段名后缀」（可含 #图3 / ^锚点 / %4 / ~ 等），添加时自动接在输入的字段名后面。'
-              : (presetKind === 'need' ? '图上须有的字段值 · 每行一条后缀（取值后缀 + 可选的 @字段 指向 + #表/#比），添加时接在字段名后面；@字段 指向要和已配置的抓取字段同名。'
-                : '图片命中关键词 · 每行一条后缀（可含 @字段 指向、#表 进表、#比 比对），添加时接在每个词后面。');
-            presetPanel = h('div', { class: 'kh-preset-panel', hidden: true }, [
-              h('div', { class: 'kh-preset-hint', text: presetHint }),
-              presetTa,
-              h('div', { class: 'kh-preset-foot' }, [
-                pSave, pCancel,
-                h('span', { class: 'kh-preset-tip', text: '这些预设存本机、所有关键词共用' })
-              ])
-            ]);
-            presetPanel.hidden = true;   /* 显式置一次：不依赖 hidden 属性的反射 */
-            presetBtn.addEventListener('click', () => {
-              const show = !!presetPanel.hidden;
-              presetPanel.hidden = !show;
-              if (show) { presetTa.value = presets.join('\n'); try { presetTa.focus(); } catch (e) { /* 垫片 */ } }
-            });
-            pCancel.addEventListener('click', () => { presetPanel.hidden = true; });
-            pSave.addEventListener('click', () => {
-              const list = String(presetTa.value == null ? '' : presetTa.value).split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
-              const uniq = [];
-              for (const s of list) if (uniq.indexOf(s) < 0) uniq.push(s);
-              presetSave(uniq);
-              presetPanel.hidden = true;
-              D().toast(uniq.length ? ('已保存 ' + uniq.length + ' 条后缀预设') : '已清空这一类的后缀预设');
-            });
-          }
+          };
+          /* 新词指向 = 输入里自带的 @字段 ∪ 本批设置的指向（本批为空＝不额外限定） */
+          const mergeCfgScopes = (own) => {
+            const out = (own || []).slice();
+            const add = (batchCfg && batchCfg.scopes) || [];
+            for (const sc of add) if (out.indexOf(sc) < 0) out.push(sc);
+            return out;
+          };
+
           /* 【2026-12-17 需求⑤】抓取字段快加时可指定插入位置（只给抓取字段列表） */
           if (isTok) {
             posSel = h('select', { class: 'kh-input kh-add-pos', title: '新加的字段放到哪里：默认接在列表末尾；选中某一行后可插到它前面/后面' });
@@ -1070,9 +1008,14 @@
               } else {
                 row.scopes = next.slice();
               }
-              row.dirty = true;
-              paintScopeBtn(row);
-              n += 1;
+              if (row === batchCfg) {
+                /* 本批新增设置：只是这一批新词要套用的指向，不动已有行，也不标脏 */
+                if (typeof row._paint === 'function') row._paint();
+              } else {
+                row.dirty = true;
+                paintScopeBtn(row);
+                n += 1;
+              }
             }
             if (n) dirty = true;
             syncCount();
@@ -1103,6 +1046,12 @@
             scopeHint.hidden = scopeMode === 'bulk';
             bulkReplace.hidden = scopeMode !== 'bulk';
             bulkAppend.hidden = scopeMode !== 'bulk';
+            /* 【2026-12-17 需求③】给「本批新增」选指向时，面板就地嵌在设置区里，不跑去右栏 */
+            if (target === batchCfg && cfgScopeSlot) {
+              if (scopePanel.parentNode !== cfgScopeSlot) cfgScopeSlot.appendChild(scopePanel);
+            } else if (detailCol && scopePanel.parentNode !== detailCol) {
+              detailCol.appendChild(scopePanel);
+            }
             scopePanel.hidden = false;
           };
           scopePanel.appendChild(h('div', { class: 'kh-scope-head' }, [scopeTitle, scopeClose]));
@@ -1175,7 +1124,9 @@
           };
 
           /* ---------- 抓取字段后缀：结构化编辑（不再手敲 #图3 / ^[复制] / %1-3） ---------- */
-          const buildSuffix = (row) => {
+          const buildSuffix = (row, opt) => {
+            /* 【2026-12-17 需求③】opt.batch=true 时只编辑本批新增配置：不标脏、不刷新列表行按钮 */
+            const o = opt || {};
             const sp = row.spec;
             /* 2.0.20 方案 A：这块表单不再挂在行里，改成右侧详情面板的内容（点行才建） */
             const detail = h('div', { class: 'kh-wb-form' });
@@ -1355,11 +1306,14 @@
               sp.sliceSpec = sm3 === 'none' ? '' : sm3 === 'first'
                 ? String(sliceA.value == null ? '' : sliceA.value).trim()
                 : (String(sliceA.value == null ? '' : sliceA.value).trim() + '-' + String(sliceB.value == null ? '' : sliceB.value).trim());
-              row.dirty = true;
-              dirty = true;
               syncNums();
               paintPreview();
-              paintSuffixBtn(row);
+              if (!o.batch) {
+                row.dirty = true;
+                dirty = true;
+                paintSuffixBtn(row);
+              }
+              if (typeof o.onChange === 'function') o.onChange();
             };
             imgModeSel.addEventListener('change', compose);
             simpleCb.addEventListener('change', compose);
@@ -2391,13 +2345,116 @@
           ].filter(Boolean));
           const bulkWarn = h('div', { class: 'kh-list-warn', hidden: true });
 
+          /* ---------- 【2026-12-17 需求③·重做】本批新增设置面板 ----------
+           * 放在吸顶头下方（不占吸顶两行）。点「本批新增设置 ▾」展开：复用可视化后缀表单 + 指向面板，
+           * 配的是「接下来这一批新词」统一套用的设置，只作用于本次新增、不落盘、不是预设。 */
+          if (batchCfg) {
+            const cfgHintText = isTok
+              ? '接下来添加的每个抓取字段都套用下方「取值」设置（只作用于这次新加的字段，不改已有字段，关掉弹窗就失效）'
+              : (spec.suffixChip
+                ? '接下来添加的每个「图上须有的字段值」都套用下方取值、指向、进表/比对（只作用于这次新加的词，不改已有词，关掉弹窗就失效）'
+                : '接下来添加的每个图片命中词都套用下方指向、进表/比对（只作用于这次新加的词，不改已有词，关掉弹窗就失效）');
+            cfgBtn = h('button', { class: 'kh-mini-btn kh-add-cfgbtn', type: 'button', text: '本批新增设置 ▾',
+              title: '为接下来新加的条目统一设置后缀/指向/进表/比对：只在这次弹窗里生效，不改已有条目，也不保存' });
+            const cfgSum = h('span', { class: 'kh-addcfg-sum' });
+            const cfgReset = h('button', { class: 'kh-mini-btn kh-addcfg-reset', type: 'button', text: '清空本批设置',
+              title: '把本批新增设置清回默认（已经加进列表的行不受影响）' });
+            const cfgHint = h('div', { class: 'kh-addcfg-hint', text: cfgHintText });
+            const cfgBody = h('div', { class: 'kh-addcfg-body' });
+            cfgScopeSlot = h('div', { class: 'kh-addcfg-scope' });
+            const cfgDone = h('button', { class: 'kh-btn kh-addcfg-done', type: 'button', text: '收起设置' });
+            const cfgFoot = h('div', { class: 'kh-addcfg-foot' }, [
+              h('span', { class: 'kh-addcfg-tip', text: '配好后直接在下方快加框输入词条并回车，新条目就会按这里的设置生成。' }), cfgDone
+            ]);
+            cfgPanel = h('div', { class: 'kh-addcfg', hidden: true }, [
+              h('div', { class: 'kh-addcfg-headrow' }, [h('span', { class: 'kh-addcfg-title', text: '本批新增设置' }), cfgSum, cfgReset]),
+              cfgHint, cfgBody, cfgFoot
+            ]);
+            cfgPanel.hidden = true;
+            let cfgMarkCb = null, cfgCmpCb = null;
+            const cfgBits = () => {
+              const bits = [];
+              if (hasSuffix && cfgSpecActive()) {
+                bits.push('取值：' + (typeof F.describeSuffix === 'function' ? (F.describeSuffix(batchCfg.spec) || '已自定义') : '已自定义'));
+              }
+              if (isKv) {
+                if (batchCfg.scopes && batchCfg.scopes.length) bits.push('指向：' + batchCfg.scopes.join('、'));
+                if (batchCfg.mark) bits.push('进表');
+                if (batchCfg.cmp) bits.push('比对');
+              }
+              return bits;
+            };
+            function paintCfg() {
+              const bits = cfgBits();
+              cfgSum.textContent = bits.length ? ('本批新加条目将套用：' + bits.join(' · ')) : '本批新加条目：默认设置（不额外套用后缀/指向）';
+              if (cfgBtn) {
+                cfgBtn.textContent = '本批新增设置' + (bits.length ? ' •' : '') + (cfgPanel.hidden ? ' ▾' : ' ▴');
+                if (cfgBtn.classList && typeof cfgBtn.classList.toggle === 'function') cfgBtn.classList.toggle('is-active', bits.length > 0);
+              }
+            }
+            batchCfg._paint = paintCfg;
+            if (hasSuffix) {
+              cfgBody.appendChild(h('div', { class: 'kh-addcfg-sec' }, [
+                h('div', { class: 'kh-addcfg-sectitle', text: '取值后缀（新加条目统一套用）' }),
+                buildSuffix(batchCfg, { batch: true, onChange: paintCfg })
+              ]));
+            }
+            if (isKv) {
+              const scopeBtn = h('button', { class: 'kh-btn kh-addcfg-scope-btn', type: 'button', text: scopeLabel(batchCfg) });
+              scopeBtn.title = scopeTitleOf(batchCfg);
+              scopeBtn.addEventListener('click', () => openScope(batchCfg));
+              batchCfg._scopeBtn = scopeBtn;
+              cfgMarkCb = h('input', { type: 'checkbox' });
+              cfgMarkCb.checked = !!batchCfg.mark;
+              cfgMarkCb.addEventListener('change', () => { batchCfg.mark = !!cfgMarkCb.checked; paintCfg(); });
+              cfgCmpCb = h('input', { type: 'checkbox' });
+              cfgCmpCb.checked = !!batchCfg.cmp;
+              cfgCmpCb.addEventListener('change', () => { batchCfg.cmp = !!cfgCmpCb.checked; paintCfg(); });
+              cfgBody.appendChild(h('div', { class: 'kh-addcfg-sec' }, [
+                h('div', { class: 'kh-addcfg-sectitle', text: '指向与进表（新加条目统一套用）' }),
+                h('div', { class: 'kh-sfx-grid' }, [
+                  wbGroup('指向（命中在哪儿）', [scopeBtn]),
+                  wbGroup('进表 / 比对', [
+                    h('label', { class: 'kh-sfx-check' }, [cfgMarkCb, h('span', { text: '进表：图里「这个词：值」并进抓取表' })]),
+                    h('label', { class: 'kh-sfx-check' }, [cfgCmpCb, h('span', { text: '比对：这张图上必须有它（词本身，或字段抓到的值）' })])
+                  ])
+                ])
+              ]));
+              cfgBody.appendChild(cfgScopeSlot);
+            }
+            cfgReset.addEventListener('click', () => {
+              if (hasSuffix) {
+                const fresh = specOf('');
+                for (const k of Object.keys(batchCfg.spec)) delete batchCfg.spec[k];
+                applyCfgSpec(batchCfg.spec, fresh);
+                if (typeof batchCfg._refreshSuffix === 'function') batchCfg._refreshSuffix();
+              }
+              if (isKv) {
+                batchCfg.scopes = [];
+                batchCfg.mark = false; batchCfg.cmp = false;
+                if (cfgMarkCb) cfgMarkCb.checked = false;
+                if (cfgCmpCb) cfgCmpCb.checked = false;
+                paintScopeBtn(batchCfg);
+                if (!scopePanel.hidden && scopeTarget === batchCfg) { refreshScopeBoxes([]); paintScopeList(); }
+              }
+              paintCfg();
+            });
+            cfgBtn.addEventListener('click', () => {
+              cfgPanel.hidden = !cfgPanel.hidden;
+              if (cfgPanel.hidden && scopePanel.parentNode === cfgScopeSlot) scopePanel.hidden = true;
+              paintCfg();
+            });
+            cfgDone.addEventListener('click', () => { cfgPanel.hidden = true; paintCfg(); });
+            paintCfg();
+          }
+
           const addFromInput = () => {
             const rawIn = String(addInp.value == null ? '' : addInp.value).trim();
             if (!rawIn) { D().toast('先输入要添加的条目'); return; }
-            /* 【2026-12-17 需求③】选了用户级后缀预设就自动拼到每个新词后面，再走原解析路径（手输后缀照旧可用）。 */
-            const pre = (presetKind && presetSel) ? String(presetSel.value == null ? '' : presetSel.value) : '';
-            let v = rawIn;
-            if (isKv && pre) v = kvChips(rawIn).map((c) => c + pre).join('|');
+            /* 【2026-12-17 需求③·重做】本批设置只作用于这次新加的条目：先按各条自己的输入解析，再套用本批配置。 */
+            const cfgMark = !!(batchCfg && batchCfg.mark);
+            const cfgCmp = !!(batchCfg && batchCfg.cmp);
+            const cfgSpecOn = !!(batchCfg && hasSuffix && cfgSpecActive());
             /* 【2026-12-17 需求⑤】插入落点：默认末尾；选中行后可插到它前/后，或加到最前。 */
             const posV = (posSel && String(posSel.value == null ? '' : posSel.value)) || 'end';
             const anchor = (activeRow && !activeRow.gone) ? activeRow : null;
@@ -2412,24 +2469,30 @@
               lastNew = addRow(data, opts.afterRow || null, opts);
             };
             if (isKv) {
-              const add = kvRows(v, known);
+              const add = kvRows(rawIn, known);
               if (!add.length) { D().toast('这个词读不出名字'); return; }
               for (const o of add) {
+                const scopes = mergeCfgScopes(o.scopes);
                 if (spec.suffixChip) {
                   const sp = specOf(o.name);
-                  put({ name: sp.label, spec: sp, scopes: o.scopes, mark: o.mark, cmp: o.cmp });
-                } else put({ name: o.name, scopes: o.scopes, mark: o.mark, cmp: o.cmp });
+                  if (cfgSpecOn) applyCfgSpec(sp, batchCfg.spec);
+                  put({ name: sp.label, spec: sp, scopes: scopes, mark: !!o.mark || cfgMark, cmp: !!o.cmp || cfgCmp });
+                } else {
+                  put({ name: o.name, scopes: scopes, mark: !!o.mark || cfgMark, cmp: !!o.cmp || cfgCmp });
+                }
               }
             } else if (isTok) {
-              for (const one of split(v)) {
+              for (const one of split(rawIn)) {
                 const rawOne = String(one == null ? '' : one).trim();
                 const fc = isFetchList ? FETCH_CMP_RE.exec(rawOne) : null;
                 const bare = fc ? rawOne.slice(0, fc.index).trim() : rawOne;
-                const sp = specOf(pre ? (bare + pre) : bare);
+                const sp = specOf(bare);
+                const label = sp.label;
+                if (cfgSpecOn) { applyCfgSpec(sp, batchCfg.spec); sp.label = label; }
                 put({ name: sp.label, spec: sp, cmp: !!fc, cmpTarget: fc ? String(fc[1] || '').trim() : '' });
               }
             } else {
-              for (const one of split(v)) put({ name: one });
+              for (const one of split(rawIn)) put({ name: one });
             }
             addInp.value = '';
             try { addInp.focus(); } catch (e) { /* 垫片没有 focus */ }
@@ -2490,7 +2553,7 @@
           ]);
           /* 头两行整块吸顶：列表再长，「快加」框与筛选也不滚出视野（主路径是录词，addbar 在前）。 */
           const headEl2 = h('div', { class: 'kh-list-head' }, [
-            h('div', { class: 'kh-list-addbar' + (presetKind ? ' has-preset' : '') + (isTok ? ' has-pos' : '') }, [addInp, presetSel, presetBtn, posSel, addBtn2].filter(Boolean)),
+            h('div', { class: 'kh-list-addbar' + (batchCfg ? ' has-cfg' : '') + (isTok ? ' has-pos' : '') }, [addInp, cfgBtn, posSel, addBtn2].filter(Boolean)),
             h('div', { class: 'kh-list-toolbar' }, [
               filter,
               mkBtn('全选', () => pick('all')),
@@ -2513,8 +2576,8 @@
           /* 【2026-12-17】后缀预设面板是临时编辑区，不进吸顶头（头保持「快加框 + 筛选」两行，
            * 展开面板时也不把大面板钉在顶上）；排在吸顶头之后的正文顶部，紧贴快加框下方。 */
           const body = h('div', { class: 'kh-list-box' + (workbench ? ' kh-list-wb' : ''), 'data-rowtype': rowType }, workbench
-            ? [kickerEl, headEl2, presetPanel, wbBodyEl, isTok ? legendEl() : null]
-            : [kickerEl, headEl2, presetPanel, scopePanel, opsBar, bulkWarn, issueEl, listEl, noResEl, isTok ? legendEl() : null]);
+            ? [kickerEl, headEl2, cfgPanel, wbBodyEl, isTok ? legendEl() : null]
+            : [kickerEl, headEl2, cfgPanel, scopePanel, opsBar, bulkWarn, issueEl, listEl, noResEl, isTok ? legendEl() : null]);
           renderAll();
           paintDetail();
           const commit = () => {
