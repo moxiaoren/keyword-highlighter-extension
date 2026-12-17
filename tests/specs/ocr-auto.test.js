@@ -614,9 +614,10 @@ module.exports = async function run() {
     const root = path.join(__dirname, '..', '..');
     const note = fs.readFileSync(path.join(root, 'src/features/important-note.js'), 'utf8');
     truthy(note.indexOf('const TERM_RE = /期限|有效期|到期日|到期时间|到期日期|授权期|起止日期/;') >= 0, '期限行按标签识别');
-    truthy(note.indexOf('const names6 = [];') >= 0, '★ 名单来自字段串，不再来自关键词级开关');
+    truthy(note.indexOf('const termSpecs = [];') >= 0, '★ 名单来自字段串，不再来自关键词级开关');
+    truthy(note.indexOf('const termFieldPolicy = (it) =>') >= 0, '★ #期 按图片字段单独裁决，不再一个字段配置全关键词放行');
     truthy(note.indexOf('if (!sp6 || !sp6.term) continue;') >= 0, '只有写了 #期 的字段才进名单');
-    truthy(note.indexOf('(sp6.termLabels || []).forEach') >= 0, '别名跟着字段走');
+    truthy(note.indexOf('aliases: (sp6.termLabels || [])') >= 0, '别名跟着字段走');
     truthy(note.indexOf('if (!want) { out.splice(i, 1); continue; }') >= 0,
       '★ 归属判据给空 ⇒ 一行期限都不收（2.0.19.6 用户 m04768：没配置就不该有）');
     truthy(note.indexOf('row.value = KH.OcrAuto.termEnd(row.value);') >= 0, '进表前统一格式');

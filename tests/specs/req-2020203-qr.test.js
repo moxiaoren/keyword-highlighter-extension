@@ -79,23 +79,72 @@ module.exports = async function run() {
     } finally { global.jsQR = undefined; }
   });
 
-  await test('★ 图标行认出二维码：徽标显示、点开浮层出文本', async () => {
+  /* 2026-12-17 新口径：识别成功不再留角标/浮层，而是把图标值格改成「图标 + 展开的二维码子项」。
+   * 这里临时给 navigator.clipboard 一个可控实现，验证点击值能复制纯文本并出复制回执。 */
+  const withClipboard = async (impl, fn) => {
+    const desc = Object.getOwnPropertyDescriptor(globalThis.navigator, 'clipboard');
+    Object.defineProperty(globalThis.navigator, 'clipboard', { value: { writeText: impl }, configurable: true });
+    try { return await fn(); }
+    finally {
+      if (desc) Object.defineProperty(globalThis.navigator, 'clipboard', desc);
+      else delete globalThis.navigator.clipboard;
+    }
+  };
+
+  await test('★ 图标行认出二维码：展开为子项、角标与浮层移除、点击值复制并回执', async () => {
     Q.clearCache();
     Q.setReader(() => ({ data: new Uint8ClampedArray(4), w: 1, h: 1 }));
     Q.setDecoder(() => 'https://example.com/kh-qr');
     const box = mountIcon('图标');
     try {
       eq(Q.decorate(box), 1, '图标行应该挂一枚徽标');
-      const badge = box.querySelector('.kh-qr-badge');
-      truthy(badge, '徽标要挂在值格里');
       await tick();
-      eq(badge.style.display, '', '认出二维码后徽标必须显示出来');
-      badge.dispatchEvent({ type: 'click' });
-      const pop = box.querySelector('.kh-qr-pop');
-      truthy(pop, '点击徽标要就地弹出浮层');
-      eq(pop.querySelector('.kh-qr-text').textContent, 'https://example.com/kh-qr');
-      badge.dispatchEvent({ type: 'click' });
-      falsy(box.querySelector('.kh-qr-pop'), '再点一次收起');
+      const side = box.querySelector('.kh-auto-sidecar');
+      truthy(side, '成功态要复用自动子项的侧栏结构');
+      truthy(side.querySelector('.kh-auto-sidecar-main img'), '图标留在侧栏主区');
+      const det = box.querySelector('.kh-qr-kids');
+      truthy(det, '成功态要出现二维码子项');
+      truthy(det.open, '识别成功时子项默认展开');
+      truthy(det.classList.contains('kh-auto-kids'), '复用自动子项的样式类');
+      falsy(box.querySelector('.kh-qr-badge'), '成功后不再留角标');
+      falsy(box.querySelector('.kh-qr-pop'), '成功后不再留浮层');
+      const v = box.querySelector('.kh-qr-value');
+      eq(v.textContent, 'https://example.com/kh-qr', '子项直接展示二维码原文');
+      eq(det.querySelector('summary').textContent, '二维码', '子项标题是二维码');
+      eq(v.getAttribute('title'), 'https://example.com/kh-qr\n\n点击复制', '悬停标题给完整原文与复制提示');
+      eq(v.getAttribute('data-kh-clickcopy'), '1', '值要接入点击复制标记');
+      eq(v.getAttribute('role'), 'button', '值可键盘触发复制');
+      truthy(box.querySelectorAll('.kh-auto-kv').length === 0, '二维码子项不冒充 OCR 自动抓取项');
+      let copied = '';
+      await withClipboard(async (t) => { copied = t; }, async () => {
+        v.dispatchEvent({ type: 'click' });
+        await tick(10);
+      });
+      eq(copied, 'https://example.com/kh-qr', '点击值复制完整原文');
+      truthy(v.hasAttribute('data-kh-copied'), '复制成功要有回执标记');
+      truthy(v.hasAttribute('data-kh-copy-text'), '复制成功要有回执文案');
+      /* 再次点标题区域（details 自身）只做展开收起，不复制 */
+      det.dispatchEvent({ type: 'click' });
+      eq(copied, 'https://example.com/kh-qr', '点标题不会触发复制');
+    } finally { drop(box); restore(); }
+  });
+
+  await test('复制失败：值上给出失败回执，不冒充已复制', async () => {
+    Q.clearCache();
+    Q.setReader(() => ({ data: new Uint8ClampedArray(4), w: 1, h: 1 }));
+    Q.setDecoder(() => 'https://example.com/fail');
+    const box = mountIcon('图标');
+    try {
+      eq(Q.decorate(box), 1);
+      await tick();
+      const v = box.querySelector('.kh-qr-value');
+      await withClipboard(async () => { throw new Error('denied'); }, async () => {
+        v.dispatchEvent({ type: 'click' });
+        await tick(10);
+      });
+      truthy(v.hasAttribute('data-kh-copy-failed'), '复制失败要有失败标记');
+      falsy(v.hasAttribute('data-kh-copied'), '失败不能记成成功');
+      truthy(String(v.getAttribute('data-kh-copy-text')).indexOf('失败') >= 0, '失败回执要说明失败');
     } finally { drop(box); restore(); }
   });
 
@@ -138,10 +187,29 @@ module.exports = async function run() {
     try {
       eq(Q.decorate(box), 1);
       await tick(160);
-      const badge = box.querySelector('.kh-qr-badge');
-      truthy(badge.title.indexOf('已识别') >= 0, '后台取到像素后应显示已识别，实际：' + badge.title);
-      badge.dispatchEvent({ type: 'click' });
-      eq(box.querySelector('.kh-qr-text').textContent, 'https://example.com/cross-origin');
+      truthy(box.querySelector('.kh-qr-kids'), '后台取像素成功后也应展开子项');
+      eq(box.querySelector('.kh-qr-value').textContent, 'https://example.com/cross-origin');
+      falsy(box.querySelector('.kh-qr-badge'), '成功后角标移除');
+    } finally { drop(box); restore(); }
+  });
+
+  await test('缓存命中重建：已识别图片直接还原展开子项，不等异步解码', async () => {
+    Q.clearCache();
+    let calls = 0;
+    Q.setReader(() => ({ data: new Uint8ClampedArray(4), w: 1, h: 1 }));
+    Q.setDecoder(() => { calls += 1; return 'https://example.com/cached'; });
+    const box = mountIcon('图标');
+    try {
+      eq(Q.decorate(box), 1);
+      await tick();
+      eq(calls, 1);
+      const b2 = mountIcon('图标');
+      try {
+        eq(Q.decorate(b2), 1);
+        truthy(b2.querySelector('.kh-qr-kids[open], .kh-qr-kids'), '缓存命中重建要直接出子项');
+        eq(b2.querySelector('.kh-qr-value').textContent, 'https://example.com/cached');
+        eq(calls, 1, '缓存命中不再重新解码');
+      } finally { drop(b2); }
     } finally { drop(box); restore(); }
   });
 

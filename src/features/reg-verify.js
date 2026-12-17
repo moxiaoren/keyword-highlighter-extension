@@ -618,12 +618,26 @@
     while (p && p.classList && !p.classList.contains('khin-item')) p = p.parentNode;
     return p;
   }
-  function placeDetail(el, badge) {
+  /* 计算核验卡片定位锚点：优先用当前子模块里可见的核验状态胶囊（徽标本体已隐藏，
+   * 拿它的 zero-rect 会把卡片定位到屏幕左上角/面板背后）；徽标仅作兜底。 */
+  function anchorOfBadge(badge) {
+    if (!badge) return null;
+    let g = badge.parentNode;
+    while (g && g.classList && !g.classList.contains('kh-auto-kids')) g = g.parentNode;
+    const st = g && g.querySelector ? g.querySelector('.kh-auto-status') : null;
+    if (st) return st;
+    return null;
+  }
+  function placeDetail(el, badge, anchor) {
     const win = (el.ownerDocument && el.ownerDocument.defaultView) || window;
     const vw = win.innerWidth || 1024, vh = win.innerHeight || 768;
     const w = el.offsetWidth || 322, h = el.offsetHeight || 300;
     let rect = { left: 12, bottom: 40 };
-    try { if (badge && badge.getBoundingClientRect) rect = badge.getBoundingClientRect(); } catch (e) { /* 用兜底坐标 */ }
+    try {
+      const target = anchor || anchorOfBadge(badge) || badge;
+      const r = target && target.getBoundingClientRect ? target.getBoundingClientRect() : null;
+      if (r && (r.width || r.height)) rect = r;
+    } catch (e) { /* 用兜底坐标 */ }
     let left = (rect.left || 12);
     if (left + w > vw - 8) left = vw - w - 8;
     left = Math.max(8, left);
@@ -682,7 +696,7 @@
     el._khCard = card;
     root.appendChild(el);
     renderDetail(el, badge);
-    placeDetail(el, badge);
+    placeDetail(el, badge, badge._khAnchor);
     return true;
   }
   function refreshDetail(card, badge) {
@@ -715,6 +729,7 @@
     el.setAttribute('role', 'button');
     el.setAttribute('tabindex', '0');
     el.setAttribute('aria-haspopup', 'dialog');
+    badge._khAnchor = el;
     el.onclick = function (ev) {
       if (ev) { ev.preventDefault(); ev.stopPropagation(); }
       const cur = badge.getAttribute('data-kh-reg-state') || 'idle';
@@ -737,6 +752,7 @@
   function paint(badge, num, entry, card, isPrimary) {
     const vd = verdictOf(entry);
     const st = vd.state;
+    const prevSt = badge.getAttribute('data-kh-reg-state') || '';
     badge.textContent = badgeText(st);
     badge.className = 'khin-reg-flag ' + (CLS[st] || '');
     badge.setAttribute('data-kh-reg-state', st);
@@ -751,6 +767,16 @@
     badge._khEntry = entry || null;
     badge._khCard = card;
     badge.title = tipFor(num, entry, st, applyState);
+    /* 【2026-12-17 用户要求】软著 / 电子版权证书核验成功：把这个核验对应的自动子项默认展开，
+     * 让官方应用名称、著作权人、登记号一眼可见。只在状态进入 ok 时展开，不把用户之后手动收起
+     * 的状态钉死。 */
+    if (st === 'ok' && prevSt !== 'ok') {
+      try {
+        let g = badge.parentNode;
+        while (g && !(g.classList && g.classList.contains('kh-auto-kids'))) g = g.parentNode;
+        if (g) g.open = true;
+      } catch (e) { /* 展开失败不影响核验状态 */ }
+    }
     syncSummary(card, badge, isPrimary);
     try { applyOwnerCompare(card, st === 'ok' ? entry : null); } catch (e) { /* 着色失败不影响核验徽标 */ }
     try { refreshDetail(card, badge); } catch (e) { /* 详情刷新失败不影响徽标 */ }

@@ -721,6 +721,19 @@
     @container (min-width: 318px) and (max-width: 429px) {
       .kh-auto-sidecar > .kh-auto-kids[open]:has(.kh-auto-kv:nth-child(3)) { flex: 1 1 100%; align-self: stretch; }
     }
+    /* 【2026-12-17】二维码成功子项里的 URL 常常是一长串无空格文本：表格自动布局下必须锁住最小内容宽度，
+     * 否则长串会把整张表撑出面板（实机 320 面板曾被撑到 686px）。超长单行省略、悬停看全文、点击复制。 */
+    /* flex 容器放在自动布局的 td 里时，长串 URL 会参与列宽的最小内容宽度计算；width:0 + min-width:100%
+     * 让侧栏不贡献最小宽度、宽度又等于值格可用宽（2.0.23.6 的 OCR 侧栏没有长 URL 所以没暴露）。 */
+    .kh-auto-sidecar:has(> .kh-qr-kids) { width: 0; min-width: 100%; max-width: 100%; }
+    .kh-auto-sidecar > .kh-qr-kids { flex: 1 1 100%; align-self: stretch; max-width: 100%; overflow: hidden; }
+    @container (min-width: 430px) {
+      .kh-auto-sidecar > .kh-qr-kids[open] { flex: 1 1 0%; align-self: center; }
+    }
+    .kh-qr-kids .kh-auto-list,
+    .kh-qr-kids .kh-qr-kv,
+    .kh-qr-kids .kh-qr-value { min-width: 0; max-width: 100%; overflow: hidden; box-sizing: border-box; }
+    .kh-qr-kids .kh-qr-value { width: 100%; }
     .kh-auto-status {
       margin-left: auto; flex: 0 0 auto; min-width: 0; font-size: 8.5px; font-weight: 700; line-height: 14px;
       padding: 0 4px; border: 0; border-radius: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -734,7 +747,7 @@
     .kh-auto-status.is-wait { color: #1d4ed8; background: #e8efff; }
     /* 【2026-12-16】核验结果点击展示为可拖动卡片；再次点同一状态或右上角 ✕ 关闭。 */
     .kh-verify-card {
-      position: fixed; z-index: 2147483000; width: 322px; max-width: calc(100vw - 16px); background: #fff;
+      position: fixed; z-index: 2147483647; width: 322px; max-width: calc(100vw - 16px); background: #fff;
       border-radius: 13px; border: 1px solid #d5e1ef; box-sizing: border-box;
       box-shadow: 0 24px 64px rgba(15,23,42,.26), 0 3px 10px rgba(15,23,42,.10); overflow: hidden;
       font-size: 12px; color: #1f2937; text-align: left; line-height: normal; font-family: inherit;
@@ -790,7 +803,8 @@
     }
     /* 【2026-12-16】子项不再显示字段名抬头（归属在 data-kh-label），展开后直接是一行行值；
      * 值独占整行宽度，窄面板里自然换行，不再有「标题在上、值挤在下面」的两层。 */
-    .kh-auto-kv {
+    .kh-auto-kv,
+    .kh-qr-kv {
       display: block; min-width: 0; padding-left: 7px; border-left: 2px solid #d7e4f4;
     }
     .kh-auto-v {
@@ -894,6 +908,9 @@
       user-select: text; -webkit-user-select: text;
     }
     .khin-ai-badge, .khin-ai-more { user-select: none; -webkit-user-select: none; }
+    /* 卡片抬头只负责展开/收起：命中词块、标签、空白处一律不可选中文字，
+     * 快速连点（双击/三击）也不会触发浏览器扩选到卡片正文。 */
+    .khin-item-head, .khin-item-head * { user-select: none; -webkit-user-select: none; }
     .khin-item-note ::selection, .kh-table ::selection, .khin-ai ::selection { background: #a6d3ff; color: inherit; }
     /* 重要笔记正文：**必须保留换行**（旧版 v1.8.3 教训；Markdown 渲染会在行间产生 \\n 文本节点）
      * 字号走 CSS 变量（2026-10-09 用户裁决：默认比上一版再小一号，并在设置页可配）。
@@ -2074,7 +2091,7 @@
   /* 【2026-12-15 · 用户 m05383 需求⑤】复制回执直接在原位置呈现：
    * 成功时被点的值变为浅绿「✓ 已复制」，失败时变为浅红并说明手动复制；
    * 不再往影子根底部塞 fixed 胶囊。只写 data 属性，值自身文本不变。 */
-  const COPY_TOAST_OK_MS = 1500;
+  const COPY_TOAST_OK_MS = 500;
   const COPY_TOAST_FAIL_MS = 2200;
 
   function flashCopyDone(el, ok) {
@@ -7971,11 +7988,13 @@
     const autoApi = KH.OcrAuto;
     const autoOn = !!(autoApi && typeof autoApi.rowsFor === 'function');
     if (!words.length && !autoOn) return [];
-    /* 【2.0.22.15】期限进表的开关在**抽取入口**就结算：只有当前关键词的抓取字段里
-     * 配了 #期，才允许 rowsFor 产出期限行；不再先无条件生成、再指望下面的事后清理。
-     * 事后清理保留为第二道闸（也覆盖用户 OCR 关键词直接抽出的期限行）。 */
-    const names6 = [];   /* 带 `#期` 的字段名（= 进表后这一行想叫的名字） */
-    const alias6 = [];   /* `#期=别名`：证书里还可能叫的别的写法 */
+    /* 【2026-12-17 用户纠正】#期 是**字段级**许可，不是关键词级：同一个关键词下可以有多个
+     * 抓取字段，只有自己带 `#期` 的字段才允许抽期限。这里按字段收集许可：
+     *   · `授权书#图#期`：只给这个图片字段（it.label === 授权书）的 OCR 结果抽期限，行名归它；
+     *   · `授权期限#期`（不带图）：独立的期限输出字段，在没有任何带图字段声明 #期 时，
+     *     承接已识别的授权书/合作协议期限；
+     *   · 其它没写 #期 的字段，连期限候选扫描都不进入。 */
+    const termSpecs = [];   /* { label, aliases, img } */
     try {
       const P = KH.Fetch && KH.Fetch.parseLabelSpec;
       if (typeof P === 'function') {
@@ -7983,14 +8002,24 @@
           const sp6 = P(raw);
           if (!sp6 || !sp6.term) continue;
           const lab6 = String(sp6.label || '').trim();
-          if (lab6 && names6.indexOf(lab6) < 0) names6.push(lab6);
-          (sp6.termLabels || []).forEach((a) => { const v = String(a || '').trim(); if (v && alias6.indexOf(v) < 0) alias6.push(v); });
+          if (!lab6) continue;
+          termSpecs.push({ label: lab6, aliases: (sp6.termLabels || []).map((a) => String(a || '').trim()).filter(Boolean), img: !!sp6.imgOnly });
         }
       }
     } catch (e0) { /* 解析不出来就当没写（= 不抓） */ }
-    /* 【2026-12-16】期限开关 + 字段名/别名一并传进抽取入口：底层默认不再产出期限，
-     * 只有当前关键词确实配了 #期（names6 非空）才允许。 */
-    const autoOpts = { allowTerm: names6.length > 0, termNames: names6.concat(alias6) };
+    const termFieldPolicy = (it) => {
+      const lab = String((it && it.label) || '').trim();
+      const own = termSpecs.filter((s) => s.label === lab);
+      const anyImgTerm = termSpecs.some((s) => s.img);
+      const active = own.length ? own : (anyImgTerm ? [] : termSpecs.filter((s) => !s.img));
+      const names = [], aliases = [];
+      for (const s of active) {
+        if (names.indexOf(s.label) < 0) names.push(s.label);
+        for (const a of s.aliases) if (aliases.indexOf(a) < 0) aliases.push(a);
+      }
+      return { names, aliases };
+    };
+    const curTerm = { names: [], aliases: [] };
     /* 【2.0.7.1 需求②】`#表` 词也认 `@字段名` 作用域：某字段配了限定词，就只用限定词补行。
      * 同一个 label 只算一次（`kvLiteralRe` 要编译正则）。 */
     /* 【2.0.8.6 需求③ 提速】`kvLiteralRe` 每次都要编译正则，而 `ocrExtraRows` 在每张卡、每轮
@@ -7999,8 +8028,8 @@
      * 缓存是软上限（400 条，超了整张清空）：词表是用户配置，规模有限，不做 LRU 也够。 */
     const memoKey = String(meta.imgOcrKeyword || '') + '\u0001' + String(meta.fetchLabels || '');
     const matcherCache = new Map();
-    const matchersFor = (label) => {
-      const k = String(label || '');
+    const matchersFor = (label, gate) => {
+      const k = String(label || '') + '\u0001' + gate.names.join('\u0002') + '\u0001' + gate.aliases.join('\u0002');
       if (matcherCache.has(k)) return matcherCache.get(k);
       let ws = words;
       if (typeof KH.ImgOcr.scopedRaw === 'function' && typeof KH.ImgOcr.scopeKnown === 'function') {
@@ -8014,6 +8043,12 @@
       if (MATCHER_MEMO.has(memok)) { matcherCache.set(k, MATCHER_MEMO.get(memok)); return MATCHER_MEMO.get(memok); }
       const out = [];
       for (const w of ws) {
+        /* 期限类命中词在**扫描/取值之前**就按当前图片字段的 #期 许可裁决：
+         * 这个字段没配 #期（gate.names 为空）或该词不归它的期限字段时，连 matcher 都不生成。 */
+        if (looksTermLabel(w, gate)) {
+          if (!gate.names.length) continue;
+          if (!termLabelForRow(w, gate.names, gate.aliases)) continue;
+        }
         const re = kvLiteralRe(w, ws);
         if (re) out.push({ word: String(w).trim(), re: re });
       }
@@ -8031,6 +8066,16 @@
      * 也不许把它送进表。著作权人只由登记号核验命中后经 KH.RegVerify.officialRows 从官方回写。
      * 其它文档（授权书等）的既有 #表 关键词行为不变，避免误伤与证书无关的配置。 */
     const curDoc = { value: '' };
+    function looksTermLabel(lab0, gate) {
+      const s = String(lab0 == null ? '' : lab0);
+      const g = gate || curTerm;
+      return /期限|有效期|到期日|到期时间|到期日期|授权期|起止日期/.test(s)
+        || g.names.indexOf(s) >= 0 || g.aliases.indexOf(s) >= 0;
+    }
+    function termLabelForRow(lab0, ns0, as0) {
+      return (KH.OcrAuto && typeof KH.OcrAuto.termLabelFor === 'function')
+        ? KH.OcrAuto.termLabelFor(lab0, ns0, as0) : '';
+    }
     const OWNER_LABEL_RE = /^(著作权人|版权所有人|版权人|软件著作权人)$/;
     const pushRow = (label, value, src, kind, doc) => {
       const rawOwnerLabel = String(label == null ? '' : label).replace(/\s+/g, '');
@@ -8040,12 +8085,11 @@
        * 结构化抽取还是用户 OCR 关键词命中，一律不进表；配了 #期 也要过 termLabelFor 归属校验
        * （默认名 / 字段名 / 别名），并归到用户起的字段名下。放在去重与清洗之前，早拦截。 */
       const rawLabel = String(label == null ? '' : label);
-      const looksTerm = /期限|有效期|到期日|到期时间|到期日期|授权期|起止日期/.test(rawLabel)
-        || names6.indexOf(rawLabel) >= 0 || alias6.indexOf(rawLabel) >= 0;
+      const looksTerm = looksTermLabel(rawLabel, curTerm);
       if (looksTerm) {
-        if (!names6.length) return;
-        const termWant = (KH.OcrAuto && typeof KH.OcrAuto.termLabelFor === 'function')
-          ? KH.OcrAuto.termLabelFor(rawLabel, names6, alias6) : '';
+        /* 第二道闸：当前图片字段没配 #期 一律不放行；配了才按字段名/别名归属并改名。 */
+        if (!curTerm.names.length) return;
+        const termWant = termLabelForRow(rawLabel, curTerm.names, curTerm.aliases);
         if (!termWant) return;
         if (termWant !== rawLabel) label = termWant;
       }
@@ -8084,6 +8128,11 @@
       /* 【2.0.19.2 · m02412 需求⑤】文档类型（cert / amend / auth …）也挂在行上（不可枚举）：
        * 进表后要拿它判「这张图是变更证明」。行对外形状仍是 {label, value}。 */
       if (doc) Object.defineProperty(row, 'doc', { value: String(doc), enumerable: false });
+      if (looksTerm) {
+        Object.defineProperty(row, 'termGate', {
+          value: { names: curTerm.names.slice(), aliases: curTerm.aliases.slice() }, enumerable: false
+        });
+      }
       out.push(row);
     };
     for (const it of list) {
@@ -8098,6 +8147,10 @@
       try {
         curDoc.value = (autoOn && typeof autoApi.docOf === 'function') ? String(autoApi.docOf(it) || '') : '';
       } catch (eDoc) { curDoc.value = ''; }
+      const gate = termFieldPolicy(it);
+      curTerm.names = gate.names;
+      curTerm.aliases = gate.aliases;
+      const autoOpts = { allowTerm: curTerm.names.length > 0, termNames: curTerm.names.concat(curTerm.aliases) };
       /* 【2026-11-17】证书的结构化行（著作权人 / 登记号）不该被「图片命中词没中」连坐：
        * 没配或没中命中词时，rowsFor 仍会按文档类型给出这两行，用户报的「没自动提取进表」就是这条门禁吞的。
        * 但**词表行（词 | 值）仍要求命中**，否则出现「表格有行、图上却没有红框」的自相矛盾画面。 */
@@ -8108,7 +8161,7 @@
         for (const ar of autoRows) pushRow(ar.label, ar.value, ar.src, 'auto', ar.doc);
       };
       if (Array.isArray(it.matched) && !it.matched.length) { pushAutoRows(); continue; }
-      const matchers = matchersFor(it.label);
+      const matchers = matchersFor(it.label, curTerm);
       if (!matchers.length && !autoOn) continue;
       const rawLines = String(it.text).split(/\r?\n/);
       for (let li = 0; li < rawLines.length; li++) {
@@ -8219,13 +8272,15 @@
       for (let i = out.length - 1; i >= 0; i--) {
         const row = out[i];
         const lab = String((row && row.label) || '');
-        const configuredTerm = names6.indexOf(lab) >= 0 || alias6.indexOf(lab) >= 0;
+        /* 每行只认它被抽取时所属字段的 #期 许可；不拿同一关键词下别的字段来放行。 */
+        const gate6 = row && row.termGate;
+        const configuredTerm = !!(gate6 && (gate6.names.indexOf(lab) >= 0 || gate6.aliases.indexOf(lab) >= 0));
         if (!TERM_RE.test(lab) && !configuredTerm) continue;
         /* 【2.0.19.7 · 用户 m05263】归属判据收在 ocr-auto.termLabelFor 里（纯函数，可单测）：
          * 旧判据只认"字段名 == 行标签"，而行标签固定是「授权期限」⇒ 字段起名「有效期#期」就整行被删，
          * 用户看到的就是"配了不生效"。返回 '' = 这次不抓这一行。 */
-        const want = (KH.OcrAuto && typeof KH.OcrAuto.termLabelFor === 'function')
-          ? KH.OcrAuto.termLabelFor(lab, names6, alias6) : '';
+        if (!gate6 || !gate6.names || !gate6.names.length) { out.splice(i, 1); continue; }
+        const want = termLabelForRow(lab, gate6.names, gate6.aliases || []);
         if (!want) { out.splice(i, 1); continue; }
         /* 【2.0.19.25 · 用户 m12696】记下这一行期限归哪个字段；多个字段都写了 #期 时，
          * 下面按这个标记把同名期限行合并成一行，不再出现两条一模一样的「授权期限」。 */

@@ -2,7 +2,9 @@
  * ----------------------------------------------------------------------------
  * 范围：**只认抓取字段「图标」取到的那张图**（用户 m16973 原话：只认抓取字段"图标"抓取到的图片结果）。
  *      不扫大图、不扫 OCR 截图、不认页面其它图片。
- * 展示（用户选 A）：图标格右上角一枚「二维码」徽标，点开就地浮层显示内容并可复制。
+ * 展示（2026-12-17）：识别成功时不再是角标 + 浮层，而是在图标值格里展开为一个自动识别样式的子项
+ *      （.kh-auto-sidecar + .kh-auto-kids[open]）：单行省略、悬停显示完整内容、点击值复制完整内容；
+ *      未识别/扫描中仍保留右上角「二维码」徽标，点开看未扫到/读不到的原因。
  * 解码：vendor/jsqr.js（Apache-2.0，见 vendor/jsqr.LICENSE）—— 浏览器内置 BarcodeDetector 在
  *      Windows Chrome 上不可用，不能依赖。
  * 像素：跨域图未授权时 canvas 会抛 SecurityError ⇒ 静默不挂徽标（与图片 OCR 的跨域白名单
@@ -252,6 +254,115 @@
     badge.style.display = '';
   }
 
+  /* ---------------- 识别成功：展开为子项 ---------------- */
+
+  /** 复制回执沿用自动子项值上的伪元素层（不占布局、不进 textContent）。 */
+  function flashCopy(value, ok) {
+    const vv = view();
+    const good = ok !== false;
+    if (value.__khQrCopyTimer) clearTimeout(value.__khQrCopyTimer);
+    if (good) { value.setAttribute('data-kh-copied', '1'); value.removeAttribute('data-kh-copy-failed'); }
+    else { value.setAttribute('data-kh-copy-failed', '1'); value.removeAttribute('data-kh-copied'); }
+    const okText = vv.valCopied || vv.qrCopied || '已复制';
+    const failText = vv.valCopyFail || '复制失败';
+    value.setAttribute('data-kh-copy-text', (good ? '✓ ' : '! ') + (good ? okText : failText));
+    value.__khQrCopyTimer = setTimeout(() => {
+      value.removeAttribute('data-kh-copied');
+      value.removeAttribute('data-kh-copy-failed');
+      value.removeAttribute('data-kh-copy-text');
+      delete value.__khQrCopyTimer;
+    }, good ? 500 : 2200);
+  }
+
+  function bindValueCopy(value, text) {
+    value.setAttribute('data-kh-clickcopy', '1');
+    value.setAttribute('role', 'button');
+    value.setAttribute('tabindex', '0');
+    value.setAttribute('title', text + '\n\n' + '点击' + label('qrCopy', '复制'));
+    value.setAttribute('aria-label', label('qrCopy', '复制') + '：' + text);
+    const act = (ev) => {
+      if (!ev) return;
+      if (ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey) return;
+      if (ev.stopPropagation) ev.stopPropagation();
+      copyText(text).then((ok) => flashCopy(value, ok));
+    };
+    value.addEventListener('click', act);
+    value.addEventListener('keydown', (ev) => {
+      if (!ev || (ev.key !== 'Enter' && ev.key !== ' ' && ev.key !== 'Spacebar')) return;
+      if (ev.target && ev.target !== value) return;
+      if (ev.preventDefault) ev.preventDefault();
+      act(ev);
+    });
+  }
+
+  /** 当前值格里已有的侧栏容器（同格还有 OCR 自动子项时复用，避免嵌套两个 flex 容器）。 */
+  function sidecarOf(cell) {
+    const kids = cell && cell.children ? cell.children : [];
+    for (let i = 0; i < kids.length; i += 1) {
+      if (kids[i] && kids[i].classList && kids[i].classList.contains('kh-auto-sidecar')) return kids[i];
+    }
+    return null;
+  }
+
+  /** 识别成功：移除角标/浮层，把图标与展开的二维码子项放进自动子项同一套侧栏结构。 */
+  function renderSuccess(cell, text) {
+    const val = String(text == null ? '' : text);
+    if (!cell || !val) return;
+    /* 单测 DOM 垫片没有挂在元素上的 ownerDocument，退回全局 document；真浏览器里二者同一个文档。 */
+    const doc = cell.ownerDocument || (typeof document !== 'undefined' ? document : null);
+    if (!doc) return;
+    const oldPop = cell.querySelector ? cell.querySelector('.kh-qr-pop') : null;
+    if (oldPop) closePop(oldPop);
+    const oldBadge = cell.querySelector ? cell.querySelector('.kh-qr-badge') : null;
+    if (oldBadge && oldBadge.parentNode) oldBadge.parentNode.removeChild(oldBadge);
+    const existing = cell.querySelector ? cell.querySelector('.kh-qr-kids') : null;
+    if (existing) {
+      const ev = existing.querySelector('.kh-qr-value');
+      if (ev && ev.textContent !== val) { ev.textContent = val; ev.title = val + '\n\n' + '点击' + label('qrCopy', '复制'); }
+      return;
+    }
+    let wrap = sidecarOf(cell);
+    if (!wrap) {
+      wrap = doc.createElement('div');
+      wrap.className = 'kh-auto-sidecar';
+      const main = doc.createElement('div');
+      main.className = 'kh-auto-sidecar-main';
+      const nodes = Array.prototype.slice.call(cell.childNodes || []);
+      for (let i = 0; i < nodes.length; i += 1) {
+        const node = nodes[i];
+        if (node && node.nodeType === 1 && node.classList && (node.classList.contains('kh-qr-badge') || node.classList.contains('kh-qr-pop'))) continue;
+        main.appendChild(node);
+      }
+      wrap.appendChild(main);
+      cell.appendChild(wrap);
+    }
+    const det = doc.createElement('details');
+    det.className = 'kh-auto-kids kh-qr-kids';
+    det.open = true;
+    det.setAttribute('open', '');
+    const sum = doc.createElement('summary');
+    sum.title = label('qrTipOk', '二维码：已识别');
+    const title = doc.createElement('span');
+    title.className = 'kh-qr-kids-title';
+    title.textContent = label('qrBadge', '二维码');
+    sum.appendChild(title);
+    const list = doc.createElement('div');
+    list.className = 'kh-auto-list';
+    const kv = doc.createElement('div');
+    kv.className = 'kh-qr-kv';
+    kv.setAttribute('data-kh-kind', 'qr');
+    kv.setAttribute('data-kh-label', label('qrBadge', '二维码'));
+    const v = doc.createElement('span');
+    v.className = 'kh-auto-v kh-auto-line kh-qr-value';
+    v.textContent = val;
+    bindValueCopy(v, val);
+    kv.appendChild(v);
+    list.appendChild(kv);
+    det.appendChild(sum);
+    det.appendChild(list);
+    wrap.appendChild(det);
+  }
+
   /* 【2.0.21.4 · 用户 m02503】扫描状态要看得见：徽标常显，标题写「扫描中 / 已识别 / 未识别到」；
    * 浮层正开着时，扫完就地更新文字，避免用户看到「未扫到」却其实是还没扫。 */
   function applyBadgeState(badge, text, scanning, note) {
@@ -260,7 +371,7 @@
     else badge.removeAttribute('data-scanning');
     badge.title = scanning
       ? label('qrScanning', '二维码：扫描中…')
-      : (text ? label('qrTipOk', '二维码：已识别，点开查看')
+      : (text ? label('qrTipOk', '二维码：已识别')
         : (note || label('qrTipNone', '二维码：未识别到内容，点开查看')));
     const cell = badge.parentNode;
     const pop = (cell && cell.querySelector) ? cell.querySelector('.kh-qr-pop .kh-qr-text') : null;
@@ -276,8 +387,11 @@
     let text = decodePixels(px.data, px.w, px.h);
     /* 单测注入了解码器就只测那一条；生产里 jsQR 失败才加载 wasm。 */
     if (!text && !decoder && !reader) text = await zxingDecode(px);
-    if (text) remember(src, text, '');
-    else remember(src, '', label('qrNone', '未扫到'));
+    if (text) {
+      remember(src, text, '');
+      const cell = badge && badge.parentNode;
+      if (cell && typeof cell.querySelector === 'function') { renderSuccess(cell, text); return; }
+    } else remember(src, '', label('qrNone', '未扫到'));
     if (badge && badge.parentNode) { showBadge(badge); applyBadgeState(badge, text, false, text ? '' : label('qrNone', '未扫到')); }
   }
 
@@ -296,7 +410,13 @@
 
   function schedule(img, src, cell, badge) {
     const hit = cache.get(src);
-    if (hit !== undefined) { showBadge(badge); return; }   // 认过（含「不是二维码」）也常显
+    if (hit !== undefined) {
+      /* 认过（含「不是二维码」）：成功就直接还原成展开子项，避免卡片重建后只留一个已识别角标。 */
+      if (hit) { if (cell && typeof cell.querySelector === 'function') renderSuccess(cell, hit); return; }
+      showBadge(badge);
+      if (badge) applyBadgeState(badge, '', false, notes.get(src) || label('qrNone', '未扫到'));
+      return;
+    }
     const idle = (typeof window.requestIdleCallback === 'function')
       ? (fn) => window.requestIdleCallback(fn)
       : (fn) => setTimeout(fn, 32);
