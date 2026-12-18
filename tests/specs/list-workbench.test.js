@@ -125,9 +125,13 @@ await test('取值后缀：图片模式与占位相邻，#期仅 #0 隐藏，纯
     truthy(fmt.hidden, '纯图隐藏文字展示格式');
     const textGroups = cfg.querySelector('.kh-sfx-text');
     truthy(textGroups.hidden, '纯图隐藏文本锚点/截取');
+    const textPreview = cfg.querySelector('.kh-cfg-preview');
+    truthy(textPreview.hidden, '纯图隐藏文字试算，不再显示可能误导的文字结果');
     change(cfg.querySelector('select[data-kh="imgMode"]'), '#0');
     truthy(termWrap.parentNode.hidden, '#0 隐藏授权期限组');
+    truthy(!textPreview.hidden, '#0 只取文字时恢复文字试算；隐藏的只是图片相关设置');
     change(cfg.querySelector('select[data-kh="imgMode"]'), 'none');
+    truthy(!textPreview.hidden, '恢复默认图文模式后文字试算重新出现');
     check(termCb, true);
     const alias = cfg.querySelector('input[data-kh="termRaw"]');
     alias.value = '甲,乙,丙,丁,戊,己,庚'; alias.dispatchEvent({ type: 'input' });
@@ -139,6 +143,8 @@ await test('取值后缀：图片模式与占位相邻，#期仅 #0 隐藏，纯
     truthy(/^甲方#期=甲,乙,丙,丁,戊,己$/.test(out), '保存后 #期 最多保留 6 个别名且不带第 7 个：' + out);
     /* 重新打开，切到 #0 后保存：#期 必须隐藏且不得写入。 */
     KH.ui.Modal.closeAll();
+    const roundtrip = KH.Fetch.parseLabelSpec(out);
+    eq(roundtrip.termLabels.join(','), '甲,乙,丙,丁,戊,己', '保存后的 #期 6 个别名由解析器完整读回，不再截成 4 个');
     const modalB = open(ctrl);
     const cfgB = rowCfg(modalB, 0);
     change(cfgB.querySelector('select[data-kh="imgMode"]'), '#0');
@@ -148,44 +154,86 @@ await test('取值后缀：图片模式与占位相邻，#期仅 #0 隐藏，纯
     falsy(/#期/.test(outB), '#0 时不得保存 #期');
   });
 
-await test('指向胶囊：只列只要图片的抓取字段，可多选与全不选（默认全部指向）', async () => {
+await test('指向清单：只列只要图片的抓取字段，可多选与全不选（默认全部指向状态卡）', async () => {
     setFetch('开发者#图|截图#图|说明');
     const ctrl = mk('imgOcrKeyword', '一对一');
     const modal = open(ctrl);
     const cfg = rowCfg(modal, 0);
-    const caps = cfg.querySelectorAll('.kh-cfg-point .kh-cfg-cap');
-    const labels = caps.map((x) => x.textContent);
-    truthy(labels.some((t) => t.indexOf('默认全部指向') === 0), '有默认全部胶囊');
-    const picked = caps.filter((b) => b.textContent === '开发者')[0];
+    const defaultCard = cfg.querySelector('.kh-cfg-point-default');
+    truthy(defaultCard && /默认全部指向/.test(defaultCard.textContent), '默认全部指向是独立状态卡');
+    truthy(/is-on/.test(String(defaultCard.className)), '未指定字段时默认全部指向生效');
+    truthy(/对所有含图片的抓取字段生效/.test(defaultCard.textContent), '默认范围写明含图片字段');
+    truthy(/图文都留与 #N/.test(defaultCard.textContent) && /#0 只取文字不计/.test(defaultCard.textContent), '默认范围区分 #N 与 #0');
+    truthy(cfg.querySelector('.kh-cfg-point-tray').hidden, '默认态不显示已选胶囊托盘');
+    const rows = cfg.querySelectorAll('.kh-cfg-point .kh-cfg-pickrow');
+    const labels = rows.map((x) => x.getAttribute('data-point'));
+    truthy(labels.indexOf('开发者') >= 0 && labels.indexOf('截图') >= 0, '候选含仅取图片字段：' + labels.join(','));
+    truthy(labels.indexOf('说明') < 0, '只列只要图片的字段，#0/文字字段不进候选');
+    const picked = cfg.querySelector('.kh-cfg-point .kh-cfg-pickrow[data-point="开发者"]');
     truthy(picked, '候选应包含 #图 字段 开发者：' + labels.join(','));
     click(picked);
     truthy(/仅指向所选 1 个字段/.test(cfg.querySelector('.kh-cfg-pointinfo').textContent), '多选后说明仅指向所选');
+    truthy(!cfg.querySelector('.kh-cfg-point-tray').hidden, '选中后显示已选胶囊托盘');
+    truthy(/开发者/.test(cfg.querySelector('.kh-cfg-point-chip').textContent), '托盘展示已选字段名');
+    const pSearch = cfg.querySelector('.kh-cfg-point .kh-cfg-picksearch');
+    pSearch.value = '开发'; pSearch.dispatchEvent({ type: 'input' });
+    truthy(!picked.hidden && cfg.querySelector('.kh-cfg-point .kh-cfg-pickrow[data-point="截图"]').hidden, '指向搜索只筛候选：命中保留、不命中隐藏');
+    truthy(!cfg.querySelector('.kh-cfg-point-tray').hidden && /开发者/.test(cfg.querySelector('.kh-cfg-point-chip').textContent), '搜索变化不隐藏已选胶囊托盘');
+    pSearch.value = '不存在'; pSearch.dispatchEvent({ type: 'input' });
+    truthy(!cfg.querySelector('.kh-cfg-pickempty').hidden && /没有名称包含「不存在」的仅取图片抓取字段/.test(cfg.querySelector('.kh-cfg-pickempty').textContent), '指向搜索零命中给出明确空态');
+    truthy(!cfg.querySelector('.kh-cfg-point-tray').hidden && /开发者/.test(cfg.querySelector('.kh-cfg-point-chip').textContent), '零命中时已选字段仍保留可见');
+    pSearch.value = ''; pSearch.dispatchEvent({ type: 'input' });
+    truthy(!picked.hidden && cfg.querySelector('.kh-cfg-pickempty').hidden, '清空搜索恢复全部候选和已选行');
+    truthy(picked.getAttribute('aria-checked') === 'true' && picked.getAttribute('role') === 'checkbox', '候选行同步可访问复选态');
+    truthy(defaultCard.getAttribute('aria-pressed') === 'false', '自定义选择后默认状态不再生效');
     click(picked);
     truthy(/默认全部指向/.test(cfg.querySelector('.kh-cfg-pointinfo').textContent), '取消全部选择回到默认全部指向');
+    truthy(defaultCard.getAttribute('aria-pressed') === 'true' && cfg.querySelector('.kh-cfg-point-tray').hidden, '清空后回到默认且隐藏托盘');
     confirmCfg();
     eq(await saveList(ctrl), '一对一', '没有实际修改时不写回任何后缀');
     KH.ui.Modal.closeAll();
   });
 
-await test('比对对象：单选胶囊无默认，目标失效/未选阻止保存并中文提示；排除只图字段和当前行', async () => {
-    const ctrl = mk('fetchLabels', '甲方|乙方#图|丙方');
+await test('比对目标：单选清单无默认，目标失效/未选阻止保存并中文提示；排除只图字段和当前行', async () => {
+    const ctrl = mk('fetchLabels', '甲方|乙方#图|丙方|丁方');
     const modal = open(ctrl);
     let cfg = rowCfg(modal, 2);
-    const targetCaps = cfg.querySelectorAll('.kh-cfg-target .kh-cfg-cap');
-    truthy(targetCaps.map((b) => b.textContent).indexOf('甲方') >= 0, '候选含可抓文字的甲方');
-    truthy(targetCaps.map((b) => b.textContent).indexOf('乙方') < 0, '排除只要图片的乙方');
-    truthy(targetCaps.map((b) => b.textContent).indexOf('丙方') < 0, '排除当前行丙方');
+    const targetCaps = cfg.querySelectorAll('.kh-cfg-target .kh-cfg-pickrow');
+    const targetNames = targetCaps.map((b) => b.getAttribute('data-cmp'));
+    truthy(targetNames.indexOf('甲方') >= 0, '候选含可抓文字的甲方');
+    truthy(targetNames.indexOf('乙方') < 0, '排除只要图片的乙方');
+    truthy(targetNames.indexOf('丙方') < 0, '排除当前行丙方');
+    truthy(cfg.querySelector('.kh-cfg-targetbox').getAttribute('role') === 'radiogroup', '比对目标候选是单选组');
+    truthy(!cfg.querySelector('.kh-cfg-target .kh-cfg-point-default'), '比对目标没有默认全部');
     change(cfg.querySelector('select[data-kh="compare"]'), 'on');
     const err = cfg.querySelector('.kh-cfg-error');
     truthy(!err.hidden && /必须选择/.test(err.textContent), '开启比对未选目标给中文错误');
     const ok = lastModal().querySelector('.kh-cfg-confirm');
     truthy(ok.disabled, '未选目标禁止确认保存');
-    const a = cfg.querySelectorAll('.kh-cfg-target .kh-cfg-cap').filter((b) => b.textContent === '甲方')[0];
+    truthy(/尚未选择目标/.test(cfg.querySelector('.kh-cfg-target-tray').textContent), '开启后默认尚未选择目标');
+    const a = cfg.querySelector('.kh-cfg-target .kh-cfg-pickrow[data-cmp="甲方"]');
     click(a);
     truthy(err.hidden, '选中有效目标后错误消失');
+    truthy(a.getAttribute('aria-checked') === 'true' && a.getAttribute('role') === 'radio', '比对目标行单选语义同步');
+    truthy(/已选目标/.test(cfg.querySelector('.kh-cfg-target-tray').textContent) && /甲方/.test(cfg.querySelector('.kh-cfg-target-chip').textContent), '顶部常驻显示已选目标');
+    const tSearch = cfg.querySelector('.kh-cfg-target .kh-cfg-picksearch');
+    tSearch.value = '丁'; tSearch.dispatchEvent({ type: 'input' });
+    truthy(!cfg.querySelector('.kh-cfg-target .kh-cfg-pickrow[data-cmp="丁方"]').hidden && a.hidden, '比对目标搜索只筛候选、不列出不要图片字段');
+    truthy(/甲方/.test(cfg.querySelector('.kh-cfg-target-chip').textContent), '筛掉当前选中项时仍显示已选目标');
+    const b = cfg.querySelector('.kh-cfg-target .kh-cfg-pickrow[data-cmp="丁方"]');
+    click(b);
+    truthy(b.getAttribute('aria-checked') === 'true' && a.getAttribute('aria-checked') === 'false', '比对目标换选时前一项自动取消，始终最多一项');
+    const checkedTargets = cfg.querySelectorAll('.kh-cfg-target .kh-cfg-pickrow').filter((x) => x.getAttribute('aria-checked') === 'true');
+    eq(checkedTargets.length, 1, '比对目标只有一项处于选中态');
+    truthy(checkedTargets[0].className.indexOf('is-on') >= 0, '选中项同步带上高亮样式类');
+    truthy(/丁方/.test(cfg.querySelector('.kh-cfg-target-chip').textContent), '已选目标同步为最新的丁方');
+    tSearch.value = '无此字段'; tSearch.dispatchEvent({ type: 'input' });
+    truthy(!cfg.querySelector('.kh-cfg-pickempty').hidden && /没有名称包含「无此字段」的可抓文字字段/.test(cfg.querySelector('.kh-cfg-pickempty').textContent), '比对目标搜索零命中给出空态');
+    truthy(/丁方/.test(cfg.querySelector('.kh-cfg-target-chip').textContent), '比对零命中不清空已选目标');
+    tSearch.value = ''; tSearch.dispatchEvent({ type: 'input' });
     falsy(ok.disabled, '此时可应用');
     confirmCfg();
-    eq(await saveList(ctrl), '甲方|乙方#图|丙方#比=甲方', '比对对象写入现有格式末尾');
+    eq(await saveList(ctrl), '甲方|乙方#图|丙方#比=丁方|丁方', '比对目标写入现有格式末尾');
     KH.ui.Modal.closeAll();
 
     /* 失效目标：保存过一次后打开当前行修改，构造旧目标失效的草稿场景 */
@@ -224,7 +272,7 @@ await test('批量配置：每组默认不改，只改真正动的组、不动�
     const pointMode = cfg.querySelector('select[data-kh="pointMode"]');
     truthy(pointMode, '批量指向用三态选择：不改/统一设置/统一关闭');
     pointMode.value = 'on'; pointMode.dispatchEvent({ type: 'change' });
-    const p1 = cfg.querySelectorAll('.kh-cfg-point .kh-cfg-cap').filter((b) => b.textContent === '开发者')[0];
+    const p1 = cfg.querySelector('.kh-cfg-point .kh-cfg-pickrow[data-point="开发者"]');
     truthy(p1, '批量可统一选指向 开发者');
     click(p1);
     confirmCfg();

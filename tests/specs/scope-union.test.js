@@ -45,13 +45,14 @@ module.exports = async function run() {
     /* 【2.0.22.2 · 用户 m04343】语义变了：取消「全部字段」不再把各框勾满，而是**从空白开始挑**；
      * 取消到 0 个也不再弹回「全部字段」（用户原话「取消勾选全部字段会默认选中全部」）。
      * 「全部字段」态本身的显示（全勾 + 置灰）保持不变。 */
-    await test('★ 统一配置弹窗：指向胶囊一个都不选＝默认全部指向（取代旧「全部字段」勾选框）', () => {
+    await test('★ 统一配置弹窗：指向一个都不选＝默认全部指向（状态卡 + 可搜索复选清单）', () => {
       const fs = require('fs');
       const path = require('path');
       const src = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'ui', 'components', 'fields.js'), 'utf8');
       truthy(src.indexOf("text: '默认全部指向'") >= 0, '空选择要明确显示「默认全部指向」');
-      truthy(src.indexOf('未选具体字段：默认全部指向') >= 0, '说明文字要讲清语义：所有含图片的抓取字段生效');
-      truthy(src.indexOf('pointPicked: new Set') >= 0, '指向改为胶囊多选集合，不再用全部字段勾选框');
+      truthy(src.indexOf('对所有含图片的抓取字段生效') >= 0, '说明文字要讲清语义：所有含图片的抓取字段生效');
+      truthy(src.indexOf('pointPicked: new Set') >= 0, '指向仍是多选集合，不用旧的「全部字段」勾选框');
+      truthy(src.indexOf("class: 'kh-cfg-pickrow'") >= 0 && src.indexOf("'data-point': name") >= 0, '指向候选接入可搜索复选清单');
       truthy(src.indexOf('if (caps.cmpTarget) return \'取值与比对\'') >= 0, '三类字段能力分型仍由真实字段类型决定');
     });
 };

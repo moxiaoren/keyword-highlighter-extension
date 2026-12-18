@@ -1067,7 +1067,8 @@
       const mtm = TERM_SUFFIX_RE.exec(s);
       if (mtm) {
         term = true;
-        termLabels = String(mtm[1] || '').split(/[,，、]/).map((x) => x.trim()).filter(Boolean).slice(0, 4);
+        /* 与配置弹窗「别名最多 6 个」及写出端 TERM_LABELS_MAX 同口径：重读不得截成 4 个。 */
+        termLabels = String(mtm[1] || '').split(/[,，、]/).map((x) => x.trim()).filter(Boolean).slice(0, 6);
         s = s.slice(0, mtm.index).replace(/^[ \u3000]+|[ \u3000]+$/g, '');
         continue;
       }

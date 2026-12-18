@@ -35,6 +35,20 @@ module.exports = async function run() {
     eq(F.suffixTextOf(F.parseLabelSpec('字段 ' + F.suffixTextOf(spec))), full, '再往返一次仍然稳定');
   });
 
+  await test('★ #期 别名 6 个：写、解析、拼回全量往返（不截成 4 个）', () => {
+    const spec = F.parseLabelSpec('甲方#期=甲,乙,丙,丁,戊,己');
+    eq(spec.label, '甲方', '别名剥离后 label 仍是字段名');
+    eq(spec.term, true, 'term 开关被识别');
+    eq(spec.termLabels.length, 6, '6 个别名都应保留');
+    eq(spec.termLabels.join(','), '甲,乙,丙,丁,戊,己', '顺序与原值不变');
+    const suffix = F.suffixTextOf(spec);
+    eq(suffix, '#期=甲,乙,丙,丁,戊,己', '拼回的 #期 后缀带全 6 个别名');
+    const again = F.parseLabelSpec('甲方' + suffix);
+    eq(again.termLabels.join(','), '甲,乙,丙,丁,戊,己', '再解析一次仍为 6 个，往返稳定');
+    const tooMany = F.parseLabelSpec('甲方#期=甲,乙,丙,丁,戊,己,庚');
+    eq(tooMany.termLabels.length, 6, '超过 6 个仍只保留前 6 个');
+  });
+
   await test('★ 点图第几张是「点名」不是「最多几张」', () => {
     const pick = F.parseLabelSpec('字段 #图1,3');
     eq(pick.imgPick.join(','), '1,3', '#图1,3 是点名第 1、3 张');

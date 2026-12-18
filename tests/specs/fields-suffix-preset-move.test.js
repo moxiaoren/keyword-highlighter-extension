@@ -85,7 +85,7 @@ module.exports = async function run() {
     const modal = open(ctrl);
     const cfg = futureCfg(modal);
     check(cfg.querySelector('input[data-kh="pointOn"]'), true);
-    const dev = cfg.querySelectorAll('.kh-cfg-point .kh-cfg-cap').filter((b) => b.textContent === '开发者')[0];
+    const dev = cfg.querySelector('.kh-cfg-point .kh-cfg-pickrow[data-point="开发者"]');
     truthy(dev, '候选指向开发者');
     click(dev);
     change(cfg.querySelector('select[data-kh="inTable"]'), 'on');
@@ -104,7 +104,7 @@ module.exports = async function run() {
     check(cfg.querySelector('.kh-cfg-check input[data-kh="suffixOn"]'), true);
     change(cfg.querySelector('select[data-kh="imgMode"]'), '#图');
     check(cfg.querySelector('input[data-kh="pointOn"]'), true);
-    const dev = cfg.querySelectorAll('.kh-cfg-point .kh-cfg-cap').filter((b) => b.textContent === '开发者')[0];
+    const dev = cfg.querySelector('.kh-cfg-point .kh-cfg-pickrow[data-point="开发者"]');
     truthy(dev, '候选指向开发者');
     click(dev);
     change(cfg.querySelector('select[data-kh="inTable"]'), 'on');

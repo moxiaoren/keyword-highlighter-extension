@@ -2153,7 +2153,8 @@
         return out;
       };
       const initial = JSON.stringify(eff());
-      const targetName = () => (targetChips.find((x) => x.on) || {}).name || '';
+      const suffixKeepsText = () => !(d.suffix.imgMode === '#图' || d.suffix.imgMode === '#图N'
+        || (d.suffix.imgMode === '#PICK' && d.suffix.imgPickOnly));
       let exp = null;
       let confirmBtn = null;
       let errEl = null;
@@ -2167,7 +2168,19 @@
       const vis = [];
       const pointChips = [];
       let defaultChip = null;
+      let pointBox = null;
+      let pointTray = null;
+      let pointMeta = null;
+      let pointEmpty = null;
+      let pointSearch = null;
+      let paintPointFilter = null;
       const targetChips = [];
+      let targetBox = null;
+      let targetTray = null;
+      let targetMeta = null;
+      let targetEmpty = null;
+      let targetSearch = null;
+      let paintTargetFilter = null;
       const dlgScroll = () => (exp && exp.el && exp.el.querySelector) ? exp.el.querySelector('.kh-modal-body') : null;
 
       const showIf = (el2, fn) => { vis.push({ el: el2, show: fn }); return el2; };
@@ -2196,7 +2209,7 @@
           opts.map((o) => h('option', { value: o[0], text: o[1], selected: String(cur) === String(o[0]) ? true : null }))), key);
         s.value = String(cur == null ? '' : cur);
         /* 原生 select 负责数据与单测兼容；视觉上短选项用分段按钮，长菜单保持原生下拉。 */
-        const nativeKeys = { posMode: 1, imgMode: 1, anchorMode: 1, sliceMode: 1 };
+        const nativeKeys = { posMode: 1, imgMode: 1 };
         if (nativeKeys[key]) return s;
         const seg = h('div', { class: 'kh-cfg-seg kh-cfg-seg-' + key, 'data-kh-seg': key, role: 'group' });
         const btns = opts.map((o) => h('button', {
@@ -2226,8 +2239,12 @@
       function changed() {
         const host = dlgScroll();
         const st = host ? host.scrollTop : 0;
+        const pst = pointBox ? pointBox.scrollTop : 0;
+        const tst = targetBox ? targetBox.scrollTop : 0;
         paint();
         if (host) host.scrollTop = st;
+        if (pointBox) pointBox.scrollTop = pst;
+        if (targetBox) targetBox.scrollTop = tst;
       }
       function validate() {
         const e = eff();
@@ -2278,45 +2295,56 @@
           check('imgPickOnly', '仅保留所选图片（#图1,3）；不勾＝文字与所选图片（#1,3）')
         ]);
         details.appendChild(field('图片模式', select('imgMode', [
-          ['none', '未指定（默认处理抓取内容）'], ['#0', '#0 不要图片'], ['#图', '#图 只要图片（PDF 照留）'],
+          ['none', '文字与图片都保留（默认）'], ['#0', '#0 只保留文字，不要图片'], ['#图', '#图 只要图片（PDF 照留）'],
           ['#图N', '#图N 只要图片，最多 N 张'], ['#N', '#N 图上文字与图，最多 N 张'], ['#PICK', '#PICK 指定第几张图']
         ])));
+        const imgModeHint = h('div', { class: 'kh-cfg-note kh-cfg-modehint' });
+        details.appendChild(imgModeHint);
         details.appendChild(h('div', { class: 'kh-cfg-row' }, [
           showIf(imgLimitBox, () => d.suffix.imgMode === '#图N' || d.suffix.imgMode === '#N'),
           showIf(imgPickBox, () => d.suffix.imgMode === '#PICK')
         ]));
         /* 占位紧邻图片模式；#期是独立组，只被 #0 隐藏，纯 #图/#图N/#PICK 永不隐藏。 */
         const imgOccup = h('div', { class: 'kh-cfg-nearimg' }, [
-          check('ph', '图片按占位展示（#占）'),
-          h('span', { class: 'kh-cfg-note', text: 'PDF 附件照留不占图片名额；纯图模式只剔除文字。' }),
+          check('ph', '图片用占位符展示（#占）'),
+          h('span', { class: 'kh-cfg-note', text: 'PDF 附件照常保留，不占图片名额；只有纯图模式跳过文字提取。' }),
           h('div', { class: 'kh-cfg-term' }, [
-            check('term', '授权期限：从图片提取（#期）'),
+            check('term', '授权期限（从图片提取 · #期）'),
+            h('div', { class: 'kh-cfg-note kh-cfg-termhelp', text: '属于图片提取，不是文字整理；选「只要图片」仍保留。' }),
             showIf(h('div', { class: 'kh-cfg-row' }, [
-              h('span', { class: 'kh-cfg-inline' }, [h('span', { text: '别名（最多 6 个，逗号/顿号分隔） ' }),
-                txt('termRaw', { value: d.suffix.termRaw, class: 'kh-cfg-text', placeholder: '例如 到期日, 有效期', 'data-kh': 'termRaw', 'aria-label': '授权期限别名', maxlength: '160' })])
+              h('span', { class: 'kh-cfg-inline' }, [h('span', { text: '期限别名（最多 6 个，逗号/顿号分隔） ' }),
+                txt('termRaw', { value: d.suffix.termRaw, class: 'kh-cfg-text', placeholder: '例如：有效期, 截止日, 到期日', 'data-kh': 'termRaw', 'aria-label': '授权期限别名', maxlength: '160' })])
             ]), () => d.suffix.term && d.suffix.imgMode !== '#0')
           ])
         ]);
         showIf(imgOccup, () => d.suffix.imgMode !== '#0');
         details.appendChild(imgOccup);
 
-        const anchorTxt = showIf(field('锚点文本', txt('anchor', { value: d.suffix.anchor, placeholder: '例如：甲方', 'aria-label': '锚点文本' })), () => d.suffix.anchorMode !== 'off');
-        const anchorTo = showIf(field('结束锚点（两锚点之间）', txt('anchorTo', { value: d.suffix.anchorTo, placeholder: '例如：乙方', 'aria-label': '结束锚点' })), () => d.suffix.anchorMode === 'between');
+        const anchorTxt = showIf(field('起始锚点', txt('anchor', { value: d.suffix.anchor, placeholder: '例如：/', 'aria-label': '锚点文本' })), () => d.suffix.anchorMode === 'before' || d.suffix.anchorMode === 'after' || d.suffix.anchorMode === 'between');
+        const anchorTo = showIf(field('结束锚点（两锚点之间）', txt('anchorTo', { value: d.suffix.anchorTo, placeholder: '例如：复制', 'aria-label': '结束锚点' })), () => d.suffix.anchorMode === 'between');
         const sliceFirst = showIf(field('前 N 字', txt('sliceA', { value: d.suffix.sliceMode === 'first' ? d.suffix.sliceA : '4', class: 'kh-cfg-num', 'aria-label': '前 N 字' })), () => d.suffix.sliceMode === 'first');
         const sliceRange = showIf(h('div', { class: 'kh-cfg-row' }, [
           field('第 A 字', txt('sliceA', { value: d.suffix.sliceMode === 'range' ? d.suffix.sliceA : '1', class: 'kh-cfg-num', 'aria-label': '截取起始字' })),
           field('到第 B 字', txt('sliceB', { value: d.suffix.sliceB, class: 'kh-cfg-num', 'aria-label': '截取结束字' }))
         ]), () => d.suffix.sliceMode === 'range');
         const textGroups = h('div', { class: 'kh-sfx-text' }, [
-          field('文本提取锚点', select('anchorMode', [['off', '不按锚点截取'], ['before', '取锚点之前（^锚）'], ['after', '取锚点之后（>锚）'], ['between', '取两锚点之间（^甲>乙）']])),
-          anchorTxt, anchorTo,
-          h('div', { class: 'kh-cfg-row' }, [
-            field('字符截取', select('sliceMode', [['none', '保留整段'], ['first', '取前 N 字（%N）'], ['range', '取第 A–B 字（%A-B）']])),
-            sliceFirst, sliceRange
+          h('div', { class: 'kh-cfg-gt kh-cfg-subgt', text: '文字整理' }),
+          h('div', { class: 'kh-cfg-stepnote', text: '按顺序处理：① 去空白 → ② 按锚点截取 → ③ 按字数截取。' }),
+          check('stripSpace', '① 去掉全部空白（空格、换行等；处理包名时常用）'),
+          h('div', { class: 'kh-cfg-step' }, [
+            h('div', { class: 'kh-cfg-steplabel', text: '② 按锚点截取' }),
+            select('anchorMode', [['off', '不按锚点截取'], ['before', '取锚点之前（^锚）'], ['after', '取锚点之后（>锚）'], ['between', '取两锚点之间（^甲>乙）']]),
+            anchorTxt, anchorTo
           ]),
-          check('stripSpace', '去掉文本内部所有空白（包名这类用）')
+          h('div', { class: 'kh-cfg-row kh-cfg-step' }, [
+            h('div', { class: 'kh-cfg-stepcol' }, [
+              h('div', { class: 'kh-cfg-steplabel', text: '③ 按字数截取' }),
+              select('sliceMode', [['none', '保留整段'], ['first', '取前 N 字（%N）'], ['range', '取第 A–B 字（%A-B）']])
+            ]),
+            sliceFirst, sliceRange
+          ])
         ]);
-        showIf(textGroups, () => !(d.suffix.imgMode === '#图' || d.suffix.imgMode === '#图N' || (d.suffix.imgMode === '#PICK' && d.suffix.imgPickOnly)));
+        showIf(textGroups, suffixKeepsText);
         details.appendChild(textGroups);
 
         const fmtClip = showIf(h('label', { class: 'kh-cfg-field kh-cfg-inline' }, [
@@ -2324,25 +2352,30 @@
         ]), () => d.suffix.formatClip);
         const fmtLink = showIf(field('链接模板', txt('linkTpl', { value: d.suffix.linkTpl, placeholder: '例如 https://example.com/?q={v}', 'aria-label': '链接模板' })), () => d.suffix.formatLink);
         const formatGroup = h('div', { class: 'kh-sfx-format' }, [
-          h('div', { class: 'kh-cfg-gt kh-cfg-subgt', text: '展示格式（仅文字）' }),
-          check('formatClip', '单行显示（~），悬停看全文'),
+          h('div', { class: 'kh-cfg-gt kh-cfg-subgt', text: '文字展示' }),
+          h('div', { class: 'kh-cfg-stepnote', text: '只改变文字在笔记中的显示方式，不改变取到的值。' }),
+          check('formatClip', '单行显示，超出省略，悬停可看全文（~）'),
           fmtClip,
-          check('formatLink', '做成超链接（*），可带 {v} 模板'),
+          check('formatLink', '做成可点击超链接（*），可带 {v} 模板'),
           fmtLink
         ]);
-        showIf(formatGroup, () => !(d.suffix.imgMode === '#图' || d.suffix.imgMode === '#图N' || (d.suffix.imgMode === '#PICK' && d.suffix.imgPickOnly)));
+        showIf(formatGroup, suffixKeepsText);
         details.appendChild(formatGroup);
 
         const previewVal = h('code', { class: 'kh-cfg-pvval', 'data-kh-pv': 'value' });
         const previewRule = h('code', { class: 'kh-cfg-pvrule', 'data-kh-pv': 'rule' });
-        details.appendChild(h('div', { class: 'kh-cfg-preview' }, [
-          h('div', { class: 'kh-cfg-gt kh-cfg-subgt', text: '实时预览（F.previewValue）' }),
-          h('label', { class: 'kh-cfg-field' }, [h('span', { class: 'kh-cfg-fg', text: '试一段原文' }),
+        const previewBox = h('div', { class: 'kh-cfg-preview' }, [
+          h('div', { class: 'kh-cfg-preview-head' }, [
+            h('b', { class: 'kh-cfg-pvtitle', text: '文字试算' }),
+            h('span', { class: 'kh-cfg-note', text: '只试文字清理、锚点与截取，不模拟图片、#占 或 #期提取。' })
+          ]),
+          h('label', { class: 'kh-cfg-field kh-cfg-preview-input' }, [h('span', { class: 'kh-cfg-fg', text: '试一段原文' }),
             txt('sample', { value: d.suffix.sample, class: 'kh-cfg-text kh-cfg-sample', 'aria-label': '预览原文' })]),
-          h('div', { class: 'kh-cfg-pvrow' }, [h('span', { text: '取值结果：' }), previewVal]),
-          h('div', { class: 'kh-cfg-pvrow' }, [h('span', { text: '实际后缀：' }), previewRule]),
-          h('div', { class: 'kh-cfg-note', text: '预览只演示文字取值；图片模式、占位、#期期限提取与展示格式由真实抓取/展示路径处理。' })
-        ]));
+          h('div', { class: 'kh-cfg-pvrow' }, [h('span', { text: '文字结果' }), previewVal]),
+          h('div', { class: 'kh-cfg-pvrow kh-cfg-pvrule' }, [h('span', { text: '实际后缀' }), previewRule])
+        ]);
+        showIf(previewBox, suffixKeepsText);
+        details.appendChild(previewBox);
         suffixEditor = h('div', { class: 'kh-cfg-suffix-editor' }, [ae]);
         paintSuffixPreview = () => {
           const sp = specFromDraft(d.suffix, baseSpec, labelOf || '字段');
@@ -2350,67 +2383,155 @@
           try { v = typeof F.previewValue === 'function' ? String(F.previewValue(d.suffix.sample, sp)) : ''; } catch (e) { v = '（预览失败：' + ((e && e.message) || e) + '）'; }
           previewVal.textContent = v;
           previewRule.textContent = suffixOf(sp) || '（无后缀，默认右邻）';
+          const mode = d.suffix.imgMode || 'none';
+          imgModeHint.textContent = mode === '#0' ? '只保留文字，不要图片；不显示图片附加规则与 #期。'
+            : (mode === '#图' ? '只要图片：不提取文字；PDF 附件照常保留，不占图片名额。'
+              : (mode === '#图N' ? '只要图片，最多保留 N 张；PDF 附件照常保留，不占图片名额。'
+                : (mode === '#PICK' ? (d.suffix.imgPickOnly ? '只保留指定序号的图片，不提取文字；PDF 照常保留。' : '保留文字与指定序号的图片；PDF 照常保留。')
+                  : (mode === '#N' ? '图上文字与图片都保留，图片最多 N 张；PDF 不占图片名额。' : '文字与图片都保留（默认）。'))));
         };
       }
-      /* --- 指向胶囊（可搜索、多选；全不选＝默认全部指向） --- */
+      /* --- 指向：默认状态卡 + 已选胶囊托盘 + 可搜索的复选清单（全不选＝默认全部指向） --- */
       let pointEditor = null;
       let pointInfo = null;
       if (caps.point) {
         const wrap = h('div', { class: 'kh-cfg-point' });
-        const search = h('input', { class: 'kh-cfg-search', type: 'search', placeholder: '搜索只要图片的抓取字段…', 'aria-label': '搜索指向候选' });
-        const chips = h('div', { class: 'kh-cfg-caps' });
-        defaultChip = h('button', { class: 'kh-cfg-cap kh-cfg-cap-default', type: 'button', text: '默认全部指向', 'data-point': '__all__' });
-        defaultChip.title = '一个具体字段都不选＝所有含图片的抓取字段都生效';
+        defaultChip = h('button', {
+          class: 'kh-cfg-point-default', type: 'button', 'data-point': '__all__',
+          'aria-pressed': 'true'
+        }, [
+          h('span', { class: 'kh-cfg-point-dot', 'aria-hidden': 'true' }),
+          h('span', { class: 'kh-cfg-point-deftext' }, [
+            h('b', { text: '默认全部指向' }),
+            h('small', { text: '未指定具体字段：对所有含图片的抓取字段生效（含图文都留与 #N；#0 只取文字不计）。' })
+          ]),
+          h('span', { class: 'kh-cfg-point-state', text: '当前生效' })
+        ]);
+        defaultChip.title = '不选任何具体字段时，默认对所有含图片的抓取字段生效';
         defaultChip.addEventListener('click', () => { d.pointPicked.clear(); changed(); });
-        chips.appendChild(defaultChip);
-        const extra = [];
-        Array.from(d.pointPicked).forEach((name) => { if (pCands.indexOf(name) < 0) extra.push(name); });
-        const allNames = pCands.concat(extra);
-        if (!allNames.length) wrap.appendChild(h('div', { class: 'kh-cfg-note', text: '还没有「只要图片」的抓取字段；可以保持默认全部指向。' }));
-        allNames.forEach((name) => {
-          const stale = pCands.indexOf(name) < 0;
+        wrap.appendChild(defaultChip);
+
+        pointTray = h('div', { class: 'kh-cfg-point-tray', hidden: true });
+        wrap.appendChild(pointTray);
+
+        pointSearch = h('input', {
+          class: 'kh-cfg-search kh-cfg-picksearch', type: 'search',
+          placeholder: '筛选字段，例如：截图、图标、授权书…', 'aria-label': '筛选指向候选'
+        });
+        pointMeta = h('div', { class: 'kh-cfg-pickmeta' });
+        wrap.appendChild(h('div', { class: 'kh-cfg-picktools' }, [pointSearch, pointMeta]));
+
+        pointBox = h('div', { class: 'kh-cfg-pickbox', role: 'group', 'aria-label': '仅取图片的抓取字段，可多选' });
+        pointEmpty = h('div', { class: 'kh-cfg-pickempty', hidden: true });
+        pointBox.appendChild(pointEmpty);
+        pCands.forEach((name) => {
           const b = h('button', {
-            class: 'kh-cfg-cap' + (stale ? ' is-invalid' : ''), type: 'button',
-            text: name + (stale ? '（已失效）' : ''), title: stale ? '原指向字段已不存在或不再是只图字段；点一下取消' : '多选：点一下选中，再点取消'
-          });
+            class: 'kh-cfg-pickrow', type: 'button', role: 'checkbox', 'aria-checked': 'false',
+            'data-point': name, title: '多选：点一下选中，再点取消'
+          }, [
+            h('span', { class: 'kh-cfg-pickmark', 'aria-hidden': 'true' }),
+            h('span', { class: 'kh-cfg-pickname', text: name })
+          ]);
           b.addEventListener('click', () => {
             if (d.pointPicked.has(name)) d.pointPicked.delete(name);
             else d.pointPicked.add(name);
             changed();
           });
           pointChips.push({ name, el: b });
-          chips.appendChild(b);
+          pointBox.appendChild(b);
         });
-        search.addEventListener('input', () => {
-          const q = String(search.value || '').trim().toLowerCase();
-          pointChips.forEach((x) => { x.el.hidden = !!q && x.name.toLowerCase().indexOf(q) < 0; });
-          defaultChip.hidden = !!q;
-        });
-        wrap.appendChild(search); wrap.appendChild(chips);
+        wrap.appendChild(pointBox);
+        paintPointFilter = () => {
+          const q = String(pointSearch.value || '').trim();
+          const ql = q.toLowerCase();
+          let visible = 0;
+          pointChips.forEach((x) => {
+            const hit = !ql || x.name.toLowerCase().indexOf(ql) >= 0;
+            x.el.hidden = !hit;
+            if (hit) visible++;
+          });
+          if (pointMeta) pointMeta.textContent = q
+            ? '找到 ' + visible + ' / 共 ' + pCands.length + ' 个候选'
+            : '只列只要图片的抓取字段 · 共 ' + pCands.length + ' 个候选';
+          if (pointEmpty) {
+            if (!pCands.length) {
+              pointEmpty.hidden = false;
+              pointEmpty.textContent = '还没有配置为只要图片的抓取字段；保持默认全部指向即可。';
+            } else if (q && !visible) {
+              pointEmpty.hidden = false;
+              pointEmpty.textContent = '没有名称包含「' + q + '」的仅取图片抓取字段；已选字段不会因此取消。';
+            } else {
+              pointEmpty.hidden = true;
+              pointEmpty.textContent = '';
+            }
+          }
+        };
+        pointSearch.addEventListener('input', paintPointFilter);
         pointInfo = h('div', { class: 'kh-cfg-note kh-cfg-pointinfo' });
         wrap.appendChild(pointInfo);
         pointEditor = wrap;
       }
 
-      /* --- 比对对象：单选胶囊；写死“必须选”，无默认全部 --- */
+      /* --- 比对目标：单选搜索清单；没有默认全部，开启后必须选中一个能抓文字的字段 --- */
       let targetEditor = null;
       if (caps.cmpTarget) {
         const wrap = h('div', { class: 'kh-cfg-target' });
-        wrap.appendChild(h('div', { class: 'kh-cfg-note', text: '比对对象只能选一个；没有默认值，开启比对时必须选中一个还能抓文字的抓取字段。' }));
-        const chips = h('div', { class: 'kh-cfg-caps' });
-        cCands.forEach((name) => {
-          const b = h('button', { class: 'kh-cfg-cap', type: 'button', text: name, title: '点一下设为唯一比对目标' });
-          b.addEventListener('click', () => { d.cmpTarget = name; changed(); });
-          targetChips.push({ name, el: b });
-          chips.appendChild(b);
+        wrap.appendChild(h('div', { class: 'kh-cfg-note kh-cfg-targethelp', text: '只能选一个能提取文字的抓取字段；没有默认值，开启比对后必须选择。' }));
+        targetTray = h('div', { class: 'kh-cfg-target-tray' });
+        wrap.appendChild(targetTray);
+        targetSearch = h('input', {
+          class: 'kh-cfg-search kh-cfg-picksearch', type: 'search',
+          placeholder: '筛选可抓文字的字段，例如：应用名称、许可内容…', 'aria-label': '筛选比对目标'
         });
-        if (!cCands.length) chips.appendChild(h('span', { class: 'kh-cfg-note', text: '当前没有可用的文字抽取目标（只剩图片字段或已选行）；请先添加/调整列表，或关闭比对。' }));
-        const bad = d.cmpTarget && cCands.indexOf(d.cmpTarget) < 0;
-        if (bad) {
-          const badChip = h('span', { class: 'kh-cfg-cap is-invalid is-static', text: d.cmpTarget + '（已失效）' });
-          chips.appendChild(badChip);
-        }
-        wrap.appendChild(chips);
+        targetMeta = h('div', { class: 'kh-cfg-pickmeta' });
+        wrap.appendChild(h('div', { class: 'kh-cfg-picktools' }, [targetSearch, targetMeta]));
+        targetBox = h('div', { class: 'kh-cfg-pickbox kh-cfg-targetbox', role: 'radiogroup', 'aria-label': '可抓取文字的抓取字段，单选' });
+        targetEmpty = h('div', { class: 'kh-cfg-pickempty', hidden: true });
+        targetBox.appendChild(targetEmpty);
+        cCands.forEach((name) => {
+          const b = h('button', {
+            class: 'kh-cfg-pickrow kh-cfg-pickrow-radio', type: 'button', role: 'radio', 'aria-checked': 'false',
+            'data-cmp': name, title: '点一下设为唯一比对目标'
+          }, [
+            h('span', { class: 'kh-cfg-pickmark', 'aria-hidden': 'true' }),
+            h('span', { class: 'kh-cfg-pickname', text: name }),
+            h('span', { class: 'kh-cfg-pickhint', text: '可抓文字' })
+          ]);
+          b.addEventListener('click', () => {
+            if (d.cmpTarget === name) return;
+            d.cmpTarget = name;
+            changed();
+          });
+          targetChips.push({ name, el: b });
+          targetBox.appendChild(b);
+        });
+        wrap.appendChild(targetBox);
+        paintTargetFilter = () => {
+          const q = String(targetSearch.value || '').trim();
+          const ql = q.toLowerCase();
+          let visible = 0;
+          targetChips.forEach((x) => {
+            const hit = !ql || x.name.toLowerCase().indexOf(ql) >= 0;
+            x.el.hidden = !hit;
+            if (hit) visible++;
+          });
+          if (targetMeta) targetMeta.textContent = q
+            ? '找到 ' + visible + ' / 共 ' + cCands.length + ' 个可选'
+            : '可抓文字的抓取字段 · 共 ' + cCands.length + ' 个可选';
+          if (targetEmpty) {
+            if (!cCands.length) {
+              targetEmpty.hidden = false;
+              targetEmpty.textContent = '当前没有可用的文字比对目标（只剩图片字段或已选行）；请先调整列表，或关闭比对。';
+            } else if (q && !visible) {
+              targetEmpty.hidden = false;
+              targetEmpty.textContent = '没有名称包含「' + q + '」的可抓文字字段；已选目标不会因此取消。';
+            } else {
+              targetEmpty.hidden = true;
+              targetEmpty.textContent = '';
+            }
+          }
+        };
+        targetSearch.addEventListener('input', paintTargetFilter);
         targetEditor = wrap;
       }
 
@@ -2445,7 +2566,7 @@
         showParts.push(field('比对', compareSelect, 'kh-cfg-inline'));
         if (caps.cmpTarget && targetEditor) {
           targetBlock = h('div', { class: 'kh-cfg-targetblock' }, [
-            h('div', { class: 'kh-cfg-subgt', text: '对比对象（单选，只能和抓取到的文字比）' }),
+            h('div', { class: 'kh-cfg-subgt', text: '比对目标（单选，只能和抓取到的文字比）' }),
             targetEditor
           ]);
           showParts.push(targetBlock);
@@ -2456,10 +2577,10 @@
       errEl = h('div', { class: 'kh-cfg-error', role: 'alert', hidden: true });
       hintEl = h('div', { class: 'kh-cfg-hint' });
       const info = h('div', { class: 'kh-cfg-info' }, [
-        h('b', { text: isFuture ? '本次弹窗内临时默认' : (isRow ? '当前字段' : '已修改的 ' + selected.size + ' 项') }),
+        h('b', { text: isFuture ? '接下来新增的字段' : (isRow ? '当前字段' : '已选 ' + selected.size + ' 项') }),
         h('span', { text: isFuture
-          ? '只作用于接下来新加的条目，不落盘、不改已有；关掉列表就失效。'
-          : (isRow ? '带入当前原值；确认后写入草稿，仍由「保存修改」统一落盘。' : '每组默认不改；只把真正改动的分组写到已勾选行，未选/被过滤隐藏的字段不动。') })
+          ? '仅套用到之后新增的条目；不改已有，关闭弹窗后失效，不保存为长期预设。'
+          : (isRow ? '带入当前原值；保存到草稿后，还需在主窗口保存修改。' : '默认不改；只把统一设置的属性写回已勾选的 ' + selected.size + ' 项。未勾选与隐藏的未选字段保持原值。') })
       ]);
       const rootEl = h('div', { class: 'kh-cfg-root', 'data-scope': mode }, [info].concat(sections).concat([errEl, hintEl]));
       const cancelBtn = h('button', { class: 'kh-btn kh-cfg-cancel', type: 'button', text: '取消' });
@@ -2474,9 +2595,6 @@
         if (exp) exp.close();
         renderAll(true);
       });
-      if (targetChips.length) {
-        targetName();
-      }
       function paint() {
         if (caps.suffix) {
           /* 主开关（新加时套用 / 批量统一设置）必须始终可见，折叠的只能是其下方的细节。 */
@@ -2489,18 +2607,73 @@
         if (caps.point && pointEditor) {
           if (!isRow) pointEditor.hidden = isFuture ? !d.pointOn : d.pointMode !== 'on';
           if (defaultChip) {
-            if (defaultChip.classList) defaultChip.classList.toggle('is-on', d.pointPicked.size === 0);
-            defaultChip.hidden = !!(pointSearchQueryOf(pointEditor)) && d.pointPicked.size !== 0;
+            const isDefault = d.pointPicked.size === 0;
+            if (defaultChip.classList) defaultChip.classList.toggle('is-on', isDefault);
+            if (defaultChip.setAttribute) defaultChip.setAttribute('aria-pressed', isDefault ? 'true' : 'false');
+            const stateEl = defaultChip.querySelector ? defaultChip.querySelector('.kh-cfg-point-state') : null;
+            if (stateEl) stateEl.textContent = isDefault ? '当前生效' : '点此恢复';
           }
-          pointChips.forEach((x) => { if (x.el.classList) x.el.classList.toggle('is-on', d.pointPicked.has(x.name)); });
+          pointChips.forEach((x) => {
+            const on = d.pointPicked.has(x.name);
+            if (x.el.classList) x.el.classList.toggle('is-on', on);
+            if (x.el.setAttribute) x.el.setAttribute('aria-checked', on ? 'true' : 'false');
+          });
+          if (pointTray) {
+            pointTray.textContent = '';
+            const picked = Array.from(d.pointPicked);
+            pointTray.hidden = !picked.length;
+            if (picked.length) {
+              const clearPointBtn = h('button', { class: 'kh-cfg-linkbtn', type: 'button', text: '清空已选' });
+              clearPointBtn.addEventListener('click', () => { d.pointPicked.clear(); changed(); });
+              pointTray.appendChild(h('div', { class: 'kh-cfg-point-trayhead' }, [
+                h('b', { text: '已选 ' + picked.length + ' 个具体字段' }),
+                h('span', { class: 'kh-cfg-note', text: '搜索只筛下方候选，已选项始终保留。' }),
+                clearPointBtn
+              ]));
+              const chipWrap = h('div', { class: 'kh-cfg-point-chips' });
+              picked.forEach((name) => {
+                const stale = pCands.indexOf(name) < 0;
+                const chip = h('button', {
+                  class: 'kh-cfg-point-chip' + (stale ? ' is-invalid' : ''), type: 'button',
+                  title: stale ? '原指向字段已失效；点一下移除' : '点一下移除「' + name + '」'
+                }, [
+                  h('span', { text: name + (stale ? '（已失效）' : '') }),
+                  h('span', { class: 'kh-cfg-chipx', 'aria-hidden': 'true', text: '×' })
+                ]);
+                chip.addEventListener('click', () => { d.pointPicked.delete(name); changed(); });
+                chipWrap.appendChild(chip);
+              });
+              pointTray.appendChild(chipWrap);
+            }
+          }
+          if (paintPointFilter) paintPointFilter();
           if (pointInfo) pointInfo.textContent = d.pointPicked.size === 0
-            ? '未选具体字段：默认全部指向（所有含图片的抓取字段生效）。'
+            ? '当前：默认全部指向 —— 对所有含图片的抓取字段生效（含图文都留与 #N；#0 只取文字不计）。'
             : '仅指向所选 ' + d.pointPicked.size + ' 个字段。';
         }
         if (caps.cmpTarget && targetEditor) {
           targetEditor.hidden = d.compare !== 'on';
           if (targetBlock) targetBlock.hidden = d.compare !== 'on';
-          targetChips.forEach((x) => { if (x.el.classList) x.el.classList.toggle('is-on', d.cmpTarget === x.name); });
+          const badTarget = !!d.cmpTarget && cCands.indexOf(d.cmpTarget) < 0;
+          targetChips.forEach((x) => {
+            const on = d.cmpTarget === x.name;
+            if (x.el.classList) x.el.classList.toggle('is-on', on);
+            if (x.el.setAttribute) x.el.setAttribute('aria-checked', on ? 'true' : 'false');
+          });
+          if (targetTray) {
+            targetTray.textContent = '';
+            if (targetTray.classList) {
+              targetTray.classList.toggle('is-on', !!d.cmpTarget && !badTarget);
+              targetTray.classList.toggle('is-invalid', badTarget);
+            }
+            targetTray.appendChild(h('span', { class: 'kh-cfg-target-label', text: d.cmpTarget ? (badTarget ? '原目标已失效' : '已选目标') : '尚未选择目标' }));
+            if (d.cmpTarget) {
+              targetTray.appendChild(h('span', { class: 'kh-cfg-target-chip' + (badTarget ? ' is-invalid' : ''), text: d.cmpTarget + (badTarget ? '（已失效）' : '') }));
+            } else {
+              targetTray.appendChild(h('span', { class: 'kh-cfg-note', text: '没有默认值，请从下方单选一个。' }));
+            }
+          }
+          if (paintTargetFilter) paintTargetFilter();
         }
         if (inTableSelect) inTableSelect.hidden = false;
         const msg = validate();
@@ -2510,22 +2683,18 @@
         hintEl.textContent = mod ? '已有实际修改，确认后生效。' : '尚未有实际修改。';
         if (footNote) {
           footNote.textContent = !mod
-            ? (isFuture ? '当前未设置任何新增默认；确认后后续新增使用产品默认值。' : (isRow ? '尚未修改任何属性 · 取消或改动后再保存' : '默认全部不改；勾选或设置至少一项后才可应用到 ' + selected.size + ' 项'))
-            : (isFuture ? '确认后只影响接下来新增的字段；不会改动已有 ' + rows.length + ' 行草稿。' : '确认后写回关键词草稿；仍需在主窗口点「保存修改」才真正落盘。');
+            ? (isFuture ? '尚未设置任何新增默认；确认后，后续新增使用产品默认值。' : (isRow ? '尚未修改。' : '默认全部不改；勾选或设置至少一项后才可应用到 ' + selected.size + ' 项'))
+            : (isFuture ? '确认后仅影响接下来新增的字段；不修改已有 ' + rows.length + ' 行，关闭配置或列表后失效。' : '确认后写回关键词草稿，还需要在主窗口点「保存修改」才生效。');
           if (footNote.classList) footNote.classList.toggle('is-ready', mod);
         }
         if (headPill) {
           const n = (caps.suffix && (isFuture ? d.suffixOn : (!isRow && d.suffixMode === 'on')) ? 1 : 0) + (caps.point && (isFuture ? d.pointOn : (!isRow && d.pointMode === 'on')) ? 1 : 0) + (caps.inTable && d.inTable !== 'keep' ? 1 : 0) + (caps.compare && d.compare === 'keep' && !caps.cmpTarget ? 0 : (caps.compare && d.compare !== 'keep' ? 1 : (caps.cmpTarget && d.compare === 'on' ? 1 : 0)));
-          headPill.textContent = isFuture ? '新加时套用 · 已设 ' + n + ' 类' : (isRow ? '编辑当前字段 · ' + row0.name : '修改已有 · 已选 ' + selected.size + ' 项');
+          headPill.textContent = isFuture ? '新加时套用 · 已设 ' + n + ' 类' : (isRow ? '当前字段 · ' + row0.name : '已选 ' + selected.size + ' 项');
         }
         confirmBtn.disabled = !mod || !!msg;
         if (confirmBtn.classList) confirmBtn.classList.toggle('is-disabled', !mod || !!msg);
         if (targetEditor && targetEditor.classList) targetEditor.classList.toggle('is-invalid', !!msg);
       }
-      const pointSearchQueryOf = (wrap) => {
-        const s = wrap.querySelector ? wrap.querySelector('.kh-cfg-search') : null;
-        return s ? String(s.value || '').trim() : '';
-      };
       paint();
       exp = ui.Modal.open({
         title: (isFuture ? '新加时套用' : (isRow ? '编辑字段：' + row0.name : '批量配置已选字段')) + ' · ' + rowTitle(),
@@ -2544,17 +2713,20 @@
       });
       if (exp && exp.el) {
         if (exp.el.classList) exp.el.classList.add('kh-cfg-dialog');
+        const typeLabel = spec.key === 'fetchLabels' ? '抓取后续字段'
+          : (spec.key === 'imgOcrKeyword' ? '图片命中关键词'
+            : (spec.key === 'imgOcrNeed' ? '图上须有的字段值' : '字段配置'));
         const titleEl = exp.el.querySelector ? exp.el.querySelector('.kh-modal-title') : null;
         if (titleEl) {
           titleEl.textContent = '';
-          titleEl.appendChild(h('span', { class: 'kh-cfg-over', text: '同一个配置弹窗 · ' + (isFuture ? '范围 A · 接下来新增' : (isRow ? '范围 B · 当前字段' : '范围 C · 修改已有')) }));
-          headPill = h('span', { class: 'kh-cfg-pill ' + (isFuture ? 'is-warm' : (isRow ? 'is-blue' : 'is-green')), text: isFuture ? '新加时套用' : (isRow ? '编辑当前字段 · ' + row0.name : '修改已有 · 已选 ' + selected.size + ' 项') });
-      titleEl.appendChild(h('span', { class: 'kh-cfg-headline' }, [h('b', { text: dialogHeadTitle() }), headPill]));
+          titleEl.appendChild(h('span', { class: 'kh-cfg-over', text: typeLabel + ' · 字段设置' }));
+          headPill = h('span', { class: 'kh-cfg-pill ' + (isFuture ? 'is-warm' : (isRow ? 'is-blue' : 'is-green')), text: isFuture ? '新加时套用' : (isRow ? '当前字段 · ' + row0.name : '已选 ' + selected.size + ' 项') });
+          titleEl.appendChild(h('span', { class: 'kh-cfg-headline' }, [h('b', { text: dialogHeadTitle() }), headPill]));
         }
         const noticeText = isFuture
-          ? '作用对象：配置生效后接下来新增的字段。只套用到之后新增，不改已有 ' + rows.length + ' 行；关掉子窗即失效，绝不保存为持久预设。已添加行的实际属性留在母窗草稿里。'
-          : (isRow ? '作用对象：当前' + scopeNoun + '「' + row0.name + '」。原值已预填；只有点「保存到草稿」才会修改这一行并标脏，取消不改行、不标脏。'
-            : '作用对象：当前勾选的 ' + selected.size + ' 个字段（含被过滤隐藏的已选项）。每组默认「不改」，只把设为统一值的属性写回这 ' + selected.size + ' 行草稿；未勾选与隐藏的未选字段保持原值。');
+          ? '作用对象：接下来新增的字段。仅套用到之后新增，不改已有 ' + rows.length + ' 行；关闭配置或列表后失效，不保存为长期预设。'
+          : (isRow ? '作用对象：当前' + scopeNoun + '「' + row0.name + '」。原值已填好；保存后先写回关键词草稿，还需回主窗口保存修改。'
+            : '作用对象：当前勾选的 ' + selected.size + ' 个字段（含被搜索过滤隐藏的已选项）。每组默认「不改」，只把设为统一值的属性写回这 ' + selected.size + ' 行；未勾选与隐藏的未选字段保持原值。');
         const headEl = titleEl ? titleEl.parentNode : null;
         if (headEl) {
           const oldNotice = headEl.querySelector ? headEl.querySelector('.kh-cfg-notice') : null;

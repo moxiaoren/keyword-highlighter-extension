@@ -2078,7 +2078,7 @@ input[type="radio"]:focus-visible {
   border-radius: 10px;
   background: linear-gradient(180deg, var(--kh-ui13-40), var(--kh-ui13-36));
 }
-.kh-cfg-dialog .kh-cfg-target > .kh-cfg-note:first-child { display: none; }
+.kh-cfg-dialog .kh-cfg-target > .kh-cfg-targethelp { display: block; font-size: 11.5px; color: var(--kh-ui13-61); }
 .kh-cfg-dialog .kh-cfg-target .kh-cfg-caps { max-height: 126px; }
 .kh-cfg-dialog .kh-cfg-target.is-invalid { border-color: var(--kh-ui13-43); background: var(--kh-ui13-51); }
 .kh-cfg-dialog .kh-cfg-error {
@@ -2129,3 +2129,212 @@ input[type="radio"]:focus-visible {
   .kh-lr-modal .kh-list-rowtools .kh-list-sortbtn { display: none; }
   .kh-lr-modal .kh-list-rowtools .kh-list-configbtn { min-width: 34px; padding: 0 5px; }
 }
+
+/* 2.0.23.14 · 配置弹窗细节收口：任务分组、诚实文字试算、指向/比对可搜索清单 */
+.kh-modal.kh-cfg-dialog {
+  width: min(900px, calc(100vw - 24px));
+  max-height: min(840px, calc(100vh - 24px));
+}
+.kh-cfg-dialog .kh-modal-head { padding: 13px 18px 11px; }
+.kh-cfg-dialog .kh-modal-body { padding: 14px 16px 12px; background: var(--kh-ui13-39); }
+.kh-cfg-dialog .kh-cfg-root { gap: 10px; font-size: 13px; }
+.kh-cfg-dialog .kh-cfg-group {
+  gap: 10px;
+  padding: 13px 14px 14px;
+  border-color: var(--kh-ui13-29);
+  border-radius: 14px;
+  background: var(--kh-ui13-54);
+  box-shadow: 0 1px 2px var(--kh-ui13-64);
+}
+.kh-cfg-dialog .kh-cfg-group-point,
+.kh-cfg-dialog .kh-cfg-group-show { background: var(--kh-ui13-54); border-color: var(--kh-ui13-29); }
+.kh-cfg-dialog .kh-cfg-gt { font-size: 14px; }
+.kh-cfg-dialog .kh-cfg-field { gap: 5px; }
+.kh-cfg-dialog .kh-cfg-fg { font-size: 12px; color: var(--kh-ui13-01); }
+.kh-cfg-dialog .kh-cfg-note { font-size: 11.5px; }
+.kh-cfg-dialog .kh-cfg-select,
+.kh-cfg-dialog .kh-cfg-text,
+.kh-cfg-dialog .kh-cfg-num { height: 34px; line-height: 32px; font-size: 12.5px; }
+.kh-cfg-dialog .kh-cfg-segbtn { height: 28px; padding: 0 11px; font-size: 12px; }
+.kh-cfg-dialog .kh-cfg-cb { width: 16px; height: 16px; }
+
+/* 文字试算：仅保留文字时出现，贴着顶部，是窄条而不是大卡片 */
+.kh-cfg-dialog .kh-cfg-preview {
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--kh-ui13-17);
+  border-radius: 11px;
+  background: var(--kh-ui13-32);
+}
+.kh-cfg-dialog .kh-cfg-preview-head { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 9px; }
+.kh-cfg-dialog .kh-cfg-pvtitle {
+  flex: none; padding: 1px 7px; border: 1px solid var(--kh-ui13-27); border-radius: 6px;
+  background: var(--kh-ui13-54); color: var(--kh-ui13-55); font-size: 11.5px; font-weight: 800;
+}
+.kh-cfg-dialog .kh-cfg-preview-head .kh-cfg-note { display: inline; color: var(--kh-ui13-01); }
+.kh-cfg-dialog .kh-cfg-preview-input { flex-direction: row !important; align-items: center; gap: 8px !important; }
+.kh-cfg-dialog .kh-cfg-preview-input .kh-cfg-fg { flex: none; white-space: nowrap; color: var(--kh-ui13-55); font-weight: 750; }
+.kh-cfg-dialog .kh-cfg-preview-input .kh-cfg-text { flex: 1 1 180px; min-width: 0; height: 30px; line-height: 28px; border-color: var(--kh-ui13-17); }
+.kh-cfg-dialog .kh-cfg-preview .kh-cfg-pvrow { align-items: baseline; gap: 7px; line-height: 1.55; }
+.kh-cfg-dialog .kh-cfg-preview .kh-cfg-pvrow > span { min-width: 48px; }
+.kh-cfg-dialog .kh-cfg-preview .kh-cfg-pvval { padding: 1px 6px; border: 1px solid var(--kh-ui13-14); background: var(--kh-ui13-31); color: var(--kh-ui13-07); font-size: 12px; }
+.kh-cfg-dialog .kh-cfg-preview .kh-cfg-pvrule { color: var(--kh-ui13-60); font-size: 11px; }
+
+/* 文字整理 = 一个任务组，内部严格按 ! → 锚点 → 字数 排 */
+.kh-cfg-dialog .kh-sfx-text,
+.kh-cfg-dialog .kh-sfx-format {
+  gap: 9px;
+  padding: 11px 12px;
+  border-color: var(--kh-ui13-29);
+  border-radius: 11px;
+  background: var(--kh-ui13-39);
+}
+.kh-cfg-dialog .kh-sfx-text > .kh-cfg-gt,
+.kh-cfg-dialog .kh-sfx-format > .kh-cfg-gt { color: var(--kh-ui13-55); font-size: 13px; font-weight: 800; }
+.kh-cfg-dialog .kh-cfg-stepnote { color: var(--kh-ui13-01); font-size: 11.5px; line-height: 1.55; }
+.kh-cfg-dialog .kh-cfg-step { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.kh-cfg-dialog .kh-cfg-row.kh-cfg-step { flex-direction: row; flex-wrap: wrap; align-items: flex-start; gap: 10px 12px; }
+.kh-cfg-dialog .kh-cfg-stepcol { flex: 1 1 210px; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.kh-cfg-dialog .kh-cfg-steplabel { color: var(--kh-ui13-60); font-size: 12px; font-weight: 750; }
+.kh-cfg-dialog .kh-sfx-text > .kh-cfg-check { color: var(--kh-ui13-60); }
+.kh-cfg-dialog .kh-sfx-text .kh-cfg-field { flex: 1 1 180px; }
+.kh-cfg-dialog .kh-sfx-text .kh-cfg-num { width: 100%; max-width: 120px; text-align: left; }
+.kh-cfg-dialog .kh-cfg-modehint { color: var(--kh-ui13-01); }
+.kh-cfg-dialog .kh-cfg-termhelp { color: var(--kh-ui13-07) !important; font-size: 11.5px; line-height: 1.55; }
+.kh-cfg-dialog .kh-cfg-nearimg { padding: 10px 11px; gap: 7px; border-radius: 10px; }
+.kh-cfg-dialog .kh-cfg-nearimg > .kh-cfg-check { font-weight: 650; }
+.kh-cfg-dialog .kh-cfg-nearimg > .kh-cfg-note { color: var(--kh-ui13-11); font-size: 11.5px; }
+.kh-cfg-dialog .kh-cfg-term { gap: 7px; padding: 10px 11px; border-radius: 9px; }
+.kh-cfg-dialog .kh-cfg-term > .kh-cfg-check { font-size: 12.5px; }
+
+/* 指向：默认状态卡 → 已选胶囊托盘 → 搜索 → 双列复选清单 */
+.kh-cfg-dialog .kh-cfg-point { gap: 9px; padding: 0; border: 0; border-radius: 0; background: transparent; }
+.kh-cfg-dialog .kh-cfg-point-default {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; padding: 11px 12px;
+  border: 1px solid var(--kh-ui13-27); border-radius: 12px;
+  background: linear-gradient(180deg, var(--kh-ui13-42), var(--kh-ui13-32));
+  color: var(--kh-ui13-60); font: inherit; text-align: left; cursor: pointer;
+  transition: border-color var(--tr), background var(--tr), box-shadow var(--tr);
+}
+.kh-cfg-dialog .kh-cfg-point-default:hover { border-color: var(--kh-ui13-03); background: var(--kh-ui13-32); }
+.kh-cfg-dialog .kh-cfg-point-default.is-on {
+  border-color: var(--kh-ui13-58); background: var(--kh-ui13-32);
+  box-shadow: 0 0 0 2px var(--kh-ui13-70);
+}
+.kh-cfg-dialog .kh-cfg-point-dot {
+  flex: none; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%;
+  border: 1.5px solid var(--kh-ui13-18); background: var(--kh-ui13-54);
+}
+.kh-cfg-dialog .kh-cfg-point-default.is-on .kh-cfg-point-dot { background: var(--kh-ui13-58); border-color: var(--kh-ui13-58); }
+.kh-cfg-dialog .kh-cfg-point-default.is-on .kh-cfg-point-dot::after { content: '✓'; color: var(--kh-ui13-54); font-size: 12px; font-weight: 800; line-height: 1; }
+.kh-cfg-dialog .kh-cfg-point-deftext { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.kh-cfg-dialog .kh-cfg-point-deftext b { color: var(--kh-ui13-06); font-size: 13px; font-weight: 750; }
+.kh-cfg-dialog .kh-cfg-point-deftext small { color: var(--kh-ui13-61); font-size: 11.5px; line-height: 1.55; }
+.kh-cfg-dialog .kh-cfg-point-state {
+  flex: none; padding: 2px 8px; border-radius: 999px; background: var(--kh-ui13-35);
+  color: var(--kh-ui13-61); font-size: 11px; font-weight: 700; white-space: nowrap;
+}
+.kh-cfg-dialog .kh-cfg-point-default.is-on .kh-cfg-point-state { background: var(--kh-ui13-05); color: var(--kh-ui13-54); }
+.kh-cfg-dialog .kh-cfg-point-tray {
+  display: flex; flex-direction: column; gap: 7px; padding: 9px 11px;
+  border: 1px solid var(--kh-ui13-27); border-radius: 11px; background: var(--kh-ui13-32);
+}
+.kh-cfg-dialog .kh-cfg-point-tray[hidden] { display: none !important; }
+.kh-cfg-dialog .kh-cfg-point-trayhead { display: flex; align-items: center; flex-wrap: wrap; gap: 3px 8px; }
+.kh-cfg-dialog .kh-cfg-point-trayhead b { color: var(--kh-ui13-57); font-size: 12px; font-weight: 750; }
+.kh-cfg-dialog .kh-cfg-point-trayhead .kh-cfg-note { flex: 1 1 140px; color: var(--kh-ui13-01); }
+.kh-cfg-dialog .kh-cfg-linkbtn {
+  margin-left: auto; padding: 1px 4px; border: 0; border-radius: 4px; background: transparent;
+  color: var(--kh-ui13-55); font: inherit; font-size: 11.5px; font-weight: 700; cursor: pointer; white-space: nowrap;
+}
+.kh-cfg-dialog .kh-cfg-linkbtn:hover { text-decoration: underline; }
+.kh-cfg-dialog .kh-cfg-point-chips { display: flex; flex-wrap: wrap; gap: 6px; max-height: 76px; overflow-y: auto; align-content: flex-start; }
+.kh-cfg-dialog .kh-cfg-point-chip {
+  display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 28px; padding: 3px 10px;
+  border: 1px solid var(--kh-ui13-27); border-radius: 999px; background: var(--kh-ui13-54);
+  color: var(--kh-ui13-55); font: inherit; font-size: 12px; font-weight: 700; line-height: 1.35;
+  text-align: left; overflow-wrap: anywhere; cursor: pointer;
+}
+.kh-cfg-dialog .kh-cfg-point-chip:hover { border-color: var(--kh-ui13-43); color: var(--kh-ui13-15); background: var(--kh-ui13-49); }
+.kh-cfg-dialog .kh-cfg-chipx { color: var(--kh-ui13-01); font-size: 14px; line-height: 1; }
+.kh-cfg-dialog .kh-cfg-point-chip.is-invalid { border-color: var(--kh-ui13-43); background: var(--kh-ui13-49); color: var(--kh-ui13-15); }
+.kh-cfg-dialog .kh-cfg-picktools { display: flex; align-items: center; flex-wrap: wrap; gap: 7px 10px; min-width: 0; }
+.kh-cfg-dialog .kh-cfg-picksearch { flex: 1 1 230px; width: auto; min-width: 0; height: 32px; padding: 0 10px; font-size: 12px; }
+.kh-cfg-dialog .kh-cfg-pickmeta { color: var(--kh-ui13-01); font-size: 11.5px; font-weight: 600; line-height: 1.5; white-space: nowrap; }
+.kh-cfg-dialog .kh-cfg-pickbox {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 8px;
+  max-height: min(300px, 40vh); overflow-y: auto; align-content: start;
+  padding: 8px; border: 1px solid var(--kh-ui13-29); border-radius: 11px; background: var(--kh-ui13-54);
+  scrollbar-width: thin; overscroll-behavior: contain;
+}
+.kh-cfg-dialog .kh-cfg-pickrow {
+  display: flex; align-items: flex-start; gap: 8px; width: 100%; min-width: 0; min-height: 32px;
+  padding: 6px 9px; border: 1px solid transparent; border-radius: 8px;
+  background: transparent; color: var(--kh-ui13-60); font: inherit; font-size: 12px; font-weight: 550;
+  line-height: 1.5; text-align: left; cursor: pointer;
+}
+.kh-cfg-dialog .kh-cfg-pickrow:hover { background: var(--kh-ui13-35); color: var(--kh-ui13-55); }
+.kh-cfg-dialog .kh-cfg-pickrow.is-on {
+  border-color: var(--kh-ui13-17); background: var(--kh-ui13-32); color: var(--kh-ui13-55); font-weight: 700;
+  box-shadow: 0 0 0 1px var(--kh-ui13-27);
+}
+.kh-cfg-dialog .kh-cfg-pickrow:focus-visible { outline: 2px solid var(--kh-ui13-62); outline-offset: -2px; }
+.kh-cfg-dialog .kh-cfg-pickmark {
+  flex: none; display: grid; place-items: center; width: 16px; height: 16px; margin-top: 1px;
+  border: 1.5px solid var(--kh-ui13-18); border-radius: 4px; background: var(--kh-ui13-54);
+}
+.kh-cfg-dialog .kh-cfg-pickrow.is-on .kh-cfg-pickmark { background: var(--kh-ui13-58); border-color: var(--kh-ui13-58); }
+.kh-cfg-dialog .kh-cfg-pickrow.is-on .kh-cfg-pickmark::after { content: '✓'; color: var(--kh-ui13-54); font-size: 11px; font-weight: 800; line-height: 1; }
+.kh-cfg-dialog .kh-cfg-pickrow-radio .kh-cfg-pickmark { border-radius: 50%; }
+.kh-cfg-dialog .kh-cfg-pickrow-radio.is-on .kh-cfg-pickmark::after { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--kh-ui13-54); }
+.kh-cfg-dialog .kh-cfg-pickname { flex: 1; min-width: 0; overflow-wrap: anywhere; word-break: break-word; }
+.kh-cfg-dialog .kh-cfg-pickhint {
+  flex: none; padding: 1px 5px; border-radius: 4px; background: var(--kh-ui13-35);
+  color: var(--kh-ui13-01); font-size: 10.5px; font-weight: 600; line-height: 1.5;
+}
+.kh-cfg-dialog .kh-cfg-pickrow.is-on .kh-cfg-pickhint { background: var(--kh-ui13-54); color: var(--kh-ui13-57); }
+.kh-cfg-dialog .kh-cfg-pickempty { grid-column: 1 / -1; padding: 11px 8px; color: var(--kh-ui13-01); font-size: 12px; line-height: 1.65; text-align: center; }
+.kh-cfg-dialog .kh-cfg-pointinfo { color: var(--kh-ui13-61); font-size: 11.5px; }
+
+/* 比对目标：同一套搜索行，但只有单选圆点、没有默认全部 */
+.kh-cfg-dialog .kh-cfg-target {
+  gap: 8px; padding: 10px 11px; border: 1px solid var(--kh-ui13-24); border-radius: 11px;
+  background: var(--kh-ui13-40);
+}
+.kh-cfg-dialog .kh-cfg-target.is-invalid { border-color: var(--kh-ui13-43); background: var(--kh-ui13-54); }
+.kh-cfg-dialog .kh-cfg-target-tray {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-height: 34px; padding: 6px 9px;
+  border: 1px solid var(--kh-ui13-29); border-radius: 9px; background: var(--kh-ui13-39);
+}
+.kh-cfg-dialog .kh-cfg-target-tray.is-on { border-color: var(--kh-ui13-17); background: var(--kh-ui13-32); }
+.kh-cfg-dialog .kh-cfg-target-tray.is-invalid { border-color: var(--kh-ui13-46); background: var(--kh-ui13-49); }
+.kh-cfg-dialog .kh-cfg-target-label { color: var(--kh-ui13-61); font-size: 11.5px; font-weight: 750; }
+.kh-cfg-dialog .kh-cfg-target-tray.is-on .kh-cfg-target-label { color: var(--kh-ui13-55); }
+.kh-cfg-dialog .kh-cfg-target-tray.is-invalid .kh-cfg-target-label { color: var(--kh-ui13-15); }
+.kh-cfg-dialog .kh-cfg-target-chip {
+  display: inline-flex; align-items: center; max-width: 100%; padding: 2px 10px; border: 1px solid var(--kh-ui13-17);
+  border-radius: 999px; background: var(--kh-ui13-54); color: var(--kh-ui13-55); font-size: 12px; font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.kh-cfg-dialog .kh-cfg-target-chip.is-invalid { border-color: var(--kh-ui13-46); color: var(--kh-ui13-15); background: var(--kh-ui13-49); }
+.kh-cfg-dialog .kh-cfg-target-tray .kh-cfg-note { color: var(--kh-ui13-01); }
+.kh-cfg-dialog .kh-cfg-targetblock { display: flex; flex-direction: column; gap: 7px; min-width: 0; padding-top: 9px; border-top: 1px dashed var(--kh-ui13-29); }
+.kh-cfg-dialog .kh-cfg-targetblock > .kh-cfg-subgt { color: var(--kh-ui13-60); font-size: 12.5px; font-weight: 750; }
+.kh-cfg-dialog .kh-cfg-target > .kh-cfg-targethelp { color: var(--kh-ui13-01); font-size: 11.5px; }
+.kh-cfg-dialog .kh-cfg-group-show > .kh-cfg-field { width: 100%; }
+.kh-cfg-dialog .kh-cfg-group-show > .kh-cfg-inline.kh-cfg-field { flex-direction: row; align-items: center; gap: 8px; }
+.kh-cfg-dialog .kh-cfg-group-show > .kh-cfg-inline.kh-cfg-field > .kh-cfg-fg { flex: none; min-width: 42px; color: var(--kh-ui13-60); font-weight: 750; }
+.kh-cfg-dialog .kh-cfg-group-show > .kh-cfg-inline.kh-cfg-field .kh-cfg-seg { flex: 0 1 auto; }
+
+@media (max-width: 720px) {
+  .kh-modal.kh-cfg-dialog { width: calc(100vw - 16px); max-height: calc(100vh - 16px); }
+  .kh-cfg-dialog .kh-cfg-pickbox { grid-template-columns: 1fr; max-height: min(260px, 38vh); }
+  .kh-cfg-dialog .kh-cfg-pickmeta { white-space: normal; }
+  .kh-cfg-dialog .kh-cfg-point-default { align-items: flex-start; }
+  .kh-cfg-dialog .kh-cfg-point-state { display: none; }
+  .kh-cfg-dialog .kh-cfg-preview-input { flex-wrap: wrap; }
+  .kh-cfg-dialog .kh-cfg-preview-input .kh-cfg-text { flex-basis: 100%; }
+}
+
+/* 2.0.23.14：隐藏的步内输入（前N字/起止字/锚点等）不得被上面的布局 display:flex 覆盖而继续占位。 */
+.kh-cfg-dialog .kh-cfg-suffix-editor [hidden] { display: none !important; }
