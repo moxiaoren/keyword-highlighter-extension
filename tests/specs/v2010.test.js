@@ -86,15 +86,15 @@ module.exports = async function run() {
   });
 
   /* ------------------------------------------------------------ ② 拖动排序 */
-  suite('2.0.10 ② · 列表弹窗拖动排序');
+  suite('2.0.10 ② · 列表弹窗排序（已升级为行内快捷排序 + 批量移动）');
 
-  await test('★ 每行有拖拽把手，且只有把手 draggable（输入框仍可正常选字）', () => {
+  await test('★ 单列工作台：每行有置顶/上移/下移/置底与批量移动，连续操作按最新顺序', () => {
     const src = read('src/ui/components/fields.js');
-    truthy(/kh-lrow-grip/.test(src), '要有可见把手');
-    truthy(/grip\.setAttribute\('draggable', 'true'\)/.test(src), '把手自己 draggable');
-    truthy(/dragstart/.test(src) && /dragover/.test(src) && /drop/.test(src) && /dragend/.test(src),
-      '四个事件都要挂（缺 dragend 会留下半透明残影）');
-    truthy(/function moveRow\(/.test(src), '排序必须是"移动一行"，不是交换');
+    truthy(/function sortRow\(/.test(src), '要有单项快捷排序');
+    truthy(/sortBtn\('top', '置顶', '置顶'/.test(src) && /sortBtn\('up', '上移', '上移一位'/.test(src), '行内提供置顶与上移');
+    truthy(/sortBtn\('down', '下移', '下移一位'/.test(src) && /sortBtn\('bottom', '置底', '置底'/.test(src), '行内提供下移与置底');
+    truthy(/function startMove\(/.test(src) && /function confirmMove\(/.test(src), '批量移动到目标之前/之后要走预览与确认');
+    truthy(/function sortRow\(/.test(src), '排序必须按目标位移动并重排，不是交换');
   });
 
   await test('★ 拖完必须让保存走「整串重排」分支（否则 kvApply 按原下标 patch 会把顺序改回去）', () => {
@@ -146,10 +146,10 @@ module.exports = async function run() {
 
   await test('★ 抓取字段可以点名第几张图（控件与写回）', () => {
     const src = read('src/ui/components/fields.js');
-    truthy(/指定第几张图（#图1,3）/.test(src), '「取什么内容」要有这一档');
-    truthy(/const imgPickInp = h\('input'/.test(src), '需要输入序号的控件');
-    truthy(/imgPickInp\.hidden = m !== '#PICK'/.test(src), '只有选中这一档时才露出输入框');
-    truthy(/sp\.imgPick = \(m === '#PICK'\)/.test(src), '改档位要写回 sp.imgPick');
+    truthy(/指定第几张图/.test(src) && /#PICK/.test(src), '「图片模式」要有指定第几张图这一档');
+    truthy(/const parseImgPick = /.test(src), '需要解析序号的纯函数（去重、排序、容错）');
+    truthy(/s\.imgPick = parseImgPick\(d\.imgPick\)/.test(src), '保存时写回 spec.imgPick');
+    truthy(/s\.imgOnly = s\.imgPick\.length \? !!d\.imgPickOnly : false/.test(src), '改写 #图N 的纯图语义');
     truthy(/\.sort\(\(a, b\) => a - b\)/.test(src), '序号要排好再存，`3,1` 与 `1,3` 等价');
     truthy(/it\.imgPick && it\.imgPick\.length/.test(src), '展示串要先看序号');
     truthy(/'#' \+ \(it\.imgOnly \? '图' : ''\) \+ it\.imgPick\.join\(','\)/.test(src),

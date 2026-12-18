@@ -75,17 +75,15 @@ module.exports = async function run() {
         '同名期限值不同要并列，不许丢其中一段');
     });
 
-    await test('★ 锚点方向：字段修改界面能选「之前 / 之后 / 之间」并写回三字段', () => {
+    await test('★ 锚点方向：统一配置弹窗能选「之前 / 之后 / 之间」并写回三字段', () => {
       const js = read('src/ui/components/fields.js');
-      truthy(js.indexOf("h('option', { value: 'after', text: '取它之后' })") >= 0, '要有「取它之后」');
-      truthy(js.indexOf("h('option', { value: 'between', text: '取两者之间' })") >= 0, '要有「取两者之间」');
-      truthy(js.indexOf("sp.anchorTo = (sp.anchor && am1 === 'between') ? at1 : '';") >= 0,
-        '结束锚点要写进 spec.anchorTo');
-      truthy(js.indexOf("sp.anchorMode = sp.anchor ? ((am1 === 'between' && !at1) ? 'before' : am1) : '';") >= 0,
-        '方向要写进 spec.anchorMode；没填结束锚点退回「之前」');
-      falsy(js.indexOf("else r.spec.anchorMode = 'before';") >= 0, '批量条不许再写死 before');
-      truthy(js.indexOf('if (set && anchorMode.parentNode !== anchor.extra)') >= 0,
-        '批量方向下拉只在选了「设为指定词」时才挂进 DOM（否则破坏「第一档都是不改」）');
+      truthy(js.indexOf("['after', '取锚点之后（>锚）']") >= 0, '要有取锚点之后这一档');
+      truthy(js.indexOf("['between', '取两锚点之间（^甲>乙）']") >= 0, '要有取两锚点之间这一档');
+      truthy(js.indexOf("s.anchorTo = String(d.anchorTo || '').trim();") >= 0, '结束锚点要写进 spec.anchorTo');
+      truthy(js.indexOf('s.anchorMode = d.anchorMode;') >= 0, '方向要写进 spec.anchorMode');
+      falsy(js.indexOf("else r.spec.anchorMode = 'before';") >= 0, '批量配置不许再写死 before');
+      truthy(js.indexOf("if (!t) return '开启比对必须选择一个比对目标。';") >= 0,
+        '统一弹窗仍保留「开启比对必须选目标」的校验');
     });
   }
 };

@@ -45,14 +45,13 @@ module.exports = async function run() {
     /* 【2.0.22.2 · 用户 m04343】语义变了：取消「全部字段」不再把各框勾满，而是**从空白开始挑**；
      * 取消到 0 个也不再弹回「全部字段」（用户原话「取消勾选全部字段会默认选中全部」）。
      * 「全部字段」态本身的显示（全勾 + 置灰）保持不变。 */
-    await test('★ 全部字段勾上 ⇒ 字段框全部显示为已勾且置灰；取消 ⇒ 从空白开始挑', () => {
+    await test('★ 统一配置弹窗：指向胶囊一个都不选＝默认全部指向（取代旧「全部字段」勾选框）', () => {
       const fs = require('fs');
       const path = require('path');
       const src = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'ui', 'components', 'fields.js'), 'utf8');
-      truthy(src.indexOf("b.cb.checked = all ? true : (cur.indexOf(b.name) >= 0);") >= 0, '全部字段时每个字段都显示为已勾（新增字段同理）');
-      truthy(src.indexOf("b.cb.disabled = all;") >= 0, '全部字段时置灰（不能单独取消）');
-      truthy(src.indexOf("for (const b of scopeBoxes) { b.cb.disabled = false; b.cb.checked = false; }") >= 0, '取消全部字段后从空白开始挑（2.0.22.2 起不再全勾）');
-      truthy(src.indexOf("const allPicked = scopeBoxes.length > 0 && picked === scopeBoxes.length;") >= 0, '全都勾上 ⇒ 「全部字段」自动打勾');
-      truthy(src.indexOf("scopeAll.checked = allPicked;") >= 0, '全勾与不限定等价，靠勾「全部字段」表达，不回弹面板');
+      truthy(src.indexOf("text: '默认全部指向'") >= 0, '空选择要明确显示「默认全部指向」');
+      truthy(src.indexOf('未选具体字段：默认全部指向') >= 0, '说明文字要讲清语义：所有含图片的抓取字段生效');
+      truthy(src.indexOf('pointPicked: new Set') >= 0, '指向改为胶囊多选集合，不再用全部字段勾选框');
+      truthy(src.indexOf('if (caps.cmpTarget) return \'取值与比对\'') >= 0, '三类字段能力分型仍由真实字段类型决定');
     });
 };

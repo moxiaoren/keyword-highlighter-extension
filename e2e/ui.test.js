@@ -1831,10 +1831,11 @@ module.exports = async function runUi(ctx) {
     });
   });
 
-  /* 【2.0.11 m00001】「比对」与「进表」并排的逐行勾选：真机验一遍"勾得上、落得下、重开还在"。
-   * 单测（tests/specs/compare-mark.test.js）只证明字符串口径；这里证明**这条路径真的通**：
-   * 弹窗里每行两枚勾选框 → 勾上写 `#比` → 存进 chrome.storage → 重开渲染回勾选态。 */
-  await test('★ #比：图片命中词逐行有「进表 / 比对」两枚勾选，勾上落库写 #比、重开仍是勾选态', async () => {
+  /* 【2.0.11 m00001 / 2026-12 唯一配置弹窗】「比对」与「进表」是逐词的两个独立开关：
+   * 真机验一遍"开得上、落得下、重开还在"。单测（tests/specs/compare-mark.test.js）只证明字符串口径；
+   * 这里证明**这条路径真的通**：旧的行内勾选/右栏已移除，改为行内打开配置弹窗 → 两个下拉 →
+   * 确认应用只写草稿、列表「保存修改」才落回字段 → 存进 chrome.storage 写 `#表#比` → 重开还原。 */
+  await test('★ #比：图片命中词在配置弹窗开「进表 / 比对」，保存落库写 #表#比、重开仍是开启态', async () => {
     await openFreshEditor();
     await opt.evaluate(() => {
       const g = (k) => document.getElementById('fld-' + k);
@@ -1855,55 +1856,88 @@ module.exports = async function runUi(ctx) {
     });
     await opt.click('.kh-cand-box[data-for="fld-imgOcrKeyword"] .kh-list-btn');
     await opt.waitForTimeout(300);
-    const rows = await opt.evaluate(() => [...document.querySelectorAll('.kh-modal .kh-lrow')].map((r) => {
-      const fx = r.querySelector('.kh-lrow-fx');
+    const rows = await opt.evaluate(() => [...document.querySelectorAll('.kh-modal .kh-list-row')].map((r) => {
+      const summary = r.querySelector('.kh-list-summary');
+      const cfgBtn = r.querySelector('.kh-list-configbtn');
       return {
-        name: (r.querySelector('.kh-lrow-name') || {}).value || '',
-        fx: fx ? fx.textContent : '',
-        boxes: r.querySelectorAll('.kh-lrow-mark-cb').length,
-        hasFx: !!fx
+        name: (r.querySelector('.kh-list-val') || {}).value || '',
+        summary: summary ? summary.textContent : '',
+        hasCfg: !!cfgBtn,
+        cfgText: cfgBtn ? cfgBtn.textContent.trim() : '',
+        inlineChecks: r.querySelectorAll('.kh-lrow-mark-cb, .kh-lrow-fx, .kh-lrow-suffix, .kh-lrow-cmp, input.kh-sfx-check').length
       };
     }));
     eq(rows.length, 1, '弹窗里就一条词：' + JSON.stringify(rows));
-    truthy(rows[0].hasFx, '行里要有摘要按钮（指向/进表/比对写在它上面）');
-    truthy(String(rows[0].fx).trim().length > 0, '摘要不能是空的：' + rows[0].fx);
-    eq(rows[0].boxes, 0, '行内不再放勾选框（2.0.19.6 统一收进右栏）');
+    eq(rows[0].name, '致方公司', '行内名称输入框照旧可读');
+    truthy(/指向：/.test(rows[0].summary), '摘要要写出「指向」：' + rows[0].summary);
+    truthy(/进表：否/.test(rows[0].summary), '默认不进表：' + rows[0].summary);
+    truthy(/比对：否/.test(rows[0].summary), '默认不比对：' + rows[0].summary);
+    eq(rows[0].inlineChecks, 0, '逐词标记不再挤在行内（统一收进配置弹窗）');
+    truthy(rows[0].hasCfg && /指向/.test(rows[0].cfgText), '行内要有打开配置弹窗的按钮：' + JSON.stringify(rows[0]));
 
-    /* 点这一行 ⇒ 右栏出现「进表 / 比对」两个勾选 */
-    await opt.evaluate(() => { document.querySelector('.kh-modal .kh-lrow-fx').click(); });
-    await opt.waitForTimeout(200);
-    const panelK11 = await opt.evaluate(() => {
-      const labels = [...document.querySelectorAll('.kh-modal .kh-wb-form label.kh-sfx-check')];
-      const cmp = labels.find((l) => /比对/.test(l.textContent || ''));
-      const mark = labels.find((l) => /进表/.test(l.textContent || ''));
+    /* 点这一行的配置按钮 ⇒ 唯一配置弹窗出现「进表 / 比对」两个下拉（原值都是关） */
+    await opt.click('.kh-modal .kh-list-configbtn');
+    await opt.waitForTimeout(250);
+    const dlgK11 = await opt.evaluate(() => {
+      const dlg = document.querySelector('.kh-modal.kh-cfg-dialog');
+      if (!dlg) return null;
+      const mark = dlg.querySelector('select.kh-cfg-select[data-kh="inTable"]');
+      const cmp = dlg.querySelector('select.kh-cfg-select[data-kh="compare"]');
+      const confirm = dlg.querySelector('.kh-cfg-confirm');
       return {
-        n: labels.length,
-        hasMark: !!mark,
-        hasCmp: !!cmp,
-        markOn: !!(mark && mark.querySelector('input') && mark.querySelector('input').checked),
-        cmpOn: !!(cmp && cmp.querySelector('input') && cmp.querySelector('input').checked)
+        hasRoot: !!dlg.querySelector('.kh-cfg-root'),
+        hasMark: !!mark, hasCmp: !!cmp,
+        markVal: mark ? mark.value : null, cmpVal: cmp ? cmp.value : null,
+        confirmDisabled: confirm ? !!confirm.disabled : null
       };
     });
-    eq(panelK11.n, 2, '右栏正好两项：进表 / 比对');
-    truthy(panelK11.hasMark && panelK11.hasCmp, '两项都要在：' + JSON.stringify(panelK11));
-    eq(panelK11.cmpOn, false, '存量词默认不参与比对（不勾 = 旧行为）');
+    truthy(dlgK11 && dlgK11.hasRoot, '要打开唯一配置弹窗：' + JSON.stringify(dlgK11));
+    truthy(dlgK11.hasMark && dlgK11.hasCmp, '进表/比对两组都要在：' + JSON.stringify(dlgK11));
+    eq(dlgK11.markVal, 'off', '存量词默认不进表');
+    eq(dlgK11.cmpVal, 'off', '存量词默认不参与比对（关闭 = 旧行为）');
+    eq(dlgK11.confirmDisabled, true, '没改动时「确认应用」不可点');
 
+    /* 进表与比对是两个独立开关：都打开，验证 #表、#比 各自落库且可连写 */
     await opt.evaluate(() => {
-      const lab = [...document.querySelectorAll('.kh-modal .kh-wb-form label.kh-sfx-check')].find((l) => /比对/.test(l.textContent || ''));
-      const cb = lab && lab.querySelector('input');
-      if (cb) cb.click();
+      const dlg = document.querySelector('.kh-modal.kh-cfg-dialog');
+      const setSel = (k, v) => {
+        const s = dlg.querySelector('select.kh-cfg-select[data-kh="' + k + '"]');
+        s.value = v;
+        s.dispatchEvent(new Event('change', { bubbles: true }));
+      };
+      setSel('compare', 'on');
+      setSel('inTable', 'on');
     });
     await opt.waitForTimeout(150);
-    /* 列表弹窗改了行 = dirty：按 Esc 会先弹「有未保存的修改」而不是关窗（批2 的既有行为），
-     * 所以这里走它自己的「保存」（onSave: commit），让改动真的写回字段。 */
-    await opt.evaluate(() => {
-      const modals = document.querySelectorAll('.kh-modal');
-      const m = modals[modals.length - 1];
-      const btn = Array.from(m.querySelectorAll('button')).reverse()
-        .find((b) => /^保存$/.test((b.textContent || '').trim()));
-      if (btn) btn.click();
+    const readyK11 = await opt.evaluate(() => {
+      const dlg = document.querySelector('.kh-modal.kh-cfg-dialog');
+      const cmp = dlg.querySelector('select[data-kh="compare"]');
+      const mark = dlg.querySelector('select[data-kh="inTable"]');
+      const confirm = dlg.querySelector('.kh-cfg-confirm');
+      return {
+        cmp: cmp.value, mark: mark.value, disabled: !!confirm.disabled,
+        err: ((dlg.querySelector('.kh-cfg-error') || {}).textContent || '').trim()
+      };
     });
+    eq(readyK11.cmp, 'on', '比对下拉选到「开启比对」');
+    eq(readyK11.mark, 'on', '进表下拉选到「开启进表」');
+    eq(readyK11.err, '', '不应有校验错误：' + readyK11.err);
+    eq(readyK11.disabled, false, '有实际修改后「确认应用」可点');
+    await opt.click('.kh-modal.kh-cfg-dialog .kh-cfg-confirm');
+    await opt.waitForTimeout(250);
+    const afterK11 = await opt.evaluate(() => {
+      const listRows = [...document.querySelectorAll('.kh-modal .kh-list-row')];
+      return {
+        cfgClosed: !document.querySelector('.kh-modal.kh-cfg-dialog'),
+        summary: listRows[0] ? (listRows[0].querySelector('.kh-list-summary') || {}).textContent || '' : ''
+      };
+    });
+    eq(afterK11.cfgClosed, true, '确认应用后配置弹窗关闭，回到列表');
+    truthy(/进表：是/.test(afterK11.summary) && /比对：是/.test(afterK11.summary), '列表摘要立即反映两项都已打开：' + afterK11.summary);
+    /* 配置弹窗只写草稿：列表弹窗自己的「保存修改」才落回字段（dirty 时 Esc 会先拦确认框）。 */
+    await opt.click('.kh-modal:has(.kh-list-box) .kh-modal-foot .kh-btn-primary');
     await opt.waitForTimeout(400);
+    eq(await opt.evaluate(() => !!document.querySelector('.kh-modal:has(.kh-list-box)')), false, '保存修改后列表弹窗关闭');
     await opt.evaluate(() => {
       const el = document.getElementById('fld-text');
       el.value = 'K11比对勾选';
@@ -1919,7 +1953,7 @@ module.exports = async function runUi(ctx) {
       const k = (r2.keywords || []).find((x) => x.text === 'K11比对勾选');
       return k ? String(k.imgOcrKeyword || '') : null;
     });
-    eq(stored, '致方公司#比', '勾上「比对」⇒ 词尾写 #比 落库');
+    eq(stored, '致方公司#表#比', '打开「进表」「比对」⇒ 词名后连写 #表#比 落库');
 
     await opt.evaluate(async () => {
       const cfg = await KH.Store.load();
@@ -1929,16 +1963,27 @@ module.exports = async function runUi(ctx) {
     await opt.waitForTimeout(700);
     await opt.click('.kh-cand-box[data-for="fld-imgOcrKeyword"] .kh-list-btn');
     await opt.waitForTimeout(300);
-    await opt.evaluate(() => { document.querySelector('.kh-modal .kh-lrow-fx').click(); });
-    await opt.waitForTimeout(200);
-    const again = await opt.evaluate(() => {
-      const lab = [...document.querySelectorAll('.kh-modal .kh-wb-form label.kh-sfx-check')].find((l) => /比对/.test(l.textContent || ''));
-      const cb = lab && lab.querySelector('input');
-      const fx = document.querySelector('.kh-modal .kh-lrow-fx');
-      return { on: !!(cb && cb.checked), fx: fx ? fx.textContent : '' };
+    const againRow = await opt.evaluate(() => {
+      const r = document.querySelector('.kh-modal .kh-list-row');
+      return {
+        summary: r ? (r.querySelector('.kh-list-summary') || {}).textContent || '' : '',
+        name: r ? (r.querySelector('.kh-list-val') || {}).value || '' : ''
+      };
     });
-    eq(again.on, true, '重开后勾选态要还原（右栏读）');
-    truthy(/比对/.test(again.fx), '行摘要也要写出「比对」（不靠记性）：' + again.fx);
+    eq(againRow.name, '致方公司', '重开后词名里的标记被剥掉，只显示词本身');
+    truthy(/进表：是/.test(againRow.summary), '重开后行摘要要写出「进表：是」：' + againRow.summary);
+    truthy(/比对：是/.test(againRow.summary), '重开后行摘要要写出「比对：是」：' + againRow.summary);
+    await opt.click('.kh-modal .kh-list-configbtn');
+    await opt.waitForTimeout(250);
+    const again = await opt.evaluate(() => {
+      const dlg = document.querySelector('.kh-modal.kh-cfg-dialog');
+      const mark = dlg && dlg.querySelector('select.kh-cfg-select[data-kh="inTable"]');
+      const cmp = dlg && dlg.querySelector('select.kh-cfg-select[data-kh="compare"]');
+      return { hasDlg: !!dlg, markOn: !!(mark && mark.value === 'on'), on: !!(cmp && cmp.value === 'on') };
+    });
+    truthy(again.hasDlg, '重开后能打开配置弹窗');
+    eq(again.markOn, true, '重开后「进表」开关要还原为开启');
+    eq(again.on, true, '重开后「比对」开关要还原为开启');
 
     await opt.keyboard.press('Escape');
     await opt.waitForTimeout(200);
@@ -1952,10 +1997,11 @@ module.exports = async function runUi(ctx) {
     });
   });
 
-  /* 【2.0.11 m01013】抓取字段之间的比对：每行「比对」勾选 + 必填「和谁比」。
+  /* 【2.0.11 m01013 / 2026-12 唯一配置弹窗】抓取字段之间的比对：每行「比对」开关 + 必填比对对象。
    * 单测（tests/specs/compare-field-pairs.test.js）证明写法与判定；这里证明**真机这条路通**：
-   * 勾上 → 行内出现「和谁比」下拉（候选＝本关键词其它抓取字段）→ 选完落库 `#比=对象` → 重开还原。 */
-  await test('★ 抓取字段比对：勾「比对」出「和谁比」下拉，选完落库 `#比=对象`、重开还原', async () => {
+   * 行内打开配置弹窗 → 开「比对」才露出单选胶囊（候选＝本关键词其它抓取字段，不含自己）→
+   * 选中目标 → 确认应用写草稿 → 列表「保存修改」落库 `#比=对象` → 重开还原。 */
+  await test('★ 抓取字段比对：开「比对」出单选胶囊，选目标落库 `#比=对象`、重开还原', async () => {
     await openFreshEditor();
     const set = (k, v) => opt.evaluate(({ k, v }) => {
       const el = document.getElementById('fld-' + k);
@@ -1970,66 +2016,80 @@ module.exports = async function runUi(ctx) {
     await set('fetchLabels', '开发者|著作权人');
     await opt.click('.kh-cand-box[data-for="fld-fetchLabels"] .kh-list-btn');
     await opt.waitForTimeout(300);
-    /* 【2.0.19.6 · m04768】比对也搬进右栏：行里只有「取值」按钮，点它选中这一行 */
     const before = await opt.evaluate(() => {
-      const rows = [...document.querySelectorAll('.kh-modal .kh-lrow')];
-      const r0 = rows[0] || {};
+      const rows = [...document.querySelectorAll('.kh-modal .kh-list-row')];
+      const r0 = rows[0] || document.createElement('div');
       return {
         n: rows.length,
-        hasCmpInline: !!(r0.querySelector && r0.querySelector('.kh-lrow-cmp')),
-        hasSfx: !!(r0.querySelector && r0.querySelector('.kh-lrow-suffix'))
+        hasCmpInline: !!r0.querySelector('.kh-lrow-cmp, .kh-wb-cmpsel, select[data-kh="compare"]'),
+        hasSfx: !!r0.querySelector('.kh-lrow-suffix, .kh-lrow-fx, input.kh-sfx-check'),
+        summary: (r0.querySelector('.kh-list-summary') || {}).textContent || '',
+        hasCfg: !!r0.querySelector('.kh-list-configbtn')
       };
     });
     eq(before.n, 2, '两条抓取字段：' + JSON.stringify(before));
-    eq(before.hasCmpInline, false, '行内不再放「比对」（2.0.19.6 收进右栏）');
-    truthy(before.hasSfx, '行里要有「取值：…」按钮，点它进右栏');
+    eq(before.hasCmpInline, false, '行内不再放比对控件（收进统一配置弹窗）');
+    eq(before.hasSfx, false, '行内不再放旧的后缀按钮/勾选（收进统一配置弹窗）');
+    truthy(/取值：/.test(before.summary), '行摘要要写出「取值：…」：' + before.summary);
+    truthy(/比对：否/.test(before.summary), '两条字段默认都不比对：' + before.summary);
+    truthy(before.hasCfg, '行里要有打开配置弹窗的按钮');
 
-    await opt.evaluate(() => {
-      const r0 = document.querySelector('.kh-modal .kh-lrow');
-      const b = r0 && r0.querySelector('.kh-lrow-suffix');
-      if (b) b.click();
-    });
+    await opt.click('.kh-modal .kh-list-configbtn');
     await opt.waitForTimeout(250);
     const before2 = await opt.evaluate(() => {
-      const sel = document.querySelector('.kh-modal .kh-wb-cmpsel');
-      const lab = [...document.querySelectorAll('.kh-modal .kh-wb-form label.kh-sfx-check')].find((l) => /比对/.test(l.textContent || ''));
-      return { hasCmp: !!lab, selHidden: sel ? !!sel.hidden : null, hasSel: !!sel };
+      const dlg = document.querySelector('.kh-modal.kh-cfg-dialog');
+      const sel = dlg && dlg.querySelector('select[data-kh="compare"]');
+      const tgt = dlg && dlg.querySelector('.kh-cfg-target');
+      return { hasDlg: !!dlg, hasCmp: !!sel, cmpVal: sel ? sel.value : null, tgtHidden: tgt ? !!tgt.hidden : null };
     });
+    truthy(before2.hasDlg, '要打开唯一配置弹窗');
     truthy(before2.hasCmp, '右栏要有「比对」勾选');
-    eq(before2.selHidden, true, '没勾「比对」时不显示「和谁比」');
+    eq(before2.cmpVal, 'off', '默认关闭比对');
+    eq(before2.tgtHidden, true, '没开「比对」时不显示「比对对象」单选胶囊');
 
-    /* 勾上 ⇒ 右栏出现「和谁比」，候选来自**其它**抓取字段（不含自己）。 */
+    /* 打开 ⇒ 出现比对对象单选胶囊，候选来自**其它**抓取字段（不含自己）。 */
     await opt.evaluate(() => {
-      const lab = [...document.querySelectorAll('.kh-modal .kh-wb-form label.kh-sfx-check')].find((l) => /比对/.test(l.textContent || ''));
-      const cb = lab && lab.querySelector('input');
-      if (cb) cb.click();
+      const sel = document.querySelector('.kh-modal.kh-cfg-dialog select[data-kh="compare"]');
+      sel.value = 'on';
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
     });
     await opt.waitForTimeout(200);
     const opts0 = await opt.evaluate(() => {
-      const sel = document.querySelector('.kh-modal .kh-wb-cmpsel');
-      if (!sel) return null;
-      return { hidden: !!sel.hidden, opts: [...sel.options].map((o) => ({ v: o.value, t: o.textContent })) };
+      const tgt = document.querySelector('.kh-modal.kh-cfg-dialog .kh-cfg-target');
+      if (!tgt) return null;
+      return { hidden: !!tgt.hidden, opts: [...tgt.querySelectorAll('button.kh-cfg-cap')].map((b) => ({ t: b.textContent.trim(), on: b.classList.contains('is-on') })) };
     });
-    truthy(opts0, '勾上后要出现「和谁比」下拉');
-    eq(opts0.hidden, false, '勾上后下拉要露出来');
-    eq(opts0.opts.map((o) => o.v).join(','), ',著作权人', '首项是提示、候选只有另一个字段（不含自己）');
+    truthy(opts0, '开「比对」后要出现比对对象胶囊');
+    eq(opts0.hidden, false, '开「比对」后对象胶囊要露出来');
+    eq(opts0.opts.map((o) => o.t).join(','), '著作权人', '候选只有另一个字段（不含自己）');
+    eq(opts0.opts[0].on, false, '还没点，不能预设目标');
 
-    await opt.evaluate(() => {
-      const sel = document.querySelector('.kh-modal .kh-wb-cmpsel');
-      if (!sel) return;
-      sel.value = '著作权人';
-      sel.dispatchEvent(new Event('change', { bubbles: true }));
-    });
+    await opt.click('.kh-modal.kh-cfg-dialog .kh-cfg-target button.kh-cfg-cap');
     await opt.waitForTimeout(150);
-    /* 弹窗自己的「保存」收口（改了行 = dirty，Esc 会先弹确认框）。 */
-    await opt.evaluate(() => {
-      const modals = document.querySelectorAll('.kh-modal');
-      const m = modals[modals.length - 1];
-      const btn = Array.from(m.querySelectorAll('button')).reverse()
-        .find((b) => /^保存$/.test((b.textContent || '').trim()));
-      if (btn) btn.click();
+    const picked = await opt.evaluate(() => {
+      const dlg = document.querySelector('.kh-modal.kh-cfg-dialog');
+      const on = [...dlg.querySelectorAll('.kh-cfg-target button.kh-cfg-cap')].map((b) => ({ t: b.textContent.trim(), on: b.classList.contains('is-on') }));
+      const confirm = dlg.querySelector('.kh-cfg-confirm');
+      return { on, disabled: !!confirm.disabled, err: ((dlg.querySelector('.kh-cfg-error') || {}).textContent || '').trim() };
     });
+    eq(picked.on.length, 1, '单选：只有一个候选');
+    eq(picked.on[0].t, '著作权人', '点中的是著作权人');
+    eq(picked.on[0].on, true, '点一下设为唯一比对目标（is-on）');
+    eq(picked.err, '', '选好目标后不应有校验错误：' + picked.err);
+    eq(picked.disabled, false, '选好目标后「确认应用」可点');
+    /* 配置弹窗只写草稿：列表弹窗自己的「保存修改」才落回字段（dirty 时 Esc 会先弹确认框）。 */
+    await opt.click('.kh-modal.kh-cfg-dialog .kh-cfg-confirm');
+    await opt.waitForTimeout(250);
+    const afterPicked = await opt.evaluate(() => {
+      const rows = [...document.querySelectorAll('.kh-modal .kh-list-row')];
+      const cfgClosed = !document.querySelector('.kh-modal.kh-cfg-dialog');
+      return { cfgClosed, summary0: rows[0] ? (rows[0].querySelector('.kh-list-summary') || {}).textContent || '' : '' };
+    });
+    eq(afterPicked.cfgClosed, true, '确认应用后配置弹窗关闭');
+    truthy(afterPicked.summary0.indexOf('比对：著作权人') >= 0, '列表摘要要写出「比对：著作权人」（原值是对象名，不是空泛的「是」）：' + afterPicked.summary0);
+    await opt.click('.kh-modal:has(.kh-list-box) .kh-modal-foot .kh-btn-primary');
     await opt.waitForTimeout(400);
+    eq(await opt.evaluate(() => !!document.querySelector('.kh-modal:has(.kh-list-box)')), false, '保存修改后列表弹窗关闭');
     await set('text', 'K12字段比对');
     await opt.evaluate(() => {
       const btns = Array.from(document.querySelectorAll('.kh-modal .kh-btn'));
@@ -2054,21 +2114,24 @@ module.exports = async function runUi(ctx) {
     await opt.waitForTimeout(700);
     await opt.click('.kh-cand-box[data-for="fld-fetchLabels"] .kh-list-btn');
     await opt.waitForTimeout(300);
-    await opt.evaluate(() => {
-      const r0 = document.querySelector('.kh-modal .kh-lrow');
-      const b = r0 && r0.querySelector('.kh-lrow-suffix');
-      if (b) b.click();
+    const againRow = await opt.evaluate(() => {
+      const r = document.querySelector('.kh-modal .kh-list-row');
+      return r ? (r.querySelector('.kh-list-summary') || {}).textContent || '' : '';
     });
+    truthy(againRow.indexOf('比对：著作权人') >= 0, '重开后列表摘要要写出「比对：著作权人」：' + againRow);
+    await opt.click('.kh-modal .kh-list-configbtn');
     await opt.waitForTimeout(250);
     const again = await opt.evaluate(() => {
-      const lab = [...document.querySelectorAll('.kh-modal .kh-wb-form label.kh-sfx-check')].find((l) => /比对/.test(l.textContent || ''));
-      const cb = lab && lab.querySelector('input');
-      const sel = document.querySelector('.kh-modal .kh-wb-cmpsel');
-      return { on: !!(cb && cb.checked), target: sel ? sel.value : '', hidden: sel ? !!sel.hidden : null };
+      const dlg = document.querySelector('.kh-modal.kh-cfg-dialog');
+      const sel = dlg && dlg.querySelector('select[data-kh="compare"]');
+      const tgt = dlg && dlg.querySelector('.kh-cfg-target');
+      const on = tgt ? [...tgt.querySelectorAll('button.kh-cfg-cap')].filter((b) => b.classList.contains('is-on')).map((b) => b.textContent.trim()) : [];
+      return { hasDlg: !!dlg, onVal: sel ? sel.value : '', target: on[0] || '', hidden: tgt ? !!tgt.hidden : null };
     });
-    eq(again.on, true, '重开后勾选态要还原');
-    eq(again.target, '著作权人', '重开后「和谁比」要还原成选过的对象');
-    eq(again.hidden, false, '重开后下拉仍可见');
+    truthy(again.hasDlg, '重开后能打开配置弹窗');
+    eq(again.onVal, 'on', '重开后「比对」开关要还原为开启');
+    eq(again.target, '著作权人', '重开后比对对象要还原成选过的字段');
+    eq(again.hidden, false, '重开后对象胶囊仍可见');
 
     await opt.keyboard.press('Escape');
     await opt.waitForTimeout(200);
@@ -2517,7 +2580,7 @@ module.exports = async function runUi(ctx) {
 
   group('10b. options · 列表弹窗纯呈现（批1）', { aspects: ['ui'] });
 
-  await test('★ 列表弹窗批1：头两行吸顶、行型自报、连续录入不回跳（真机焦点）', async () => {
+  await test('★ 列表弹窗批1：单列工作台次序、行型自报、连续录入不回跳（真机焦点）', async () => {
     await openFreshEditor();
     await opt.evaluate(() => {
       const cb = document.getElementById('fld-fetchEnabled');
@@ -2525,27 +2588,56 @@ module.exports = async function runUi(ctx) {
     });
     await opt.click('.kh-cand-box[data-for="fld-fetchLabels"] .kh-list-btn');
     await opt.waitForTimeout(250);
+    /* 旧版「头两行吸顶容器 + 右侧常驻编辑栏」已整体换成单列统一工作台（.kh-list-workbench）：
+     * 不再有 .kh-list-head；这里按新布局验：单一根容器、行型自报、录入/筛选/列表的先后次序。 */
     const head = await opt.evaluate(() => {
-      const h = document.querySelector('.kh-modal .kh-list-head');
-      if (!h) return null;
-      const type = document.querySelector('.kh-modal .kh-list-type');
       const box = document.querySelector('.kh-modal .kh-list-box');
-      const cs = getComputedStyle(h);
+      if (!box) return null;
+      const type = box.querySelector('.kh-list-kicker .kh-list-type');
+      const hint = box.querySelector('.kh-list-kicker .kh-list-kicker-t');
+      const direct = [...box.children];
+      const idxOf = (sel) => direct.findIndex((el) => el.matches(sel));
+      const visible = (el) => {
+        if (!el) return false;
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0;
+      };
+      const addbar = box.querySelector('.kh-list-addbar');
+      const toolbar = box.querySelector('.kh-list-toolbar');
+      const rowsEl = box.querySelector('.kh-list-rows');
+      const rAdd = addbar ? addbar.getBoundingClientRect() : null;
+      const rTool = toolbar ? toolbar.getBoundingClientRect() : null;
+      const rRows = rowsEl ? rowsEl.getBoundingClientRect() : null;
       return {
-        kids: [...h.children].map((el) => el.className),
-        pos: cs.position,
+        classes: box.className,
+        workbench: box.classList.contains('kh-list-workbench'),
+        oldHead: !!document.querySelector('.kh-modal .kh-list-head'),
+        oldRightPane: !!document.querySelector('.kh-modal .kh-wb-detail'),
+        iKicker: idxOf('.kh-list-kicker'),
+        iAdd: idxOf('.kh-list-addbar'),
+        iTool: idxOf('.kh-list-toolbar'),
+        iRows: idxOf('.kh-list-rows'),
+        visibleAdd: visible(addbar),
+        visibleTool: visible(toolbar),
+        addAboveTool: !!(rAdd && rTool && rAdd.bottom <= rTool.top + 1),
+        toolAboveRows: !!(rTool && rRows && rTool.bottom <= rRows.top + 1),
         type: type ? (type.textContent || '').trim() : null,
-        rowtype: box ? box.getAttribute('data-rowtype') : null,
+        rowtype: box.getAttribute('data-rowtype'),
+        hint: hint ? (hint.textContent || '').trim() : '',
         legendRows: document.querySelectorAll('.kh-modal .kh-legend-row').length
       };
     });
-    truthy(head, '列表弹窗要有吸顶头容器');
-    eq(head.kids.length, 2, '头容器正好两行：' + JSON.stringify(head.kids));
-    truthy(/kh-list-addbar/.test(head.kids[0]), '第一行是快加框（主路径是录词）');
-    truthy(/kh-list-toolbar/.test(head.kids[1]), '第二行才是筛选');
-    eq(head.pos, 'sticky', '头要吸顶（position: sticky）');
+    truthy(head, '列表弹窗要有单列工作台根容器');
+    eq(head.workbench, true, '根容器要带 kh-list-workbench：' + head.classes);
+    eq(head.oldHead, false, '旧吸顶头容器 .kh-list-head 已删除，不应再出现');
+    eq(head.oldRightPane, false, '旧右侧常驻编辑栏 .kh-wb-detail 已删除，不应再出现');
+    truthy(head.iKicker >= 0 && head.iAdd > head.iKicker && head.iTool > head.iAdd && head.iRows > head.iTool,
+      '单列次序：行型标题 → 添加 → 筛选 → 列表：' + JSON.stringify(head));
+    truthy(head.visibleAdd && head.visibleTool, '添加行与筛选行都要真实可见（不是空壳）');
+    truthy(head.addAboveTool && head.toolAboveRows, '视觉次序自上而下：添加 → 筛选 → 列表');
     eq(head.type, '抓取字段', '行型要自报家门');
     eq(String(head.rowtype), 'tok', '抓取字段弹窗的 data-rowtype 是 tok');
+    truthy(head.hint.length > 0, '行型旁要有一句说明，而不是只剩空标签');
     truthy(head.legendRows >= 10, '图例一项一行，实测 ' + head.legendRows + ' 行');
 
     /* 连录两条：每次回车后焦点必须还在快加框里（抢进新行 = 每录一条都要手点回来） */
@@ -2559,7 +2651,7 @@ module.exports = async function runUi(ctx) {
         return {
           isAdd: document.activeElement === add,
           val: add ? add.value : null,
-          n: document.querySelectorAll('.kh-modal .kh-lrow').length
+          n: document.querySelectorAll('.kh-modal .kh-list-row').length
         };
       }));
     }
@@ -2572,7 +2664,7 @@ module.exports = async function runUi(ctx) {
     await closeEditor();
   });
 
-  await test('★ 列表弹窗批2：搜得到、改得动、能批量设取值，删除只删看得见的', async () => {
+  await test('★ 列表弹窗批2：搜得到、改得动、能批量设取值，删除只删勾选的', async () => {
     await openFreshEditor();
     await opt.evaluate(() => {
       const cb = document.getElementById('fld-fetchEnabled');
@@ -2582,14 +2674,14 @@ module.exports = async function runUi(ctx) {
       await opt.click('.kh-cand-box[data-for="fld-fetchLabels"] .kh-list-btn');
       await opt.waitForTimeout(220);
     };
-    const rowsOf = () => opt.locator('.kh-modal .kh-lrow');
-    const namesOf = () => opt.evaluate(() => Array.from(document.querySelectorAll('.kh-modal .kh-lrow'))
+    const rowsOf = () => opt.locator('.kh-modal .kh-list-row');
+    const namesOf = () => opt.evaluate(() => Array.from(document.querySelectorAll('.kh-modal .kh-list-row'))
       .map((r) => { const i = r.querySelector('input.kh-list-val'); return i ? i.value : ''; }));
 
     await openLabels();
     /* 测试配置里本来就有抓取字段 ⇒ 所有断言都按「基线 + 我加的这几条」算，不假设从零开始 */
     const base = await namesOf();
-    const idxOf = (name) => opt.evaluate((n) => Array.from(document.querySelectorAll('.kh-modal .kh-lrow'))
+    const idxOf = (name) => opt.evaluate((n) => Array.from(document.querySelectorAll('.kh-modal .kh-list-row'))
       .findIndex((r) => { const i = r.querySelector('input.kh-list-val'); return i && i.value === n; }), name);
     for (const n of ['计费方式', '主体X甲方', '备案编号X']) {
       await opt.fill('.kh-modal .kh-list-add', n);
@@ -2598,26 +2690,58 @@ module.exports = async function runUi(ctx) {
     }
     eq((await namesOf()).length, base.length + 3, '三条都要进列表');
 
-    /* ① 搜索：只剩命中行可见（总行数不变，不丢数据） */
-    await opt.fill('.kh-modal .kh-list-filter', '主体X');
+    /* ① 搜索：只剩命中行渲染进 DOM，总条数在计数里不变（不丢数据） */
+    await opt.fill('.kh-modal .kh-list-search', '主体X');
     await opt.waitForTimeout(220);
     const filtered = await opt.evaluate(() => {
-      const rows = Array.from(document.querySelectorAll('.kh-modal .kh-lrow'));
-      return { total: rows.length, vis: rows.filter((r) => !r.hidden).length };
+      const rows = Array.from(document.querySelectorAll('.kh-modal .kh-list-row'));
+      const count = (document.querySelector('.kh-modal .kh-list-count') || {}).textContent || '';
+      const m = count.match(/共\s*(\d+)\s*项/);
+      return {
+        total: m ? Number(m[1]) : -1,
+        vis: rows.length,
+        count,
+        names: rows.map((r) => { const i = r.querySelector('input.kh-list-val'); return i ? i.value : ''; })
+      };
     });
-    eq(filtered.total, base.length + 3, '搜索只影响可见性，行不能被删掉');
+    eq(filtered.total, base.length + 3, '搜索只影响可见性，总数不能被改掉（计数：' + filtered.count + '）');
     eq(filtered.vis, 1, '只留命中「主体X」的那一行，实测 ' + filtered.vis);
+    eq(filtered.names.join(','), '主体X甲方', '留下的必须是命中筛选的那一行');
+    truthy(/筛中\s*1\s*项/.test(filtered.count), '计数要报筛中 1 项：' + filtered.count);
 
-    /* ② 删除只删看得见的：勾中唯一可见行，清筛选后删除，其余必须留下 */
+    /* ② 删除只删勾选的：勾中筛选下唯一可见行，清筛选后「已选」仍是 1，删除只删它 */
     await rowsOf().nth(await idxOf('主体X甲方')).locator('input.kh-list-cb').check();
-    await opt.fill('.kh-modal .kh-list-filter', '');
-    await opt.waitForTimeout(220);
-    const delTxt = await opt.evaluate(() => {
-      const b = document.querySelector('.kh-modal .kh-list-ops-grp.is-danger button');
-      return b ? b.textContent : '';
+    await opt.waitForTimeout(150);
+    const pickedOne = await opt.evaluate(() => {
+      const ctx = document.querySelector('.kh-modal .kh-list-context');
+      const seln = document.querySelector('.kh-modal .kh-list-seln');
+      const del = document.querySelector('.kh-modal .kh-list-seldel');
+      return {
+        ctxVisible: !!(ctx && !ctx.hidden),
+        seln: seln ? seln.textContent.trim() : '',
+        del: del ? del.textContent.trim() : '',
+        count: (document.querySelector('.kh-modal .kh-list-count') || {}).textContent || ''
+      };
     });
-    eq(delTxt, '删除选中（1 条）', '按钮只报看得见的条数');
-    await opt.click('.kh-modal .kh-list-ops-grp.is-danger button');
+    truthy(pickedOne.ctxVisible, '勾选后要出现批量操作条：' + JSON.stringify(pickedOne));
+    eq(pickedOne.seln, '已选 1 项', '批量条只报已勾的 1 项');
+    truthy(/已选 1/.test(pickedOne.count), '计数也要报已选 1：' + pickedOne.count);
+    await opt.fill('.kh-modal .kh-list-search', '');
+    await opt.waitForTimeout(220);
+    const afterClear = await opt.evaluate(() => {
+      const del = document.querySelector('.kh-modal .kh-list-seldel');
+      const rows = [...document.querySelectorAll('.kh-modal .kh-list-row')];
+      return {
+        del: del ? del.textContent.trim() : '',
+        n: rows.length,
+        ticked: rows.filter((r) => { const c = r.querySelector('input.kh-list-cb'); return c && c.checked; })
+          .map((r) => { const i = r.querySelector('input.kh-list-val'); return i ? i.value : ''; })
+      };
+    });
+    eq(afterClear.n, base.length + 3, '清空筛选后全部行回来');
+    eq(afterClear.del, '删除已选', '批量条给出「删除已选」按钮');
+    eq(afterClear.ticked.join(','), '主体X甲方', '清空筛选不能丢勾选，也不能多勾别的行');
+    await opt.click('.kh-modal .kh-list-seldel');
     await opt.waitForTimeout(220);
     const afterDel = await namesOf();
     eq(afterDel.length, base.length + 2, '只删掉一条，实测 ' + JSON.stringify(afterDel));
@@ -2632,26 +2756,53 @@ module.exports = async function runUi(ctx) {
     await openLabels();
     truthy((await idxOf('计费方式改')) >= 0, '改名要真的写回');
 
-    /* ④ 批量设取值（2.0.20 方案 A）：右边改这一行的位置，勾另一行后走底部「批量设置…」 */
+    /* ④ 取值改为在唯一配置弹窗里改：先单行配置，再勾另一行走「配置已选…」批量套用同一后缀 */
     const i0 = await idxOf('计费方式改');
     const i1 = i0 === 0 ? 1 : 0;
-    await rowsOf().nth(i0).locator('.kh-lrow-suffix').click();
+    const summaryOf = (idx) => rowsOf().nth(idx).locator('.kh-list-summary').textContent();
+    await rowsOf().nth(i0).locator('.kh-list-configbtn').click();
     await opt.waitForTimeout(220);
-    /* 抓取字段的右栏现在是两块：取值设置 + 比对/和谁比（2.0.19.6 统一口径） */
-    eq(await opt.locator('.kh-wb-detail .kh-wb-form').count(), 2, '点一行，右侧要装出取值表单 + 比对表单');
-    await opt.locator('.kh-wb-detail .kh-wb-form .kh-sfx-offset').first().fill('2');
+    eq(await opt.evaluate(() => {
+      const dlg = document.querySelector('.kh-modal.kh-cfg-dialog');
+      return !!(dlg && dlg.querySelector('.kh-cfg-root[data-scope="row"]'));
+    }), true, '点「取值与比对…」要弹出这一行的配置弹窗');
+    await opt.evaluate(() => {
+      const s = document.querySelector('.kh-modal.kh-cfg-dialog select[data-kh="posMode"]');
+      s.value = 'nth';
+      s.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await opt.waitForTimeout(120);
+    await opt.locator('.kh-modal.kh-cfg-dialog input[data-kh="offsetN"]').fill('2');
     await opt.waitForTimeout(220);
-    const sfx0 = await rowsOf().nth(i0).locator('.kh-lrow-suffix').textContent();
+    await opt.click('.kh-modal.kh-cfg-dialog .kh-cfg-confirm');
+    await opt.waitForTimeout(250);
+    eq(await opt.evaluate(() => !!document.querySelector('.kh-modal.kh-cfg-dialog')), false, '确认应用后配置弹窗关闭');
+    const sfx0 = await summaryOf(i0);
     truthy(/第 2 格/.test(String(sfx0)), '这一行的取值说明要跟着变：' + sfx0);
     await rowsOf().nth(i1).locator('input.kh-list-cb').check();
-    await opt.locator('.kh-list-ops button', { hasText: '批量设置' }).click();
-    await opt.waitForTimeout(220);
-    await opt.locator('.kh-wb-batch select').first().selectOption('off');
     await opt.waitForTimeout(120);
-    await opt.locator('.kh-wb-batch .kh-wb-bextra input').first().fill('2');
-    await opt.locator('.kh-wb-batch .kh-wb-bfoot .kh-btn-primary').click();
+    await opt.click('.kh-modal .kh-list-selcfg');
+    await opt.waitForTimeout(220);
+    eq(await opt.evaluate(() => {
+      const r = document.querySelector('.kh-modal.kh-cfg-dialog .kh-cfg-root');
+      return r ? r.getAttribute('data-scope') : null;
+    }), 'selection', '「配置已选…」打开的是批量配置弹窗');
+    await opt.evaluate(() => {
+      const dlg = document.querySelector('.kh-modal.kh-cfg-dialog');
+      const setSel = (k, v) => {
+        const s = dlg.querySelector('select[data-kh="' + k + '"]');
+        s.value = v;
+        s.dispatchEvent(new Event('change', { bubbles: true }));
+      };
+      setSel('suffixMode', 'on');
+      setSel('posMode', 'nth');
+    });
+    await opt.waitForTimeout(120);
+    await opt.locator('.kh-modal.kh-cfg-dialog input[data-kh="offsetN"]').fill('2');
+    await opt.waitForTimeout(150);
+    await opt.click('.kh-modal.kh-cfg-dialog .kh-cfg-confirm');
     await opt.waitForTimeout(260);
-    const sfx1 = await rowsOf().nth(i1).locator('.kh-lrow-suffix').textContent();
+    const sfx1 = await summaryOf(i1);
     eq(String(sfx1), String(sfx0), '批量设取值要一模一样：' + sfx1 + ' vs ' + sfx0);
 
     /* ⑤ 关窗前先确认：有改动时 Esc 不直接关，选「放弃修改」才关且改动没落盘 */
@@ -2672,7 +2823,7 @@ module.exports = async function runUi(ctx) {
     await opt.waitForTimeout(250);
     eq(await opt.evaluate(() => document.querySelectorAll('.kh-modal .kh-list-box').length), 0, '「放弃修改」后列表弹窗关掉');
     await openLabels();
-    const sfxBack = await rowsOf().nth(i1).locator('.kh-lrow-suffix').textContent();
+    const sfxBack = await rowsOf().nth(i1).locator('.kh-list-summary').textContent();
     falsy(sfxBack === sfx0, '放弃修改就不该落盘，另一行仍是原取值：' + sfxBack);
     await opt.keyboard.press('Escape');
     await opt.waitForTimeout(200);
@@ -2680,7 +2831,7 @@ module.exports = async function runUi(ctx) {
   });
 
 
-  await test('★ 列表弹窗批2：拖拽把手能换顺序，保存后重开顺序还在', async () => {
+  await test('★ 列表弹窗批2：置顶按钮能换顺序，保存后重开顺序还在', async () => {
     await openFreshEditor();
     await opt.evaluate(() => {
       const cb = document.getElementById('fld-fetchEnabled');
@@ -2688,8 +2839,8 @@ module.exports = async function runUi(ctx) {
     });
     await opt.click('.kh-cand-box[data-for="fld-fetchLabels"] .kh-list-btn');
     await opt.waitForTimeout(250);
-    const rowsOf = () => opt.locator('.kh-modal .kh-lrow');
-    const namesOf = () => opt.evaluate(() => Array.from(document.querySelectorAll('.kh-modal .kh-lrow'))
+    const rowsOf = () => opt.locator('.kh-modal .kh-list-row');
+    const namesOf = () => opt.evaluate(() => Array.from(document.querySelectorAll('.kh-modal .kh-list-row'))
       .map((r) => { const i = r.querySelector('input.kh-list-val'); return i ? i.value : ''; }));
     for (const n of ['甲字段', '乙字段', '丙字段']) {
       await opt.fill('.kh-modal .kh-list-add', n);
@@ -2699,18 +2850,12 @@ module.exports = async function runUi(ctx) {
     const before = await namesOf();
     eq(before.join(','), '甲字段,乙字段,丙字段', '先按录入顺序排好');
 
-    /* 把最后一行的把手拖到第一行上半 ⇒ 它应该插到最前面 */
-    const grip = rowsOf().nth(2).locator('.kh-lrow-grip');
-    const target = rowsOf().nth(0);
-    await grip.hover();
-    await opt.mouse.down();
-    await opt.mouse.move(0, 0, { steps: 4 });
-    const box = await target.boundingBox();
-    await opt.mouse.move(box.x + 20, box.y + 3, { steps: 8 });
-    await opt.mouse.up();
+    /* 旧版拖拽把手已移除：新工作台每行给「置顶/上移/下移/置底」按钮，这里点最后一行的「置顶」⇒ 插到最前 */
+    eq(await rowsOf().first().locator('.kh-lrow-grip').count(), 0, '旧的拖拽把手已删，不再依赖它');
+    await rowsOf().nth(2).locator('.kh-list-sortbtn', { hasText: '置顶' }).click();
     await opt.waitForTimeout(250);
     const after = await namesOf();
-    eq(after.join(','), '丙字段,甲字段,乙字段', '拖到第一行上半 ⇒ 插到最前，实测 ' + after.join(','));
+    eq(after.join(','), '丙字段,甲字段,乙字段', '点「置顶」⇒ 插到最前，实测 ' + after.join(','));
 
     /* 保存后重开：顺序要落盘（写回走整串重排） */
     await opt.click('.kh-modal:has(.kh-list-box) .kh-modal-foot .kh-btn-primary');
@@ -3597,7 +3742,7 @@ module.exports = async function runUi(ctx) {
 
   group('10c. options · 列表弹窗批3（搜索命中与计数）', { aspects: ['ui'] });
 
-  await test('★ 列表弹窗批3：计数报「筛中 K 条」、命中行打 is-hit、零结果可一键清空', async () => {
+  await test('★ 列表弹窗批3：计数报「筛中 K 项」、只渲染命中行、零结果可一键清空', async () => {
     await openFreshEditor();
     await opt.evaluate(() => {
       const cb = document.getElementById('fld-fetchEnabled');
@@ -3611,40 +3756,50 @@ module.exports = async function runUi(ctx) {
       await opt.waitForTimeout(140);
     }
     const snap = () => opt.evaluate(() => {
-      const rows = Array.from(document.querySelectorAll('.kh-modal .kh-lrow'));
-      const vis = rows.filter((r) => !r.hidden);
+      /* 新工作台只把命中行渲染进 DOM（不再给旧 .kh-lrow 加 hidden / is-hit），总条数看计数。 */
+      const rows = Array.from(document.querySelectorAll('.kh-modal .kh-list-row'));
       const nores = document.querySelector('.kh-modal .kh-list-nores');
+      const count = ((document.querySelector('.kh-modal .kh-list-count') || {}).textContent || '').trim();
+      const m = count.match(/共\s*(\d+)\s*项/);
       return {
-        count: ((document.querySelector('.kh-modal .kh-list-count') || {}).textContent || '').trim(),
-        hit: rows.filter((r) => r.classList.contains('is-hit')).length,
-        total: rows.length,
-        vis: vis.length,
-        hitWhy: vis.filter((r) => { const w = r.querySelector('.kh-list-why'); return !!(w && !w.hidden); }).length,
-        nores: nores ? !nores.hidden : false,
+        count,
+        total: m ? Number(m[1]) : -1,
+        vis: rows.length,
+        names: rows.map((r) => { const i = r.querySelector('input.kh-list-val'); return i ? i.value : ''; }),
+        staleClass: rows.filter((r) => r.classList.contains('is-hit')).length,
+        nores: !!nores,
         noresText: nores ? (nores.textContent || '').trim() : ''
       };
     });
-    await opt.fill('.kh-modal .kh-list-filter', '批三甲词');
+    await opt.fill('.kh-modal .kh-list-search', '批三甲词');
     await opt.waitForTimeout(220);
     const one = await snap();
     console.log('        筛「批三甲词」: ' + JSON.stringify(one));
-    truthy(one.count.indexOf('筛中 1 条') >= 0, '计数要报筛中 1 条：' + one.count);
-    eq(one.hit, 1, '命中的那条要打 is-hit');
+    truthy(one.count.indexOf('筛中 1 项') >= 0, '计数要报筛中 1 项：' + one.count);
+    truthy(one.total >= 2, '总数仍报全部条目，不能缩成筛选后的数量：' + one.count);
+    eq(one.names.join(','), '批三甲词', '只渲染命中的那条，且就是它');
     eq(one.vis, 1, '只剩命中的一条可见：' + JSON.stringify(one));
-    eq(one.hitWhy, 0, '名字里就看得见命中，不该再补一行「筛中：」');
+    eq(one.staleClass, 0, '旧 .is-hit 标记已随旧行型移除，不再依赖它');
+    eq(one.nores, false, '有命中时不显示零结果条');
 
-    await opt.fill('.kh-modal .kh-list-filter', 'zzz-不存在');
+    await opt.fill('.kh-modal .kh-list-search', 'zzz-不存在');
     await opt.waitForTimeout(220);
     const zero = await snap();
-    truthy(zero.count.indexOf('筛中 0 条') >= 0, '零命中要老实报 0：' + zero.count);
+    truthy(zero.count.indexOf('筛中 0 项') >= 0, '零命中要老实报 0：' + zero.count);
+    eq(zero.vis, 0, '零命中时一条行都不渲染');
     truthy(zero.nores, '零命中要给一条能收尾的零结果条');
     truthy(zero.noresText.indexOf('zzz-不存在') >= 0, '零结果条要说清筛的是哪个词：' + zero.noresText);
     await opt.click('.kh-modal .kh-list-nores-btn');
     await opt.waitForTimeout(220);
     const back = await snap();
     eq(back.vis, back.total, '一键清空后所有行都回来：' + JSON.stringify(back));
+    truthy(back.vis >= 2, '清空筛选后至少看到刚加的两条：' + back.vis);
     eq(back.nores, false, '清空后零结果条收起');
     truthy(back.count.indexOf('筛中') < 0, '没有筛选词时不报「筛中」：' + back.count);
+    eq(await opt.evaluate(() => {
+      const s = document.querySelector('.kh-modal .kh-list-search');
+      return s ? s.value : null;
+    }), '', '清空筛选后搜索框也被清空');
     await closeEditor();
   });
 

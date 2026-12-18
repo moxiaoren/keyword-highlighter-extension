@@ -75,7 +75,7 @@ module.exports = async function run() {
     truthy(iFetch < iFields, '★ 抓取实现必须排在字段控件**之前** —— 否则加载期 KH.Fetch 还没有，胶囊会静默退化');
   });
 
-  await test('★ 两段 ⇒ 两个胶囊（只写名字），read() 仍是整串原文', () => {
+  await test('★ 两段 ⇒ 两个胶囊（只写名字），read() 仍是整串原文', async () => {
     const raw = '名称^[复制]|备注#图';
     const ctrl = mk(raw);
     eq(textOf(ctrl, '.kh-lbl-name').join('/'), '名称/备注', '胶囊里只放**字段名**');
@@ -87,8 +87,8 @@ module.exports = async function run() {
     ctrl.el.querySelector('.kh-list-btn').dispatchEvent({ type: 'click' });
     eq(lastModalEl().querySelectorAll('.kh-list-val').map((el) => el.getAttribute('value')).join('/'),
       '名称/备注', '★ 行里只放名字（后缀不再要求手敲）');
-    eq(lastModalEl().querySelectorAll('.kh-lrow-suffix').map((el) => el.textContent).join('/'),
-      '取值：截到「[复制]」之前/取值：只留图', '★ 行按钮用「取值：…」人话回显，点开才是结构化设置');
+    eq(lastModalEl().querySelectorAll('.kh-list-badge').map((el) => el.textContent).join('/'),
+      '取值：截到「[复制]」之前/比对：否/取值：只留图/比对：否', '★ 单列行内摘要用「取值：…」「比对：…」人话回显，点开弹窗才是结构化设置');
     KH.ui.Modal.closeAll();
   });
 
@@ -147,7 +147,7 @@ module.exports = async function run() {
     eq(textOf(ctrl, '.kh-lbl-name').join('/'), '名称/备注', '顺序仍是录入顺序');
   });
 
-  await test('★ 点胶囊打开「修改」弹窗：整串按行摊开，改一行后位置不动（2026-11-02）', () => {
+  await test('★ 点胶囊打开「修改」弹窗：整串按行摊开，改一行后位置不动（2026-11-02）', async () => {
     const ctrl = mk('名称^[复制]|备注#图');
     ctrl.el.querySelectorAll('.kh-lbl-chip')[0].dispatchEvent({ type: 'click' });
     truthy(KH.ui.Modal.isOpen(), '★ 点胶囊 ⇒ 打开列表弹窗');
@@ -157,17 +157,19 @@ module.exports = async function run() {
     vals[0].value = '标题';
     vals[0].dispatchEvent({ type: 'input' });
     lastModalEl().querySelector('.kh-modal-foot .kh-btn-primary').dispatchEvent({ type: 'click' });
+    await new Promise((r) => setTimeout(r, 0));
     eq(ctrl.read(), '标题^[复制]|备注#图', '★ 只改名字，原后缀自动保留；位置也不动');
     eq(textOf(ctrl, '.kh-lbl-name').join('/'), '标题/备注', '预览跟着重画');
   });
 
-  await test('★ 在「修改」弹窗里清空一行再保存 = 删掉那一条（不留空条目）', () => {
+  await test('★ 在「修改」弹窗里清空一行再保存 = 删掉那一条（不留空条目）', async () => {
     const ctrl = mk('名称|备注');
     ctrl.el.querySelectorAll('.kh-lbl-chip')[0].dispatchEvent({ type: 'click' });
     const vals = lastModalEl().querySelectorAll('.kh-list-val');
     vals[0].value = '';
     vals[0].dispatchEvent({ type: 'input' });
     lastModalEl().querySelector('.kh-modal-foot .kh-btn-primary').dispatchEvent({ type: 'click' });
+    await new Promise((r) => setTimeout(r, 0));
     eq(ctrl.read(), '备注', '清空那一条就是把它删掉');
     eq(textOf(ctrl, '.kh-lbl-name').join('/'), '备注', '预览里也不留空胶囊');
   });
@@ -217,7 +219,7 @@ module.exports = async function run() {
    * 但是当内容过长时，输入框并不能完全展示这些内容。改成过长时，默认展开输入框。"
    * 做法 = 文本态换成 textarea，行数按内容算（上限 9 行，再多滚动）。
    * 真浏览器的高矮由 `_e2e/ui.test.js` 量；这里锁"是文本域、值全在、回车收回、存储契约不变"。 */
-  await test('★ 需求③：文本态改由「修改」列表弹窗承担（整串按行摊开，保存后仍是原文）', () => {
+  await test('★ 需求③：文本态改由「修改」列表弹窗承担（整串按行摊开，保存后仍是原文）', async () => {
     const ctrl = mk('包名|截图#图|资质类型@1|icon');
     const box = ctrl.el;
     const ta = box.querySelector('.kh-cand-ta');
@@ -231,6 +233,7 @@ module.exports = async function run() {
     row.value = '新词';
     row.dispatchEvent({ type: 'input' });
     lastModalEl().querySelector('.kh-modal-foot .kh-btn-primary').dispatchEvent({ type: 'click' });
+    await new Promise((r) => setTimeout(r, 0));
     eq(ctrl.read(), '包名|截图#图|资质类型@1|新词', '保存后仍是整串原文（只换那一行，位置不变）');
     /* 行数按内容算：上限 9 行（再多走滚动），且不许写成固定行数——固定行数 = 长内容又看不全 */
     const src = read('src/ui/components/fields.js');
@@ -262,8 +265,8 @@ module.exports = async function run() {
     ctrl.el.querySelector('.kh-list-btn').dispatchEvent({ type: 'click' });
     const vals = lastModalEl().querySelectorAll('.kh-list-val').map((el) => el.getAttribute('value'));
     eq(vals.join('/'), '开发者', '★ 行里只放字段名（后缀进结构化面板）');
-    eq(String(lastModalEl().querySelector('.kh-lrow-suffix').textContent), '取值：去空格 · 截到「高价」之前',
-      '★ 行按钮用「取值：…」人话回显');
+    eq(String(lastModalEl().querySelector('.kh-list-badge').textContent), '取值：去空格 · 截到「高价」之前',
+      '★ 单列行内摘要用「取值：…」人话回显');
     KH.ui.Modal.closeAll();
   });
 
