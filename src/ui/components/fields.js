@@ -1316,8 +1316,9 @@
     const rowTitle = () => {
       if (caps.cmpTarget) return '取值与比对';
       if (caps.point) return '取值与指向';
-      return '指向与展示';
+      return '取值与比对';
     };
+    const dialogHeadTitle = () => (caps.point && !caps.suffix) ? '指向与展示' : rowTitle();
     const isImgOnlySpec = (s) => !!(s && s.imgOnly);
     const pointCandidates = () => {
       const out = [];
@@ -1605,8 +1606,11 @@
       });
       el.appendChild(cb);
       el.appendChild(h('span', { class: 'kh-list-idx', text: String(pos + 1) }));
+      let nameW = 0;
+      String(row.name == null ? '' : row.name).split('').forEach((ch) => { nameW += ch.charCodeAt(0) > 255 ? 13 : 7.2; });
       const nameInp = h('input', {
         class: 'kh-list-name kh-list-val', type: 'text', value: row.name == null ? '' : row.name,
+        style: 'width:' + Math.max(58, Math.min(232, Math.round(nameW + 14))) + 'px',
         'aria-label': '条目名称', readonly: move ? true : null
       });
       nameInp.addEventListener('input', () => {
@@ -1621,7 +1625,10 @@
       const bits = rowSummary(row);
       if (bits.length) {
         const sm = h('div', { class: 'kh-list-summary' });
-        bits.forEach((b) => sm.appendChild(h('span', { class: 'kh-list-badge', text: b })));
+      bits.forEach((b) => {
+        const bc = /^取值：/.test(b) ? ' is-suffix' : (/^指向：/.test(b) ? ' is-point' : (/^比对：/.test(b) ? (/(否|关闭)$/.test(b) ? ' is-off' : ' is-compare') : (/^进表：/.test(b) ? (/(否|关闭)$/.test(b) ? ' is-off' : ' is-intable') : '')));
+        sm.appendChild(h('span', { class: 'kh-list-badge' + bc, text: b }));
+      });
         el.appendChild(sm);
       }
       const tools = h('div', { class: 'kh-list-rowtools' });
@@ -2151,6 +2158,10 @@
       let confirmBtn = null;
       let errEl = null;
       let hintEl = null;
+      let footNote = null;
+      let headPill = null;
+      let targetBlock = null;
+      const scopeNoun = isFetchList ? '抓取字段' : (isKv ? (caps.suffix ? '图片字段' : '图片词') : '词条');
       let suffixEditor = null;
       let suffixDetails = null;
       const vis = [];
@@ -2180,10 +2191,31 @@
         return h('label', { class: 'kh-cfg-check' }, [cb, h('span', { text: label })]);
       };
       const select = (key, opts, attrs) => {
+        const cur = (d.suffix && Object.prototype.hasOwnProperty.call(d.suffix, key)) ? d.suffix[key] : d[key];
         const s = bind(h('select', Object.assign({ class: 'kh-cfg-select', 'data-kh': key }, attrs || {}),
-          opts.map((o) => h('option', { value: o[0], text: o[1], selected: String(d[key]) === String(o[0]) ? true : null }))), key);
-        s.value = String(d[key]);
-        return s;
+          opts.map((o) => h('option', { value: o[0], text: o[1], selected: String(cur) === String(o[0]) ? true : null }))), key);
+        s.value = String(cur == null ? '' : cur);
+        /* 原生 select 负责数据与单测兼容；视觉上短选项用分段按钮，长菜单保持原生下拉。 */
+        const nativeKeys = { posMode: 1, imgMode: 1, anchorMode: 1, sliceMode: 1 };
+        if (nativeKeys[key]) return s;
+        const seg = h('div', { class: 'kh-cfg-seg kh-cfg-seg-' + key, 'data-kh-seg': key, role: 'group' });
+        const btns = opts.map((o) => h('button', {
+          class: 'kh-cfg-segbtn' + (String(cur) === String(o[0]) ? ' is-on' : ''),
+          type: 'button', 'data-val': String(o[0]), text: o[1]
+        }));
+        const sync = () => {
+          btns.forEach((b) => { if (b.classList) b.classList.toggle('is-on', b.getAttribute('data-val') === String(s.value)); });
+        };
+        btns.forEach((b) => b.addEventListener('click', () => {
+          if (s.value === b.getAttribute('data-val')) return;
+          s.value = b.getAttribute('data-val');
+          s.dispatchEvent(new Event('change', { bubbles: true }));
+        }));
+        s.addEventListener('change', sync);
+        btns.forEach((b) => seg.appendChild(b));
+        seg.appendChild(s);
+        s.hidden = true;
+        return seg;
       };
       const field = (label, ctrl, cls) => h('label', { class: 'kh-cfg-field ' + (cls || '') }, [h('span', { class: 'kh-cfg-fg', text: label }), ctrl]);
       const group = (title, children, cls) => {
@@ -2222,7 +2254,7 @@
             ae.appendChild(groupMaster('为后续新增条目启用取值后缀', 'suffixOn'));
           } else {
             ae.appendChild(field('取值后缀', select('suffixMode', [
-              ['keep', '不改（保持每行原值）'], ['on', '统一设置取值后缀'], ['off', '统一关闭（清除取值后缀）']
+              ['keep', '不改'], ['on', '统一设为...'], ['off', '清除后缀']
             ]), 'kh-cfg-inline'));
           }
           details = h('div', { class: 'kh-sfx-details' });
@@ -2246,7 +2278,7 @@
           check('imgPickOnly', '仅保留所选图片（#图1,3）；不勾＝文字与所选图片（#1,3）')
         ]);
         details.appendChild(field('图片模式', select('imgMode', [
-          ['none', '未指定（默认处理抓取内容）'], ['#0', '#0 不要图片'], ['#图', '#图 只要图片'],
+          ['none', '未指定（默认处理抓取内容）'], ['#0', '#0 不要图片'], ['#图', '#图 只要图片（PDF 照留）'],
           ['#图N', '#图N 只要图片，最多 N 张'], ['#N', '#N 图上文字与图，最多 N 张'], ['#PICK', '#PICK 指定第几张图']
         ])));
         details.appendChild(h('div', { class: 'kh-cfg-row' }, [
@@ -2282,7 +2314,7 @@
             field('字符截取', select('sliceMode', [['none', '保留整段'], ['first', '取前 N 字（%N）'], ['range', '取第 A–B 字（%A-B）']])),
             sliceFirst, sliceRange
           ]),
-          check('stripSpace', '清理：去掉文本内部空白（!）')
+          check('stripSpace', '去掉文本内部所有空白（包名这类用）')
         ]);
         showIf(textGroups, () => !(d.suffix.imgMode === '#图' || d.suffix.imgMode === '#图N' || (d.suffix.imgMode === '#PICK' && d.suffix.imgPickOnly)));
         details.appendChild(textGroups);
@@ -2385,14 +2417,14 @@
       /* --- 进表 / 比对开关 --- */
       let inTableSelect = null;
       if (caps.inTable) {
-        inTableSelect = select('inTable', isRow ? [['on', '开启进表'], ['off', '关闭进表']] : [
-          ['keep', '不改（保持每行原值）'], ['on', '统一开启进表'], ['off', '统一关闭进表']
+        inTableSelect = select('inTable', isRow ? [['on', '开启'], ['off', '关闭']] : [
+          ['keep', '不改'], ['on', '开启'], ['off', '关闭']
         ]);
       }
       let compareSelect = null;
       if (caps.compare) {
-        compareSelect = select('compare', isRow ? [['on', '开启比对'], ['off', '关闭比对']] : [
-          ['keep', '不改（保持每行原值）'], ['on', '统一开启比对'], ['off', '统一关闭比对']
+        compareSelect = select('compare', isRow ? [['on', '开启'], ['off', '关闭']] : [
+          ['keep', '不改'], ['on', '开启'], ['off', '关闭']
         ]);
       }
 
@@ -2400,18 +2432,26 @@
       if (caps.suffix) sections.push(group('取值后缀', [suffixEditor]));
       if (caps.point) {
         const pointMaster = isRow ? null
-          : (isFuture ? groupMaster('统一设置字段指向', 'pointOn')
-            : field('字段指向', select('pointMode', [
-              ['keep', '不改（保持每行原值）'], ['on', '统一设置字段指向'],
-              ['off', '统一关闭（清空显式指向，回到默认全部指向）']
+          : (isFuture ? groupMaster('让后续新增字段带上命中指向', 'pointOn')
+            : field('修改字段指向', select('pointMode', [
+              ['keep', '不改'], ['on', '统一指向'],
+              ['off', '清除指向']
             ]), 'kh-cfg-inline'));
-        sections.push(group('字段指向', [pointMaster, pointEditor].filter(Boolean)));
+        sections.push(group('命中指向', [pointMaster, pointEditor].filter(Boolean), 'kh-cfg-group-point'));
       }
-      if (caps.inTable) sections.push(group('进表', [field('是否把图里的值并进抓取表', inTableSelect, 'kh-cfg-inline')]));
-      if (caps.compare) sections.push(group('比对', [
-        field(isFuture ? '后续新增条目的比对默认' : (isRow ? '这条字段的比对行为' : '统一设置比对'), compareSelect, 'kh-cfg-inline'),
-        targetEditor
-      ], caps.cmpTarget ? 'kh-cfg-group-compare' : ''));
+      const showParts = [];
+      if (caps.inTable) showParts.push(field('进表', inTableSelect, 'kh-cfg-inline'));
+      if (caps.compare) {
+        showParts.push(field('比对', compareSelect, 'kh-cfg-inline'));
+        if (caps.cmpTarget && targetEditor) {
+          targetBlock = h('div', { class: 'kh-cfg-targetblock' }, [
+            h('div', { class: 'kh-cfg-subgt', text: '对比对象（单选，只能和抓取到的文字比）' }),
+            targetEditor
+          ]);
+          showParts.push(targetBlock);
+        }
+      }
+      if (showParts.length) sections.push(group('展示与比对', showParts, 'kh-cfg-group-show'));
 
       errEl = h('div', { class: 'kh-cfg-error', role: 'alert', hidden: true });
       hintEl = h('div', { class: 'kh-cfg-hint' });
@@ -2424,6 +2464,7 @@
       const rootEl = h('div', { class: 'kh-cfg-root', 'data-scope': mode }, [info].concat(sections).concat([errEl, hintEl]));
       const cancelBtn = h('button', { class: 'kh-btn kh-cfg-cancel', type: 'button', text: '取消' });
       confirmBtn = h('button', { class: 'kh-btn kh-btn-primary kh-cfg-confirm', type: 'button', text: '确认应用', 'data-action': 'cfg-confirm' });
+      confirmBtn.textContent = isFuture ? '用于后续新增' : (isRow ? '保存到草稿' : '应用到 ' + selected.size + ' 项');
       cancelBtn.addEventListener('click', () => { if (exp) exp.close(); });
       confirmBtn.addEventListener('click', () => {
         const msg = validate();
@@ -2458,6 +2499,7 @@
         }
         if (caps.cmpTarget && targetEditor) {
           targetEditor.hidden = d.compare !== 'on';
+          if (targetBlock) targetBlock.hidden = d.compare !== 'on';
           targetChips.forEach((x) => { if (x.el.classList) x.el.classList.toggle('is-on', d.cmpTarget === x.name); });
         }
         if (inTableSelect) inTableSelect.hidden = false;
@@ -2466,6 +2508,16 @@
         errEl.textContent = msg;
         const mod = isDirty();
         hintEl.textContent = mod ? '已有实际修改，确认后生效。' : '尚未有实际修改。';
+        if (footNote) {
+          footNote.textContent = !mod
+            ? (isFuture ? '当前未设置任何新增默认；确认后后续新增使用产品默认值。' : (isRow ? '尚未修改任何属性 · 取消或改动后再保存' : '默认全部不改；勾选或设置至少一项后才可应用到 ' + selected.size + ' 项'))
+            : (isFuture ? '确认后只影响接下来新增的字段；不会改动已有 ' + rows.length + ' 行草稿。' : '确认后写回关键词草稿；仍需在主窗口点「保存修改」才真正落盘。');
+          if (footNote.classList) footNote.classList.toggle('is-ready', mod);
+        }
+        if (headPill) {
+          const n = (caps.suffix && (isFuture ? d.suffixOn : (!isRow && d.suffixMode === 'on')) ? 1 : 0) + (caps.point && (isFuture ? d.pointOn : (!isRow && d.pointMode === 'on')) ? 1 : 0) + (caps.inTable && d.inTable !== 'keep' ? 1 : 0) + (caps.compare && d.compare === 'keep' && !caps.cmpTarget ? 0 : (caps.compare && d.compare !== 'keep' ? 1 : (caps.cmpTarget && d.compare === 'on' ? 1 : 0)));
+          headPill.textContent = isFuture ? '新加时套用 · 已设 ' + n + ' 类' : (isRow ? '编辑当前字段 · ' + row0.name : '修改已有 · 已选 ' + selected.size + ' 项');
+        }
         confirmBtn.disabled = !mod || !!msg;
         if (confirmBtn.classList) confirmBtn.classList.toggle('is-disabled', !mod || !!msg);
         if (targetEditor && targetEditor.classList) targetEditor.classList.toggle('is-invalid', !!msg);
@@ -2492,6 +2544,34 @@
       });
       if (exp && exp.el) {
         if (exp.el.classList) exp.el.classList.add('kh-cfg-dialog');
+        const titleEl = exp.el.querySelector ? exp.el.querySelector('.kh-modal-title') : null;
+        if (titleEl) {
+          titleEl.textContent = '';
+          titleEl.appendChild(h('span', { class: 'kh-cfg-over', text: '同一个配置弹窗 · ' + (isFuture ? '范围 A · 接下来新增' : (isRow ? '范围 B · 当前字段' : '范围 C · 修改已有')) }));
+          headPill = h('span', { class: 'kh-cfg-pill ' + (isFuture ? 'is-warm' : (isRow ? 'is-blue' : 'is-green')), text: isFuture ? '新加时套用' : (isRow ? '编辑当前字段 · ' + row0.name : '修改已有 · 已选 ' + selected.size + ' 项') });
+      titleEl.appendChild(h('span', { class: 'kh-cfg-headline' }, [h('b', { text: dialogHeadTitle() }), headPill]));
+        }
+        const noticeText = isFuture
+          ? '作用对象：配置生效后接下来新增的字段。只套用到之后新增，不改已有 ' + rows.length + ' 行；关掉子窗即失效，绝不保存为持久预设。已添加行的实际属性留在母窗草稿里。'
+          : (isRow ? '作用对象：当前' + scopeNoun + '「' + row0.name + '」。原值已预填；只有点「保存到草稿」才会修改这一行并标脏，取消不改行、不标脏。'
+            : '作用对象：当前勾选的 ' + selected.size + ' 个字段（含被过滤隐藏的已选项）。每组默认「不改」，只把设为统一值的属性写回这 ' + selected.size + ' 行草稿；未勾选与隐藏的未选字段保持原值。');
+        const headEl = titleEl ? titleEl.parentNode : null;
+        if (headEl) {
+          const oldNotice = headEl.querySelector ? headEl.querySelector('.kh-cfg-notice') : null;
+          if (oldNotice) oldNotice.remove();
+          const notice = h('div', { class: 'kh-cfg-notice ' + (isFuture ? 'is-warm' : 'is-cool'), text: noticeText });
+          headEl.appendChild(notice);
+        }
+        const footEl = exp.el.querySelector ? exp.el.querySelector('.kh-modal-foot') : null;
+        if (footEl) {
+          footNote = h('span', { class: 'kh-cfg-footnote', text: '' });
+          footEl.insertBefore(footNote, footEl.firstChild);
+          footEl.scrollTop = 0;
+          footEl.scrollLeft = 0;
+        }
+        paint();
+        const bodyEl = exp.el.querySelector ? exp.el.querySelector('.kh-modal-body') : null;
+        if (bodyEl) bodyEl.scrollTop = 0;
         cfgOpen++;
         if (listModal && listModal.el && listModal.el.classList) listModal.el.classList.add('kh-cfg-open');
       }
@@ -2586,6 +2666,29 @@
       },
       onSave: commit
     });
+    if (listModal && listModal.el) {
+      if (listModal.el.classList) {
+        listModal.el.classList.add('kh-lr-modal');
+        if (!isTok && !isKv) listModal.el.classList.add('kh-lr-plain');
+      }
+      const titleEl = listModal.el.querySelector ? listModal.el.querySelector('.kh-modal-title') : null;
+      if (titleEl) {
+        const listLabel = spec.key === 'fetchLabels' ? '抓取后续字段'
+          : (spec.key === 'imgOcrKeyword' ? '图片命中关键词'
+            : (spec.key === 'imgOcrNeed' ? '图上须有的字段值' : (spec.label || rowTypeName)));
+        titleEl.textContent = '';
+        titleEl.appendChild(h('span', { class: 'kh-lr-crumb' }, [
+          h('span', { class: 'kh-lr-crumbroot', text: '编辑关键词' }),
+          h('span', { class: 'kh-lr-sep', text: '›' }),
+          h('b', { class: 'kh-lr-title', text: listLabel })
+        ]));
+        titleEl.appendChild(h('span', { class: 'kh-lr-count', text: rows.length + ' 项' }));
+      }
+      const footEl = listModal.el.querySelector ? listModal.el.querySelector('.kh-modal-foot') : null;
+      if (footEl) {
+        footEl.insertBefore(h('span', { class: 'kh-lr-footnote', text: '● 仅写回主窗口草稿，主窗口保存后才生效' }), footEl.firstChild);
+      }
+    }
     return listModal;
   }
 
