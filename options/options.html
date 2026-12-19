@@ -7,15 +7,16 @@
   <link rel="stylesheet" href="../src/ui/tokens.css">
   <link rel="stylesheet" href="../src/ui/components/components.css">
   <link rel="stylesheet" href="options.css">
+  <link rel="stylesheet" href="options-workbench.css">
 </head>
-<body>
+<body class="kh-options">
   <!-- 左固定侧边栏：sticky + 100vh（页面滚动时导航不跟着走）。
        分区是 7 个「切走」的页签（同一时刻只显示一个），与 navigation 一一对应：
        `.kh-tab` 的 href 与 data-tab 成对保留，脚本只负责 hidden 切换，不再自己拼 id。 -->
   <aside class="kh-sidebar">
     <div class="kh-sidebar-brand">
       <span class="kh-sidebar-logo" aria-hidden="true" data-kh-icon="logo" data-kh-size="18"></span>
-      <span class="kh-sidebar-name">高亮助手</span>
+      <span class="kh-sidebar-name">高亮助手<small>KEYWORD HIGHLIGHTER</small></span>
     </div>
     <nav class="kh-tabs" id="tabs" aria-label="设置分区">
       <!-- 2.0.16.7 · 用户 m20966/m20977：导航按「做什么」分 4 组 9 页。
@@ -69,12 +70,19 @@
 
     <!-- ============================================================ 关键词管理 -->
     <section class="kh-card" id="sec-keywords">
-      <div class="kh-card-head">
-        <h2>关键词管理 <span class="kh-count" id="kw-count"></span></h2>
+      <div class="kh-card-head kh-kw-head">
+        <div class="kh-kw-heading">
+          <span class="kh-kw-eyebrow">KEYWORD WORKBENCH · 关键词工作台</span>
+          <h2>关键词管理 <span class="kh-count" id="kw-count"></span></h2>
+        </div>
+        <div class="kh-kw-actions">
+          <button class="kh-btn kh-btn-primary" id="btn-kw-add" type="button">＋ 添加</button>
+          <button class="kh-btn" id="btn-batch-import" type="button" title="从 CSV / JSON 文件批量导入关键词（JSON 的导入范围与「导入导出」页的勾选一致）"><span data-kh-icon="import" data-kh-size="16" aria-hidden="true"></span> 批量导入</button>
+        </div>
       </div>
       <!-- 2.0.20：页头原本并排一条带左边框的提示、下面又一条说明、表内还有一条空态，三层说同一件事。
            合并成一句，页头只留标题与计数。 -->
-      <p class="kh-sec-lead">这里是所有关键词的总表：新增、编辑、启停、批量操作都在这；列出的词会在你打开任意网页时被标出来。匹配方式、颜色、备注、重要笔记都是<strong>逐条</strong>配的 —— 点表格里的词就能改。</p>
+      <p class="kh-sec-lead">所有关键词的总表：新增、编辑、启停、批量操作都在这里；点表格里的词就能改。</p>
 
       <!-- 筛选栏：上行是筛选条件，下行是「＋ 添加 / 📥 批量导入」——
            拆两行是刻意的：并成一行时中窄屏会把按钮挤成第二行、留下半行空白，看着像没对齐 -->
@@ -102,10 +110,6 @@
             <option value="text-desc">名称 Z→A</option>
           </select>
           <button class="kh-mini-btn" id="btn-filter-reset" type="button">清空筛选</button>
-        </div>
-        <div class="kh-filter-row kh-filter-acts">
-          <button class="kh-btn kh-btn-primary" id="btn-kw-add" type="button">＋ 添加</button>
-          <button class="kh-btn" id="btn-batch-import" type="button" title="从 CSV / JSON 文件批量导入关键词（JSON 的导入范围与「导入导出」页的勾选一致）"><span data-kh-icon="import" data-kh-size="16" aria-hidden="true"></span> 批量导入</button>
         </div>
         <!-- 批量导入用的文件选择器：与「导入导出」共用同一条导入路径（不新写一份解析逻辑） -->
         <input type="file" id="file-batch-import" accept=".csv,.json,text/csv,application/json" hidden>

@@ -54,7 +54,8 @@
     const btnLast = h('button', { class: 'kh-mini-btn', type: 'button', text: '末页 »' });
     const pager = h('div', { class: 'kh-pager' }, [pagerInfo, h('span', { class: 'kh-pager-sp' }), btnFirst, btnPrev, jump, btnNext, btnLast]);
 
-    const el = h('div', { class: 'kh-data-table' }, [h('div', { class: 'kh-table-scroll' }, [table]), pager]);
+    const swipeHint = h('div', { class: 'kh-table-swipe-hint', text: '← 左右滑动查看全部 11 列 · 前两列固定 →' });
+    const el = h('div', { class: 'kh-data-table' }, [swipeHint, h('div', { class: 'kh-table-scroll' }, [table]), pager]);
 
     const getRowId = o.getRowId || ((r) => (r && r.id) || '');
     const pageCount = () => Math.max(1, Math.ceil(rows.length / pageSize));
@@ -154,7 +155,7 @@
       /* 2.0.20：一条都没有时整条分页栏不显示——空表格下面挂一排全灰的翻页按钮只是噪音。 */
       pager.hidden = rows.length === 0;
       if (!rows.length) return;
-      pagerInfo.textContent = '共 ' + rows.length + ' 条 · 第 ' + page + '/' + pc + ' 页';
+      pagerInfo.textContent = '共 ' + rows.length + ' 条 · 第 ' + page + '/' + pc + ' 页 · 每页 ' + pageSize + ' 条';
       jump.value = String(page);
       jump.max = String(pc);
       btnFirst.disabled = btnPrev.disabled = page <= 1;

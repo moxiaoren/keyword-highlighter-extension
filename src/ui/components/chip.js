@@ -109,6 +109,7 @@
    *   rare      true = 罕见字核心（固定显示「罕见」，不可编辑）
    *   value     当前匹配值（存储字段片段）
    *   disabled  组合词未启用时标题列禁用
+   *   name      关键词（弹层抬头展示，便于确认正在改哪一条）
    *   onChange  (patch) => void   勾选即回调（调用方落盘）
    * @returns {HTMLElement}
    */
@@ -117,6 +118,8 @@
     const h = D().h;
 
     let value = Object.assign({}, o.value || {});
+    let countEl = null;
+    let previewEl = null;
 
     const pill = h('span', {
       class: 'kw-match-pill',
@@ -133,11 +136,17 @@
         return;
       }
       const labels = activeLabels(o.part, value);
+      if (countEl) countEl.textContent = '已开启 ' + labels.length + ' 项';
+      if (previewEl) previewEl.textContent = labels.length ? labels.join(' · ') : '默认';
       if (!labels.length) {
         pill.appendChild(h('span', { class: 'mr-default', text: '默认' }));
         return;
       }
-      for (const t of labels) pill.appendChild(h('span', { class: 'mr-chip' + (o.part === 'title' ? ' mr-chip-title' : ''), text: t }));
+      // 三项合并成一枚书签：任意开 1/2/3 项都只占一行高，不再逐项换行撑高整行。
+      pill.appendChild(h('span', {
+        class: 'mr-chip mr-bookmark' + (o.part === 'title' ? ' mr-bookmark-title' : ''),
+        text: labels.join(' · ')
+      }));
     }
 
     function toggle() {
@@ -147,7 +156,7 @@
       const hh = D().h;
       const rows = p.fields.map(f => {
         const on = (f.type === 'exact') ? (value[f.key] === 'exact') : !!value[f.key];
-        const cb = hh('input', { type: 'checkbox', checked: on ? true : null });
+        const cb = hh('input', { type: 'checkbox', checked: on ? true : null, 'aria-label': f.label });
         cb.addEventListener('change', () => {
           const patch = {};
           patch[f.key] = (f.type === 'exact') ? (cb.checked ? 'exact' : 'include') : cb.checked;
@@ -155,18 +164,39 @@
           paint();
           if (typeof o.onChange === 'function') o.onChange(patch, value);
         });
-        return hh('label', { class: 'kh-pop-row' }, [
+        return hh('label', { class: 'kh-pop-row mode-row' }, [
           cb,
-          hh('span', { class: 'kh-pop-label', text: f.label }),
-          hh('span', { class: 'kh-pop-hint', text: f.hint })
+          hh('span', { class: 'mode-row-copy' }, [
+            hh('span', { class: 'kh-pop-label', text: f.label }),
+            hh('span', { class: 'kh-pop-hint', text: f.hint })
+          ]),
+          hh('span', { class: 'mode-tag', text: f.label, 'aria-hidden': 'true' })
         ]);
       });
+      countEl = hh('span', { class: 'mode-count' });
+      previewEl = hh('span', { class: 'mode-preview' });
+      const closeBtn = hh('button', { class: 'mode-close', type: 'button', title: '关闭', 'aria-label': '关闭匹配设置', text: '×' });
+      closeBtn.addEventListener('click', (e) => { e.stopPropagation(); closePopover(); });
+      const name = o.name || (o.part === 'title' ? '标题词' : '核心词');
       const panel = D().h('div', { class: 'kh-pop-inner' }, [
-        D().h('div', { class: 'kh-pop-title', text: o.part === 'title' ? '标题词匹配方式' : '核心词匹配方式' }),
-        D().h('div', { class: 'kh-pop-rows' }, rows),
-        D().h('div', { class: 'kh-pop-foot', text: '勾选即生效' })
+        D().h('div', { class: 'mode-head' }, [
+          D().h('div', { class: 'mode-head-copy' }, [
+            D().h('div', { class: 'kh-pop-title mode-kicker', text: o.part === 'title' ? '标题词匹配方式' : '核心词匹配方式' }),
+            D().h('strong', { class: 'mode-name', text: name, title: name })
+          ]),
+          countEl,
+          closeBtn
+        ]),
+        D().h('p', { class: 'mode-note', text: '和原版一样，勾选即生效；这里改的是当前关键词，会写入本机浏览器存储。' }),
+        D().h('div', { class: 'kh-pop-rows mode-rows' }, rows),
+        D().h('div', { class: 'kh-pop-foot mode-foot' }, [
+          D().h('span', { class: 'mode-foot-label', text: '列表显示' }),
+          previewEl,
+          D().h('span', { class: 'mode-foot-hint', text: '点击空白或按 Esc 关闭' })
+        ])
       ]);
-      const pop = openPopover(pill, panel);
+      paint();
+      const pop = openPopover(pill, panel, null, { className: 'kh-mode-pop' });
       if (pop) pop.el.__owner = pill;
     }
 

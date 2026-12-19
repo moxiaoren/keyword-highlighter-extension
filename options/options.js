@@ -170,11 +170,12 @@
   const COLUMNS = [
     { key: '__check', class: 'col-check' },
     {
-      key: 'text', class: 'col-kw', label: '关键词', sortable: true, width: 150,
+      key: 'text', class: 'col-kw', label: '关键词', sortable: true, width: 112,
       render(kw) {
         const txt = String(kw.text || '').trim() || (typeOf(kw) === 'fetch' ? '（仅抓取）' : '—');
         const box = h('div', { class: 'kh-kw-cell' });
-        box.appendChild(h('span', { class: 'kh-kw-text', text: txt }));
+        /* 长词只在格内省略，悬停必须仍能读到完整原文（书衣案头甲稿）。 */
+        box.appendChild(h('span', { class: 'kh-kw-text', text: txt, title: txt }));
         if (typeOf(kw) === 'rare') box.appendChild(h('span', { class: 'mr-chip mr-chip-rare', text: '罕见' }));
         /* 【为什么这里不再打「上下格」标签】用户实测："上下格匹配是在核心关键词增加一个上下格，
          * 左右格又没有区分 —— 这种区分方式有点怪"。方向是**这一对怎么写**的属性，
@@ -190,6 +191,7 @@
         // 匹配规则以「胶囊 + 点开小弹窗」呈现（旧版 .kw-match-pill / .mr-chip 交互，保留）
         return ui.MatchChip.create({
           part: 'core',
+          name: kw.text,
           rare: typeOf(kw) === 'rare',
           value: kw,
           onChange: (patch) => mutate(() => KH.Store.patchKeywords([kw.id], () => patch))
@@ -200,7 +202,7 @@
       /* 【列名去掉"(左格)"】用户实测指出："标题词（左格）事实上，上下匹配也是这里展示" ——
        * 这一列同时承载左右格的标题词与上下格的表头词，写死"(左格)"是错的表述。
        * 方向改由**前缀箭头**表达（见 render），一眼就能区分两种组合方式。 */
-      key: 'cellVerify', class: 'col-cell', label: '标题关键词', sortable: true, width: 124,
+      key: 'cellVerify', class: 'col-cell', label: '标题关键词', sortable: true, width: 88,
       title: '单元格组合的标题词：左右格模式下是左格标题，上下格模式下是表头列名（前缀箭头标方向：← 左格 / ↑ 表头）',
       render(kw) {
         const v = String(kw.cellVerify || '').trim();
@@ -224,12 +226,13 @@
         if (!(kw.cellVerifyEnabled && kw.cellVerify)) return h('span', { class: 'kh-dim', text: '—' });
         return ui.MatchChip.create({
           part: 'title', value: kw,
+          name: kw.cellVerify,
           onChange: (patch) => mutate(() => KH.Store.patchKeywords([kw.id], () => patch))
         });
       }
     },
     {
-      key: 'imp', class: 'col-impnote', label: '重要笔记', width: 78,
+      key: 'imp', class: 'col-impnote', label: '重要笔记', width: 70,
       render(kw) {
         if (!effectiveImportant(kw)) return h('span', { class: 'kh-dim', text: '—' });
         const g = groupOf(kw.groupId);
@@ -244,7 +247,7 @@
        * 各点各开选色浮层、选完即落库（不用进编辑弹窗）。
        * 色点显示的是**有效色**（分组色 > 自身色 > 全局默认），
        * `is-on` 则表示"这个词自己设了色"（否则是继承来的）—— 两者信息都不丢，各在 tooltip 里写明。 */
-      key: 'color', class: 'col-color', label: '高亮颜色', width: 104,
+      key: 'color', class: 'col-color', label: '高亮颜色', width: 86,
       render(kw) {
         const g = groupOf(kw.groupId);
         const bgEff = effectiveBg(kw);
@@ -295,7 +298,7 @@
       }
     },
     {
-      key: 'group', class: 'col-group', label: '分组', sortable: true, width: 96,
+      key: 'group', class: 'col-group', label: '分组', sortable: true, width: 80,
       render(kw) {
         const g = groupOf(kw.groupId);
         return g ? h('span', { class: 'kh-group-tag', text: g.name || '(未命名)' })
@@ -303,14 +306,17 @@
       }
     },
     {
-      key: 'note', class: 'col-note', label: '备注', sortable: true, width: 150,
+      key: 'note', class: 'col-note', label: '备注', sortable: true, width: 154,
       render(kw) {
         const t = String(kw.note || '').trim();
-        return t ? ui.RichText.render(t, 'kh-note-cell') : h('span', { class: 'kh-dim', text: '—' });
+        if (!t) return h('span', { class: 'kh-dim', text: '—' });
+        const el = ui.RichText.render(t, 'kh-note-cell');
+        el.title = el.textContent || t;
+        return el;
       }
     },
     {
-      key: 'status', class: 'col-status', label: '状态', width: 72,
+      key: 'status', class: 'col-status', label: '状态', width: 68,
       render(kw) {
         const on = kw.enabled !== false;
         const btn = h('button', {
@@ -330,7 +336,7 @@
        * 列宽给到 112：两个胶囊各 ~46px + 间距 6 = 98，单元格内边距 16 → 需要 114 里的 ~98。
        * 原先的 96 正好卡在边界上（实测 78 = 78），换个字体/DPI 就会出问题
        * —— 布局不能靠"恰好装得下"，得留余量（见 设计偏好.md 第 4 条）。 */
-      key: 'actions', class: 'col-actions', label: '操作', width: 112,
+      key: 'actions', class: 'col-actions', label: '操作', width: 94,
       render(kw) {
         const box = h('span', { class: 'kh-row-ops' });
         const edit = h('button', { class: 'kh-link-btn', type: 'button', text: '编辑' });
@@ -500,7 +506,8 @@
     const old = host.querySelector('.kh-empty-guide');
     if (!empty) { if (old) old.remove(); return; }
     if (old) return;
-    host.appendChild(emptyGuide('keywords', '还没有关键词', [
+    // 放进表格自己的滚动容器：空态与表头共用同一张纸面与边框，而不是在账本外再挂一张卡。
+    (host.querySelector('.kh-table-scroll') || host).appendChild(emptyGuide('keywords', '还没有关键词', [
       '点筛选栏右侧「＋ 添加」，填一个词（例如「审核不通过」）。',
       '同一个词在表格里可以改：匹配方式、颜色、分组、备注，都是逐条生效。',
       '想一次加很多：把表格粘进「从在线表格导入」，或到「导入导出」批量导入 JSON/CSV。'
