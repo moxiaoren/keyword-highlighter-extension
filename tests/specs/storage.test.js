@@ -62,7 +62,7 @@ module.exports = async function run() {
     eq(config.keywords[0].imgOcrKeyword, '一对一', '文本保留（用户重新勾选时不必重填）');
   });
 
-  await test('★ 勾选但「图片命中关键词」为空 → normalize 把 imgOcr 置 false（保留空文本）', () => {
+  await test('★ 勾选但「图片固定词」为空 → normalize 把 imgOcr 置 false（保留空文本）', () => {
     const { config } = KH.Config.normalize({
       keywords: [{ id: 'b', text: '交友', imgOcr: true, imgOcrKeyword: '   ', fetchLabels: '应用截图' }]
     });
@@ -82,8 +82,8 @@ module.exports = async function run() {
     truthy(typeof gate === 'function', '保存校验必须是可单测的纯判据（ui.KeywordEditor.ocrGate）');
     truthy(gate({ imgOcr: true, fetchLabels: '', imgOcrKeyword: '一对一' }).indexOf('抓取后续字段') >= 0,
       '缺抓取字段必须被拦住并指出原因');
-    truthy(gate({ imgOcr: true, fetchLabels: '应用截图', imgOcrKeyword: '' }).indexOf('图片命中关键词') >= 0,
-      '缺图片命中关键词必须被拦住并指出原因');
+    truthy(gate({ imgOcr: true, fetchLabels: '应用截图', imgOcrKeyword: '' }).indexOf('图片固定词') >= 0,
+      '缺图片固定词必须被拦住并指出原因');
     eq(gate({ imgOcr: true, fetchLabels: '应用截图', imgOcrKeyword: '一对一' }), '', '都填了就该放行');
     eq(gate({ imgOcr: false, fetchLabels: '', imgOcrKeyword: '' }), '', '没勾选识别就不校验（取消勾选不能报错）');
   });
@@ -132,17 +132,19 @@ module.exports = async function run() {
     }
   });
 
-  await test('★ 图片识别三控件归「抓取后续字段」，且声明顺序在「抓取后续字段」输入框之后', () => {
+  await test('★ 图片识别控件归「抓取后续字段」，张数输入框已退役不再渲染', () => {
     const FM = KH.FieldMap;
     const list = FM.fieldsOf('fetch').map(f => f.key);      // 声明顺序 = 弹窗渲染顺序
     truthy(list.indexOf('fetchLabels') >= 0, 'fetch 分区应有抓取字段输入框，实际 ' + JSON.stringify(list));
-    for (const k of ['imgOcr', 'imgOcrKeyword', 'imgOcrMax']) {
+    for (const k of ['imgOcr', 'imgOcrKeyword']) {
       const f = FM.byKey(k);
       truthy(f, '字段表必须有 ' + k);
       eq(f.sec, 'fetch', k + ' 必须挂「抓取后续字段」分区（K70 起从 combo 搬来）');
       truthy(list.indexOf(k) > list.indexOf('fetchLabels'),
         k + ' 的声明顺序必须在 fetchLabels **之后**（弹窗里就是"在它下方"），实际 ' + JSON.stringify(list));
     }
+    falsy(list.indexOf('imgOcrMax') >= 0, '张数输入框必须不再渲染：' + JSON.stringify(list));
+    eq(FM.byKey('imgOcrMax').retired, true, '旧 imgOcrMax 字段只能作为退役存储字段保留');
   });
 
   await test('★ 反向护栏：combo 里不再有图片识别控件；字段名/存储键/CSV 列序/分组弹窗文案一律未动', () => {

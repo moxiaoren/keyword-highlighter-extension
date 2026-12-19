@@ -29,6 +29,7 @@
   const KH = (typeof window !== 'undefined' ? (window.KH = window.KH || {}) : (globalThis.KH = globalThis.KH || {}));
   const ui = (KH.ui = KH.ui || {});
   const D = () => ui.dom;
+  const OCR_TERMS = () => (KH.FieldMap && KH.FieldMap.OCR_TERMS) || { fixed: '图片固定词', dynamic: '图片动态词' };
 
   /**
    * @param {object} spec  字段声明
@@ -475,13 +476,13 @@
             /* `spec.token`（抓取后续字段）：每段本来就带 `#`/`%`/`^` 后缀 ⇒ 胶囊名取解析后的 label、
              * 后缀画成徽标（用户口径 m01713：词的数量多也能看清各自的后缀）。解析走 `labelSegs`，
              * 与「字段」控件同一份语法；没写后缀时它就是原串。
-             * 【2.0.6.1 需求②】`suffixChip`（图上须有的字段值）：这框填的也是**抓取字段名**（可带
+             * 【2.0.6.1 需求②】`suffixChip`（图片动态词）：这框填的也是**抓取字段名**（可带
              * `!`/`^` 等修饰），后缀同样不参与命中 —— 画成徽标才看得见"名字是名字、修饰是修饰"，
              * 否则用户会以为 `开发者 ! ^高价` 整串都要在图里出现。 */
             const tok0 = (spec.token || spec.suffixChip || spec.kvSuffix)
               ? (labelSegs(list[i], { kv: spec.kvSuffix })[0] || { name: list[i], suffix: '' })
               : { name: list[i], suffix: '' };
-            /* 【2.0.7.2 需求④】原先这里还有一条 `suffixHide`（图片动态关键词只显示名字、不画后缀徽标，
+            /* 【2.0.7.2 需求④】原先这里还有一条 `suffixHide`（图片动态词只显示名字、不画后缀徽标，
              * 因为 2.0.7.1 认定"后缀只用来认出字段名、不改取值"）。那个认定本轮被推翻：
              * 后缀在这一格**真生效**（`开发者^高价` 先裁出 `a公司` 再比），所以徽标必须画出来 ——
              * 一个"能改取值"的后缀却画成名字的一部分，用户没法判断自己到底配了什么。
@@ -527,7 +528,7 @@
           inp.classList.toggle('is-editing', st.editIdx >= 0);
           /* 普通模式下每段都是**字面量**：段里写了正则式子（`\d+`、`.*`、`(a|b)`）时提醒一句，
            * 否则用户会以为已经生效。2.0.2.11 票 #65 起 `|` 已经是分隔符，不再需要提醒"| 不是或"。
-           * 【2.0.6.1 需求②】图片动态关键词（`suffixChip`）**不出这句**：它填的是抓取字段名，
+           * 【2.0.6.1 需求②】图片动态词（`suffixChip`）**不出这句**：它填的是抓取字段名，
            * 后缀本来就不是匹配内容（`!`/`^` 是取值修饰），拿"正则不生效"去吓它纯属错位；
            * 而且它的匹配本来就不是字面匹配（大小写不敏感、非全词、剔空白，见 `img-ocr.js` 的 judge）。 */
           const warn = !spec.token && !spec.suffixChip && !regexOn() && /[\\^$.*+?()[\]{}]/.test(String(st.raw));
@@ -825,7 +826,7 @@
   }
 
   /* ==========================================================================
-   * 【需求】「图片命中关键词 / 图片动态关键词」词条的**批量解析与写回**
+   * 【需求】「图片固定词 / 图片动态词」词条的**批量解析与写回**
    * --------------------------------------------------------------------------
    * 用户原话：「这个词多时候不会管理。最好能够批量处理（批量改通用，还是针对某个字段抓取到的
    * 图片。#表，也是最好能批量修改。）」
@@ -1330,7 +1331,7 @@
         });
         return out;
       }
-      /* 图片命中词 / 图上须有的字段值没有自己的抓取字段列表：读主表单「抓取后续字段」里
+      /* 图片命中词 / 图片动态词没有自己的抓取字段列表：读主表单「抓取后续字段」里
        * 已经解析出的真实规格，只收 imgOnly（#图/#图N/#图pick）；#N 会带文字，不当指向候选。 */
       if (!isKv) return out;
       (ctx.fetchFields || []).forEach((f) => {
@@ -2713,9 +2714,10 @@
       });
       if (exp && exp.el) {
         if (exp.el.classList) exp.el.classList.add('kh-cfg-dialog');
+        const terms = OCR_TERMS();
         const typeLabel = spec.key === 'fetchLabels' ? '抓取后续字段'
-          : (spec.key === 'imgOcrKeyword' ? '图片命中关键词'
-            : (spec.key === 'imgOcrNeed' ? '图上须有的字段值' : '字段配置'));
+          : (spec.key === 'imgOcrKeyword' ? terms.fixed
+            : (spec.key === 'imgOcrNeed' ? terms.dynamic : '字段配置'));
         const titleEl = exp.el.querySelector ? exp.el.querySelector('.kh-modal-title') : null;
         if (titleEl) {
           titleEl.textContent = '';
@@ -2845,9 +2847,10 @@
       }
       const titleEl = listModal.el.querySelector ? listModal.el.querySelector('.kh-modal-title') : null;
       if (titleEl) {
+        const terms = OCR_TERMS();
         const listLabel = spec.key === 'fetchLabels' ? '抓取后续字段'
-          : (spec.key === 'imgOcrKeyword' ? '图片命中关键词'
-            : (spec.key === 'imgOcrNeed' ? '图上须有的字段值' : (spec.label || rowTypeName)));
+          : (spec.key === 'imgOcrKeyword' ? terms.fixed
+            : (spec.key === 'imgOcrNeed' ? terms.dynamic : (spec.label || rowTypeName)));
         titleEl.textContent = '';
         titleEl.appendChild(h('span', { class: 'kh-lr-crumb' }, [
           h('span', { class: 'kh-lr-crumbroot', text: '编辑关键词' }),

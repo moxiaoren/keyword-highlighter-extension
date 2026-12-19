@@ -3099,7 +3099,7 @@ module.exports = async function runContent(ctx) {
    * 「判断命中了普通词/组合词没有。如果是，就看抓取字段的内容是否有图片…如果没有命中，
    *   那就不需要考虑图片 ocr 和图片关键词。」
    * 现在改成：**核心词在页面文本里真的命中** → 命中后 OCR 读「字段」值格里的图 →
-   * 再用「图片命中关键词」判图里的字。并**保留一条负例**：核心词**只在图里**（页面文本没有）
+   * 再用「图片固定词」判图里的字。并**保留一条负例**：核心词**只在图里**（页面文本没有）
    * ⇒ **零条目**，哪怕图里就有那个词 —— 这条正是新口径的守门用例。 */
   const OCR_KW = {
     id: 'kE2eOcrHit', text: '交友', note: '', groupId: null, enabled: true,
@@ -3480,7 +3480,7 @@ module.exports = async function runContent(ctx) {
    * 的 judge），单测只能钉住最后那段纯函数；中间配错一层，表现就是"设置页有这一格、实际上毫不生效"。
    * 代价说明：一张图、两次判定，OCR 只跑一次（同 src 走内容侧缓存），第二次判定靠缓存文本重算。 */
   await test('②c 需求③：点名的抓取字段值在图上 ⇒ 命中；改成图上没有的值 ⇒ 立刻不命中', async () => {
-    /* 刻意**不填**「图片命中关键词」：用户给的原例就只点名抓取字段（姓名、截图）——
+    /* 刻意**不填**「图片固定词」：用户给的原例就只点名抓取字段（姓名、截图）——
      * 这条也顺带钉住 Config.normalize 的判据放宽（只认关键词的老代码会把这条规则静默关掉）。 */
     const DYN_KW = Object.assign({}, OCR_KW, {
       id: 'kE2eOcrDyn', text: '客户名称', cellVerifyEnabled: false, cellVerify: '',
@@ -3527,7 +3527,7 @@ module.exports = async function runContent(ctx) {
       eq(marked.length, 1, '★ 只该有一张红框；实际 ' + JSON.stringify(marked.map((m) => m.title)));
       eq(marked[0].src, dyn, '★ 红框要挂在那一行的图上');
       includes(marked[0].title, '华为技术有限公司',
-        '★ 命中词就是**抓取字段的值本身**（这条规则没填「图片命中关键词」）；实际 ' + JSON.stringify(marked[0].title));
+        '★ 命中词就是**抓取字段的值本身**（这条规则没填「图片固定词」）；实际 ' + JSON.stringify(marked[0].title));
       /* 把值改成图上没有的 ⇒ 同一条规则、同一张图（走缓存文本重算）立刻不命中。
        * 只改那一段文字、**别清掉值格**（`td.textContent = ...` 会把图一起冲掉，
        * 那就变成"没图可认"而不是"图上没有这个值"，验的东西就串了）。 */
@@ -3546,13 +3546,13 @@ module.exports = async function runContent(ctx) {
    *   ① 触发用"谁命中就用谁所在行" —— **普通词也能用**（不再限组合词）；
    *   ② 取图范围 = 该行里**所有已配置抓取字段的值格**（值格指向走 `fetchLabels` 的 `@表达式`），
    *      不管字段有没有 `#图` 修饰；
-   *   ③ 匹配口径 = 「图片命中关键词」当**正则**（不全词、不区分大小写），且**不回落**规则核心词；
+   *   ③ 匹配口径 = 「图片固定词」当**正则**（不全词、不区分大小写），且**不回落**规则核心词；
    *      识别结果只进「🖼 图片命中」分区 —— **绝不写进抓取内容**。
    * 负例（把关键词换成图里根本没有的词）同样要盯：不许"一律标命中"。
    */
   await group('图片命中：普通词 + 抓取字段取图（@值格 / 命中 / 不污染抓取内容 / 负例）', { aspects: ['hit', 'fetch', 'interact'] });
 
-  /** 普通词「交友」+ 抓取字段「应用截图@2|备注」+ 图片命中关键词（正则）—— 用户给的装置就是这一套 */
+  /** 普通词「交友」+ 抓取字段「应用截图@2|备注」+ 图片固定词（正则）—— 用户给的装置就是这一套 */
   const OCR_PLAIN_KW = (ocrWord) => ({
     id: 'kE2eOcrPlain', text: '交友', note: '', groupId: null, enabled: true,
     caseSensitive: false, wholeWord: false, useRegex: false, bgColor: '', textColor: '',
@@ -3611,7 +3611,7 @@ module.exports = async function runContent(ctx) {
       }
       const marked = await page.evaluate(OCR_MARKED);
       eq(marked.length, 1, '★ 图里写着"一对一安心对话" ⇒ 恰好一张图套红框；实际：' + JSON.stringify(marked.map((m) => m.title)));
-      includes(marked[0].title, '一对一', '红框的悬停说明要带出「图片命中关键词」（真源 KH.OcrCopy.VIEW.imgHitTip）');
+      includes(marked[0].title, '一对一', '红框的悬停说明要带出「图片固定词」（真源 KH.OcrCopy.VIEW.imgHitTip）');
       eq(await page.evaluate(OCR_OLD_SECTION), 0, '★ 旧分区结构一个都不许回来');
 
       /* 【不污染抓取内容】面板的抓取表格里绝不能出现识别出来的文字 */
@@ -3646,7 +3646,7 @@ module.exports = async function runContent(ctx) {
     }
   });
 
-  await test('★ 负例：图片命中关键词换成图里没有的词 → 一张图都不许套红框（但全文仍取得到）', async () => {
+  await test('★ 负例：图片固定词换成图里没有的词 → 一张图都不许套红框（但全文仍取得到）', async () => {
     await api.setConfig(Object.assign({}, CONFIG, { keywords: [OCR_PLAIN_KW('不存在的词')] }));
     try {
       await page.goto(origin + '/hidden-hit.html', { waitUntil: 'load' });
@@ -4723,7 +4723,7 @@ module.exports = async function runContent(ctx) {
         throw new Error('★ 截图 OCR 没出两张红框。面板：' + JSON.stringify(dump) + ' 内容脚本：' + JSON.stringify(iso));
       }
       eq(marked.length, 2, '★ 三张截图里只有两张写着南京石诚星桥 ⇒ 恰好两张红框；实际：' + JSON.stringify(marked.map((m) => m.title)));
-      for (const m of marked) includes(m.title, '南京石诚星桥', '红框悬停说明要带出图片命中关键词，实际 ' + JSON.stringify(m.title));
+      for (const m of marked) includes(m.title, '南京石诚星桥', '红框悬停说明要带出图片固定词，实际 ' + JSON.stringify(m.title));
     } finally {
       await api.setConfig(CONFIG).catch(() => {});
     }

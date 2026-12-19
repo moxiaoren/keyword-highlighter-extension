@@ -79,7 +79,7 @@ module.exports = async function run() {
     KH.ui.Modal.closeAll();
   });
 
-  await test('③ 图片命中关键词：临时默认可配指向 + 进表，连续新增统一生效（不保存后缀）', async () => {
+  await test('③ 图片固定词：临时默认可配指向 + 进表，连续新增统一生效（不保存后缀）', async () => {
     setFetch('开发者#图|说明');
     const ctrl = mk('imgOcrKeyword', '');
     const modal = open(ctrl);
@@ -96,7 +96,7 @@ module.exports = async function run() {
     KH.ui.Modal.closeAll();
   });
 
-  await test('③ 图上须有的字段值：临时默认可配取值后缀 + 指向 + 进表', async () => {
+  await test('③ 图片动态词：临时默认可配取值后缀 + 指向 + 进表', async () => {
     setFetch('开发者#图|截图#图');
     const ctrl = mk('imgOcrNeed', '');
     const modal = open(ctrl);

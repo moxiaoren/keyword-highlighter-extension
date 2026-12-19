@@ -174,4 +174,16 @@ module.exports = async function run() {
     const rules = C.compileAll({ keywords: [{ id: 'k', text: 'x', enabled: false }] });
     eq(rules.length, 0);
   });
+
+  await test('★ 2.0.23.16：OCR 每处固定 50 张 —— 旧关键词 imgOcrMax=3、旧配置 defaultMax=4 都不生效', () => {
+    eq(KH.Config.defaults.imgOcr.defaultMax, 50, '新配置的唯一默认值必须是 50');
+    const rules = C.compileAll({
+      highlightStyle: cfg.highlightStyle,
+      imgOcr: { engine: 'auto', defaultMax: 4, crossOriginSites: {} },
+      groups: [],
+      keywords: [{ id: 'k-cap', text: '补丁', enabled: true, fetchLabels: '应用截图', imgOcr: true, imgOcrKeyword: '交友', imgOcrMax: 3 }]
+    });
+    eq(rules.length, 1);
+    eq(rules[0].meta.imgOcrMax, 50, '编译后的实际上限固定 50，不受旧关键词/旧全局默认值影响');
+  });
 };

@@ -58,10 +58,11 @@ module.exports = async function run() {
     eq(items[1].tag, '默认');
   });
 
-  await test('图怎么取：改了引擎/上限也算「已改」', () => {
+  await test('图怎么取：旧上限不再计入，固定显示 50 张', () => {
     const items = Center.summary(cfgOf({ imgOcr: { engine: 'tesseract', defaultMax: 6, crossOriginSites: { 'a.com': true } } }));
     truthy(items[0].text.indexOf('只用兼容引擎') >= 0, items[0].text);
-    truthy(items[0].text.indexOf('6 张') >= 0, items[0].text);
+    truthy(items[0].text.indexOf('每处最多识别 50 张') >= 0, items[0].text);
+    falsy(items[0].text.indexOf('6 张') >= 0, '旧 defaultMax 不应再影响展示：' + items[0].text);
     truthy(items[0].text.indexOf('跨域放行 1 个站点') >= 0, items[0].text);
     eq(items[0].tag, '已改');
   });

@@ -39,7 +39,6 @@
     const ic = (cfg && cfg.imgOcr) || {};
     const def = defaults().imgOcr || {};
     const engine = raw(ic.engine || def.engine || 'auto');
-    const max = Number(ic.defaultMax != null ? ic.defaultMax : def.defaultMax);
     const sites = ic.crossOriginSites && typeof ic.crossOriginSites === 'object'
       ? Object.keys(ic.crossOriginSites).length : 0;
     const f = fetchInfo(cfg);
@@ -49,9 +48,9 @@
     else fetchText = '抓取字段 ' + f.count + ' 个，但没勾「只要图片」：图里的值不会进表';
     const engineText = engine === 'auto' ? '识别引擎自动（主引擎，失败兜底）'
       : (engine === 'ppocr' ? '只用主引擎' : '只用兼容引擎');
-    const maxText = '每张最多识别 ' + (isFinite(max) ? max : 4) + ' 张';
+    const maxText = '每处最多识别 50 张';
     const siteText = sites ? '，跨域放行 ' + sites + ' 个站点' : '';
-    const changed = !f.empty || engine !== 'auto' || (isFinite(max) && max !== 4) || sites > 0;
+    const changed = !f.empty || engine !== 'auto' || sites > 0;
     return {
       key: 'ocr', title: '图怎么取', changed: changed,
       text: fetchText + '；' + engineText + '；' + maxText + siteText,

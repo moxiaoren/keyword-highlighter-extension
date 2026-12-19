@@ -61,6 +61,7 @@ module.exports = async function run() {
     for (const key of ['imgSize', 'noteFontSize', 'imgOcrMax']) {
       eq(FM.byKey(key).type, 'int', key + ' 仍是数值字段（换成值胶囊是控件内部的事）');
     }
+    eq(FM.byKey('imgOcrMax').retired, true, '张数输入框已退役，仅保留存储兼容');
   });
 
   await test('★ 普通模式：`|` 也是「多个词」的分隔符（2.0.2.11 票 #65）', () => {
@@ -163,7 +164,7 @@ module.exports = async function run() {
   });
 
 
-  await test('★ 2.0.2.10：图片 OCR 三件排进同一子块；备注/笔记内容标了 grow；备注占位只留一行', () => {
+  await test('★ 2.0.2.10 + 2.0.23.16：图片 OCR 子块只剩开关与两个候选框；备注/笔记内容标了 grow；备注占位只留一行', () => {
     /* 用户口径（2026-10-18）："因为加了图片ocr相关功能，导致整个添加关键词界面布局有点怪"。
      * 实测抓取卡的子元素是「候选框 h49 → 抓取范围 h49 → 裸勾选框 h17 → 候选框 h49 → 内联数字 h24」，
      * 三种高度在 `align-items: flex-end` 下各自换行成阶梯 ⇒ 看着像三件不相干的东西。
@@ -171,7 +172,7 @@ module.exports = async function run() {
     const h = KH.ui.dom.h;
     const body = h('div', { class: 'kh-editor-sec-body' });
     document.body.appendChild(body);
-    const items = ['fetchLabels', 'fetchScope', 'imgOcr', 'imgOcrKeyword', 'imgOcrNeed', 'imgOcrMax']
+    const items = ['fetchLabels', 'fetchScope', 'imgOcr', 'imgOcrKeyword', 'imgOcrNeed']
       .map((k) => ({ spec: FM.byKey(k), ctrl: mk(k, '') }));
     KH.ui.Fields.layout(items, body);
 
@@ -179,12 +180,11 @@ module.exports = async function run() {
     eq(subs.length, 1, '抓取卡只该有一个字段子块（图片 OCR 四件）');
     const sub = subs[0];
     const cls = Array.from(sub.childNodes).map((k) => String(k.className));
-    /* 【2.0.3 需求②】子块从三件变四件：图片动态关键词也是一个候选框（与图片命中关键词同宽度整行），
-     * 张数仍是内联半行 —— 顺序：开关 / 命中关键词 / 动态关键词 / 张数。 */
-    eq(cls.length, 4, '子块里正好四件（勾选行 + 图片命中关键词 + 图片动态关键词 + 张数）：' + cls.join(' / '));
+    /* 张数输入框退役后只剩：勾选行 / 图片固定词 / 图片必含字段值。 */
+    eq(cls.length, 3, '子块里正好三件（勾选行 + 图片固定词 + 图片必含字段值）：' + cls.join(' / '));
     truthy(cls.some((c) => /kh-fld-bool/.test(c)), '「识别图片文字」在子块里');
-    eq(cls.filter((c) => /kh-cand-box/.test(c)).length, 2, '两个候选框（图片命中关键词 + 图片动态关键词）在子块里');
-    truthy(cls.some((c) => /kh-fld-inline/.test(c)), '「张数」在子块里');
+    eq(cls.filter((c) => /kh-cand-box/.test(c)).length, 2, '两个候选框（图片固定词 + 图片动态词）在子块里');
+    falsy(cls.some((c) => /kh-fld-inline/.test(c)), '「张数」输入行不得再出现');
     eq(body.childNodes.length, 3, '正文三个直接子元素：字段 / 抓取范围 / 子块（勾选行不再跟抓取范围挤一行）');
     truthy(/kh-fld-bool-wide/.test(String(mk('imgOcr', '').el.className)),
       '「识别图片文字」是子块的开关行，要独占一行（否则 17px 高的勾选行会底对齐浮在上一行右端）');

@@ -1546,7 +1546,7 @@ module.exports = async function runUi(ctx) {
   /* ==========================================================================
    * K70（用户实测）：①「单元格组合」的「启用组合」与「重要笔记」的「重要」两颗胶囊，
    *   跟「基本信息」那颗一样放到**各自模块右上角**，文案统一成「启用」；
-   *   ② 图片识别三控件（识别图片文字 / 图片命中关键词 / 每处最多）从「单元格组合」
+   *   ② 图片识别三控件（识别图片文字 / 图片固定词 / 每处最多）从「单元格组合」
    *   归到「抓取后续字段」模块（放在该模块输入框下方）。
    * 判定方式全部**结构化**（不靠像素猜、不看文案全文）：
    *   · "模块右上角" ＝ 该胶囊位于本分区的 `.kh-editor-sec-headrow`（标题行）内、
@@ -1658,7 +1658,7 @@ module.exports = async function runUi(ctx) {
     eq(r.imp.ids.join('/'), 'fld-important', '★ 重要开关的 id 未动（只改了显示文案与挂载位置）');
   });
 
-  await test('★ K70-②：图片识别三控件的"最近模块标题"是「抓取后续字段」，combo 里不再有它们', async () => {
+  await test('★ K70-②：图片识别控件的"最近模块标题"是「抓取后续字段」，张数输入框已移除', async () => {
     const r = await opt.evaluate(() => {
       const txt = (el) => (el ? (el.textContent || '').trim() : null);
       const own = (key) => {
@@ -1678,7 +1678,8 @@ module.exports = async function runUi(ctx) {
       const fetch = document.getElementById('fld-fetchLabels');
       const comboBody = document.querySelector('.kh-editor-sec[data-sec="combo"] .kh-editor-sec-body');
       return {
-        ocr: ['imgOcr', 'imgOcrKeyword', 'imgOcrMax'].map(own),
+        ocr: ['imgOcr', 'imgOcrKeyword'].map(own),
+        hasMax: !!document.getElementById('fld-imgOcrMax'),
         fetchTop: fetch ? Math.round(fetch.getBoundingClientRect().top) : -1,
         comboBodyText: txt(comboBody),
         secIds: Array.from(document.querySelectorAll('.kh-editor-sec')).map((s) => s.getAttribute('data-sec'))
@@ -1692,8 +1693,9 @@ module.exports = async function runUi(ctx) {
       eq(o.nearTitle, '抓取后续字段', o.key + ' 的最近模块标题应是「抓取后续字段」，实际 ' + JSON.stringify(o.nearTitle));
       truthy(o.top > r.fetchTop, o.key + ' 应在「抓取后续字段」输入框**下方**（top ' + o.top + ' > ' + r.fetchTop + '）');
     });
+    falsy(r.hasMax, '张数输入框已退役，弹窗里不该再有 fld-imgOcrMax');
     // 「单元格组合」正文里不得再残留这三个控件的标签（含它们之间的说明文字）
-    ['识别图片文字', '图片命中关键词', '张数'].forEach((label) => {
+    ['识别图片文字', '图片固定词', '张数'].forEach((label) => {
       falsy(r.comboBodyText.indexOf(label) >= 0,
         '「单元格组合」正文里不该再出现「' + label + '」，实际 ' + JSON.stringify(r.comboBodyText));
     });
@@ -1702,7 +1704,7 @@ module.exports = async function runUi(ctx) {
   await test('★ K70-③：图片识别联动不回归（禁用 / 提示 / 保存拦截 / 取消勾选不清空 / 保存往返）', async () => {
     await openFreshEditor();
 
-    // ① 模块开着、但没填「字段」→ 三个控件全禁用，且那句提示仍在（提示随控件一起搬进 fetch 模块）
+    // ① 模块开着、但没填「字段」→ 图片识别控件全禁用，且那句提示仍在；张数输入框已移除
     const off = await opt.evaluate(() => {
       const g = (k) => document.getElementById('fld-' + k);
       /* K75：抓取模块**默认未勾选**，先勾上再验"字段为空"这条既有前置条件 */
@@ -1711,13 +1713,13 @@ module.exports = async function runUi(ctx) {
       return {
         ocr: !!g('imgOcr') && g('imgOcr').disabled,
         kw: !!g('imgOcrKeyword') && g('imgOcrKeyword').disabled,
-        max: !!g('imgOcrMax') && g('imgOcrMax').disabled,
+        maxRemoved: !g('imgOcrMax'),
         noteShown: !!note && !note.hidden,
         noteText: note ? note.textContent : ''
       };
     });
-    truthy(off.ocr && off.kw && off.max,
-      '没填抓取字段时 识别图片文字 / 图片命中关键词 / 每处最多 必须全部禁用：' + JSON.stringify(off));
+    truthy(off.ocr && off.kw && off.maxRemoved,
+      '没填抓取字段时 识别图片文字 / 图片固定词 必须禁用，且不再渲染张数输入框：' + JSON.stringify(off));
     truthy(off.noteShown, '并必须给出那句"当前不可用"的提示');
     /* C6（K71 改写）：提示**不复述控件名、也不复述模块名** —— 模块标题已经写了模块名，
      * 正文再说一遍是用户点名的冗余；这里同时盯住"新文案确实生效"与"没有回退成复述句"。 */
@@ -1735,7 +1737,7 @@ module.exports = async function runUi(ctx) {
       return { ocr: g('imgOcr').disabled, kw: g('imgOcrKeyword').disabled, noteShown: !!note && !note.hidden };
     });
     falsy(on.ocr, '填了抓取字段后，勾选框应可用');
-    truthy(on.kw, '还没勾选 → 「图片命中关键词」仍应禁用');
+    truthy(on.kw, '还没勾选 → 「图片固定词」仍应禁用');
     falsy(on.noteShown, '可用后提示应隐藏');
 
     // ③ 勾选 → 关键词/上限解禁；取消勾选**不清空**已填文本
@@ -1744,12 +1746,12 @@ module.exports = async function runUi(ctx) {
       const ocr = g('imgOcr'), kwin = g('imgOcrKeyword');
       ocr.checked = true; ocr.dispatchEvent(new Event('change', { bubbles: true }));
       kwin.value = '一对一'; kwin.dispatchEvent(new Event('input', { bubbles: true }));
-      const kwUsableWhenOn = !kwin.disabled, maxUsableWhenOn = !g('imgOcrMax').disabled;
+      const kwUsableWhenOn = !kwin.disabled, maxRemoved = !g('imgOcrMax');
       ocr.checked = false; ocr.dispatchEvent(new Event('change', { bubbles: true }));
-      return { kwUsableWhenOn: kwUsableWhenOn, maxUsableWhenOn: maxUsableWhenOn,
+      return { kwUsableWhenOn: kwUsableWhenOn, maxRemoved: maxRemoved,
         disabledAfterUncheck: kwin.disabled, valueAfterUncheck: kwin.value };
     });
-    truthy(toggle.kwUsableWhenOn && toggle.maxUsableWhenOn, '勾选后「图片命中关键词 / 每处最多」应可用');
+    truthy(toggle.kwUsableWhenOn && toggle.maxRemoved, '勾选后「图片固定词」应可用，且旧的张数输入框不存在');
     truthy(toggle.disabledAfterUncheck, '取消勾选后两者应回到禁用');
     eq(toggle.valueAfterUncheck, '一对一', '★ 取消勾选**不得清空**已填关键词（既有口径没变）');
 
@@ -1770,8 +1772,8 @@ module.exports = async function runUi(ctx) {
       const box = document.querySelector('.kh-editor-err');
       return { shown: !!box && !box.hidden, text: box ? box.textContent : '', stillOpen: !!document.querySelector('.kh-editor') };
     });
-    truthy(gate.shown, '勾选却缺「图片命中关键词」→ 保存必须被拦住并给出提示，实际 ' + JSON.stringify(gate));
-    truthy(gate.text.indexOf('图片命中关键词') >= 0, '拦住的理由要指出缺「图片命中关键词」，实际 ' + JSON.stringify(gate.text));
+    truthy(gate.shown, '勾选却缺「图片固定词」→ 保存必须被拦住并给出提示，实际 ' + JSON.stringify(gate));
+    truthy(gate.text.indexOf('图片固定词') >= 0, '拦住的理由要指出缺「图片固定词」，实际 ' + JSON.stringify(gate.text));
     truthy(gate.stillOpen, '被拦住时弹窗不该关闭');
 
     // ⑤ 验收第 4 条：补上关键词 → 保存 → 重开弹窗仍是"勾选 + 关键词"
@@ -1791,7 +1793,7 @@ module.exports = async function runUi(ctx) {
     });
     truthy(stored, '补上关键词后应能落库（证明 ④ 拦住的确实是 OCR 这道闸）');
     eq(stored.imgOcr, true, '勾选态应落库');
-    eq(stored.imgOcrKeyword, 'K70往返图词', '「图片命中关键词」应落库');
+    eq(stored.imgOcrKeyword, 'K70往返图词', '「图片固定词」应落库');
     eq(stored.fetchLabels, '应用截图', '「抓取后续字段」应落库');
 
     const reopened = await opt.evaluate(async () => {
@@ -1819,7 +1821,7 @@ module.exports = async function runUi(ctx) {
       };
     });
     eq(back.checked, true, '重开后「识别图片文字」仍是勾选（字段值不受 UI 重排影响）');
-    eq(back.kw, 'K70往返图词', '重开后「图片命中关键词」仍是原值');
+    eq(back.kw, 'K70往返图词', '重开后「图片固定词」仍是原值');
     eq(back.dataSec, 'fetch', '重开后控件仍挂在「抓取后续字段」模块');
 
     // 收尾：关掉弹窗 + 删掉这条测试用关键词（别影响后面的组：导入导出 / popup 关键词数）
@@ -2300,7 +2302,7 @@ module.exports = async function runUi(ctx) {
     });
   });
 
-  await test('★ R4-①b：OCR 三个标签在**整个弹窗**里只归属「抓取后续字段」（含 hint 与联动提示文案）', async () => {
+  await test('★ R4-①b：OCR 标签只归属「抓取后续字段」，旧的「张数」标签与输入框不再出现', async () => {
     await openFreshEditor();
     const r = await opt.evaluate(() => {
       const txt = (el) => (el ? (el.textContent || '').trim() : null);
@@ -2310,8 +2312,9 @@ module.exports = async function runUi(ctx) {
       const combo = secs.find((s) => s.id === 'combo');
       return {
         secs: secs, comboText: combo ? combo.text : '',
-        // 三个控件本身也按"最近模块"再判一次（与 R3 同口径，但这里连 hint/提示一起查）
-        own: ['imgOcr', 'imgOcrKeyword', 'imgOcrMax'].map((k) => {
+        // 保留的两个控件本身也按"最近模块"再判一次；退役的张数框不得再出现
+        maxFound: !!document.getElementById('fld-imgOcrMax'),
+        own: ['imgOcr', 'imgOcrKeyword'].map((k) => {
           const el = document.getElementById('fld-' + k);
           const sec = el && el.closest('.kh-editor-sec');
           return { key: k, found: !!el, sec: sec ? sec.getAttribute('data-sec') : null, title: sec ? txt(sec.querySelector('.kh-editor-sec-title')) : null };
@@ -2323,47 +2326,17 @@ module.exports = async function runUi(ctx) {
       eq(o.sec, 'fetch', o.key + ' 的最近模块应是 fetch，实际 ' + JSON.stringify(o));
       eq(o.title, '抓取后续字段', o.key + ' 的最近模块标题应是「抓取后续字段」');
     });
-    ['识别图片文字', '图片命中关键词', '张数'].forEach((label) => {
+    falsy(r.maxFound, '张数输入框 fld-imgOcrMax 已退役，弹窗里不该再出现');
+    ['识别图片文字', '图片固定词'].forEach((label) => {
       const hosts = r.secs.filter((s) => s.text.indexOf(label) >= 0).map((s) => s.id);
       eq(hosts.join('/'), 'fetch', '「' + label + '」应**只**出现在 fetch 分区（连说明文字算上），实际出现在 ' + JSON.stringify(hosts));
     });
-    /* T56：当前值必须真的看得见 —— 量活的几何，不做"规则在源码里"这种间接判据。
-     * 判据 = 输入框内宽（clientWidth − 左右内边距）≥ 数字真实像素宽（canvas 实测），
-     * 且内宽不低过可读下限（防「又挤回去了」）。 */
-    const t56 = await opt.evaluate(() => {
-      const g = (k) => document.getElementById('fld-' + k);
-      const en = g('fetchEnabled'); en.checked = true; en.dispatchEvent(new Event('change', { bubbles: true }));
-      g('fetchLabels').value = '驳回原因';
-      g('fetchLabels').dispatchEvent(new Event('input', { bubbles: true }));
-      g('imgOcr').checked = true; g('imgOcr').dispatchEvent(new Event('change', { bubbles: true }));
-      const inp = g('imgOcrMax');
-      inp.value = '600';                       // 取值上限（config 的 max），最宽的一种当前值
-      inp.dispatchEvent(new Event('input', { bubbles: true }));
-      /* 2.0.2.7：控件常态是**值胶囊**（真输入框 display:none ⇒ clientWidth 为 0）——
-       * 判据平移到胶囊上：整宽 ≥ 30 且数字**不被裁**（scrollWidth ≤ clientWidth）。
-       * 不能拿 canvas 量出来的字宽直接比 clientWidth：胶囊宽度是浏览器按自己的度量算的，
-       * 与 canvas 有 1px 级差异（实测 19 vs 20），"必须 ≥ 文字宽"会变成常态假红。 */
-      const chip = inp.closest('.kh-fld').querySelector('.kh-num-btn') || inp;
-      const cs = getComputedStyle(chip);
-      const cv = document.createElement('canvas').getContext('2d');
-      cv.font = cs.fontSize + ' ' + cs.fontFamily;
-      const box = inp.closest('.kh-fld');
-      return {
-        w: Math.round(chip.clientWidth), textW: Math.ceil(cv.measureText((chip.textContent || '').trim()).width),
-        clipped: chip.scrollWidth > chip.clientWidth + 1,
-        boxW: Math.round(box.getBoundingClientRect().width), value: (chip.textContent || '').trim()
-      };
-    });
-    console.log('        T56 张数胶囊: ' + JSON.stringify(t56));
-    /* 2.0.2.7：控件是**按内容撑开的**值胶囊 ⇒ 判据是"容得下自己的值且不被裁"，
-     * 而不是"固定宽 ≥ N 像素"（胶囊宽 = 文字 + 左右内边距，天生比文字宽一点点）。 */
-    truthy(t56.w >= t56.textW, '★ 值胶囊必须容得下当前值（不许被压得比数字还窄）：w=' + t56.w + ' 数字宽=' + t56.textW);
-    falsy(t56.clipped, '★ 当前值「' + t56.value + '」必须完整可见（胶囊不许被裁：scrollWidth ≤ clientWidth），实际 ' + JSON.stringify(t56));
-    truthy(t56.boxW >= 110, '★ inline 字段容器不得窄于 110px（T56 下限，父容器 flex-wrap 兜底换行），实际 ' + JSON.stringify(t56));
+    const t56left = r.secs.filter((s) => s.text.indexOf('张数') >= 0).map((s) => s.id);
+    eq(t56left.length, 0, '整个弹窗里不该再出现「张数」标签，实际出现在 ' + JSON.stringify(t56left));
     falsy(r.comboText.indexOf('识别图片') >= 0, 'combo 分区文本里不该出现「识别图片」，实际 ' + JSON.stringify(r.comboText.slice(0, 200)));
   });
 
-  await test('★ R4-②：无 fetchLabels → OCR 三控件是**真禁用**（点击无效、仍然可见），提示只在 fetch 分区', async () => {
+  await test('★ R4-②：无 fetchLabels → 保留的 OCR 控件**真禁用**（点击无效、仍然可见），提示只在 fetch 分区', async () => {
     await openFreshEditor();
     const r = await opt.evaluate(() => {
       const g = (k) => document.getElementById('fld-' + k);
@@ -2383,24 +2356,24 @@ module.exports = async function runUi(ctx) {
       }));
       return {
         before: before, afterInputClick: afterInputClick, afterLabelClick: afterLabelClick,
-        ocrDisabled: !!ocr.disabled, kwDisabled: !!g('imgOcrKeyword').disabled, maxDisabled: !!g('imgOcrMax').disabled,
+        ocrDisabled: !!ocr.disabled, kwDisabled: !!g('imgOcrKeyword').disabled, maxRemoved: !g('imgOcrMax'),
         ocrVisible: bb(ocr).w > 0 && bb(ocr).h > 0,
         /* 2.0.2.7：cands/int 的真输入框常态 `display:none` ⇒ 量输入框永远是 0；
          * "仍然可见"要量**字段盒**（禁用时盒与胶囊都还在，只是 opacity/disabled）。 */
-        kwVisible: bb(g('imgOcrKeyword').closest('.kh-fld')).w > 0, maxVisible: bb(g('imgOcrMax').closest('.kh-fld')).w > 0,
+        kwVisible: bb(g('imgOcrKeyword').closest('.kh-fld')).w > 0,
         boolCls: ocr.parentNode.className, boolOpacity: getComputedStyle(ocr.parentNode).opacity,
         kwBoxCls: g('imgOcrKeyword').closest('.kh-fld').className,
         kwOpacity: getComputedStyle(g('imgOcrKeyword').closest('.kh-fld')).opacity,
         notes: notes, ocrTop: bb(ocr).top, fetchTop: bb(g('fetchLabels')).top
       };
     });
-    console.log('        R4 禁用态: ' + JSON.stringify({ d: [r.ocrDisabled, r.kwDisabled, r.maxDisabled], vis: [r.ocrVisible, r.kwVisible, r.maxVisible], cls: r.boolCls, op: r.boolOpacity }));
+    console.log('        R4 禁用态: ' + JSON.stringify({ d: [r.ocrDisabled, r.kwDisabled], removed: r.maxRemoved, vis: [r.ocrVisible, r.kwVisible], cls: r.boolCls, op: r.boolOpacity }));
     falsy(r.before, '前置条件：新建时「识别图片文字」默认未勾选');
-    truthy(r.ocrDisabled && r.kwDisabled && r.maxDisabled, '无 fetchLabels 时三个控件必须 disabled：' + JSON.stringify(r));
+    truthy(r.ocrDisabled && r.kwDisabled && r.maxRemoved, '无 fetchLabels 时保留的两个控件必须 disabled，且不再渲染张数框：' + JSON.stringify(r));
     falsy(r.afterInputClick || r.afterLabelClick, '★ disabled 必须是真的（点击不得改变开关状态，实际 before=' + r.before +
       ' 点框后=' + r.afterInputClick + ' 点文字后=' + r.afterLabelClick + '）');
-    truthy(r.ocrVisible && r.kwVisible && r.maxVisible, '它们是"被禁用"而不是"被藏起来"：三个控件都应仍可见');
-    truthy(r.ocrTop > r.fetchTop, '三个控件应在「抓取后续字段」输入框下方');
+    truthy(r.ocrVisible && r.kwVisible, '它们是"被禁用"而不是"被藏起来"：两个控件都应仍可见');
+    truthy(r.ocrTop > r.fetchTop, '两个控件应在「抓取后续字段」输入框下方');
     truthy(r.boolCls.indexOf('is-disabled') >= 0, '勾选行应带 is-disabled 标记，实际 ' + JSON.stringify(r.boolCls));
     truthy(r.kwBoxCls.indexOf('is-disabled') >= 0, '关键词输入框应带 is-disabled 标记，实际 ' + JSON.stringify(r.kwBoxCls));
     const shown = r.notes.filter((n) => !n.hidden);
@@ -2445,7 +2418,7 @@ module.exports = async function runUi(ctx) {
     }, T);
     console.log('        R4 拦截后：存储命中 ' + blocked.stored + ' 条；提示=' + JSON.stringify(blocked.errText));
     truthy(blocked.errShown && blocked.stillOpen, '勾选却缺关键词：必须弹窗内报错且不关闭，实际 ' + JSON.stringify(blocked));
-    truthy(blocked.errText.indexOf('图片命中关键词') >= 0, '拦住理由要点出「图片命中关键词」');
+    truthy(blocked.errText.indexOf('图片固定词') >= 0, '拦住理由要点出「图片固定词」');
     eq(blocked.stored, 0, '★ 被拦住的保存**不许落库**（不是只弹提示）：存储里出现了 ' + blocked.stored + ' 条');
 
     // ② 补上关键词 → 落库 → 重开弹窗仍是"勾选 + 关键词 + 挂在 fetch"
@@ -2484,7 +2457,7 @@ module.exports = async function runUi(ctx) {
       return { checked: !!el && el.checked, kw: kwName ? (kwName.textContent || '').trim() : null, sec: el ? el.closest('.kh-editor-sec').getAttribute('data-sec') : null };
     });
     eq(back.checked, true, '重开后「识别图片文字」仍是勾选（字段值不受 UI 重排影响）');
-    eq(back.kw, 'R4往返词', '重开后「图片命中关键词」仍是原值');
+    eq(back.kw, 'R4往返词', '重开后「图片固定词」仍是原值');
     eq(back.sec, 'fetch', '重开后控件仍挂在「抓取后续字段」分区');
 
     // ③ 取消勾选 → 保存：弹窗文本不清空，**存储里也不许被抹掉**（R3 只查了 DOM）
@@ -2503,7 +2476,7 @@ module.exports = async function runUi(ctx) {
       return { inDom: inDom, disabledAfterUncheck: g('imgOcrKeyword').disabled };
     });
     await opt.waitForTimeout(1000);
-    truthy(un.disabledAfterUncheck, '取消勾选后「图片命中关键词」应回到禁用');
+    truthy(un.disabledAfterUncheck, '取消勾选后「图片固定词」应回到禁用');
     eq(un.inDom, 'R4往返词', '★ 取消勾选**不得清空**已填关键词（弹窗里）');
     const stored2 = await opt.evaluate(async (t) => {
       const r2 = await new Promise((res) => chrome.storage.local.get(['keywords'], res));
@@ -2881,7 +2854,7 @@ module.exports = async function runUi(ctx) {
       on('fetchEnabled');
       on('imgOcr');
     });
-    // 图片命中关键词只有在「抓取字段非空」时才可编辑（syncCombo 的 hasLabels 闸），先灌抓取字段
+    // 图片固定词只有在「抓取字段非空」时才可编辑（syncCombo 的 hasLabels 闸），先灌抓取字段
     /* 列表弹窗的「添加」输入框：回车即按 | 拆成多行，保存后收回胶囊 */
     await opt.click('.kh-cand-box[data-for="fld-fetchLabels"] .kh-list-btn');
     await opt.waitForTimeout(250);
@@ -3005,7 +2978,7 @@ module.exports = async function runUi(ctx) {
     truthy(!r.hintWrapped || r.hintCost >= 0, '量测自洽性检查');
   });
 
-  await test('★ K71-①：抓取模块总开关 —— 未勾选→四字段真禁用且内容保留、勾回可编辑、落库能看到"未启用 + 字段仍在"', async () => {
+  await test('★ K71-①：抓取模块总开关 —— 未勾选→字段真禁用且内容保留、勾回可编辑、落库能看到"未启用 + 字段仍在"（张数框已移除）', async () => {
     const before = await opt.evaluate(async () => {
       const r2 = await new Promise((res) => chrome.storage.local.get(['keywords'], res));
       return (r2.keywords || []).map((k) => k.text);
@@ -3019,25 +2992,27 @@ module.exports = async function runUi(ctx) {
       const chip = document.getElementById('fld-fetchEnabled');
       const bb = (el) => { const b = el.getBoundingClientRect(); return b.width > 0 && b.height > 0; };
       const box = (k) => g(k).closest('.kh-fld, .kh-fld-bool');
-      const keys = ['fetchLabels', 'imgOcr', 'imgOcrKeyword', 'imgOcrMax', 'fetchScope'];
+      const keys = ['fetchLabels', 'imgOcr', 'imgOcrKeyword', 'fetchScope'];
       return {
         checked: !!chip && chip.checked,
         text: (chip && chip.closest('.kh-fld-chip') && chip.closest('.kh-fld-chip').querySelector('.kh-fld-chip-t').textContent) || null,
         disabled: keys.map((k) => !!g(k) && g(k).disabled),
         cls: keys.map((k) => box(k).className),
         visible: keys.map((k) => bb(box(k))),
+        hasMax: !!g('imgOcrMax'),
         inFetch: !!chip && chip.closest('.kh-editor-sec').getAttribute('data-sec') === 'fetch'
       };
     });
     falsy(fresh.checked, '★ 新建关键词时抓取胶囊默认＝**未勾选**（K75 用户口径，与「单元格组合」「重要笔记」一致）');
     eq(fresh.text, '启用', '第 4 颗胶囊的文案必须是「启用」');
     truthy(fresh.inFetch, '它必须在「抓取后续字段」分区里');
-    /* 模块默认关 ⇒ 五个控件一开始就都不可操作（真禁用：disabled + is-disabled + 几何仍在），
+    falsy(fresh.hasMax, '张数输入框 fld-imgOcrMax 已退役，不该再渲染');
+    /* 模块默认关 ⇒ 四个保留控件一开始就都不可操作（真禁用：disabled + is-disabled + 几何仍在），
      * 勾上「启用」之后才可编辑（下面 ② 判）。 */
-    eq(fresh.disabled.join('/'), 'true/true/true/true/true',
-      '★ 新建（模块默认关）时五个控件都应 disabled：' + JSON.stringify(fresh));
+    eq(fresh.disabled.join('/'), 'true/true/true/true',
+      '★ 新建（模块默认关）时四个保留控件都应 disabled：' + JSON.stringify(fresh));
     fresh.cls.forEach((c, i) => truthy(c.indexOf('is-disabled') >= 0, '第 ' + (i + 1) + ' 个容器应带 is-disabled 标记，实际 ' + JSON.stringify(c)));
-    eq(fresh.visible.join('/'), 'true/true/true/true/true', '是"被禁用"而不是"被藏起来"（几何宽高都要 > 0）');
+    eq(fresh.visible.join('/'), 'true/true/true/true', '是"被禁用"而不是"被藏起来"（几何宽高都要 > 0）');
 
     // ② 勾上「启用」→ 填一组值（含 OCR 那三个）→ 再取消勾选
     const off = await opt.evaluate(() => {
@@ -3045,14 +3020,13 @@ module.exports = async function runUi(ctx) {
       const setText = (k, v) => { const el = g(k); el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); };
       /* 先勾上模块开关（默认是关的）：勾上后字段才可填（用户口径："开启后才能填内容"） */
       const en = g('fetchEnabled'); en.checked = true; en.dispatchEvent(new Event('change', { bubbles: true }));
-      const editable = ['fetchLabels', 'imgOcr', 'imgOcrKeyword', 'imgOcrMax', 'fetchScope'].map((k) => !g(k).disabled);
+      const editable = ['fetchLabels', 'imgOcr', 'imgOcrKeyword', 'fetchScope'].map((k) => !g(k).disabled);
       setText('text', 'K71抓取门词');
       setText('fetchLabels', '应用截图');
       const ocr = g('imgOcr'); ocr.checked = true; ocr.dispatchEvent(new Event('change', { bubbles: true }));
       setText('imgOcrKeyword', '一对一');
-      setText('imgOcrMax', '3');
       /* 先记下"模块开着时"的可编辑态（＝勾选后才填得进内容，用户口径） */
-      const usable = ['fetchLabels', 'imgOcr', 'imgOcrKeyword', 'imgOcrMax', 'fetchScope'].map((k) => !g(k).disabled);
+      const usable = ['fetchLabels', 'imgOcr', 'imgOcrKeyword', 'fetchScope'].map((k) => !g(k).disabled);
       const on = g('fetchEnabled').checked;
       g('fetchEnabled').checked = false; g('fetchEnabled').dispatchEvent(new Event('change', { bubbles: true }));
       const bb = (el) => { const b = el.getBoundingClientRect(); return b.width > 0 && b.height > 0; };
@@ -3061,24 +3035,25 @@ module.exports = async function runUi(ctx) {
         onBeforeUncheck: on,
         editable: editable,
         usable: usable,
-        disabled: ['fetchLabels', 'imgOcr', 'imgOcrKeyword', 'imgOcrMax', 'fetchScope'].map((k) => !!g(k).disabled),
-        cls: ['fetchLabels', 'imgOcr', 'imgOcrKeyword', 'imgOcrMax', 'fetchScope'].map((k) => box(k).className),
-        visible: ['fetchLabels', 'imgOcr', 'imgOcrKeyword', 'imgOcrMax', 'fetchScope'].map((k) => bb(box(k))),
-        values: { labels: g('fetchLabels').value, kw: g('imgOcrKeyword').value, max: g('imgOcrMax').value, ocr: g('imgOcr').checked }
+        disabled: ['fetchLabels', 'imgOcr', 'imgOcrKeyword', 'fetchScope'].map((k) => !!g(k).disabled),
+        cls: ['fetchLabels', 'imgOcr', 'imgOcrKeyword', 'fetchScope'].map((k) => box(k).className),
+        visible: ['fetchLabels', 'imgOcr', 'imgOcrKeyword', 'fetchScope'].map((k) => bb(box(k))),
+        maxRemoved: !g('imgOcrMax'),
+        values: { labels: g('fetchLabels').value, kw: g('imgOcrKeyword').value, ocr: g('imgOcr').checked }
       };
     });
     /* 勾上「启用」后：字段输入框与「抓取范围」可编辑；**OCR 那三个仍按 K70 前置条件禁用**
      * （还没填「字段」）—— 下面填完字段并勾选识别后，五个都会解禁（`usable`）。 */
-    eq(off.editable.join('/'), 'true/false/false/false/true',
-      '★ 勾上「启用」后「字段」「抓取范围」可编辑，OCR 三控件仍按"字段为空"的前置条件禁用：' + JSON.stringify(off.editable));
+    eq(off.editable.join('/'), 'true/false/false/true',
+      '★ 勾上「启用」后「字段」「抓取范围」可编辑，OCR 两控件仍按"字段为空"的前置条件禁用：' + JSON.stringify(off.editable));
     truthy(off.onBeforeUncheck, '前置条件：取消之前是勾选态');
-    eq(off.usable.join('/'), 'true/true/true/true/true', '★ 模块开启时可编辑 → 勾选后才能填内容（' + JSON.stringify(off.usable) + '）');
-    eq(off.disabled.join('/'), 'true/true/true/true/true', '★ 取消勾选后五个控件必须全部 disabled：' + JSON.stringify(off.disabled));
+    eq(off.usable.join('/'), 'true/true/true/true', '★ 模块开启时可编辑 → 勾选后才能填内容（' + JSON.stringify(off.usable) + '）');
+    eq(off.disabled.join('/'), 'true/true/true/true', '★ 取消勾选后四个控件必须全部 disabled：' + JSON.stringify(off.disabled));
     off.cls.forEach((c, i) => truthy(c.indexOf('is-disabled') >= 0, '第 ' + (i + 1) + ' 个容器应带 is-disabled 标记，实际 ' + JSON.stringify(c)));
-    eq(off.visible.join('/'), 'true/true/true/true/true', '★ 是"被禁用"而不是"被藏起来"（几何宽高都要 > 0）：' + JSON.stringify(off.visible));
+    eq(off.visible.join('/'), 'true/true/true/true', '★ 是"被禁用"而不是"被藏起来"（几何宽高都要 > 0）：' + JSON.stringify(off.visible));
     eq(off.values.labels, '应用截图', '★ 已填的抓取字段不得被清空');
-    eq(off.values.kw, '一对一', '★ 已填的图片命中关键词不得被清空');
-    eq(off.values.max, '3', '已填的每处最多不得被清空');
+    eq(off.values.kw, '一对一', '★ 已填的图片固定词不得被清空');
+    truthy(off.maxRemoved, '旧的张数输入框不得再渲染');
 
     // ③ 点它的文字也不该改变任何东西（真禁用，不是只加了个灰样式）
     const clicked = await opt.evaluate(() => {
@@ -3097,11 +3072,11 @@ module.exports = async function runUi(ctx) {
       const g = (k) => document.getElementById('fld-' + k);
       g('fetchEnabled').checked = true; g('fetchEnabled').dispatchEvent(new Event('change', { bubbles: true }));
       return {
-        disabled: ['fetchLabels', 'imgOcr', 'imgOcrKeyword', 'imgOcrMax', 'fetchScope'].map((k) => !!g(k).disabled),
+        disabled: ['fetchLabels', 'imgOcr', 'imgOcrKeyword', 'fetchScope'].map((k) => !!g(k).disabled),
         labels: g('fetchLabels').value, kw: g('imgOcrKeyword').value
       };
     });
-    eq(back.disabled.join('/'), 'false/false/false/false/false', '勾回后五个控件应恢复可编辑（OCR 那三个按 K70 既有条件）');
+    eq(back.disabled.join('/'), 'false/false/false/false', '勾回后四个控件应恢复可编辑（OCR 两控件按 K70 既有条件）');
     eq(back.labels, '应用截图', '勾回后值仍在');
     eq(back.kw, '一对一', '勾回后值仍在');
 
@@ -3117,13 +3092,12 @@ module.exports = async function runUi(ctx) {
     const stored = await opt.evaluate(async (t) => {
       const r2 = await new Promise((res) => chrome.storage.local.get(['keywords'], res));
       const k = (r2.keywords || []).find((x) => x.text === t);
-      return k ? { fetchEnabled: k.fetchEnabled, labels: k.fetchLabels, kw: k.imgOcrKeyword, max: k.imgOcrMax } : null;
+      return k ? { fetchEnabled: k.fetchEnabled, labels: k.fetchLabels, kw: k.imgOcrKeyword } : null;
     }, T);
     truthy(stored, '应能保存（关闭开关不影响保存）');
     eq(stored.fetchEnabled, false, '★ 开关必须落库为 false（否则"关闭后内容保留但真的不生效"做不到）');
     eq(stored.labels, '应用截图', '★ 关闭后 fetchLabels 仍要落库（内容保留）');
-    eq(stored.kw, '一对一', '关闭后图片命中关键词仍要落库');
-    eq(stored.max, 3, '关闭后每处最多仍要落库');
+    eq(stored.kw, '一对一', '关闭后图片固定词仍要落库');
 
     // ⑥ 收尾：删掉本用例自己造的词，断言清单逐字复原（零污染）
     await closeEditor();
@@ -3233,7 +3207,7 @@ module.exports = async function runUi(ctx) {
         fetchLabelsTitle: title('fetchLabels'),
         imgOcrTitle: title('imgOcr'),
         imgOcrKeywordTitle: title('imgOcrKeyword'),
-        imgOcrMaxTitle: title('imgOcrMax'),
+        hasMaxInput: !!document.getElementById('fld-imgOcrMax'),
         imgSizeTitle: title('imgSize'),
         labels: { fetchLabels: labelOf('fetchLabels'), importantNote: labelOf('importantNote') },
         /* 【2.0.2.11 票 #64】「笔记内容」这行可见标题已按需求删掉；可读名字改由 aria-label 提供
@@ -3275,10 +3249,10 @@ module.exports = async function runUi(ctx) {
     truthy(r.fetchLabelsTitle.indexOf('留空') >= 0 && r.fetchLabelsTitle.indexOf('本行') >= 0,
       'C1/C8：抓取字段的 tooltip 要讲清"留空"与"按本行"');
     falsy(r.fetchLabelsTitle.indexOf('取值格') >= 0, 'C1：不再拿「取值格（右起）」当参照');
-    truthy(r.imgOcrKeywordTitle.indexOf('正则') >= 0, 'C8：图片命中关键词的 tooltip 要讲清是正则');
-    // C5：两个 int 字段的提示各说各的对象
-    truthy(r.imgOcrMaxTitle.indexOf('张') >= 0, 'C5：「每处最多」的 tooltip 应说张数');
-    falsy(r.imgOcrMaxTitle.indexOf('尺寸') >= 0, 'C5：★「每处最多」不该再被写成"默认尺寸"');
+    truthy(r.imgOcrKeywordTitle.indexOf('正则') >= 0, 'C8：图片固定词的 tooltip 要讲清是正则');
+    // 2.0.23.16：张数输入框退役（固定 50 张），只留 imgSize 的尺寸 tooltip
+    falsy(r.hasMaxInput, '2.0.23.16：张数输入框已退役，不该再出现 fld-imgOcrMax');
+    falsy(r.secs[2].body.indexOf('每处最多') >= 0, '2.0.23.16：抓取分区不再显示「每处最多」配置文案');
     truthy(r.imgSizeTitle.indexOf('尺寸') >= 0, 'C5：「尺寸」的 tooltip 才说尺寸');
 
     // C7 后半：切到上下格，说明仍是短句、tooltip 仍非空、且文本确实随方向变

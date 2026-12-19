@@ -283,9 +283,10 @@ module.exports = async function run() {
     const keys = FM.fieldsOf('fetch').map((x) => x.key);
     eq(keys[0], 'fetchLabels', '★ fetch 分区第一项必须仍是「字段」输入框，实际 ' + JSON.stringify(keys));
     eq(keys.indexOf('fetchEnabled'), keys.indexOf('fetchLabels') + 1, '紧跟在它后面（清单可读性），实际 ' + JSON.stringify(keys));
-    for (const k of ['imgOcr', 'imgOcrKeyword', 'imgOcrMax']) {
+    for (const k of ['imgOcr', 'imgOcrKeyword']) {
       truthy(keys.indexOf(k) > keys.indexOf('fetchEnabled'), k + ' 仍应排在它之后');
     }
+    falsy(keys.indexOf('imgOcrMax') >= 0, '张数输入框已退役，不得进入 fetch 分区的渲染清单');
   });
 
   await test('★ 方向自适应（映射层护栏）：切到上下格**不禁用存储** —— cellOffset 值必须原样保留', () => {
@@ -325,7 +326,7 @@ module.exports = async function run() {
     truthy((FM.byKey('imgSize').hint || '').indexOf('尺寸') >= 0, 'imgSize 的 hint 应交代尺寸');
   });
 
-  await test('C5b（T56）：imgOcrMax 的 label 收短成「张数」——它和「图片命中关键词」并排，长标签会把输入框挤到看不见', () => {
+  await test('C5b（T56）：imgOcrMax 的 label 收短成「张数」——它和「图片固定词」并排，长标签会把输入框挤到看不见', () => {
     const f = FM.byKey('imgOcrMax');
     eq(f.label, '张数', '★ 用户 2026-10-13：「前面文本太长，看不到当前配置的是最多识别多少张图」→ 与 C1/C2 同口径收短');
     truthy(f.label.length <= 3, '★ 该 label 必须 ≤3 字（并排时每多 1 字就从输入框身上扣 15px），实际 ' + f.label.length);

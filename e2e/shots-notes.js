@@ -49,7 +49,7 @@ const PAINT_MERGE = (mergeRows, rows) => {
   };
 };
 
-/* 打开真编辑弹窗并点开「图片命中关键词」的列表窗 */
+/* 打开真编辑弹窗并点开「图片固定词」的列表窗 */
 const OPEN_EDITOR = (kw) => {
   const api = window.KH.ui && window.KH.ui.KeywordEditor;
   if (!api) return 'no-api';
@@ -113,10 +113,10 @@ const OPEN_EDITOR = (kw) => {
       fetchEnabled: true, fetchLabels: '开发者@2|被授权公司'
     }) + ')');
     await page.waitForTimeout(700);
-    /* 用 JS 点开「图片命中关键词」的列表窗（Playwright 的 text 选择器会等 actionability） */
+    /* 用 JS 点开「图片固定词」的列表窗（Playwright 的 text 选择器会等 actionability） */
     const clicked = await inExt(`(() => {
       const flds = Array.from(document.querySelectorAll('.kh-fld'));
-      const f = flds.find(el => /图片命中关键词/.test(el.textContent || ''));
+      const f = flds.find(el => /图片固定词/.test(el.textContent || ''));
       const b = f && f.querySelector('.kh-list-btn');
       if (!b) return 'no-btn';
       b.click();

@@ -68,29 +68,31 @@ module.exports = async function run() {
       '分组编辑弹窗的「重要」是**另一张字段表**，不在本次口径内（不许被一起改掉）');
   });
 
-  await test('★ R4-3：图片识别三控件**全表只声明一次**且只在 fetch，顺序在 fetchLabels 之后，身份未动', () => {
+  await test('★ R4-3：图片识别控件只在 fetch，张数输入框退役不再进渲染清单', () => {
     const seen = {};
     for (const f of FM.KEYWORD_FIELDS) (seen[f.key] = seen[f.key] || []).push(f.sec);
-    for (const k of ['imgOcr', 'imgOcrKeyword', 'imgOcrMax']) {
+    for (const k of ['imgOcr', 'imgOcrKeyword']) {
       deepEq(seen[k], ['fetch'], k + ' 必须**只**声明一次且挂在 fetch（重复声明＝弹窗里出现两颗），实际 ' + JSON.stringify(seen[k]));
     }
     const comboKeys = FM.fieldsOf('combo').map((f) => f.key);
-    for (const k of ['imgOcr', 'imgOcrKeyword', 'imgOcrMax']) {
+    for (const k of ['imgOcr', 'imgOcrKeyword']) {
       falsy(comboKeys.indexOf(k) >= 0, '「单元格组合」里不该再有 ' + k + '，实际 ' + JSON.stringify(comboKeys));
     }
     const fetchKeys = FM.fieldsOf('fetch').map((f) => f.key);
     eq(fetchKeys[0], 'fetchLabels', 'fetch 分区第一个字段必须是「抓取后续字段」输入框，实际 ' + JSON.stringify(fetchKeys));
-    for (const k of ['imgOcr', 'imgOcrKeyword', 'imgOcrMax']) {
+    for (const k of ['imgOcr', 'imgOcrKeyword']) {
       truthy(fetchKeys.indexOf(k) > fetchKeys.indexOf('fetchLabels'),
         k + ' 的声明顺序必须在 fetchLabels **之后**（＝渲染在它下方），实际 ' + JSON.stringify(fetchKeys));
     }
-    const ident = ['imgOcr', 'imgOcrKeyword', 'imgOcrMax']
+    falsy(fetchKeys.indexOf('imgOcrMax') >= 0, '张数输入框不得再出现在渲染清单，实际 ' + JSON.stringify(fetchKeys));
+    eq(FM.byKey('imgOcrMax').retired, true, 'imgOcrMax 只保留为退役的存储兼容字段');
+    const ident = ['imgOcr', 'imgOcrKeyword']
       .map((k) => { const f = FM.byKey(k); return k + ':' + f.type + ':' + f.csv; }).join('/');
     /* 【2.0.2.7 需求①】`imgOcrKeyword` 的**控件类型**由 `text` 升级成 `cands`（常态只显胶囊、
      * 点 `+` 才出输入框）；存储契约不变（仍是整串原文，`csv:0` 不参与 CSV）—— 所以这里跟着改
      * 类型，**csv 列号必须仍未动**。 */
-    eq(ident, 'imgOcr:bool:0/imgOcrKeyword:cands:0/imgOcrMax:int:0',
-      '三个控件的类型与 CSV 列号（0＝不参与 CSV）必须未动（imgOcrKeyword 的类型 2.0.2.7 起是 cands），实际 ' + ident);
+    eq(ident, 'imgOcr:bool:0/imgOcrKeyword:cands:0',
+      '保留的两个控件类型与 CSV 列号（0＝不参与 CSV）必须未动，实际 ' + ident);
   });
 
   await test('★ R4-4：往返 + **取消勾选不清空**（映射层与清洗层，不是只看弹窗 DOM）', () => {
@@ -121,7 +123,7 @@ module.exports = async function run() {
       '勾了却没抓取字段：必须拦住并指出「抓取后续字段」');
     truthy(gate({ imgOcr: true, fetchLabels: '   ', imgOcrKeyword: 'x' }).indexOf('抓取后续字段') >= 0,
       '全是空白也算没填（trim 口径）');
-    truthy(gate({ imgOcr: true, fetchLabels: '甲', imgOcrKeyword: '   ' }).indexOf('图片命中关键词') >= 0,
+    truthy(gate({ imgOcr: true, fetchLabels: '甲', imgOcrKeyword: '   ' }).indexOf('图片固定词') >= 0,
       '关键词全是空白也算没填');
     eq(gate({ imgOcr: true, fetchLabels: '甲', imgOcrKeyword: '一对一' }), '', '都填了必须放行');
     eq(gate({ imgOcr: false, fetchLabels: '', imgOcrKeyword: '' }), '', '没勾选不校验（取消勾选不能报错）');

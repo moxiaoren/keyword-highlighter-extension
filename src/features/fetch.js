@@ -1352,7 +1352,7 @@
   const IMG_RE = new RegExp('\u0001KHIMG\u0001[^|]*\\|[^\u0001]*\u0001ENDIMG\u0001', 'g');
 
   /**
-   * 剔掉图片占位符，**只留文字**。`#0`（不要图）与图片动态关键词的判据比较共用这一份 ——
+   * 剔掉图片占位符，**只留文字**。`#0`（不要图）与图片动态词的判据比较共用这一份 ——
    * 判据类比较（"这个值在不在图上"）绝不该把 `\u0001KHIMG\u0001alt|url\u0001ENDIMG\u0001` 当成文字的一部分，
    * 否则值与 OCR 文本永远对不上（2.0.4 需求② 真机红就是这么来的：老实现取 `textContent` 没有占位符，
    * 换到行文本后占位符跟着进来了）。
@@ -2888,7 +2888,7 @@
     rowsToTableHtml, blockFor, triggerOk, fakeRightValue, nearestTable, isPlaceholderText,
     /* 图片选项（仅图片 / 前 N 张）：单测直接锁 */
     applyImgPolicy,
-    /** 图片占位符剥离（只留文字）：`#0` 与图片动态关键词的判据比较共用（见 `stripImgPlaceholders`） */
+    /** 图片占位符剥离（只留文字）：`#0` 与图片动态词的判据比较共用（见 `stripImgPlaceholders`） */
     stripImgPlaceholders,
     /** 图片 + PDF 占位串一起剥（抓取字段取值进比对基准时用；见 `stripAllPlaceholders`） */
     stripAllPlaceholders,

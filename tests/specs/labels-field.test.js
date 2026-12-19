@@ -179,8 +179,8 @@ module.exports = async function run() {
    * 门禁两层：① 四个字段都用同一份 `cands` 实现、同一组开关（不许哪个字段自己长特例）；
    * ② 造出来的控件结构逐项相同（万一将来有人给某一个框加个 if，这条会红）。
    * 宽度这类真要排版的判据在真机层（`_e2e/ui.test.js`）量，垫片没有布局引擎。
-   * 【2.0.3 需求②】第五个：`imgOcrNeed`（原「还需图上有」→「图片动态关键词」）从 `text` 升进这一族
-   * —— 用户要求「和关键词、标题关键词、抓取字段、图片命中关键词一样的交互逻辑」，并且点名
+   * 【2.0.3 需求②】第五个：`imgOcrNeed`（原「还需图上有」→「图片动态词」）从 `text` 升进这一族
+   * —— 用户要求「和关键词、标题关键词、抓取字段、图片固定词一样的交互逻辑」，并且点名
    * 「写入门禁，一处改其他都一致改」。所以它必须**进这张表**：谁以后只改一个框，这里就红。 */
   suite('候选框口径统一（2.0.2.16 需求③ · 2.0.3 起五条）');
   const CANDS_KEYS = ['text', 'cellVerify', 'fetchLabels', 'imgOcrKeyword', 'imgOcrNeed'];
@@ -201,7 +201,7 @@ module.exports = async function run() {
     };
   };
 
-  await test('★ 四个框是同一份控件、同一组开关（关键词/标题关键词/字段/图片命中关键词）', () => {
+  await test('★ 四个框是同一份控件、同一组开关（关键词/标题关键词/字段/图片固定词）', () => {
     for (const key of CANDS_KEYS) {
       const spec = FM.byKey(key);
       eq(spec.type, 'cands', key + ' 必须走 cands 这一份实现（风格统一靠它，不是各写一套）');
@@ -242,15 +242,15 @@ module.exports = async function run() {
   });
 
   /* 【2.0.6.1 需求②】用户原话：「普通匹配按字面找词：这里写的 . * + ? … 要当正则用请勾上「正则」
-   * —— 图片动态关键词在添加正则词之后还是存在这种提示。帮忙看看是历史文案残留，还是真的没有
+   * —— 图片动态词在添加正则词之后还是存在这种提示。帮忙看看是历史文案残留，还是真的没有
    * 生效」。查清是两头都错位：这框填的是**抓取字段名**（可带 `!`/`^` 取值修饰），后缀不参与命中；
    * 它的匹配也不是字面匹配（`img-ocr.js` 的 judge：不分大小写、非全词、剔全部空白）。
    * ⇒ 该框不弹这句，且胶囊按「名字 + 后缀徽标」画（让"名字是名字、修饰是修饰"看得见）。 */
-  suite('图片动态关键词 · 文案与胶囊口径（2.0.6.1 需求②）');
+  suite('图片动态词 · 文案与胶囊口径（2.0.6.1 需求②）');
   const mkNeed = (val) => KH.ui.Fields.create(FM.byKey('imgOcrNeed'), val, {});
 
   await test('★ 配件位声明：imgOcrNeed 走 suffixChip，其余四个候选框不受影响', () => {
-    eq(FM.byKey('imgOcrNeed').suffixChip, true, '图片动态关键词要按「名字+后缀徽标」画');
+    eq(FM.byKey('imgOcrNeed').suffixChip, true, '图片动态词要按「名字+后缀徽标」画');
     eq(FM.byKey('imgOcrNeed').csvSplit, true, '逗号分隔的口径不许被顺手改掉');
     ['text', 'cellVerify', 'fetchLabels', 'imgOcrKeyword'].forEach((k) => {
       falsy(FM.byKey(k).suffixChip, k + ' 不声明 suffixChip（`^` 在这几个框里就是正则元字符）');
@@ -274,7 +274,7 @@ module.exports = async function run() {
     const need = mkNeed('开发者 ! ^高价');
     const tip = need.el.querySelector('.kh-cand-tip');
     truthy(tip, '提示节点还在（只是内容为空）');
-    eq(String(tip.textContent || ''), '', '★ 图片动态关键词不许再出现这句');
+    eq(String(tip.textContent || ''), '', '★ 图片动态词不许再出现这句');
     truthy(tip.hidden, '也不许占据任何位置');
     const kw = KH.ui.Fields.create(FM.byKey('text'), 'a.b', {});
     const kwTip = kw.el.querySelector('.kh-cand-tip');
@@ -317,5 +317,46 @@ module.exports = async function run() {
     eq(p.clip, true);
     eq(p.link, true);
     eq(p.linkTpl, '');
+  });
+
+  /* 【2.0.23.16 用户定名】两个 OCR 框的展示名从此钉死：
+   * 图片固定词（图里要有的「词」）/ 图片动态词（抓取字段抓到、图里也要有的「值」）。
+   * 只换展示名；存储键仍旧，匹配、取值与展示逻辑都不动。CHANGELOG/历史说明页保留旧称。 */
+  suite('OCR 展示定名（2.0.23.16 用户定名）');
+
+  await test('★ 术语唯一真源冻结；两框展示名固定，存储键与取值口径不动', () => {
+    truthy(FM.OCR_TERMS && Object.isFrozen(FM.OCR_TERMS), 'OCR_TERMS 必须冻结，不能被界面就地改写');
+    eq(FM.OCR_TERMS.fixed, '图片固定词');
+    eq(FM.OCR_TERMS.dynamic, '图片动态词');
+    eq(FM.byKey('imgOcrKeyword').key, 'imgOcrKeyword', '固定词存储键不动');
+    eq(FM.byKey('imgOcrNeed').key, 'imgOcrNeed', '动态词存储键不动');
+    eq(FM.byKey('imgOcrKeyword').label, '图片固定词');
+    eq(FM.byKey('imgOcrNeed').label, '图片动态词');
+    eq(FM.byKey('imgOcrKeyword').regexAlways, true, '固定词仍是恒正则');
+    eq(FM.byKey('imgOcrNeed').suffixChip, true, '动态词后缀仍按「名字 + 后缀徽标」画');
+    eq(FM.byKey('imgOcrNeed').csvSplit, true, '动态词多值分隔口径不变');
+  });
+
+  await test('★ 编辑控件用定名；历史错误后缀说明不再出现', () => {
+    const fixed = KH.ui.Fields.create(FM.byKey('imgOcrKeyword'), '一对一', {});
+    eq(fixed.read(), '一对一', '固定词的控件读写往返不变');
+    eq(FM.byKey('imgOcrKeyword').type, 'cands', '固定词仍是胶囊候选控件');
+    truthy(FM.byKey('imgOcrNeed').hint.indexOf('图片固定词') < 0 && FM.byKey('imgOcrNeed').hint.indexOf('先按抓取字段的口径') >= 0,
+      '动态词提示保留裁值说明，它仍服务命中判据');
+    const readme = read('README.md');
+    truthy(readme.indexOf('每个命中位置固定最多识别 50 张') >= 0, 'README 写明固定 50 张');
+    falsy(/默认识别 4 张|可改 1～20/.test(readme), 'README 不再保留旧的 4 张 / 1～20 说法');
+    falsy(/后缀在这里只用来认字段名，不改取值/.test(readme), 'README 不再写与实现相反的后缀说明');
+  });
+
+  await test('★ 活跃界面、配置控件、编辑器与帮助页不再露出旧展示名', () => {
+    const files = ['src/ui/fieldmap.js', 'src/ui/components/fields.js', 'src/ui/components/keyword-editor.js', 'options/options.html', 'README.md'];
+    for (const file of files) {
+      const src = read(file);
+      falsy(/图片命中关键词|图上须有的字段值/.test(src), file + ' 仍出现旧展示名');
+    }
+    truthy(/OCR_TERMS/.test(read('src/ui/components/fields.js')), '配置/列表弹窗必须从 OCR_TERMS 取展示名');
+    truthy(/图片固定词/.test(read('src/ui/components/keyword-editor.js')) && /图片动态词/.test(read('src/ui/components/keyword-editor.js')),
+      '编辑器保存拦截提示必须用新称');
   });
 };

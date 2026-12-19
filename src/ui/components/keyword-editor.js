@@ -47,7 +47,7 @@
    *
    * 口径（用户确认第 1/2 条）：
    *   · 勾了「识别图片文字」但没配「抓取后续字段」→ 不通过（图片就是从这些字段的值格里取的）；
-   *   · 勾了但「图片命中关键词」为空 → 不通过（它是唯一的匹配口径，留空等于没配）。
+   *   · 勾了但「图片固定词」为空 → 不通过（它是唯一的匹配口径，留空等于没配）。
    * **取消勾选时不动已填文本**（本函数只在 `imgOcr` 为真时说话；清洗层也不清空该字段）。
    * @returns {string} '' = 通过；否则是给用户看的原因
    */
@@ -56,11 +56,12 @@
     if (!String(kw.fetchLabels || '').trim()) {
       return '已勾选「识别图片文字」：请先填写「抓取后续字段」—— 图片是从这些字段的值格里取的。';
     }
-    /* 【2.0.2.19 需求③】判据有**两条**：静态「图片命中关键词」，或「图片动态关键词」点名的抓取字段。
+    /* 【2.0.2.19 需求③】判据有**两条**：图片固定词，或图片动态词点名的抓取字段。
      * 填了任意一条就成立 —— 只认前者会把"只用动态判据"的合法配置（用户例子：姓名、截图）拦住。 */
     if (!String(kw.imgOcrKeyword || '').trim() && !String(kw.imgOcrNeed || '').trim()) {
-      return '已勾选「识别图片文字」：请填写「图片命中关键词」（按正则匹配图里的文字），'
-        + '或在「图片动态关键词」里填抓取字段名。';
+      const terms = KH.FieldMap.OCR_TERMS;
+      return '已勾选「识别图片文字」：请填写「' + terms.fixed + '」（按正则匹配图里的文字），'
+        + '或在「' + terms.dynamic + '」里填抓取字段名。';
     }
     return '';
   }
@@ -335,7 +336,7 @@
       /* K74：「抓取范围」也跟着模块开关走（抓取模块没启用时它没有意义） */
       setDisabled(byKey('fetchScope'), !on);
       setDisabled(ocrCtl, !on || !hasLabels);
-      for (const key of ['imgOcrKeyword', 'imgOcrNeed', 'imgOcrMax']) setDisabled(byKey(key), !on || !hasLabels || !ocrOn);
+      for (const key of ['imgOcrKeyword', 'imgOcrNeed']) setDisabled(byKey(key), !on || !hasLabels || !ocrOn);
       if (ocrNote) {
         if (!on) {
           ocrNote.hidden = false;

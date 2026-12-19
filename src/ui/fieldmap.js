@@ -25,6 +25,10 @@
 
   const KH = (typeof window !== 'undefined' ? (window.KH = window.KH || {}) : (globalThis.KH = globalThis.KH || {}));
 
+  /* 图片 OCR 两个控件的固定名称：界面标题、校验提示、帮助与单测统一从这里取。
+   * 仅改展示名；存储键 imgOcrKeyword / imgOcrNeed 与匹配、取值语义保持原样。 */
+  const OCR_TERMS = Object.freeze({ fixed: '图片固定词', dynamic: '图片动态词' });
+
   /**
    * 表单分区（弹窗横向紧凑布局用；顺序即渲染顺序）。
    *
@@ -247,10 +251,10 @@
      * `抓取后续字段` 输入框**下方**。**只是搬家**：字段名 / 存储键 / 联动 / 保存拦截全不动。
      * 【前置条件（用户确认）】必须配了「抓取后续字段」才允许勾选 —— 图片就是从**这些字段的值格**
      * 里取的（`fetchLabels` 里的 `@表达式` 决定值格指向）；没配抓取字段就无从取图。
-     * 勾选后必须填「图片命中关键词」：它是**唯一**的匹配口径（不再回落成规则核心词）。
+     * 勾选后必须填「图片固定词」：它是**唯一**的匹配口径（不再回落成规则核心词）。
      * 前置条件由三层共同保证：编辑器禁用（keyword-editor 的 syncFetch）、保存拦截、`Config.normalize` 兜底。
      * 不再限于组合词：普通词命中后同样按"命中所在表里的抓取字段"取图。
-     * 上限留空 = 用 `Config.defaults.imgOcr.defaultMax`（默认值不在业务代码里写第二份）。 */
+     * 2.0.23.16：每处固定最多 50 张，`imgOcrMax` 输入框已撤掉；旧字段仅留作存储兼容。 */
     /* ⚠️ 这三个字段**刻意不用 chip**：它们是「抓取字段」这一类的前置条件说明，不是匹配开关；
      * 渲染成普通勾选行 / 输入行的语义更清楚（核心词与标题词的匹配规则那两排胶囊也必须保持
      * "只有正则/Aa/全词"，真浏览器回归里有一条断言专门盯"同一套说法"）。 */
@@ -266,7 +270,7 @@
       def: () => false },
     /* 同上（`cands`）。`regexAlways: true`：图片命中词**恒为正则**（`img-ocr.js` 固定
      * `useRegex: true`，没有开关），所以它按 `|` 切分永远是对的。 */
-    { key: 'imgOcrKeyword', label: '图片命中关键词', type: 'cands', sec: 'fetch', csv: 0, sub: 'ocr', clamp: true,
+    { key: 'imgOcrKeyword', label: OCR_TERMS.fixed, type: 'cands', sec: 'fetch', csv: 0, sub: 'ocr', clamp: true,
       width: 2, regexAlways: true, kvSuffix: true, kvBatch: true, listEdit: true, placeholder: '如：一对一',
       /* 【2.0.4 需求①】词尾 `#表`（或 `#kv`）是**逐词**的入表标记：只有带标记的词，图里
        * 「词+分隔符+值」才会并进重要笔记表格。旧版对**所有词**生效，结果「一对一时间选择范围
@@ -281,8 +285,8 @@
     /* 【2.0.2.19 需求③】动态判据 —— 填的是**抓取字段名**（不是词）：这些字段抓到的值也要出现在
      * 图上才算命中。用户原话：「配置抓取字段 姓名、截图，若 姓名 抓到的值是 张三 且截图图里也有
      * 张三 则判命中；姓名是张三而图里没有张三则不命中」。与上面那条是**且**关系，留空＝旧行为。 */
-    /* 【2.0.3 需求①②】原「还需图上有」改名「图片动态关键词」，控件换成与关键词 / 标题关键词 /
-     * 抓取字段 / 图片命中关键词**同一族**（`cands` + `clamp`）：胶囊展示、点 `+` 编辑、点框面进文本态、
+    /* 【2.0.3 需求①②】需要按抓取字段值判定时，控件与关键词 / 标题关键词 /
+     * 抓取字段 / 图片固定词**同一族**（`cands` + `clamp`）：胶囊展示、点 `+` 编辑、点框面进文本态、
      * 词多到看不全才出现「展开」。门禁在 `tests/specs/labels-field.test.js` 的 `CANDS_KEYS`：
      * 五条必须同一份实现、同一组开关 —— 以后改这一族只改一处。
      * `csvSplit`：这一格填的是**抓取字段名**，用户习惯用逗号写多个 ⇒ 逗号与 `|` 都当分隔符。
@@ -290,18 +294,16 @@
      * 语义不变：填的是抓取字段名，命中判定时拿**抓到的值**去比识别文本（与上面那条是且关系，留空＝旧行为）。
      * 【2.0.6.1 需求②】`suffixChip`：字段名可带 `!`/`^` 等取值修饰 ⇒ 胶囊按「名字 + 后缀徽标」画，
      * 且不再弹「普通匹配按字面找词…」那句（这句对"填字段名、按值比文本"的框是错位文案）。
-     * 【2.0.7.2 需求②】改名「图片动态关键词」→「**图上须有的字段值**」：旧名里带"关键词"三个字，
-     * 和上面那个框（填**词**）看着是一类东西，实际这里填的是**抓取字段名**、比的是它抓到的**值**
-     * —— 用户对着一排都跟"字段/词"有关的框分不清哪个填词哪个填字段。新名字直接说结论：
-     * 图里必须出现这个**字段值**。于是两个框的口径一眼可分：
-     *   图片命中关键词（图里要有的**词**）→ 图上须有的字段值（图里要有的**值**）。
+     * 【2.0.23.16 用户定名】两个框的展示名固定为「图片固定词」「图片动态词」：
+     * 上面填**词**，这里填**抓取字段名**、比的是它抓到的**值**。名称直接说清谁填词、谁比值：
+     *   图片固定词（图里要有的**词**）→ 图片动态词（图里要有的**值**）。
      * 【2.0.7.2 需求④】`suffixHide` 摘掉：后缀**现在是真生效的**（`开发者^高价` ⇒ 抓 `a公司 高价值`
      * 得到 `a公司`），所以要像「抓取字段」一样把 `^高价` 画成徽标，让"名字是名字、修饰是修饰"看得见。
      * 【2.0.7.2 需求①】`kvBatch` 保留（2026-11-03 起「批量」并进「修改」弹窗，不再单独挂按钮）：
      * 作用域仍写在词尾 `@字段名`，
      * 本轮修的是那个弹窗**认不出已配字段**（下拉框灰掉、`@` 被当普通词）的 bug —— 见
      * `src/ui/components/fields.js` 的 `knownFields()`。 */
-    { key: 'imgOcrNeed', label: '图上须有的字段值', type: 'cands', sec: 'fetch', csv: 0, sub: 'ocr',
+    { key: 'imgOcrNeed', label: OCR_TERMS.dynamic, type: 'cands', sec: 'fetch', csv: 0, sub: 'ocr',
       clamp: true, width: 2, csvSplit: true, suffixChip: true, kvBatch: true, listEdit: true,
       placeholder: '如：开发者^高价',
       /* 【2.0.7.1 需求③⑤】命中判定是**或**：这些字段抓到的值里，任一个出现在图上就算命中；命中几个都展示。
@@ -314,7 +316,8 @@
         + '后缀写法与「抓取后续字段」完全一致（`^` `%` `!`）。'
         + '比对时忽略空格与换行、不分大小写、不要求整词。留空＝只看上面那个关键词。',
       def: () => '' },
-    { key: 'imgOcrMax', label: '张数', type: 'int', sec: 'fetch', csv: 0, sub: 'ocr', inline: true,
+    /* 2.0.23.16 已退役：不再渲染到编辑弹窗（fieldsOf 过滤 retired），仅保留存储/往返形状兼容。 */
+    { key: 'imgOcrMax', label: '张数', type: 'int', sec: 'fetch', csv: 0, sub: 'ocr', inline: true, retired: true,
       placeholder: '默认',
       /* C5：这是**张数**，原来吃的是 int 分支硬编码的"默认尺寸"提示，写错了对象。
        * T56（用户 2026-10-13）：label 由「每处最多」收成「张数」—— 与 C1/C2 同口径（分区标题与
@@ -515,10 +518,10 @@
   ];
 
   KH.FieldMap = {
-    KEYWORD_FIELDS, GROUP_FIELDS, NOTE_CARD_FIELDS, SITE_RULE_FIELDS, FORM_SECTIONS, META_KEYS,
+    KEYWORD_FIELDS, GROUP_FIELDS, NOTE_CARD_FIELDS, SITE_RULE_FIELDS, FORM_SECTIONS, META_KEYS, OCR_TERMS,
     SITE_SCOPE_TEXT, SITE_MATCH_TEXT,
     byKey: (k) => byKey.get(k) || null,
-    fieldsOf: (sec) => KEYWORD_FIELDS.filter(f => f.sec === sec),
+    fieldsOf: (sec) => KEYWORD_FIELDS.filter(f => f.sec === sec && !f.retired),
     /** 组合方向文案（弹窗按当前方向取用；未知方向一律按默认 lr 处理） */
     axisLabels: (axis) => AXIS_LABELS[axis === 'tb' ? 'tb' : 'lr'],
     coerce, defaults, toStore, toForm, roundTrip, csvColumns
