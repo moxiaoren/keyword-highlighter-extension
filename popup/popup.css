@@ -1,241 +1,456 @@
-/* ============================================================
-   popup/popup.css · 工具栏弹窗样式（策划案 §5.1）
-   ------------------------------------------------------------
-   · 颜色/圆角/阴影/字号一律来自 src/ui/tokens.css（popup.html 直连，组件层不再带副本），
-     本文件**不得出现任何硬编码色值**（§5 总体风格）。
-   · 宽度 348px：只满足 320–360px 的窄弹窗要求。
-     注意：弹窗内**不再内联**关键词编辑器 —— 「＋ 快速添加」要么委托当前网页（1040px 三列，
-     挂在页面 ShadowRoot 里），要么另开独立窗口 popup/editor.html（C7 O-6 删掉了失效的 sm 覆盖层）。
-   ============================================================ */
+/* ============================================================================
+ * popup/popup.css · 工具栏弹窗（2.0.23.14 书衣 / 夜灯）
+ * ----------------------------------------------------------------------------
+ * · 日间：暖米纸 + 靛青书布 + 灯金；夜间：午夜蓝墨底 + 暖黄铜灯。
+ * · 两套主题共用同一套布局、字号与操作位置，只由 tokens.css 的 --pui-* 令牌换色/材质，
+ *   跟随 <html data-kh-theme>（外观设置 / 系统偏好），弹窗内不再放主题开关。
+ * · 这里不得出现任何硬编码色值、渐变或阴影；全部引用 src/ui/tokens.css。
+ * · 工具栏弹窗只管全局开关、当前页面与轻量操作；关键词的新增/修改统一去设置页。
+ * ========================================================================= */
 
 * { margin: 0; padding: 0; box-sizing: border-box; }
 
+html, body { background: var(--pui-edge); }
+
 body {
   width: 348px;
-  min-height: 300px;
-  padding: 12px 13px 11px;
+  padding: 0;
+  overflow: hidden;
   font-family: var(--font-sans);
-  font-size: var(--fs-base);
-  color: var(--text);
-  background: var(--bg);
+  font-size: var(--pui-fs-body);
+  line-height: 1.5;
+  color: var(--pui-ink);
+  -webkit-font-smoothing: antialiased;
 }
 
-/* 通用卡片（站点卡 / 关键词数卡共用） */
-.kh-pop-card {
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: var(--r-lg);
-  box-shadow: var(--sh-sm);
+button { font: inherit; color: inherit; }
+button:focus-visible { outline: 2px solid var(--pui-focus); outline-offset: 2px; }
+
+/* ---------------------------------------------------------------- 外壳与纸纹 */
+.kh-pop {
+  position: relative;
+  width: 348px;
+  max-width: 100%;
+  padding: 20px;
+  overflow: hidden;
+  isolation: isolate;
+  border: 1px solid var(--pui-border);
+  border-radius: var(--pui-r-shell);
+  background: var(--pui-surface-glow), var(--pui-surface);
+  box-shadow: var(--pui-shadow);
+  color: var(--pui-ink);
+  transition: filter var(--tr);
+}
+.kh-pop::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  opacity: .38;
+  background-image: var(--pui-grain);
+}
+.kh-pop > * { position: relative; z-index: 2; }
+.kh-pop.is-off { filter: saturate(.86); }
+
+.kh-pop-wm {
+  position: absolute;
+  right: 7px;
+  top: 52px;
+  z-index: 0;
+  pointer-events: none;
+  user-select: none;
+  font-family: var(--font-serif);
+  font-size: 112px;
+  line-height: 1;
+  font-weight: 700;
+  color: var(--pui-wm);
 }
 
-/* ---------------------------------------------------------------- ① 头部 */
+/* ---------------------------------------------------------------- 品牌栏 */
 .kh-pop-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 11px 13px;
-  margin-bottom: 10px;
-  border-radius: var(--r-lg);
-  background: var(--btn-solid-bg);
-  box-shadow: var(--sh-brand);
-  color: var(--btn-solid-ink);
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--pui-ink);
 }
 .kh-pop-brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.kh-pop-logo {
-  flex: 0 0 34px;
-  width: 34px; height: 34px;
-  display: flex; align-items: center; justify-content: center;
-  font-size: 18px;
-  border-radius: var(--r-md);
-  background: var(--overlay-ink-10);
-  box-shadow: inset 0 0 0 1px var(--border-hairline);
+.kh-pop-badge {
+  flex: 0 0 auto;
+  width: 37px;
+  height: 37px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--pui-r-badge);
+  background: var(--pui-badge-bg);
+  color: var(--pui-badge-ink);
+  box-shadow: var(--pui-badge-shadow);
+  transform: rotate(-2deg);
 }
-.kh-pop-headtext { min-width: 0; }
-.kh-pop-title { font-size: var(--fs-md); font-weight: 700; line-height: 1.2; letter-spacing: .3px; }
-.kh-pop-subtitle { display: block; margin-top: 2px; font-size: var(--fs-xs); color: var(--brand-softer); }
+.kh-pop-badge svg { width: 19px; height: 19px; }
+.kh-pop-headtext { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.kh-pop-name {
+  font-size: var(--pui-fs-brand);
+  line-height: 1.1;
+  font-weight: 700;
+  letter-spacing: .04em;
+  color: var(--pui-title);
+  white-space: nowrap;
+}
+.kh-pop-en {
+  font-size: var(--pui-fs-sm);
+  line-height: 1;
+  letter-spacing: .075em;
+  font-weight: 600;
+  color: var(--pui-brand-sub);
+  white-space: nowrap;
+}
 
-/* 全局开关（纯 CSS，颜色只用 token） */
-.kh-switch { position: relative; display: inline-block; flex: 0 0 auto; width: 42px; height: 23px; cursor: pointer; }
-.kh-switch input { position: absolute; opacity: 0; width: 0; height: 0; }
+/* 全局开关：原生 checkbox 保留可访问性与键盘操作，外观是带阻尼感的实体按键 */
+.kh-switch {
+  position: relative;
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 47px;
+  height: 27px;
+  cursor: pointer;
+}
+.kh-switch input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: inherit; }
 .kh-slider {
   position: absolute;
   inset: 0;
   border-radius: var(--r-pill);
-  background: var(--overlay-brand-12);
-  border: 1px solid var(--border-hairline);
-  transition: background var(--tr);
+  border: 1px solid var(--pui-switch-line);
+  background: var(--pui-switch-bg);
+  box-shadow: var(--pui-switch-shadow);
+  transition: background var(--tr), box-shadow var(--tr);
+  pointer-events: none;
 }
 .kh-slider::before {
-  content: '';
+  content: "";
   position: absolute;
-  left: 2px; top: 2px;
-  width: 17px; height: 17px;
+  top: 2px;
+  left: 2px;
+  width: 21px;
+  height: 21px;
   border-radius: 50%;
-  background: var(--white);
-  box-shadow: var(--sh-sm);
-  transition: transform var(--tr);
+  background: var(--pui-knob-bg);
+  box-shadow: var(--pui-knob-shadow);
+  transition: transform var(--tr), background var(--tr);
 }
-.kh-switch input:checked + .kh-slider { background: var(--card); }
-.kh-switch input:checked + .kh-slider::before { transform: translateX(19px); background: var(--brand-deep); }
-.kh-switch input:focus-visible + .kh-slider { box-shadow: var(--sh-brand-inset); }
-/* 首屏状态未知：开关不可点、看起来"还没就绪"（C7 O-4 —— 旧首屏副标题硬编码「全局已开启」
-   而开关画成未勾选，前 39–43ms 自相矛盾）。render() 首帧摘掉 aria-busy 并解除 disabled。 */
+.kh-switch input:checked + .kh-slider { background: var(--pui-switch-on); }
+.kh-switch input:checked + .kh-slider::before { transform: translateX(20px); }
+.kh-switch input:focus-visible + .kh-slider { outline: 2px solid var(--pui-focus); outline-offset: 2px; }
+.kh-switch input:not(:disabled):hover + .kh-slider { filter: brightness(1.035); }
+.kh-switch input:disabled + .kh-slider { cursor: default; }
 .kh-switch[aria-busy="true"] { cursor: default; }
 .kh-switch[aria-busy="true"] .kh-slider { opacity: .55; }
-.kh-switch input:disabled + .kh-slider { cursor: default; }
 
-/* ------------------------------------------------- ② 信息行（站点卡 + 关键词数卡） */
-/* 两张卡同一行、同一左边距/右边距：站点卡吃剩余宽度，关键词数卡固定 84px 紧凑竖排 */
-.kh-pop-info { display: flex; align-items: stretch; gap: 8px; margin-bottom: 10px; }
-.kh-site-card {
-  flex: 1 1 auto;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
-}
-.kh-site-icon {
-  flex: 0 0 30px;
-  width: 30px; height: 30px;
-  display: flex; align-items: center; justify-content: center;
-  font-size: 15px;
-  border-radius: var(--r-md);
-  background: var(--brand-soft);
-}
-.kh-site-meta { flex: 1 1 auto; min-width: 0; }
-.kh-site-label { display: block; font-size: 10px; letter-spacing: .4px; color: var(--text-4); }
-.kh-site-name {
-  display: block;
-  font-size: var(--fs-sm);
-  font-weight: 600;
-  color: var(--text);
-  overflow: hidden;
-  text-overflow: ellipsis;
+/* ---------------------------------------------------------------- 主状态 */
+.kh-pop-hero { margin-top: 15px; }
+.kh-pop-status {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-weight: 700;
+  font-size: var(--pui-fs-hero);
+  line-height: 1.26;
+  letter-spacing: .04em;
+  color: var(--pui-title);
   white-space: nowrap;
 }
-.kh-site-badge {
-  flex: 0 0 auto;
-  padding: 3px 10px;
-  border-radius: var(--r-pill);
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  background: var(--success-soft);
-  color: var(--success-ink);
+.kh-pop-hl {
+  display: inline-block;
+  margin-left: 1px;
+  padding: 0 4px 1px;
+  border-radius: var(--pui-r-hl);
+  color: var(--pui-hl-ink);
+  background: var(--pui-hl-bg);
 }
-.kh-site-badge.is-disabled { background: var(--danger-soft); color: var(--danger-ink); }
-.kh-site-badge.is-unknown { background: var(--bg-2); color: var(--text-3); }
-
-/* ------------------------------------------ ②b 信息行右侧：关键词数卡 */
-/* 信息行右侧的紧凑卡（只有「关键词数」——命中统计功能已整体移除，卡片是配置项计数） */
-.kh-stat-card {
-  flex: 0 0 84px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 1px;
-  padding: 7px 6px;
-  text-align: center;
-}
-.kh-stat-icon { font-size: 12px; margin-right: 3px; }
-.kh-stat-label {
-  display: block;
-  font-size: 10px;
-  line-height: 1.3;
-  letter-spacing: .3px;
-  color: var(--text-4);
+.kh-pop-sub {
+  margin: 4px 0 0;
+  font-size: var(--pui-fs-sm);
+  line-height: 1.55;
+  letter-spacing: .01em;
+  color: var(--pui-sub);
   white-space: nowrap;
 }
-.kh-stat-value {
-  display: block;
-  font-size: var(--fs-lg);
-  font-weight: 800;
-  line-height: 1.15;
-  color: var(--brand-deep);
+.kh-pop-ver {
+  display: inline;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--pui-ver);
+  font-size: inherit;
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
-/* ---------------------------------------------------------------- ③ 快捷操作 */
-.kh-pop-actions { display: flex; gap: 8px; margin-bottom: 10px; }
-.kh-pop-action { flex: 1 1 0; height: 34px; }
-/* 本站已禁用时次要按钮转成"启用"语义配色（文案/图标由 JS 切换） */
-.kh-pop-action.is-site-disabled {
-  background: var(--success-soft);
-  border-color: var(--success-strong);
+/* ---------------------------------------------------------------- 当前页面 */
+.kh-pop-site {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 13px;
+  padding-top: 12px;
+  border-top: 1px solid var(--pui-line);
+}
+.kh-pop-site-link {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-md);
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.kh-pop-icon {
+  flex: 0 0 auto;
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--pui-r-icon);
+  border: 1px solid var(--pui-icon-line);
+  background: var(--pui-icon-bg);
+  color: var(--pui-icon-ink);
+}
+.kh-pop-icon svg { width: 16px; height: 16px; }
+.kh-pop-siteinfo { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.kh-pop-label { font-size: var(--pui-fs-sm); line-height: 1.3; font-weight: 500; color: var(--pui-muted); }
+.kh-pop-host {
+  display: block;
+  max-width: 132px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--pui-fs-host);
+  line-height: 1.35;
+  font-weight: 700;
+  color: var(--pui-site-name);
+}
+.kh-pop-site-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--pui-fs-sm);
+  line-height: 1.3;
+  font-weight: 600;
   color: var(--success-ink);
+  white-space: nowrap;
 }
-.kh-pop-action.is-site-disabled:hover {
-  background: var(--success-strong);
-  border-color: var(--success-strong);
-  color: var(--white);
+.kh-pop-site-state::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--pui-status-dot);
+  box-shadow: 0 0 0 2px var(--pui-dot-halo);
 }
-/* 【2.0.14.4 需求】快捷键小标签：读 chrome.commands 的 toggle-site 真值。
-   命令缺失时 JS 给它挂 hidden，整块不占位。用 kbd 语义 + token 配色，不写死颜色。 */
+.kh-pop-site-state.is-disabled { color: var(--pui-paused); }
+.kh-pop-site-state.is-disabled::before { background: var(--pui-paused-dot); box-shadow: 0 0 0 2px var(--pui-dot-halo); }
+.kh-pop-site-state.is-unknown { color: var(--pui-muted); }
+.kh-pop-site-state.is-unknown::before { background: var(--pui-muted); box-shadow: 0 0 0 2px var(--pui-dot-halo); }
+
+.kh-pop-ban {
+  flex: 0 0 auto;
+  margin-left: auto;
+  min-height: 33px;
+  padding: 0 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--pui-ban-line);
+  background: var(--pui-ban-bg);
+  color: var(--pui-ban-ink);
+  font-size: var(--pui-fs-sm);
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: var(--pui-ban-shadow);
+  transition: background var(--tr), color var(--tr), opacity var(--tr);
+}
+.kh-pop-ban:hover:not(:disabled) { background: var(--pui-ban-hover); }
+.kh-pop-ban:disabled { opacity: .55; cursor: default; }
+.kh-pop-ban svg { width: 13px; height: 13px; flex: 0 0 auto; }
+.kh-pop-ban-ico { display: inline-flex; align-items: center; justify-content: center; }
+.kh-pop-ban-ico:empty { display: none; }
+.kh-pop-ban.is-site-disabled {
+  color: var(--pui-status);
+  border-color: var(--pui-channel-line);
+  background: var(--pui-channel-bg);
+}
 .kh-pop-key {
-  margin-left: 5px;
-  padding: 0 4px;
-  border: 1px solid var(--border-2);
-  border-radius: 4px;
-  background: var(--bg-2);
-  color: var(--text-3);
+  margin-left: 2px;
+  padding: 0 3px;
+  border: 1px solid var(--pui-key-line);
+  border-radius: var(--pui-r-key);
+  background: var(--pui-key-bg);
+  color: var(--pui-key-ink);
   font-family: inherit;
-  font-size: calc(var(--fs-sm) - 1px);
-  line-height: 1.4;
+  font-size: 10.5px;
+  line-height: 1.45;
   white-space: nowrap;
 }
 .kh-pop-key[hidden] { display: none; }
 
-/* ---------------------------------------------------------------- ④ 工具行 */
-/* 只有「诊断 / 仅计数 / 更新通道」三个按钮（2026-10-05：线上更新与更新提示条已从插件入口移除，
-   对应的 .kh-pop-update-* 与 .kh-pop-check 样式一并删掉，别留死 CSS） */
-.kh-pop-tools { display: flex; align-items: center; gap: 4px; margin-bottom: 8px; }
-
-/* ---------------------------------------------------------------- ⑥ 链接与底部 */
-.kh-pop-link {
-  padding: 5px 9px;
-  border: 1px solid transparent;
-  border-radius: var(--r-sm);
-  background: none;
-  color: var(--text-2);
-  font-family: inherit;
-  font-size: var(--fs-sm);
-  cursor: pointer;
-  transition: background var(--tr), color var(--tr), border-color var(--tr);
-}
-.kh-pop-link:hover { background: var(--brand-soft); color: var(--brand-deep); }
-
-.kh-pop-foot {
+/* ---------------------------------------------------------------- 关键词库 */
+.kh-pop-library {
   display: flex;
   align-items: center;
-  gap: 2px;
-  padding-top: 9px;
-  border-top: 1px solid var(--border);
+  gap: 10px;
+  margin-top: 13px;
+  padding: 11px 12px;
+  border-radius: var(--pui-r-lib);
+  border: 1px solid var(--pui-lib-line);
+  background: var(--pui-lib-bg);
+  box-shadow: var(--pui-lib-shadow);
 }
-.kh-pop-ver {
-  margin-left: auto;
-  padding: 2px 9px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-pill);
-  background: var(--card);
-  color: var(--text-4);
-  font-size: var(--fs-xs);
+.kh-pop-libicon {
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--pui-r-lib-icon);
+  border: 1px solid var(--pui-lib-icon-line);
+  background: var(--pui-lib-icon-bg);
+  color: var(--pui-lib-icon-ink);
+}
+.kh-pop-libicon svg { width: 17px; height: 17px; }
+.kh-pop-libtext { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.kh-pop-libcap {
+  font-size: var(--pui-fs-sm);
+  line-height: 1.35;
+  font-weight: 600;
+  letter-spacing: .03em;
+  color: var(--pui-muted);
+  white-space: nowrap;
+}
+.kh-pop-count { display: flex; align-items: baseline; gap: 4px; white-space: nowrap; }
+.kh-pop-count strong {
+  font-family: var(--font-serif);
+  font-size: var(--pui-fs-num);
+  line-height: 1.05;
+  font-weight: 700;
+  letter-spacing: -.01em;
+  color: var(--pui-num);
   font-variant-numeric: tabular-nums;
-  user-select: none;
 }
+.kh-pop-count small { font-size: var(--pui-fs-sm); font-weight: 500; color: var(--pui-muted); }
+.kh-pop-manage {
+  flex: 0 0 auto;
+  margin-left: auto;
+  min-height: 35px;
+  padding: 0 13px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: var(--pui-r-manage);
+  border: 1px solid var(--pui-manage-line);
+  background: var(--pui-manage-bg);
+  color: var(--pui-manage-ink);
+  font-size: var(--pui-fs-btn);
+  font-weight: 700;
+  letter-spacing: .02em;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: var(--pui-manage-shadow);
+  text-shadow: var(--pui-manage-text-shadow);
+  transition: filter var(--tr), transform var(--tr);
+}
+.kh-pop-manage:hover { filter: brightness(1.035); }
+.kh-pop-manage:active { transform: translateY(1px); }
 
-/* ============================================================================
- * 2.0.8.11 美化 · P2 工具栏弹窗（只追加覆盖）
- * ========================================================================= */
-.kh-pop-head { background: var(--btn-solid-bg); }
-.kh-pop-title { font-size: var(--fs-md); color: var(--btn-solid-ink); }   /* components.css:292 的同名类会把标题染成 --text-2，那是对浮层标题的设定，这里必须显式改回白 */
-.kh-pop-subtitle { color: var(--btn-solid-ink); opacity: .92; }
-.kh-stat-label { font-size: var(--fs-xs); color: var(--text-3); letter-spacing: .2px; }
-.kh-stat-value { font-size: var(--fs-xl); font-weight: 700; color: var(--brand-strong); }
+/* ---------------------------------------------------------------- 工具栏 */
+.kh-pop-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 13px;
+  padding: 0;
+  border: 0;
+}
+.kh-pop-dock { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.kh-pop-tool {
+  height: 31px;
+  padding: 0 7px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: var(--pui-r-tool);
+  border: 1px solid var(--pui-tool-line);
+  background: var(--pui-tool-bg);
+  color: var(--pui-tool-ink);
+  font-size: var(--pui-fs-sm);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--tr), color var(--tr);
+}
+.kh-pop-tool svg { width: 13px; height: 13px; flex: 0 0 auto; opacity: .9; }
+.kh-pop-tool:hover { background: var(--pui-tool-hover); }
+.kh-pop-tool.is-hot {
+  color: var(--pui-hot-ink);
+  background: var(--pui-hot-bg);
+  border-color: var(--pui-hot-line);
+}
+.kh-pop-aux { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+.kh-pop-help {
+  height: 31px;
+  padding: 0 2px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  background: transparent;
+  color: var(--pui-help-ink);
+  font-size: var(--pui-fs-sm);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.kh-pop-help svg { width: 13px; height: 13px; }
+.kh-pop-help:hover { color: var(--pui-help-hover); }
+.kh-pop-channel {
+  height: 27px;
+  padding: 0 9px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--pui-channel-line);
+  background: var(--pui-channel-bg);
+  color: var(--pui-channel-ink);
+  font-size: var(--pui-fs-sm);
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: filter var(--tr), opacity var(--tr);
+}
+.kh-pop-channel svg { width: 12px; height: 12px; flex: 0 0 auto; }
+.kh-pop-channel:hover:not(:disabled) { filter: brightness(1.035); }
+.kh-pop-channel:disabled { opacity: .78; cursor: default; }
 
-/*【2.0.8.12】两张信息卡现在能点（深链接到设置页对应分区）：给可点的卡加手型与悬停反馈，
-   不改变卡片本身的布局 —— 只加 pointer/hover，图标与数字位置不变。*/
-.kh-stat-card.is-link { cursor: pointer; }
-.kh-stat-card.is-link:hover { border-color: var(--brand-strong); box-shadow: var(--sh-sm); }
-.kh-stat-card.is-link:focus-visible { outline: 2px solid var(--brand-strong); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  .kh-slider, .kh-slider::before, .kh-pop, .kh-pop-ban, .kh-pop-manage, .kh-pop-tool, .kh-pop-channel { transition: none; }
+}

@@ -2300,131 +2300,26 @@ module.exports = async function runContent(ctx) {
   });
 
   /* ---------------------------------------------------------- 7d. 当前页 1:1 编辑器 */
-  group('7d. popup「＋ 快速添加」→ 当前网页 1:1 编辑器', { aspects: ['interact'] });
+  group('7d. 快速添加与页内编辑器已整体退役', { aspects: ['interact'] });
 
-  await test('★ popup 的真实委托函数 → 当前页 Shadow DOM 里的 lg 三列编辑器', async () => {
+  await test('★ 打开普通网页时不再创建页内编辑器宿主；popup 也不再暴露旧委托函数/消息', async () => {
     await fresh('list.html');
-    /* 直接驱动 popup 里那个函数（不是手工发消息），这样"委托逻辑本身"也在被测范围内 */
-    /* ⚠️ 2026-11-04：popup 侧的委托有 `EDITOR_TIMEOUT_MS = 2000` 上限，机器一忙（同时跑别的浏览器、
-     * 内容脚本还在读存储/取样式）就会超时退回独立窗口。实测同一份代码：单跑 7.8s 绿、全量里偶发红。
-     * 处理方式：**委托失败就再来一次**（最多 2 次），两次之间清掉上一次可能已经开的独立窗口；
-     * 两次都退窗口才判红。「内容脚本不可达 → 独立窗口」那条对照组不受影响，回退行为仍然被盯着。 */
-    let res = null;
-    for (let attempt = 1; attempt <= 2; attempt++) {
-      const pop = await api.extensionPage('popup/popup.html');
-      await pop.waitForTimeout(attempt === 1 ? 500 : 900);
-      res = await pop.evaluate(async () => {
-        const tabs = await chrome.tabs.query({});
-        const t = tabs.find((x) => (x.url || '').indexOf('list.html') >= 0);
-        return { tabId: t ? t.id : null, mode: await window.KH.popupOpenQuickAdd(t ? t.id : null) };
-      });
-      await pop.close();
-      console.log('        委托结果（第 ' + attempt + '/2 次）: ' + JSON.stringify(res));
-      if (res.mode === 'page') break;
-      /* 上一次超时时可能已经弹了独立编辑窗口：关掉它，别把下一次的判定带歪 */
-      for (const p of api.context.pages()) {
-        const u = p.url() || '';
-        if (u.indexOf('editor.html') >= 0 && u.indexOf('options') < 0) await p.close().catch(() => {});
-      }
-      await page.evaluate(() => {
-        const h = document.getElementById('kh-page-editor-host');
-        if (h && h.parentNode) h.parentNode.removeChild(h);
-      }).catch(() => {});
-      await page.waitForTimeout(600);
-    }
-    eq(res.mode, 'page', '应委托成功（在页面上弹，重试一次仍失败），实际 ' + JSON.stringify(res));
+    const pop = await api.extensionPage('popup/popup.html');
+    await pop.waitForTimeout(500);
+    const r = await pop.evaluate(() => ({
+      legacyFn: typeof (window.KH && window.KH.popupOpenQuickAdd),
+      legacyMsg: Object.values((window.KH && window.KH.MSG) || {}).filter((v) => /editor:open/.test(String(v))).length
+    }));
+    await pop.close();
+    eq(r.legacyFn, 'undefined', 'KH.popupOpenQuickAdd 应已删除');
+    eq(r.legacyMsg, 0, 'KH.MSG 不应再含 kh:editor:open');
     await page.waitForTimeout(700);
-
-    const r = await page.evaluate(() => {
-      const host = document.getElementById('kh-page-editor-host');
-      const sr = host && host.shadowRoot;
-      const m = sr && sr.querySelector('.kh-modal');
-      const mask = sr && sr.querySelector('.kh-modal-mask');
-      return {
-        host: !!host, shadow: !!sr,
-        cls: m ? m.className : '',
-        w: m ? Math.round(m.getBoundingClientRect().width) : 0,
-        cols: sr ? sr.querySelectorAll('.kh-editor-col').length : 0,
-        colW: sr ? Array.from(sr.querySelectorAll('.kh-editor-col')).map((c) => Math.round(c.getBoundingClientRect().width)) : [],
-        secs: sr ? Array.from(sr.querySelectorAll('.kh-editor-sec')).map((x) => x.getAttribute('data-sec')) : [],
-        radius: m ? getComputedStyle(m).borderRadius : null,
-        maskBg: mask ? getComputedStyle(mask).backgroundColor : null,
-        hostZ: host ? getComputedStyle(host).zIndex : null
-      };
-    });
-    console.log('        页内编辑器: ' + JSON.stringify(r));
-    truthy(r.host && r.shadow, '应在页面里建 #kh-page-editor-host（含 ShadowRoot）');
-    truthy(/kh-modal-lg/.test(r.cls), '页面模式下编辑器应是 lg 尺寸（与选项页一致），实际 ' + JSON.stringify(r.cls));
-    eq(r.w, 1040, '编辑器宽度应与选项页一致（2.0.2.7 起 1040px；860 时三列各 267px，4 列表格必横向滚），实际 ' + r.w);
-    eq(r.cols, 3, '应是三列布局，实际 ' + r.cols + ' 列 ' + JSON.stringify(r.colW));
-    eq(r.secs.join('/'), 'basic/combo/fetch/imp', '四个分区应与选项页一致，实际 ' + JSON.stringify(r.secs));
-    truthy(r.radius && r.radius !== '0px', 'ShadowRoot 里 token 应生效（圆角来自 tokens），实际 ' + r.radius);
-    truthy(/rgba?\(/.test(r.maskBg || '') && !/rgba\(0, 0, 0, 0\)/.test(r.maskBg || ''), '遮罩应有变暗底色，实际 ' + r.maskBg);
-    // 宿主层级必须高于重要笔记面板（面板硬编码 2147483646），否则面板会压住左列
-    truthy(parseInt(r.hostZ, 10) > 2147483646, '页内编辑器宿主层级应高于面板，实际 ' + r.hostZ);
-
-    /* 保存往返：在 Shadow DOM 里填核心词并保存（Playwright 的 CSS 定位会穿透 open shadow root） */
-    /* 【2.0.2.7】核心词换成「候选胶囊」控件后输入框**常态隐藏**（点 ＋ 才搬进浮层），
-     * `page.fill` 要等元素可见 ⇒ 永久超时。改为直接设值 + 派发 input（控件自己会重画胶囊行）。 */
-    await page.evaluate(() => {
-      const host = document.getElementById('kh-page-editor-host');
-      const inp = host && host.shadowRoot && host.shadowRoot.getElementById('fld-text');
-      if (!inp) throw new Error('ShadowRoot 里找不到 #fld-text（编辑器没渲染出来？）');
-      inp.value = '页面编辑器测试词';
-      inp.dispatchEvent(new Event('input', { bubbles: true }));
-    });
-    await page.evaluate(() => {
-      const host = document.getElementById('kh-page-editor-host');
-      const b = Array.from(host.shadowRoot.querySelectorAll('.kh-modal .kh-btn')).find((x) => /添加|保存/.test(x.textContent));
-      if (b) b.click();
-    });
-    await page.waitForTimeout(900);
-    /* 读存储必须用**扩展页**：主世界没有 chrome.storage（内容脚本才有） */
-    const opt2 = await api.extensionPage('options/options.html');
-    const saved = await opt2.evaluate(() => new Promise((res) => chrome.storage.local.get(['keywords'], (x) => res((x.keywords || []).some((k) => k.text === '页面编辑器测试词')))));
-    truthy(saved, '页面编辑器保存的词应落库');
-    await opt2.evaluate(() => new Promise((res) => chrome.storage.local.get(['keywords'], (x) => {
-      chrome.storage.local.set({ keywords: (x.keywords || []).filter((k) => k.text !== '页面编辑器测试词') }, res);
-    })));
-    await opt2.close();
-    await page.waitForTimeout(300);
-  });
-
-  await test('★ 内容脚本不可达时 → 独立编辑窗口（lg 三列，绝不塞进插件弹窗）', async () => {
-    /* 兜底路径：popup/editor.html 就是 chrome.windows.create 打开的那个页面。
-     * 断言它弹的是**同一份**编辑器（与选项页同档），而不是 348px 弹窗里的内联版。 */
-    const ed = await api.extensionPage('popup/editor.html');
-    const errs = [];
-    ed.on('pageerror', (e) => errs.push(String(e.message)));
-    await ed.reload({ waitUntil: 'load' });
-    await ed.waitForTimeout(900);
-    const r = await ed.evaluate(() => {
-      const m = document.querySelector('.kh-modal');
-      return {
-        cls: m ? m.className : null,
-        w: m ? Math.round(m.getBoundingClientRect().width) : 0,
-        h: m ? Math.round(m.getBoundingClientRect().height) : 0,
-        cols: document.querySelectorAll('.kh-editor-col').length,
-        secs: Array.from(document.querySelectorAll('.kh-editor-sec')).map((x) => x.getAttribute('data-sec')),
-        title: (document.querySelector('.kh-modal-title') || {}).textContent || '',
-        hasHead: !!document.querySelector('.kh-modal-head'),
-        docTitle: document.title,
-        maskBg: (() => { const mk = document.querySelector('.kh-modal-mask'); return mk ? getComputedStyle(mk).backgroundColor : null; })()
-      };
-    });
-    console.log('        独立编辑窗口: ' + JSON.stringify(r) + '；报错=' + JSON.stringify(errs.slice(0, 2)));
-    eq(errs.length, 0, '独立编辑窗口不应有脚本报错（MV3 的 CSP 会拦内联脚本 —— 引导必须放外部文件）');
-    truthy(/kh-modal-lg/.test(r.cls || ''), '独立窗口里应是 lg 尺寸编辑器，实际 ' + JSON.stringify(r.cls));
-    truthy(/is-bare/.test(r.cls || ''), '独立窗口应走**裸模式**（只留内容），实际 ' + JSON.stringify(r.cls));
-    falsy(r.hasHead, '裸模式下不应再有弹窗自己的标题行（窗口已有系统标题栏）');
-    eq(r.maskBg, 'rgba(0, 0, 0, 0)', '裸模式下遮罩应透明（不再叠一层深色框），实际 ' + r.maskBg);
-    truthy(r.w >= 820, '宽度要够放三列（≥820），实际 ' + r.w);
-    eq(r.cols, 3, '应是三列布局，实际 ' + r.cols);
-    eq(r.secs.join('/'), 'basic/combo/fetch/imp', '四个分区应与选项页一致，实际 ' + JSON.stringify(r.secs));
-    // 裸模式下弹窗自己的标题行已去掉：标题改为落在**窗口标题**（document.title）上
-    truthy(/关键词/.test(r.docTitle || ''), '窗口标题应是「添加关键词」这类（裸模式下标题只在这里），实际 ' + JSON.stringify(r.docTitle));
-    await shot(ed, '10-editor-window');
-    await ed.close();
+    const hosts = await page.evaluate(() => ({
+      host: !!document.getElementById('kh-page-editor-host'),
+      modal: !!document.querySelector('.kh-modal-lg')
+    }));
+    falsy(hosts.host, '普通网页不应出现页内编辑器宿主');
+    falsy(hosts.modal, '普通网页不应被注入关键词编辑弹窗');
   });
 
   /* ---------------------------------------------------------- 7e. 极端场景体检 */

@@ -614,7 +614,17 @@ function loadKernel(extraFiles) {
     const manifest = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));
     const files = ((manifest.content_scripts || [])[0] || {}).js || [];
     const skip = new Set(['src/build-info.js', 'content/content.js']);
-    for (const rel of files) {
+    /* 关键词编辑器的共用 UI 组件不再注入每个网页（它们的真实调用方是 options.html），
+     * 但组件行为与字段布局仍由单测覆盖；在 Node 垫片里显式补加载这几份共享模块。 */
+    const sharedUi = [
+      'src/ui/components/modal.js',
+      'src/ui/components/chip.js',
+      'src/ui/components/color-field.js',
+      'src/ui/components/rich-editor.js',
+      'src/ui/components/fields.js',
+      'src/ui/components/keyword-editor.js'
+    ];
+    for (const rel of files.concat(sharedUi)) {
       if (skip.has(rel)) continue;
       if (!fs.existsSync(path.join(root, rel))) continue;
       const code = fs.readFileSync(path.join(root, rel), 'utf8');

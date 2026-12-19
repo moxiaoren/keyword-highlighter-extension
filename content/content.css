@@ -213,6 +213,94 @@
   --kh-ui13-73: rgba(37,99,235,.2);
   --kh-ui13-74: rgba(37,99,235,.22);
   --kh-ui13-75: rgba(37,99,235,.25);
+
+  /* 2.0.23.14 · 工具栏弹窗「书衣 / 夜灯」：纸页、靛青书布、灯金。
+     只服务 popup/popup.css；其它页面继续使用上面的通用令牌。 */
+  --pui-surface-glow: radial-gradient(105% 95% at 100% 0%, rgba(255,255,255,.83), transparent 50%);
+  --pui-surface: linear-gradient(152deg, #fbfaf4 0%, #f1f3ec 55%, #e6eded 100%);
+  --pui-edge: #e8eeea;
+  --pui-border: rgba(123,152,163,.4);
+  --pui-shadow: 0 24px 44px rgba(63,87,99,.15), 0 3px 6px rgba(51,77,90,.075), inset 0 1px 0 rgba(255,255,255,.9);
+  --pui-grain: repeating-linear-gradient(112deg, transparent 0 10px, rgba(53,88,105,.032) 11px, transparent 12px 24px);
+  --pui-ink: #293640;
+  --pui-muted: #62717b;
+  --pui-sub: #62717b;
+  --pui-ver: #6b7983;
+  --pui-brand-sub: #607581;
+  --pui-title: #26363f;
+  --pui-hl-ink: #294657;
+  --pui-hl-bg: linear-gradient(100deg, transparent 0 2%, rgba(164,197,204,.44) 6% 93%, rgba(164,197,204,.06) 97%);
+  --pui-wm: rgba(52,83,102,.055);
+  --pui-line: rgba(125,150,158,.29);
+  --pui-site-name: #273540;
+  --pui-status: #2e6961;
+  --pui-status-dot: #4b8b7e;
+  --pui-dot-halo: rgba(87,153,140,.14);
+  --pui-paused: #8b4a2f;
+  --pui-paused-dot: #a45a3a;
+  --pui-focus: #315f77;
+  --pui-badge-bg: linear-gradient(145deg, #4a738b, #2c4c61);
+  --pui-badge-ink: #f5faf7;
+  --pui-badge-shadow: inset 0 1px 0 rgba(255,255,255,.25), 0 4px 10px rgba(38,71,90,.23);
+  --pui-switch-bg: rgba(91,118,132,.17);
+  --pui-switch-on: linear-gradient(100deg, #3c697f, #274b61);
+  --pui-switch-line: rgba(83,117,133,.23);
+  --pui-switch-shadow: inset 0 2px 4px rgba(38,66,82,.14);
+  --pui-knob-bg: linear-gradient(145deg, #fffef8, #edf0ea);
+  --pui-knob-shadow: 0 2px 5px rgba(43,60,68,.28), inset 0 1px 0 rgba(255,255,255,.65);
+  --pui-icon-bg: rgba(252,253,249,.76);
+  --pui-icon-ink: #4b6d80;
+  --pui-icon-line: rgba(131,157,168,.27);
+  --pui-lib-bg: rgba(250,252,249,.66);
+  --pui-lib-line: rgba(143,167,174,.32);
+  --pui-lib-shadow: inset 0 1px 0 rgba(255,255,255,.72);
+  --pui-lib-icon-bg: linear-gradient(145deg, #e3eded, #d4e1e4);
+  --pui-lib-icon-ink: #40697d;
+  --pui-lib-icon-line: rgba(123,156,169,.21);
+  --pui-num: #2d5770;
+  --pui-manage-bg: linear-gradient(135deg, #38657e, #28495f);
+  --pui-manage-ink: #f7fbf6;
+  --pui-manage-line: #213e51;
+  --pui-manage-shadow: 0 5px 11px rgba(36,71,91,.24), inset 0 1px 0 rgba(255,255,255,.19);
+  --pui-manage-text-shadow: none;
+  --pui-ban-bg: rgba(251,252,247,.68);
+  --pui-ban-line: rgba(133,155,166,.33);
+  --pui-ban-ink: #4c5e6c;
+  --pui-ban-shadow: inset 0 1px 0 rgba(255,255,255,.76);
+  --pui-ban-hover: #fbfdf8;
+  --pui-tool-bg: rgba(251,253,249,.42);
+  --pui-tool-line: rgba(128,153,164,.24);
+  --pui-tool-ink: #43596a;
+  --pui-tool-hover: rgba(252,254,250,.8);
+  --pui-hot-bg: rgba(142,181,193,.16);
+  --pui-hot-line: rgba(94,145,164,.27);
+  --pui-hot-ink: #275a72;
+  --pui-help-ink: #43596a;
+  --pui-help-hover: #2e5970;
+  --pui-channel-bg: rgba(232,244,240,.82);
+  --pui-channel-line: rgba(122,171,164,.28);
+  --pui-channel-ink: #246159;
+  --pui-dot: #3f8478;
+  --pui-dot-halo: rgba(78,149,136,.14);
+  --pui-key-bg: rgba(255,255,255,.58);
+  --pui-key-line: rgba(109,137,148,.3);
+  --pui-key-ink: #445967;
+  --pui-r-shell: 22px;
+  --pui-r-badge: 11px 12px 10px 12px;
+  --pui-r-hl: 6px;
+  --pui-r-icon: 10px;
+  --pui-r-lib: 17px;
+  --pui-r-lib-icon: 11px;
+  --pui-r-manage: 13px;
+  --pui-r-tool: 10px;
+  --pui-r-key: 5px;
+  --pui-fs-hero: 33px;
+  --pui-fs-num: 27px;
+  --pui-fs-brand: 17px;
+  --pui-fs-host: 14px;
+  --pui-fs-body: 13px;
+  --pui-fs-sm: 12px;
+  --pui-fs-btn: 12.5px;
 }
 /* ============================================================================
  * 2.0.8.13 · 深色主题（需求④）
@@ -264,6 +352,77 @@
   --sh-sm: 0 1px 2px rgba(0, 0, 0, .4);
   --sh-md: 0 4px 14px rgba(0, 0, 0, .45);
   --sh-lg: 0 10px 30px rgba(0, 0, 0, .5);
+
+  /* 2.0.23.14 · 工具栏弹窗夜间「墨玉 → 书衣 / 夜灯」：午夜蓝墨底 + 暖黄铜灯 */
+  --pui-surface-glow: radial-gradient(112% 95% at 100% 4%, rgba(222,178,113,.08), transparent 49%);
+  --pui-surface: linear-gradient(155deg, #1d2935 0%, #151e29 55%, #0e151e 100%);
+  --pui-edge: #0e151e;
+  --pui-border: rgba(163,189,205,.21);
+  --pui-shadow: 0 26px 48px rgba(0,0,0,.4), 0 9px 22px rgba(3,9,16,.3), inset 0 1px 0 rgba(222,237,245,.09);
+  --pui-grain: repeating-linear-gradient(112deg, transparent 0 11px, rgba(203,225,240,.034) 12px, transparent 13px 25px);
+  --pui-ink: #ede9dc;
+  --pui-muted: #aebdc9;
+  --pui-sub: #aebdc9;
+  --pui-ver: #9eb0bc;
+  --pui-brand-sub: #b1c3cf;
+  --pui-title: #f0ecdf;
+  --pui-hl-ink: #f4e7cc;
+  --pui-hl-bg: linear-gradient(100deg, transparent 0 2%, rgba(224,190,126,.23) 6% 93%, rgba(224,190,126,.04) 97%);
+  --pui-wm: rgba(198,222,236,.05);
+  --pui-line: rgba(166,190,208,.2);
+  --pui-site-name: #ece9dd;
+  --pui-status: #a7d1bf;
+  --pui-status-dot: #8fc8b4;
+  --pui-dot-halo: rgba(143,200,180,.14);
+  --pui-paused: #efc0a5;
+  --pui-paused-dot: #e6a17d;
+  --pui-focus: #8ebdd2;
+  --pui-badge-bg: linear-gradient(145deg, #527e96, #33566e);
+  --pui-badge-ink: #f5ecd5;
+  --pui-badge-shadow: inset 0 1px 0 rgba(236,244,240,.24), 0 4px 13px rgba(0,0,0,.27);
+  --pui-switch-bg: rgba(195,215,229,.14);
+  --pui-switch-on: linear-gradient(100deg, #b79665, #e0c28f);
+  --pui-switch-line: rgba(203,216,221,.2);
+  --pui-switch-shadow: inset 0 2px 4px rgba(0,0,0,.28);
+  --pui-knob-bg: linear-gradient(145deg, #fffaf0, #eadfca);
+  --pui-knob-shadow: 0 2px 5px rgba(0,0,0,.32), inset 0 1px 0 rgba(255,255,255,.65);
+  --pui-icon-bg: rgba(153,190,210,.085);
+  --pui-icon-ink: #a4c9da;
+  --pui-icon-line: rgba(156,190,208,.17);
+  --pui-lib-bg: rgba(173,203,222,.055);
+  --pui-lib-line: rgba(165,194,214,.18);
+  --pui-lib-shadow: inset 0 1px 0 rgba(234,243,248,.065);
+  --pui-lib-icon-bg: rgba(128,178,205,.13);
+  --pui-lib-icon-ink: #a4cadb;
+  --pui-lib-icon-line: rgba(153,194,215,.15);
+  --pui-num: #ecd7ab;
+  --pui-manage-bg: linear-gradient(135deg, #ecd0a2, #d6b27e);
+  --pui-manage-ink: #1a2229;
+  --pui-manage-line: #f1d6a9;
+  --pui-manage-shadow: 0 6px 15px rgba(0,0,0,.26), 0 0 18px rgba(222,187,132,.1), inset 0 1px 0 rgba(255,255,255,.29);
+  --pui-manage-text-shadow: 0 1px 0 rgba(255,255,255,.27);
+  --pui-ban-bg: rgba(206,225,237,.055);
+  --pui-ban-line: rgba(171,196,213,.21);
+  --pui-ban-ink: #d7e0e5;
+  --pui-ban-shadow: inset 0 1px 0 rgba(231,241,247,.06);
+  --pui-ban-hover: rgba(211,229,240,.11);
+  --pui-tool-bg: rgba(196,219,232,.05);
+  --pui-tool-line: rgba(159,188,206,.16);
+  --pui-tool-ink: #c5d2da;
+  --pui-tool-hover: rgba(198,219,232,.1);
+  --pui-hot-bg: rgba(141,192,209,.12);
+  --pui-hot-line: rgba(137,186,204,.23);
+  --pui-hot-ink: #afd4e2;
+  --pui-help-ink: #c1ced5;
+  --pui-help-hover: #ecd2a0;
+  --pui-channel-bg: rgba(139,190,203,.1);
+  --pui-channel-line: rgba(149,197,211,.2);
+  --pui-channel-ink: #b4d4dc;
+  --pui-dot: #98c6ca;
+  --pui-dot-halo: rgba(152,198,202,.15);
+  --pui-key-bg: rgba(206,225,237,.07);
+  --pui-key-line: rgba(171,196,213,.2);
+  --pui-key-ink: #c4d3dc;
 }
 
 /* ---- 排版单源：四端 body 统一使用，禁止各自写 font-family ---- */
@@ -271,6 +430,7 @@
   --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue',
                Arial, 'PingFang SC', 'Microsoft YaHei', sans-serif;
   --font-mono: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+  --font-serif: 'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', STSong, SimSun, Georgia, serif;
 }
 
 /* @inject:tokens:end */

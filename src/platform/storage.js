@@ -235,8 +235,8 @@
        * 【同一个函数】读路径 `Config.normalize` 调的也是**它本身**
        * （`KH.Config.normalizeFetchEnabled`），不是第二份拷贝 —— R4 实测过"两处各写一条"
        * 会让 `null` / `0` / `''` 这类脏值在两路分叉（读路径当开、保存一次就当关）。
-       * 【加载顺序】这里是**运行期查表**（函数体内求值，不是模块加载时取引用）；且四个上下文
-       * （content_scripts / options.html / popup.html / popup/editor.html）里 config.js 都排在
+     * 【加载顺序】这里是**运行期查表**（函数体内求值，不是模块加载时取引用）；且各上下文
+     * （content_scripts / options.html / popup.html）里 config.js 都排在
        * storage.js 之前 —— 详见 config.js 顶部该函数的注释。
        * 【内容保留】缺键只**反推**开关，绝不清空 `fetchLabels`（用户口径：关闭后内容保留）。 */
       fetchEnabled: KH.Config.normalizeFetchEnabled(f.fetchEnabled, f.fetchLabels),
@@ -288,11 +288,11 @@
   /** 写路径的配置来源：**磁盘为准**，调用方传进来的 `cfg` 只配当读盘失败时的兜底。
    *
    * 为什么不能信 `cfg`：两条真实来路都不可信 ——
-   *   ① 页面内编辑器（`src/features/page-editor.js`）在「全局暂停 / 本站禁用 / 无规则」
-   *      的文档里拿不到内核配置时曾送 `{}`，而 `{}` 是真值 ⇒ 旧写法
+     *   ① 旧页面内编辑器在「全局暂停 / 本站禁用 / 无规则」的文档里拿不到内核配置时曾送 `{}`，
+     *      而 `{}` 是真值 ⇒ 旧写法
    *      `cfg || await this.load()` 的短路**不触发** ⇒ `(config.keywords||[])` 是空表
    *      ⇒ 整表被覆盖成用户刚加的那一个词（P0：词库看起来"全没了"）；
-   *   ② 独立编辑窗口开窗时读的那份快照，之后别处又加了词 ⇒ last-write-wins 把别人的改动吃掉。
+     *   ② 编辑器读到的旧快照，之后别处又加了词 ⇒ last-write-wins 把别人的改动吃掉。
    * 读盘失败且兜底快照也没有 keywords 时**宁可抛错**：编辑器会把它显示成「保存失败」、
    * 弹窗保持打开，用户重试即可 —— 绝不用空表去覆盖词库。 */
   async function configForWrite(cfg) {

@@ -62,9 +62,9 @@
    * 两份拷贝正是 R1-3③「两处逐字同一条」要防的东西（R4 实测过 `null` 在两路判据不一致）。
    *
    * 【为什么不依赖脚本加载顺序】storage.js 是在 `newKeyword()` 的**函数体内**做运行期查表
-   * （`KH.Config.normalizeFetchEnabled(...)`），**不是**在模块求值时取引用；而且四个加载上下文
-   * （manifest 的 `content_scripts`、`options/options.html`、`popup/popup.html`、`popup/editor.html`）
-   * 里 `src/core/config.js` 都排在 `src/platform/storage.js` **之前**。依赖方向也对：platform → core。
+   * （`KH.Config.normalizeFetchEnabled(...)`），**不是**在模块求值时取引用；而且各加载上下文
+   * （manifest 的 `content_scripts`、`options/options.html`、`popup/popup.html`）里
+   * `src/core/config.js` 都排在 `src/platform/storage.js` **之前**。依赖方向也对：platform → core。
    * 编译层的 `kw.fetchEnabled !== false` **不参与**本归一（缺键的手写对象仍须照旧抓取）。
    */
   function normalizeFetchEnabled(value, fetchLabels) {
@@ -255,18 +255,11 @@
   const NOTE_FONT_MIN = 6;        /* 10 → 6：8 号字是用户真在用的设置 */
   const NOTE_FONT_MAX = 72;       /* 20 → 72 */
 
-  /* 【票 #48】编辑器几何的**唯一声明处**。以前 1040 写在 `.kh-modal-lg` 的 CSS 里、1100 手抄在
-   * `popup.js` 的开窗参数里，文档与单测里又各抄一遍 —— 改一个数字要记得六处。
-   * 现在真值只有 `EDITOR_W`，其余全是派生：
-   *   · CSS `.kh-modal-lg` 的 `min(<EDITOR_W>px, 100%)` 是**静态 CSS，到不了这里** ⇒ 由
-   *     `tests/specs/modal-width-resize.test.js` 读本文件核对：改这里不改 CSS，单测当场红；
-   *   · 独立编辑窗口 = `EDITOR_WIN_W`（编辑器宽 + 遮罩左右各 `EDITOR_WIN_PAD`）。
-   * 为什么不做成运行时 CSS 变量：页面内委托的编辑器跑在 Shadow DOM 里，变量在那儿不继承，
-   * 三条打开路径的几何就会各走一路 —— 比重复一处数字更糟（changelog 承诺"三条路径几何一致"）。 */
+  /* 【票 #48】编辑器几何的唯一声明处：`EDITOR_W` 是 `.kh-modal-lg` 的默认宽。
+   * CSS `.kh-modal-lg` 的 `min(<EDITOR_W>px, 100%)` 是静态 CSS，到不了这里，由
+   * `tests/specs/modal-width-resize.test.js` 读本文件核对：改这里不改 CSS，单测当场红。
+   * 2.0.23.14 起工具栏弹窗不再内嵌或另开关键词编辑器，独立窗口的派生尺寸随之删除。 */
   const EDITOR_W = 1040;          // `.kh-modal-lg` 的默认宽（1040 时三列各约 326px，4 列表格刚好放下）
-  const EDITOR_WIN_PAD = 30;      // 独立窗口里编辑器两侧的遮罩留白
-  const EDITOR_WIN_W = EDITOR_W + EDITOR_WIN_PAD * 2;   // = 1100
-  const EDITOR_WIN_H = 500;
 
   /* ---- 【2.0.8.6 需求①】图文合并：图片抓取字段 + OCR 命中 ⇒ 一条「自定义标题 | 值」行 ----
    * 用户口径（原话）：「抓取字段图片-ocr动态词（指向一个文本抓取自动内容），如果命中，则出现一个
@@ -656,11 +649,8 @@
     normalizeAiJiuwen,
     AI_CHANNELS: AI_CHANNELS,
 
-    /* 【票 #48】编辑器几何（真值 + 派生），与 `.kh-modal-lg` 的 CSS 由单测对齐。 */
+    /* 【票 #48】编辑器几何（真值），与 `.kh-modal-lg` 的 CSS 由单测对齐。 */
     EDITOR_W,
-    EDITOR_WIN_PAD,
-    EDITOR_WIN_W,
-    EDITOR_WIN_H,
 
     /**
      * 深度合并：以 defaults 为骨架，用存储值覆盖。

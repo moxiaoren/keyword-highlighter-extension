@@ -259,20 +259,15 @@ module.exports = async function run() {
       '★ 欢迎页必须把这两个类名传给唯一渲染入口（否则 CSS 折叠与计算样式判据都没有锚点）');
   });
 
-  /* ---------------- C7 F-14：第二级失败（独立窗口）不许零反馈 ---------------- */
+  /* ---------------- 2.0.23.14：快速添加/独立窗口已整体退役 ---------------- */
 
-  await test('★ 独立编辑窗口开不出来时必须明说（不再零 toast、零日志地停在原地）', () => {
-    const wjs = code(readSrc('popup/popup.js'));
-    const body = between(wjs, 'async function openQuickAdd(', 'KH.popupOpenQuickAdd');
-    truthy(body, '应能找到 openQuickAdd 主体');
-    /* ① windows.create 之后必须紧跟 catch + 明说文案（旧写法后面是 window.close()，直接不成立） */
-    truthy(/await chrome\.windows\.create\([\s\S]{0,300}?\}\s*catch \(err\)[\s\S]{0,200}?无法打开编辑窗口/.test(body),
-      '★ windows.create 必须在 try 内、失败要 toast「无法打开编辑窗口…」');
-    truthy(/无法打开编辑窗口，请重试或到设置页添加/.test(body), '★ 文案要给出下一步（重试 / 到设置页添加）');
-    truthy(/return 'failed'/.test(body), '★ 失败要如实返回，不能假装开成了（旧写法紧接着 window.close()）');
-    /* ② 调用处兜底：意外异常也不许变成 unhandled rejection */
-    const caller = between(wjs, "$('btn-add').addEventListener", 'KH.popupOpenQuickAdd');
-    truthy(/openQuickAdd\(null\)\.catch\(/.test(caller), '★ 调用处必须接住 rejection（旧写法只有 openQuickAdd(null);）');
+  await test('★ 快速添加与独立编辑窗口的失败兜底代码已删净', () => {
+    const raw = readSrc('popup/popup.js');
+    const wjs = code(raw);
+    for (const token of ['openQuickAdd', 'btn-add', 'windows.create', '无法打开编辑窗口', 'EDITOR_WIN', 'EDITOR_TIMEOUT_MS']) {
+      falsy(wjs.indexOf(token) >= 0, '★ popup.js 不应再保留已退役的快速添加/独立窗口代码：' + token);
+    }
+    falsy(/快速添加|在当前弹窗内快速添加关键词/.test(wjs), '★ popup.js 的可执行代码不应再包含快速添加实现');
   });
 
   /* ---------------- C7 F-4：IPC 必须有超时（否则弹窗永久半渲染） ---------------- */
@@ -307,34 +302,22 @@ module.exports = async function run() {
     truthy(/const ok = await write\(\{ globalEnabled: value \}\)/.test(body), '兜底必须是"自己落盘 + 看返回值"');
   });
 
-  await test('★ 「＋ 快速添加」路径超时后落到独立窗口，且点击路径的超时明显短于数据路径', () => {
-    const wjs = code(readSrc('popup/popup.js'));
-    const body = between(wjs, 'async function openQuickAdd(', 'KH.popupOpenQuickAdd');
-    truthy(/withTimeout\(\s*chrome\.tabs\.sendMessage\(id, \{ type: KH\.MSG\.EDITOR_OPEN \}\)/m.test(body),
-      '★ EDITOR_OPEN 必须是带超时的调用（旧写法是裸 await，卡住就没有任何反应）');
-    truthy(/EDITOR_OPEN[\s\S]{0,400}?return null;[\s\S]{0,120}?if \(r && r\.ok\)/.test(body),
-      '★ 超时要按"没答复"处理（回 null）⇒ 自然落到独立窗口兜底，不许假装成功');
-    const m = wjs.match(/const EDITOR_TIMEOUT_MS = (\d+);/);
-    truthy(m, '要有独立的点击路径超时常量');
-    truthy(Number(m[1]) > 0 && Number(m[1]) < 15000,
-      '★ 点击路径超时必须比 15s 短：兜底窗口与页面委派等价，让人对着没反应的按钮等 15s 是坏体验');
+  await test('★ 旧的 EDITOR_OPEN 委托/独立窗口超时常量不再出现', () => {
+    const raw = readSrc('popup/popup.js');
+    const wjs = code(raw);
+    falsy(/EDITOR_OPEN/.test(raw), '★ popup.js 不应再引用 EDITOR_OPEN');
+    falsy(/EDITOR_TIMEOUT_MS/.test(wjs), '★ 点击路径专用超时常量应随之退役');
+    falsy(/popup\/editor\.html/.test(raw), '★ 独立编辑窗口路径应删净');
   });
 
   /* ---------------- C7 F-7：tooltip 不许与实现反向 ---------------- */
 
-  await test('★ 快速添加的 tooltip 与实现同向（不再声称"在当前弹窗内添加"）', () => {
+  await test('★ 快速添加入口与旧 tooltip 不再留在 popup.html', () => {
     const html = readSrc('popup/popup.html');
-    const btn = between(html, 'id="btn-add"', '>');
-    truthy(/title="在网页上加词（弹窗会关闭）"/.test(btn),
-      '★ 两条路（委托网页 / 另开独立窗口）都会关掉本弹窗，tooltip 必须这么说');
-    truthy(html.indexOf('在当前弹窗内快速添加关键词') < 0,
-      '★ 旧文案与实现相反：用户看到"在当前弹窗内"，点下去弹窗却消失了');
-    /* 顶部注释里那句「在弹窗内联」同样要清掉（留着就是下一个人照抄的模板） */
+    falsy(/id="btn-add"|btn-add/.test(html), '★ popup.html 不应再有快速添加按钮');
+    falsy(/快速添加|在网页上加词|在当前弹窗内/.test(html), '★ 快速添加相关文案/钩子应删净');
     const raw = readSrc('popup/popup.js');
-    truthy(raw.indexOf("KH.ui.openEditor({mode: 'popup'})") < 0,
-      '★ 旧注释声称「快速添加 → KH.ui.openEditor({mode:\'popup\'})，在弹窗内联」，与实际两条路都不符');
-    truthy(/MSG\.EDITOR_OPEN/.test(raw) && /popup\/editor\.html/.test(raw),
-      '注释要写清真实的两条路：页面委派（EDITOR_OPEN）+ 独立编辑窗口（popup/editor.html）');
+    falsy(/kh\.ui\.openEditor|KH\.ui\.openEditor/.test(raw), '★ popup.js 不应再直接调用任何编辑器模块');
   });
 
   /* C7 F-8（「更新」按钮判据与下载处理器同源：`updateDownloadUrl(info)` + 解释性 title）

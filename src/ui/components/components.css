@@ -7,7 +7,7 @@
    ============================================================ */
 
 /* 设计令牌不在此文件内复制 —— 这是有意的。
-   options.html / popup.html / editor.html / welcome.html 都直接 <link> 引
+   options.html / popup.html / welcome.html 都直接 <link> 引
    src/ui/tokens.css（同 :root 选择器，幂等），所以组件层只写 var(--token)。
    历史：这里曾内嵌一份手抄副本，注释号称「由 tools/build.js 注入」，但该脚本从未存在，
    副本因此长期落后真源（漏了 --btn-solid-bg / --btn-solid-bg-hover / --btn-solid-ink /

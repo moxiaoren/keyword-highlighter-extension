@@ -49,18 +49,15 @@ module.exports = async function run() {
       '★ 不许再有 `max-width: 860px` —— 写成 max-width 会把拖拽上限也钉在 860，"临时拉宽"就只剩变窄');
   });
 
-  await test('★ 弹窗右下角可横向拖动，且能**超过**默认宽（独立窗口要比它更宽）', () => {
+  await test('★ 弹窗右下角可横向拖动，且能超过默认宽（popup 已无独立编辑窗口）', () => {
     truthy(/resize:\s*horizontal/.test(modalLg), '★ `.kh-modal-lg` 要有 `resize: horizontal`，实际 ' + JSON.stringify(modalLg));
     /* 拖拽把手的前提：元素不能是 `overflow: visible`（`.kh-modal` 的 `overflow: hidden` 满足） */
     const modal = block(css, '.kh-modal');
     truthy(modal && /overflow:\s*hidden/.test(modal),
       '★ `.kh-modal` 必须 `overflow: hidden`，否则部分浏览器不出拖拽把手，实际 ' + JSON.stringify(modal));
-    /* 兜底路径（独立编辑窗口）里遮罩两侧留白：窗口窄了弹窗就被钳住，"三条路径一模一样"破功。
-     * 窗口宽不再手抄 1100，而是从 `EDITOR_WIN_W`（= EDITOR_W + 2×PAD）派生 ⇒ 只判关系与取用方式。 */
-    truthy(winPad >= 20,
-      '★ 遮罩两侧留白（`EDITOR_WIN_PAD`）至少 20px，现在 ' + winPad + ' —— 窗口窄了编辑器会被钳成 ' + (editorW - winPad * 2) + 'px');
-    truthy(/width:\s*\(KH\.Config && KH\.Config\.EDITOR_WIN_W\)/.test(POPUP),
-      '★ `popup.js` 开独立窗口的宽必须取自 `KH.Config.EDITOR_WIN_W`（不许再手抄 1100）');
+    /* 2.0.23.14：popup 的快速添加/独立编辑窗口已退役，popup.js 不得再引用旧开窗宽常量。 */
+    falsy(/EDITOR_WIN_W/.test(POPUP),
+      '★ popup.js 不应再引用已退役的 `EDITOR_WIN_W` 开窗常量');
   });
 
   await test('★ 富文本编辑框 / 文本域放开宽度（旧口径 `resize: vertical` 已随用户改口作废）', () => {

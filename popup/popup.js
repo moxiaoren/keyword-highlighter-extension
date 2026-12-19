@@ -8,9 +8,8 @@
  *     （内容脚本读不到 session 区，所以判定与落盘都在后台，弹窗只发 `MSG.TAB_DISABLED_SET`）。
  *     `storage.local.siteDisabledMap` 只剩"历史站点级禁用"的存量：**只读不写**，存量继续生效。
  *   · 版本显示 → `chrome.runtime.getManifest().version`（manifest 是唯一真源）
- *   · 快速添加 → 两条路：① **委托当前网页**（`MSG.EDITOR_OPEN` 让内容脚本在页面上弹
- *     1040px 三列编辑器）；② 委托不了就**另开独立编辑窗口**（`popup/editor.html`，1100×500，同一套 UI）。
- *     **两条路都会关掉本弹窗**（「在本弹窗内联」是 v1 旧行为，早已不是 —— 见 C7 F-7）
+ *   · 关键词新增/修改统一在设置页「关键词管理」；工具栏弹窗只留「管理关键词」一个配置入口，
+ *     不再承载快速添加或完整设置入口（2.0.23.14）。
  *   · 关键词数 → **直接读配置**（`cfg.keywords` 条数，按条目计、含已停用条目），
  *     与命中统计无关（命中统计功能已于 1.99.99.19 整体移除，弹窗不再读 `stats`）
  * ========================================================================= */
@@ -32,10 +31,6 @@
   const ico = (name, size) => (window.KH && window.KH.Icons ? window.KH.Icons.svg(name, { size: size || 16 }) : '');
   /** 更新检测超时兜底：不让提示条永远停在「检查更新中…」 */
   const UPDATE_TIMEOUT_MS = 15000;
-  /** 「＋ 快速添加」等**用户点击**路径的超时：短得多是刻意的 —— 这条路的兜底（独立编辑窗口）
-   *  功能上与页面委派等价，所以卡住时**立刻换路**比让用户对着没反应的按钮等 15s 强（C7 F-4）。 */
-  const EDITOR_TIMEOUT_MS = 2000;
-
   let cfg = null;
   let hostname = '';
   /* 【2.0.7.2 需求⑤】当前标签页是否被"标签页级临时禁用"（真值来源 = 内容脚本回报，
@@ -356,7 +351,9 @@
     if (lbl) lbl.removeAttribute('aria-busy');
     $('chk-global').disabled = false;
     $('chk-global').checked = !!enabled;
-    $('global-state').textContent = enabled ? '全局已开启' : '全局已暂停';
+    $('global-state').innerHTML = enabled ? '高亮<span class="kh-pop-hl">已开启</span>' : '高亮<span class="kh-pop-hl">已暂停</span>';
+    const shell = $('lbl-global') && $('lbl-global').closest('.kh-pop');
+    if (shell) shell.classList.toggle('is-off', !enabled);
   }
 
   /* 状态**读不出来时不许猜**（C7 O-4）：开关留在"未就绪"外观且不可点，副标题说实话。
@@ -367,6 +364,8 @@
     $('chk-global').disabled = true;
     $('chk-global').checked = false;
     $('global-state').textContent = '状态读取失败';
+    const shell = $('lbl-global') && $('lbl-global').closest('.kh-pop');
+    if (shell) shell.classList.remove('is-off');
   }
 
   function setSiteDisabledView(disabled, known) {
@@ -585,62 +584,6 @@
     toast(curTabDisabled ? '已禁用本标签页的高亮' : '已恢复本标签页的高亮', 'ok');
   });
 
-  /* 快速添加：与关键词管理界面**一模一样**的独立编辑器（用户实测要求："单独弹出一个一模一样的弹出"）。
-   *  ① 首选**委托当前网页**：1040px 三列原地覆盖在页面上，观感就是选项页那个弹窗；
-   *  ② 委托不了时（chrome:// / 扩展页 / 内容脚本还没注入，例如刚重载扩展未刷新页面）
-   *     **另开一个独立编辑窗口**（popup/editor.html，1100×500，同一套 UI）——
-   *     绝不回退成"塞进 348px 的插件弹窗里"（那正是用户否掉的观感）。
-   * 说明：v2 早期把"另开窗口"列为要避免的做法（R8），但那是针对"跳设置页、还得自己再点添加"；
-   *   这里开的是**只装编辑器的独立窗口**，用户看到的就是那个弹窗本身，语义与观感都成立。
-   */
-  async function openQuickAdd(tabId) {
-    try {
-      let id = tabId;
-      if (id == null) {
-        const [t] = await chrome.tabs.query({ active: true, currentWindow: true });
-        id = t && t.id;
-      }
-      if (id != null) {
-        /* 内容脚本"在但卡住"时回执永不返回 ⇒ 旧写法永远 await，用户点 ＋ 毫无反应（C7 F-4）。
-         * 超时（或 reject）一律落到下面的独立窗口兜底，**不假装成功**。 */
-        const r = await withTimeout(
-          chrome.tabs.sendMessage(id, { type: KH.MSG.EDITOR_OPEN }),
-          EDITOR_TIMEOUT_MS,
-          () => {
-            console.warn('[KH] popup：内容脚本 ' + (EDITOR_TIMEOUT_MS / 1000) + 's 未应答 EDITOR_OPEN，改开独立窗口');
-            return null;
-          }
-        );
-        if (r && r.ok) { window.close(); return 'page'; }   // 已在页面上弹出 → 弹窗功成身退
-      }
-    } catch (err) { /* 内容脚本不可达 → 走独立窗口 */ }
-    /* 独立窗口也可能开不出来（窗口数顶到上限 / 内存不足 / 被企业策略禁用）——
-     * 旧写法把 `windows.create` 放在 try 之外、调用处也不 catch ⇒ **零 toast、零日志、
-     * 弹窗停在原地**，用户看到的就是"点了没反应"（C-5 注入实测）。这里必须明说。 */
-    try {
-      await chrome.windows.create({
-        url: chrome.runtime.getURL('popup/editor.html'),
-        /* 尺寸不手抄（票 #48）：编辑器宽 + 两侧留白，当前 = 1100×500。
-         * 真值在 `KH.Config.EDITOR_W` / `EDITOR_WIN_W`，这里只做取用。 */
-        type: 'popup',
-        width: (KH.Config && KH.Config.EDITOR_WIN_W) || 1100,
-        height: (KH.Config && KH.Config.EDITOR_WIN_H) || 500
-      });
-    } catch (err) {
-      toast('无法打开编辑窗口，请重试或到设置页添加', 'error');
-      return 'failed';
-    }
-    window.close();
-    return 'window';
-  }
-
-  /* 调用处兜底：openQuickAdd 之外的意外异常也不许变成 unhandled rejection（一样是"点了没反应"） */
-  $('btn-add').addEventListener('click', () => {
-    openQuickAdd(null).catch(() => toast('无法打开编辑窗口，请重试或到设置页添加', 'error'));
-  });
-  /* 供真浏览器回归直接驱动（等价于点按钮，但可以指定目标标签页） */
-  KH.popupOpenQuickAdd = openQuickAdd;
-
   /* 更新通道切换：稳定版 ←→ 测试版（只写本机设置；读写实现都在 src/core/channel.js）。
    * 旧注释写的是"测试版读 latest-beta.json、稳定版读 latest.json"—— 那是**检查更新**时代的模型；
    * 现在插件入口不再检查线上更新，这个开关只决定本机档位（并在独立测试版包上锁成只读）。
@@ -721,18 +664,9 @@
   // 帮助：跳到设置页「帮助与隐私」分区（v1 曾出现点击无效，这里保证绑定 + 可测）
   $('btn-help').addEventListener('click', () => openOptions('help', '打开帮助失败'));
 
-  // 完整设置：落回默认分区（关键词管理）
-  $('btn-options').addEventListener('click', () => openOptions('keywords'));
-
-  // 两张信息卡也是入口：关键词数 → 关键词管理；当前站点 → 站点规则
-  for (const [id, section] of [['card-keywords', 'keywords'], ['card-site', 'sites']]) {
-    const card = $(id);
-    if (!card) continue;
-    card.addEventListener('click', () => openOptions(section));
-    card.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openOptions(section); }
-    });
-  }
+  // 两个状态卡片直接深链到对应设置分区；都是原生 button，键盘由浏览器触发 click。
+  $('card-keywords').addEventListener('click', () => openOptions('keywords'));
+  $('card-site').addEventListener('click', () => openOptions('sites'));
 
   // 外部变更（background 广播 / 其它弹窗页 / 内容脚本）→ 实时同步
   chrome.storage.onChanged.addListener((changes, area) => {

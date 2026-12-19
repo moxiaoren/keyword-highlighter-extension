@@ -2057,18 +2057,18 @@ module.exports = async function runUi(ctx) {
     const opts0 = await opt.evaluate(() => {
       const tgt = document.querySelector('.kh-modal.kh-cfg-dialog .kh-cfg-target');
       if (!tgt) return null;
-      return { hidden: !!tgt.hidden, opts: [...tgt.querySelectorAll('button.kh-cfg-cap')].map((b) => ({ t: b.textContent.trim(), on: b.classList.contains('is-on') })) };
+      return { hidden: !!tgt.hidden, opts: [...tgt.querySelectorAll('button.kh-cfg-pickrow-radio')].map((b) => ({ t: b.querySelector('.kh-cfg-pickname').textContent.trim(), on: b.classList.contains('is-on') })) };
     });
     truthy(opts0, '开「比对」后要出现比对对象胶囊');
     eq(opts0.hidden, false, '开「比对」后对象胶囊要露出来');
     eq(opts0.opts.map((o) => o.t).join(','), '著作权人', '候选只有另一个字段（不含自己）');
     eq(opts0.opts[0].on, false, '还没点，不能预设目标');
 
-    await opt.click('.kh-modal.kh-cfg-dialog .kh-cfg-target button.kh-cfg-cap');
+    await opt.click('.kh-modal.kh-cfg-dialog .kh-cfg-target button.kh-cfg-pickrow-radio');
     await opt.waitForTimeout(150);
     const picked = await opt.evaluate(() => {
       const dlg = document.querySelector('.kh-modal.kh-cfg-dialog');
-      const on = [...dlg.querySelectorAll('.kh-cfg-target button.kh-cfg-cap')].map((b) => ({ t: b.textContent.trim(), on: b.classList.contains('is-on') }));
+      const on = [...dlg.querySelectorAll('.kh-cfg-target button.kh-cfg-pickrow-radio')].map((b) => ({ t: b.querySelector('.kh-cfg-pickname').textContent.trim(), on: b.classList.contains('is-on') }));
       const confirm = dlg.querySelector('.kh-cfg-confirm');
       return { on, disabled: !!confirm.disabled, err: ((dlg.querySelector('.kh-cfg-error') || {}).textContent || '').trim() };
     });
@@ -2125,7 +2125,7 @@ module.exports = async function runUi(ctx) {
       const dlg = document.querySelector('.kh-modal.kh-cfg-dialog');
       const sel = dlg && dlg.querySelector('select[data-kh="compare"]');
       const tgt = dlg && dlg.querySelector('.kh-cfg-target');
-      const on = tgt ? [...tgt.querySelectorAll('button.kh-cfg-cap')].filter((b) => b.classList.contains('is-on')).map((b) => b.textContent.trim()) : [];
+      const on = tgt ? [...tgt.querySelectorAll('button.kh-cfg-pickrow-radio')].filter((b) => b.classList.contains('is-on')).map((b) => b.querySelector('.kh-cfg-pickname').textContent.trim()) : [];
       return { hasDlg: !!dlg, onVal: sel ? sel.value : '', target: on[0] || '', hidden: tgt ? !!tgt.hidden : null };
     });
     truthy(again.hasDlg, '重开后能打开配置弹窗');
@@ -4164,17 +4164,17 @@ module.exports = async function runUi(ctx) {
    * 少一次页面往返，断言一条不少。 */
   await test('★ 弹窗首屏结构：logo / 标题 / 全局状态 / 全局开关 + 站点卡域名与徽标', async () => {
     const r = await pop.evaluate(() => ({
-      logo: !!document.querySelector('.kh-pop-logo'),
-      title: (document.body.textContent.match(/关键词高亮/) || [])[0] || null,
+      logo: !!document.querySelector('.kh-pop-badge svg'),
+      title: (document.body.textContent.match(/高亮助手/) || [])[0] || null,
       state: (document.getElementById('global-state') || {}).textContent || null,
       toggle: !!document.getElementById('chk-global'),
       name: (document.getElementById('site-name') || {}).textContent || null,
       badge: (document.getElementById('site-badge') || {}).textContent || null
     }));
     console.log('        首屏: ' + JSON.stringify(r));
-    truthy(r.logo, '应有 logo（🔍）');
-    truthy(r.title, '应有标题「关键词高亮」');
-    truthy(r.state && /全局已(开启|暂停)/.test(r.state), '副标题应显示全局状态，实际 ' + r.state);
+    truthy(r.logo, '应有书衣笔徽 SVG（图标由 icons.js 注入）');
+    truthy(r.title, '应有品牌标题「高亮助手」');
+    truthy(r.state && /高亮已(开启|暂停)/.test(r.state), '主状态应显示高亮已开启/已暂停，实际 ' + r.state);
     truthy(r.toggle, '应有全局开关');
     truthy(r.name, '应显示站点名/域名，实际 ' + r.name);
     truthy(r.badge, '应有生效/失效徽标');
@@ -4183,130 +4183,84 @@ module.exports = async function runUi(ctx) {
   /* 1.99.99.19：命中统计功能整体移除（含文本关键词统计），「关键词数」保留（它只是配置项计数）。
    * 这条同时锁四件事：① 界面上不再有统计痕迹；② 保留的关键词数卡数字 = 配置里的条数；
    * ③ 不报错；④ 去掉一整块后**没有留下空白占位行**、信息卡与操作区左右边距一致。 */
-  await test('★ 统计功能已整体移除：无「今日命中」/「清零」；关键词数 = 配置条数；重排无空白占位', async () => {
-    /* 先塞一个"很大的历史统计 + 空的当日桶"——旧版弹窗会把它当「今日命中」显示（9999 或 0）。
-     * 残留的 `stats` 键正是存量用户升级后的真实形态：新版连卡片都不存在，顺带锁"不再读取、不报错"。 */
+  await test('★ 统计功能已整体移除：无「今日命中」/「清零」；关键词库只负责配置计数；主区块无空白占位', async () => {
     const seed = await api.extensionPage('options/options.html');
     await seed.evaluate(async () => {
       const r = await new Promise((res) => chrome.storage.local.get(['stats'], res));
-      const s = r.stats || {};
-      s.keywordHits = { k1: 9999 };
-      s.siteHits = { 'x.com': 9999 };
-      s.daily = {};
-      await new Promise((res) => chrome.storage.local.set({ stats: s }, res));
+      const st = r.stats || {};
+      st.keywordHits = { k1: 9999 };
+      st.siteHits = { 'x.com': 9999 };
+      st.daily = {};
+      await new Promise((res) => chrome.storage.local.set({ stats: st }, res));
     });
     await seed.close();
     await pop.reload({ waitUntil: 'load' });
     await pop.waitForTimeout(600);
-
     const r = await pop.evaluate(() => {
-      const box = (el) => {
-        const b = el.getBoundingClientRect();
-        return { l: Math.round(b.left), r: Math.round(b.right), t: Math.round(b.top), b: Math.round(b.bottom) };
-      };
-      const info = document.querySelector('.kh-pop-info');
-      const acts = document.querySelector('.kh-pop-actions');
-      /* 竖直方向：按文档顺序取**可见且有高度**的顶层块，量相邻两块之间的空隙 */
-      const blocks = Array.from(document.body.children).filter((el) => {
-        if (/^(SCRIPT|LINK|STYLE)$/.test(el.tagName)) return false;
-        if (el.hidden) return false;
+      const box = (el) => { const b = el.getBoundingClientRect(); return { l: Math.round(b.left), r: Math.round(b.right), t: Math.round(b.top), b: Math.round(b.bottom) }; };
+      const root = document.querySelector('.kh-pop');
+      const blocks = Array.from(root.children).filter((el) => {
+        if (el.classList.contains('kh-pop-wm') || el.hidden) return false;
         if (getComputedStyle(el).display === 'none') return false;
         return el.getBoundingClientRect().height > 0;
       });
       const gaps = [];
       for (let i = 0; i + 1 < blocks.length; i++) {
         const cur = box(blocks[i]), next = box(blocks[i + 1]);
-        gaps.push({
-          from: String(blocks[i].className || blocks[i].tagName),
-          to: String(blocks[i + 1].className || blocks[i + 1].tagName),
-          gap: next.t - cur.b
-        });
+        gaps.push({ from: String(blocks[i].className || blocks[i].tagName), to: String(blocks[i + 1].className || blocks[i + 1].tagName), gap: Math.round(next.t - cur.b) });
       }
       return {
         bodyHasToday: /今日命中/.test(document.body.textContent),
         bodyHasReset: /清零/.test(document.body.textContent),
         hasResetBtn: !!document.getElementById('btn-reset-stats'),
         todayHitsEl: !!document.getElementById('today-hits'),
-        hasKwCard: !!document.querySelector('.kh-stat-card'),
-        kwLabel: /关键词数/.test(document.body.textContent),
+        oldCards: document.querySelectorAll('.kh-stat-card, .kh-stat-card').length,
+        kwLabel: /关键词库/.test(document.body.textContent),
         kw: (document.getElementById('keyword-count') || {}).textContent || null,
-        info: info ? box(info) : null,
-        acts: acts ? box(acts) : null,
+        manage: !!document.getElementById('card-keywords'),
         gaps: gaps
       };
     });
-    console.log('        popup 重排: ' + JSON.stringify(r));
-
-    /* ① 统计痕迹必须**彻底**消失（文案 / 元素 / 清零按钮三处都查） */
+    console.log('        popup 信息架构: ' + JSON.stringify(r));
     falsy(r.bodyHasToday, '弹窗里不该再有「今日命中」');
     falsy(r.bodyHasReset, '弹窗里不该再有「清零」');
     falsy(r.hasResetBtn, '不该再有 #btn-reset-stats 清零按钮');
     falsy(r.todayHitsEl, '不该再有 #today-hits 元素（历史统计桶塞到 9999 也不显示）');
-
-    /* ② 保留的「关键词数」= 配置里的关键词条数 */
-    truthy(r.hasKwCard && r.kwLabel, '应保留「关键词数」卡，实际 ' + JSON.stringify(r));
+    eq(r.oldCards, 0, '旧统计卡 / 状态卡 DOM 不应残留');
+    truthy(r.kwLabel && r.manage, '应有关键词组与唯一配置入口「管理关键词」');
     truthy(r.kw !== null, '应有 #keyword-count');
     const cfgCount = await pop.evaluate(async () => {
       const r2 = await new Promise((res) => chrome.storage.local.get(['keywords'], res));
       return (r2.keywords || []).length;
     });
     eq(String(r.kw).trim(), String(cfgCount), '关键词数应等于配置里的关键词条数（' + cfgCount + '），实际 ' + r.kw);
-
-    /* ④ 重排：信息行与操作区左右边距一致（都与 body 内容区对齐，不缩进也不缺一块） */
-    truthy(r.info && r.acts, '信息行与操作区都应存在');
-    eq(r.info.l, r.acts.l, '信息行与操作区左边距应一致');
-    eq(r.info.r, r.acts.r, '信息行与操作区右边距应一致');
-    /* ④ 重排：相邻主区块之间不得出现"空白占位行"（> 24px 的竖向空洞即视为残留占位） */
     const holes = (r.gaps || []).filter((g) => g.gap > 24);
     eq(holes.length, 0, '主区块之间不该有 > 24px 的空白占位：' + JSON.stringify(r.gaps));
-
-    /* ③ 不报错（统计移除后残留 stats 键也不得引发异常） */
     falsy(popErrors.length, 'popup 报错：' + popErrors.join(' | '));
     await shot(pop, '12b-popup-nostats');
   });
 
-  await test('★ ＋ 快速添加：先委托当前网页；委托不了就开**独立编辑窗口**（不再塞进弹窗内联）', async () => {
-    const urlBefore = pop.url();
-    /* 真实场景里 popup 是独立小窗，`active tab` 就是用户正在看的那一页 → 委托成功、popup 自己关掉。
-     * 这里 popup 是以**普通标签页**打开的（自动化环境），active tab 就是它自己（没有内容脚本）
-     * → 消息会失败 → 正好用来验"独立窗口"这条兜底路径。先打桩确认它**先尝试过委托**。 */
-    await pop.evaluate(() => {
-      window.__sent = [];
-      window.__win = [];
-      window.__closed = false;
-      /* 自动化环境里 popup 是**普通标签页**，window.close() 会真把它关掉 → 后续断言全部失效。
-       * 打桩拦下（真实 popup 是独立小窗，关掉是正确行为）。 */
-      window.close = () => { window.__closed = true; };
-      const origMsg = chrome.tabs.sendMessage;
-      chrome.tabs.sendMessage = function (id, msg) {
-        window.__sent.push({ id: id, type: msg && msg.type });
-        try { return origMsg.apply(this, arguments); } catch (e) { return undefined; }
-      };
-      chrome.windows.create = function (opts) {
-        window.__win.push(opts && opts.url);
-        return Promise.resolve({ id: 1 });        // 别真开窗，免得污染后续用例
-      };
-    });
-    await pop.click('#btn-add');
-    await pop.waitForTimeout(800);
+  await test('★ 快速添加已退役：只保留管理关键词一个配置入口，旧桥接/旧消息/编辑组件全不在 popup', async () => {
     const r = await pop.evaluate(() => ({
-      modal: !!document.querySelector('.kh-modal, .kh-editor'),
-      secs: document.querySelectorAll('.kh-editor-sec').length,
-      url: location.href,
-      sent: window.__sent || [],
-      win: window.__win || [],
-      closed: window.__closed
+      add: !!document.getElementById('btn-add'),
+      options: !!document.getElementById('btn-options'),
+      manageText: (document.getElementById('card-keywords') || {}).textContent || '',
+      manageTitle: (document.getElementById('card-keywords') || {}).title || '',
+      legacyPopup: typeof (window.KH && KH.popupOpenQuickAdd),
+      legacyMsg: Object.values((window.KH && KH.MSG) || {}).filter((v) => /editor:open/.test(String(v))),
+      editorScript: !!document.querySelector('script[src*="keyword-editor"], script[src*="page-editor"], script[src*="popup/editor.js"]'),
+      modal: !!document.querySelector('.kh-modal, .kh-editor')
     }));
-    console.log('        委托尝试: ' + JSON.stringify(r.sent) + '；独立窗口: ' + JSON.stringify(r.win) +
-      '；弹窗内联 modal=' + r.modal + '；弹窗已关闭=' + r.closed);
-    truthy(r.sent.some((x) => x.type === 'kh:editor:open'),
-      '点「快速添加」应**先**向当前标签页发 kh:editor:open（委托页面弹 1:1 编辑器），实际 ' + JSON.stringify(r.sent));
-    truthy(r.win.some((u) => /popup\/editor\.html$/.test(u || '')),
-      '委托不了时应开独立编辑窗口 popup/editor.html，实际 ' + JSON.stringify(r.win));
-    truthy(r.closed, '开完独立窗口后 popup 应自己关掉');
-    falsy(r.modal, '**不该**再退回"塞进插件弹窗里的内联编辑器"（用户明确否掉的观感）');
-    eq(pop.url(), urlBefore, '不应跳转到设置页');
-    await shot(pop, '12-popup-quickadd');
+    console.log('        入口精简: ' + JSON.stringify(r));
+    falsy(r.add, 'popup 不应再有 #btn-add（快速添加）');
+    falsy(r.options, 'popup 不应再有 #btn-options（完整设置）');
+    truthy(/管理关键词/.test(r.manageText), '唯一配置入口应显示「管理关键词」，实际 ' + r.manageText);
+    truthy(/关键词管理/.test(r.manageTitle), '入口 title 应指向关键词管理分区');
+    eq(r.legacyPopup, 'undefined', 'KH.popupOpenQuickAdd 旧桥接不应再暴露');
+    eq(r.legacyMsg.length, 0, 'KH.MSG 不应再有 kh:editor:open');
+    falsy(r.editorScript, 'popup.html 不应再加载关键词编辑组件');
+    falsy(r.modal, 'popup 内不得残留内联编辑器');
+    await shot(pop, '12-popup-clean');
   });
 
   await test('★ 禁用本标签页按钮按状态切换文案/图标', async () => {
@@ -4610,8 +4564,8 @@ module.exports = async function runUi(ctx) {
     await p.goto('chrome-extension://' + api.extId + '/popup/popup.html', { waitUntil: 'load' });
     await p.waitForTimeout(1200);
     const samples = await p.evaluate(() => window.__samples || []);
-    const cons = samples.filter((s) => s.sub === '全局已开启' && !s.chk);
-    const inv = samples.filter((s) => !s.disabled && s.sub !== (s.chk ? '全局已开启' : '全局已暂停'));
+    const cons = samples.filter((s) => s.sub === '高亮已开启' && !s.chk);
+    const inv = samples.filter((s) => !s.disabled && s.sub !== (s.chk ? '高亮已开启' : '高亮已暂停'));
     const notReady = samples.filter((s) => s.disabled || s.busy);
     console.log('        O-4 采样 ' + samples.length + ' 点 · 首帧=' + JSON.stringify(samples[0]) +
       ' · 末帧=' + JSON.stringify(samples[samples.length - 1]) +
@@ -4621,7 +4575,7 @@ module.exports = async function runUi(ctx) {
     eq(inv.length, 0, '开关一旦可交互，文案就必须与勾选态一致 · 样本 ' + JSON.stringify(inv.slice(0, 3)));
     truthy(notReady.length > 0, '首屏必须真的出现过「未就绪」态（否则只是把错帧换成另一种谎）');
     const last = samples[samples.length - 1];
-    eq(last.sub, '全局已暂停', '收口后应是「全局已暂停」，实际 ' + last.sub);
+    eq(last.sub, '高亮已暂停', '收口后应是「高亮已暂停」，实际 ' + last.sub);
     eq(last.chk, false, '收口后开关应未勾选');
     eq(last.disabled, false, '收口后开关应可点');
     await p.close();
@@ -4644,135 +4598,43 @@ module.exports = async function runUi(ctx) {
     await g.close();
   });
 
-  await test('★ O-5 页内编辑器：样式到手 ⇒ 在网页 ShadowRoot 里开；样式读不到 ⇒ 不留白板、退回独立窗口', async () => {
-    const openFromPopup = async (page) => {
-      const popup = await api.context.newPage();
-      await popup.goto('chrome-extension://' + api.extId + '/popup/popup.html', { waitUntil: 'load' });
-      await popup.evaluate(() => { window.close = () => { window.__closed = true; }; });
-      await popup.waitForFunction(() => typeof KH !== 'undefined' && typeof KH.popupOpenQuickAdd === 'function', null, { timeout: 15000 });
-      const ret = await popup.evaluate((id) => KH.popupOpenQuickAdd(id).catch((e) => 'ERR:' + e.message), page);
-      return { popup: popup, ret: ret };
-    };
-    const hostRead = (page) => page.evaluate(() => {
-      const host = document.getElementById('kh-page-editor-host');
-      if (!host) return { host: false };
-      const sr = host.shadowRoot;
-      const style = sr && sr.querySelector('style');
-      const modal = sr && sr.querySelector('.kh-modal-lg');
-      const cols = sr && sr.querySelector('.kh-editor-cols');
-      return {
-        host: true, hasShadow: !!sr,
-        styleHost: style ? String(style.textContent).indexOf(':host') >= 0 : null,
-        styleRoot: style ? String(style.textContent).indexOf(':root') >= 0 : null,
-        cols: cols ? cols.children.length : null,
-        modalW: modal ? Math.round(modal.getBoundingClientRect().width) : null
-      };
-    });
-
-    /* ---- 正路：样式能读到 ⇒ 委托当前网页，在 ShadowRoot 里开 860px 三列 ---- */
+  await test('★ O-5/O-6 退役守卫：popup 不再暴露页内编辑器桥接，打开网页也不再创建编辑器宿主', async () => {
+    const rp = await pop.evaluate(() => ({
+      legacyPopup: typeof (window.KH && KH.popupOpenQuickAdd),
+      legacyMsg: Object.values((window.KH && KH.MSG) || {}).filter((v) => /editor:open/.test(String(v))).length
+    }));
+    eq(rp.legacyPopup, 'undefined', 'popup 不再提供 KH.popupOpenQuickAdd');
+    eq(rp.legacyMsg, 0, 'popup 协议表不再含 kh:editor:open');
     const good = await api.context.newPage();
     await good.goto(ORIGIN + '/spa.html', { waitUntil: 'load' });
     await good.waitForTimeout(1200);
-    const goodTab = await api.sw.evaluate((u) => chrome.tabs.query({}).then((ts) => {
-      const t = ts.filter((x) => String(x.url || '').indexOf(u + '/spa.html') === 0)[0];
-      return t ? t.id : null;
-    }), ORIGIN);
-    const r1 = await openFromPopup(goodTab);
-    await good.waitForTimeout(1000);
-    const inPage = await hostRead(good);
-    console.log('        O-5 正路: 返回=' + JSON.stringify(r1.ret) + ' · 页内=' + JSON.stringify(inPage));
-    eq(r1.ret, 'page', '样式正常应委托当前网页（返回 page）');
-    truthy(inPage.host && inPage.hasShadow, '网页里应出现宿主 + ShadowRoot');
-    truthy(inPage.styleHost === true && inPage.styleRoot === false, 'ShadowRoot 样式应把 :root 改写成 :host');
-    eq(inPage.cols, 3, '页内编辑器应是三列');
-    truthy(inPage.modalW >= 1020 && inPage.modalW <= 1060, '页内编辑器应是 1040px 级别（与选项页同源），实际 ' + inPage.modalW);
-    await r1.popup.close();
-
-    /* ---- 失败路：**真删两份样式**的临时副本再开一次浏览器 ----
-     * 为什么不用 route 拦截：Playwright 拦不到 `chrome-extension://` 请求（实测 route.abort() 后
-     * 样式照样到手、返回值仍是 page）⇒ 只有"文件真的不在"才能造出这个失败。 */
-    const fsx = require('fs');
-    const osx = require('os');
-    const pathx = require('path');
-    const { launch } = require('./harness');
-    const tmp = fsx.mkdtempSync(pathx.join(osx.tmpdir(), 'kh-nocss-'));
-    const extCopy = pathx.join(tmp, 'ext');
-    const EXT_ROOT = process.env.KH_EXT_DIR
-      ? pathx.resolve(process.env.KH_EXT_DIR)
-      : (fsx.existsSync(pathx.join(__dirname, '..', 'manifest.json'))
-        ? pathx.resolve(__dirname, '..')
-        : pathx.resolve(__dirname, '..', 'work', 'keyword-highlighter'));
-    fsx.cpSync(EXT_ROOT, extCopy, {
-      recursive: true,
-      /* 只复制会进交付包的东西：`_profiles`（浏览器 profile，里面有锁着的 Cookies）、
-       * `e2e/`（装置自身）、`release/`（密钥）、`dist/`、`node_modules/`、`_out/` 都不跟走。
-       * 2026-11-01 实测踩到：装置进仓后 `e2e/_profiles` 也在仓内，复制时报
-       * `EBUSY: resource busy or locked, copyfile …\\Default\\Network\\Cookies`。 */
-      filter: (s) => !/([\\/])(\.git|dist|node_modules|_out|_profiles|release|e2e)([\\/]|$)/.test(s)
-    });
-    for (const rel of ['src/ui/tokens.css', 'src/ui/components/components.css']) {
-      fsx.rmSync(pathx.join(extCopy, rel), { force: true });
-    }
-    let api2 = null;
-    try {
-      api2 = await launch({ extensionDir: extCopy });
-      const bad = await api2.context.newPage();
-      const warns = [];
-      bad.on('console', (m) => {
-        const t = m.text() || '';
-        if (t.indexOf('编辑器样式读取失败') >= 0 || t.indexOf('样式不全') >= 0) warns.push(t);
-      });
-      await bad.goto(ORIGIN + '/spa.html', { waitUntil: 'load' });
-      await bad.waitForTimeout(1200);
-      const badTab = await api2.sw.evaluate((u) => chrome.tabs.query({}).then((ts) => {
-        const t = ts.filter((x) => String(x.url || '').indexOf(u + '/spa.html') === 0)[0];
-        return t ? t.id : null;
-      }), ORIGIN);
-      const popup2 = await api2.context.newPage();
-      await popup2.goto('chrome-extension://' + api2.extId + '/popup/popup.html', { waitUntil: 'load' });
-      await popup2.evaluate(() => { window.close = () => { window.__closed = true; }; });
-      await popup2.waitForFunction(() => typeof KH !== 'undefined' && typeof KH.popupOpenQuickAdd === 'function', null, { timeout: 15000 });
-      const waiter = api2.context.waitForEvent('page', { predicate: (pg) => pg.url().indexOf('/popup/editor.html') >= 0, timeout: 12000 }).catch(() => null);
-      const r2 = await popup2.evaluate((id) => KH.popupOpenQuickAdd(id).catch((e) => 'ERR:' + e.message), badTab);
-      const editorWin = await waiter;
-      /* 【2026-10-11 全量跑时假红一次 → 固定时长换等待】popup 侧有 2s 超时兜底
-       * （popup.js 的 `EDITOR_TIMEOUT_MS=2000`，超时即落独立窗口），而内容脚本那侧的
-       * `open()` 还在等「样式 fetch 失败」——宿主是**之后**才被撤掉的；整机负载高时 600ms 不够。
-       * 断言的对象是"最终不许留下宿主"，所以等它消失（有上限），而不是赌睡够没睡够。
-       * 强度不变：等到 8s 还在 ⇒ 下一行 eq(leftover.host,false) 照旧判红。 */
-      await bad.waitForFunction(() => !document.getElementById('kh-page-editor-host'), null, { timeout: 8000 }).catch(() => {});
-      const leftover = await hostRead(bad);
-      console.log('        O-5 失败路（真删两份 CSS 的副本）: 返回=' + JSON.stringify(r2) +
-        ' · 独立窗口=' + (editorWin ? editorWin.url() : '(没等到)') +
-        ' · 页面残留=' + JSON.stringify(leftover) + ' · 控制台告警=' + JSON.stringify(warns.slice(0, 2)));
-      eq(r2, 'window', '样式读不到时不许假装成功（旧代码回 page + {ok:true} 让 popup 关掉自己）');
-      eq(leftover.host, false, '样式不全就**不该**在页面里留下宿主（旧代码会留一个没样式的白板弹窗）');
-      truthy(!!editorWin, '应真的开出独立编辑窗口 popup/editor.html');
-      truthy(warns.length >= 1, '控制台必须留下"样式读取失败/样式不全"的诚实记录');
-      if (editorWin) { try { await editorWin.close(); } catch (e) { /* 忽略 */ } }
-      await popup2.close();
-      await bad.close();
-    } finally {
-      if (api2) { try { await api2.close(); } catch (e) { /* 忽略 */ } }
-      try { fsx.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* 忽略 */ }
-    }
+    const inPage = await good.evaluate(() => ({
+      host: !!document.getElementById('kh-page-editor-host'),
+      modal: !!document.querySelector('.kh-modal-lg')
+    }));
+    falsy(inPage.host, '打开普通网页不应再创建 #kh-page-editor-host');
+    falsy(inPage.modal, '普通网页不应被注入编辑弹窗');
     await good.close();
   });
 
   /* 【2.0.8.7 测试精简】底部三件与「无 JS 报错」合并：同一会话、同一份累积错误列表。 */
-  await test('底部：帮助 / 完整设置 / 动态版本徽标 + 全程无 JS 报错', async () => {
+  await test('底部：帮助 / 管理关键词 / 更新通道 / 动态版本徽标 + 全程无 JS 报错', async () => {
     const r = await pop.evaluate(() => ({
       help: !!document.getElementById('btn-help'),
       options: !!document.getElementById('btn-options'),
+      manage: !!document.getElementById('card-keywords'),
+      channel: !!document.getElementById('btn-channel'),
       ver: (document.getElementById('version') || {}).textContent || ''
     }));
     truthy(r.help, '应有「帮助」');
-    truthy(r.options, '应有「完整设置」');
+    falsy(r.options, '不应再有「完整设置」（与关键词管理重复）');
+    truthy(r.manage, '应有唯一配置入口「管理关键词」');
+    truthy(r.channel, '更新通道胶囊应保留');
     const ver = await pop.evaluate(() => chrome.runtime.getManifest().version);
     includes(r.ver, ver, '版本徽标应动态读到 ' + ver + '，实际 ' + r.ver);
     falsy(popErrors.length, '报错：' + popErrors.join(' | '));
+    await shot(pop, '13-popup-final');
   });
-
 
   /* 【台账 #11】三步上手不是装饰：点一张卡要真的落到设置页对应小节。
    * 深链能成立，靠的是 options.js 启动时读 location.hash（#sec-xxx → showSection）。 */

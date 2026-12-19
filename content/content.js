@@ -188,22 +188,6 @@
           return false;
 
 
-        case MSG.EDITOR_OPEN:
-          /* popup 的「＋ 快速添加」→ 在当前网页弹 1:1 编辑器。
-           * 只由**顶层 frame** 响应：all_frames=true 时消息会送到每个 iframe，
-           * 不守卫的话每个 iframe 都会弹一个编辑器；
-           * 非顶层**不回话**（返回 false 且不调 sendResponse），让顶层那次的回执生效。 */
-          if (window.top !== window) return false;
-          (async () => {
-            try {
-              const ok = await KH.PageEditor.open(msg.keyword || null);
-              sendResponse({ ok: !!ok });
-            } catch (e) {
-              sendResponse({ ok: false, error: String(e) });
-            }
-          })();
-          return true;
-
         case MSG.STATE_QUERY: {
           /* 回执带上**判定原因**（哪一条门禁关的）：弹窗/徽标直接展示结论，
            * 不必各自再猜一遍"为什么关"（旧版只回布尔，于是两处各写一份解释）。 */

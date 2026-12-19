@@ -3,103 +3,93 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>关键词高亮</title>
+  <title>高亮助手</title>
   <!--
     设计变量：
-      · 唯一真源是 src/ui/tokens.css，这里直接 <link> 它（四个页面同款，同 `:root` 选择器幂等）；
-      · components.css **不再**内嵌令牌副本（2.0.23 删掉，见该文件头注释）；
-    popup.css 里所有颜色一律引用 var(--…)，禁止硬编码色值（策划案 §5 总体风格）。
+      · 唯一真源是 src/ui/tokens.css（--pui-* 只服务本弹窗，日夜两套材质都由令牌切换）；
+      · popup.css 里所有颜色 / 渐变 / 阴影一律引用 var(--…)，禁止硬编码色值。
   -->
   <link rel="stylesheet" href="../src/ui/tokens.css">
   <link rel="stylesheet" href="../src/ui/components/components.css">
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
-  <!-- ① 头部：logo + 标题 + 副标题（随开关实时更新）+ 全局开关 -->
-  <header class="kh-pop-head">
-    <div class="kh-pop-brand">
-      <div class="kh-pop-logo" aria-hidden="true" data-kh-icon="logo" data-kh-size="18"></div>
-      <div class="kh-pop-headtext">
-        <h1 class="kh-pop-title">关键词高亮</h1>
-        <!-- C7 O-4：首屏**不声称任何状态**。旧版这里硬编码「全局已开启」而下面的开关画着未勾选，
-             前 39–43ms 自相矛盾；现在与 #site-name 的「加载中…」同档，读到真值由 renderGlobalState 落定。 -->
-        <span class="kh-pop-subtitle" id="global-state">读取中…</span>
+  <main class="kh-pop" aria-label="高亮助手工具栏弹窗">
+    <span class="kh-pop-wm" aria-hidden="true">閱</span>
+
+    <!-- ① 品牌栏：书衣笔徽 + 助手名 + 全局开关 -->
+    <header class="kh-pop-head">
+      <div class="kh-pop-brand">
+        <span class="kh-pop-badge" aria-hidden="true" data-kh-icon="edit" data-kh-size="19"></span>
+        <div class="kh-pop-headtext">
+          <h1 class="kh-pop-name">高亮助手</h1>
+          <span class="kh-pop-en">KEYWORD HIGHLIGHTER</span>
+        </div>
       </div>
-    </div>
-    <label class="kh-switch" id="lbl-global" title="全局高亮开关" aria-busy="true">
-      <input type="checkbox" id="chk-global" aria-label="全局高亮" disabled>
-      <span class="kh-slider"></span>
-    </label>
-  </header>
+      <label class="kh-switch" id="lbl-global" title="全局高亮开关" aria-busy="true">
+        <input type="checkbox" id="chk-global" aria-label="全局高亮" disabled>
+        <span class="kh-slider"></span>
+      </label>
+    </header>
 
-  <!-- ② 信息行：当前站点卡片（站点名/域名 + 生效/失效徽标）+ 关键词数卡（配置项计数） -->
-  <div class="kh-pop-info">
-    <div class="kh-pop-card kh-site-card is-link" id="card-site" role="button" tabindex="0"
-         title="打开设置页的「站点规则」">
-      <span class="kh-site-icon" aria-hidden="true" data-kh-icon="sites"></span>
-      <div class="kh-site-meta">
-        <span class="kh-site-label">当前站点</span>
-        <span class="kh-site-name" id="site-name">加载中…</span>
+    <!-- ② 主状态：首屏不声称状态；读到真值后由 renderGlobalState 落定 -->
+    <section class="kh-pop-hero" aria-live="polite">
+      <h2 class="kh-pop-status" id="global-state">读取中…</h2>
+      <p class="kh-pop-sub">命中关键词时，自动高亮并整理重点 · <span class="kh-pop-ver" id="version" title="当前版本">v—</span></p>
+    </section>
+
+    <!-- ③ 当前页面：点站点信息去站点规则；右侧按钮只管当前标签页 -->
+    <section class="kh-pop-site" aria-label="当前页面">
+      <button type="button" class="kh-pop-site-link" id="card-site" title="打开设置页的「站点规则」">
+        <span class="kh-pop-icon" aria-hidden="true" data-kh-icon="sites" data-kh-size="16"></span>
+        <span class="kh-pop-siteinfo">
+          <span class="kh-pop-label">当前页面</span>
+          <strong class="kh-pop-host" id="site-name">加载中…</strong>
+          <span class="kh-pop-site-state" id="site-badge">生效中</span>
+        </span>
+      </button>
+      <button type="button" class="kh-pop-ban" id="btn-site" title="临时禁用/恢复本标签页的高亮">
+        <span id="btn-site-icon" class="kh-pop-ban-ico" aria-hidden="true"></span><span id="btn-site-text">禁用本标签页</span><kbd class="kh-pop-key" id="btn-site-key" hidden></kbd>
+      </button>
+    </section>
+
+    <!-- ④ 关键词库：唯一配置入口「管理关键词」；计数含已停用条目，与命中统计无关 -->
+    <section class="kh-pop-library" aria-label="关键词库">
+      <span class="kh-pop-libicon" aria-hidden="true" data-kh-icon="layers" data-kh-size="17"></span>
+      <div class="kh-pop-libtext">
+        <span class="kh-pop-libcap">关键词库</span>
+        <span class="kh-pop-count"><strong id="keyword-count">0</strong><small>组规则</small></span>
       </div>
-      <span class="kh-site-badge" id="site-badge">生效中</span>
-    </div>
-    <div class="kh-pop-card kh-stat-card is-link" id="card-keywords" role="button" tabindex="0"
-         title="已配置的关键词条数（含已停用的条目）；点开设置页的「关键词管理」">
-      <span class="kh-stat-label"><span class="kh-stat-icon" aria-hidden="true" data-kh-icon="note"></span>关键词数</span>
-      <span class="kh-stat-value" id="keyword-count">0</span>
-    </div>
-  </div>
+      <button type="button" class="kh-pop-manage" id="card-keywords" title="打开设置页的「关键词管理」（含已停用的条目）">管理关键词 <span aria-hidden="true">→</span></button>
+    </section>
 
-  <!-- ③ 快捷操作：＋ 快速添加（主按钮）/ 🚫 禁用本标签页（文案与图标随状态切换）
-       【2.0.7.2 需求⑤】「禁用本站」改成「禁用本标签页」：只影响这一个标签页，
-       该标签页里打开任何网址都不高亮，关掉标签页自动取消，同站点的别的标签页不受影响。 -->
-  <div class="kh-pop-actions">
-    <button class="kh-btn kh-btn-primary kh-pop-action" id="btn-add" type="button" title="在网页上加词（弹窗会关闭）">
-      <span aria-hidden="true">＋</span>快速添加
-    </button>
-    <button class="kh-btn kh-pop-action" id="btn-site" type="button" title="临时禁用/恢复本标签页的高亮">
-      <span id="btn-site-icon" aria-hidden="true"></span><span id="btn-site-text">禁用本标签页</span>
-      <kbd class="kh-pop-key" id="btn-site-key" hidden></kbd>
-    </button>
-  </div>
+    <!-- ⑤ 工具栏：诊断两档 + 帮助 + 更新通道（只切本机档位，不联网检查更新）。 -->
+    <footer class="kh-pop-tools">
+      <div class="kh-pop-dock">
+        <button type="button" class="kh-pop-tool" id="btn-diag" title="完整诊断（复制到剪贴板）：含当前页面的完整网址、iframe 地址、你的关键词与页面文本片段 —— 排查用，注意别外发"><span data-kh-icon="diagnose" data-kh-size="13" aria-hidden="true"></span>诊断</button>
+        <button type="button" class="kh-pop-tool is-hot" id="btn-diag-counts" title="仅计数诊断：只复制作业计数与不含任何词/网址的结论，可直接外发"><span data-kh-icon="counter" data-kh-size="13" aria-hidden="true"></span>仅计数</button>
+      </div>
+      <div class="kh-pop-aux">
+        <button type="button" class="kh-pop-help" id="btn-help" title="打开设置页的「帮助与隐私」"><span data-kh-icon="help" data-kh-size="13" aria-hidden="true"></span>帮助</button>
+        <button type="button" class="kh-pop-channel" id="btn-channel" title="更新通道：稳定版 / 测试版（点一下准备切换，再点一下确认）"><span data-kh-icon="channel" data-kh-size="12" aria-hidden="true"></span>稳定版</button>
+      </div>
+    </footer>
+  </main>
 
-  <!-- ④ 工具行：两档诊断 + 更新通道（稳定版 / 测试版）
-       注：2026-10-05 用户口径 —— 插件入口**不再有线上更新**（检查更新 / 更新提示条 / 下载更新包全删），
-       只留这一个本机通道开关。所以这里既没有更新条，也没有「检查更新」按钮。 -->
-  <div class="kh-pop-tools">
-    <button type="button" class="kh-pop-link" id="btn-diag" title="完整诊断（复制到剪贴板）：含当前页面的完整网址、iframe 地址、你的关键词与页面文本片段 —— 排查用，注意别外发"><span data-kh-icon="diagnose" data-kh-size="16" aria-hidden="true"></span> 诊断</button>
-    <button type="button" class="kh-pop-link" id="btn-diag-counts" title="仅计数诊断：只复制作业计数与不含任何词/网址的结论，可直接外发"><span data-kh-icon="counter" data-kh-size="16" aria-hidden="true"></span> 仅计数</button>
-    <button type="button" class="kh-pop-link" id="btn-channel" title="更新通道：稳定版 / 测试版（点一下准备切换，再点一下确认）"><span data-kh-icon="channel" data-kh-size="16" aria-hidden="true"></span> 稳定版</button>
-  </div>
-
-  <!-- ⑥ 底部链接：帮助 / 完整设置 / 版本徽标（manifest 动态读） -->
-  <footer class="kh-pop-foot">
-    <button class="kh-pop-link" id="btn-help" type="button"><span data-kh-icon="help" data-kh-size="16" aria-hidden="true"></span> 帮助</button>
-    <button class="kh-pop-link" id="btn-options" type="button"><span data-kh-icon="settings" data-kh-size="16" aria-hidden="true"></span> 完整设置</button>
-    <span class="kh-pop-ver" id="version" title="当前版本">v—</span>
-  </footer>
-
-  <!-- 加载顺序：协议 → 通道 → 配置 → 存储信封 → Markdown → 字段单源 → 组件 → 关键词编辑弹窗 → 页面逻辑 -->
+  <!-- 加载顺序：协议 → 配置 → 存储 → 字段/组件/图标 → 更新通道 → 主题 → 弹窗逻辑。
+       工具栏弹窗不再承载关键词编辑；添加与修改统一在设置页「关键词管理」。 -->
   <script src="../src/core/protocol.js"></script>
   <script src="../src/core/config.js"></script>
   <script src="../src/platform/storage.js"></script>
   <script src="../src/platform/markdown.js"></script>
-  <!-- ocr-copy.js = OCR 用户可见文案的唯一真源（票 #17 D-17.1），popup 诊断行也从它取字 -->
+  <!-- ocr-copy.js = OCR 用户可见文案的唯一真源，诊断行沿用 -->
   <script src="../src/ui/ocr-copy.js"></script>
   <script src="../src/ui/fieldmap.js"></script>
   <script src="../src/ui/components/dom.js"></script>
   <script src="../src/ui/icons.js"></script>
-  <script src="../src/ui/components/modal.js"></script>
-  <!-- chip.js 必须在 color-field.js 之前：后者的浮层复用 ui.Popover（单例） -->
-  <script src="../src/ui/components/chip.js"></script>
-  <script src="../src/ui/components/color-field.js"></script>
-  <script src="../src/ui/components/rich-editor.js"></script>
-  <!-- fields.js = 字段控件工厂，keyword-editor.js 依赖它 -->
-  <script src="../src/ui/components/fields.js"></script>
-  <script src="../src/ui/components/keyword-editor.js"></script>
   <!-- 更新通道（稳定版 / 测试版）：只读写本机 storage，不发任何网络请求 -->
   <script src="../src/core/channel.js"></script>
-  <!-- 界面主题（2.0.8.13 需求④）：只读 storage 里的 uiTheme 并写 <html data-kh-theme> -->
+  <!-- 界面主题：只读 storage 里的 uiTheme 并写 <html data-kh-theme> -->
   <script src="../src/ui/theme.js"></script>
   <script src="popup.js"></script>
 </body>

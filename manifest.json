@@ -68,15 +68,8 @@
         "src/features/reg-verify.js",
         "src/features/important-note.js",
         "src/features/note-card.js",
-        "src/features/page-editor.js",
         "src/ui/fieldmap.js",
         "src/ui/components/dom.js",
-        "src/ui/components/modal.js",
-        "src/ui/components/chip.js",
-        "src/ui/components/color-field.js",
-        "src/ui/components/rich-editor.js",
-        "src/ui/components/fields.js",
-        "src/ui/components/keyword-editor.js",
         "content/content.js"
       ],
       "css": [

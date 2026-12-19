@@ -341,7 +341,6 @@ module.exports = async function run() {
     const cl = readSrc('src/ui/changelog.js');
     const welcome = readSrc('welcome/welcome.html');
     const popup = readSrc('popup/popup.js');
-    const editor = readSrc('popup/editor.html');
 
     falsy(js.indexOf('下一版会提供下载') >= 0, '★ B8-6 死文案必须消失');
     falsy(js.indexOf('还没随站点提供') >= 0, '★ B8-6 旧串必须消失');
@@ -371,18 +370,13 @@ module.exports = async function run() {
       'B8-9（P3 3.4）：欢迎页把 Ctrl+Shift+S 说成「本标签页」');
     falsy(html.indexOf('恢复当前站') >= 0, '★ P3 3.4：设置页不再说「当前站」（行为是标签页级）');
 
-    falsy(popup.indexOf('920×660') >= 0, '★ B8-10 popup.js 旧尺寸必须消失');
-    falsy(editor.indexOf('920×660') >= 0, '★ B8-10 editor.html 旧尺寸必须消失');
-    /* 【2.0.2.7】窗口 920×500 → 1100×500：编辑器本体加宽到 1040，窗口窄了会被遮罩（左右各 20px）钳住 */
-    falsy(popup.indexOf('920×500') >= 0, '★ 2.0.2.7 起 920×500 也是旧尺寸（编辑器 1040 + 两侧留白）');
-    truthy(popup.indexOf('1100×500') >= 0, '2.0.2.7 popup.js 新尺寸应在');
-    truthy(editor.indexOf('1100×500') >= 0, '2.0.2.7 editor.html 新尺寸应在');
-    /* 【票 #48】开窗参数不再手抄数字：宽高取自 `KH.Config.EDITOR_WIN_W/H`（当前 = 1100×500）。
-     * 判"文档串在 + 真实参数确实来自常量 + 常量值就是 500"，三条缺一不可。 */
-    truthy(popup.indexOf('KH.Config.EDITOR_WIN_W') >= 0 && popup.indexOf('KH.Config.EDITOR_WIN_H') >= 0,
-      '开窗宽高必须取自 KH.Config.EDITOR_WIN_W/H（票 #48：不许再手抄 1100 / 500）');
-    truthy(/const EDITOR_WIN_H = 500;/.test(readSrc('src/core/config.js')),
-      '新尺寸与真实 open 参数一致（EDITOR_WIN_H = 500）');
+    /* 2.0.23.14：popup 的独立编辑窗口、快速添加与页内编辑器桥接整条退役，
+     * 旧尺寸/开窗常量不得留在 popup.js；配置只在完整管理页进行。 */
+    for (const token of ['920×660', '920×500', '1100×500', 'EDITOR_WIN_W', 'EDITOR_WIN_H']) {
+      falsy(popup.indexOf(token) >= 0, '★ popup.js 不应再保留已退役的独立编辑窗口标记 ' + token);
+    }
+    falsy(fs.existsSync(path.join(ROOT, 'popup', 'editor.html')), '★ popup/editor.html 已删除');
+    falsy(fs.existsSync(path.join(ROOT, 'popup', 'editor.js')), '★ popup/editor.js 已删除');
   });
 
   await test('B7/B8-11：人工检查清单的期望已改（A9 折叠口径 + 图片命中展开 + 侧边栏 7 项 + CSV 说明）', () => {

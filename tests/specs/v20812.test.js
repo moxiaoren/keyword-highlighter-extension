@@ -51,14 +51,17 @@ module.exports = function run() {
     const js = read('popup/popup.js');
     truthy(/openOptions\('help'/.test(js) && /openOptions\('keywords'/.test(js),
       '弹窗的按钮必须指向具体分区（help / keywords）');
-    truthy(/\[\['card-keywords', 'keywords'\], \['card-site', 'sites'\]\]/.test(js),
-      '两张卡片要各自映射到 keywords / sites 分区');
+    truthy(/\$\('card-keywords'\)\.addEventListener\('click',\s*\(\)\s*=>\s*openOptions\('keywords'\)\)/.test(js),
+      '关键词卡片要显式映射到 keywords 分区');
+    truthy(/\$\('card-site'\)\.addEventListener\('click',\s*\(\)\s*=>\s*openOptions\('sites'\)\)/.test(js),
+      '站点卡片要显式映射到 sites 分区');
     truthy(/#sec-' \+ section/.test(js) || /'#sec-' \+ section/.test(js), 'openOptions 必须拼出 #sec-<分区>');
     const html = read('popup/popup.html');
     truthy(html.includes('id="card-keywords"') && html.includes('id="card-site"'), '两张信息卡要能定位到（缺 id）');
-    truthy(/role="button"/.test(html) && /tabindex="0"/.test(html), '可点卡片要能被键盘访问（role + tabindex）');
+    truthy(/<button[^>]*id="card-site"/.test(html) && /<button[^>]*id="card-keywords"/.test(html),
+      '两张入口卡片要使用原生 button（键盘可达，不再手写 role/tabindex）');
     const css = read('popup/popup.css');
-    truthy(css.includes('.kh-stat-card.is-link'), '可点卡片要有 pointer / hover 反馈');
+    truthy(css.includes('.kh-pop-site-link') && css.includes('.kh-pop-manage'), '可点入口要有 hover / focus 反馈');
   });
 
   test('长任务：分批 + 进度 + 可取消，且取消后如实报数', () => {

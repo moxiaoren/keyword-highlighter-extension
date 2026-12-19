@@ -1,14 +1,12 @@
 /* ============================================================================
  * src/ui/components/keyword-editor.js · 关键词编辑弹窗（唯一实现）
  * ----------------------------------------------------------------------------
- * R8 的核心：**同一份编辑器，options 里弹、popup 里也弹**。
- * 旧版 popup 的「＋ 快速添加」是"另开一个窗口跳设置页"（popup/popup.js），
- * 于是同一次操作在两端是两套交互、两套字段、两套校验 —— 这正是"功能这里有一处、
- * 那里没有"的典型来源。v2 收敛成一个 `KH.ui.openEditor()`。
+ * 关键词新增 / 修改的唯一实现，由设置页「关键词管理」通过 `KH.ui.openEditor()` 打开。
+ * 工具栏弹窗不再内嵌或另开编辑器；两套交互早已收敛为这一份字段、校验与保存路径。
  *
  * 字段不在这里声明（那会变成第二份字段表）：一律遍历 `KH.FieldMap.FORM_SECTIONS`
  * 与 `KEYWORD_FIELDS` 生成控件，因此：
- *   · 新增字段 → 只加 FieldMap 一行 → 弹窗 / popup / 批量栏 / CSV 同时生效；
+   *   · 新增字段 → 只加 FieldMap 一行 → 弹窗 / 批量栏 / CSV 同时生效；
  *   · 保存路径固定为 `FieldMap.toStore()` → `Store.sanitizeKeyword()` → 落盘。
  *
  * 保存前的三道闸（缺一不可，UN-08）：
@@ -440,10 +438,8 @@
     const modal = ui.Modal.open({
       title: editing ? '编辑关键词' : '添加关键词',
       body: wrap,
-      /* 尺寸固定 lg（1040px 三列）：三个调用点——options、独立编辑窗口 popup/editor.html、
-       * 页面委派（src/features/page-editor.js 挂 ShadowRoot）——都要"选项页那个观感"。
-       * C7 O-6：旧的 `mode === 'popup' ? 'sm' : 'lg'` 已删 —— popup 里内联编辑器那条路
-       * 早退役了（用户否掉了 348px 塞 860px 弹窗的观感），没有调用者再传 'popup'。 */
+      /* 尺寸固定 lg（1040px 三列）：保持设置页关键词管理的主编辑器观感。
+       * 工具栏弹窗不再承载编辑器；旧的 popup 变体已退役。 */
       size: 'lg',
       /* 挂载点：页面模式传 ShadowRoot，样式与 DOM 都活在 shadow 里，不污染页面 */
       mount: o.mount || null,
@@ -455,7 +451,7 @@
         requestClose();
         return false;
       },
-      /* 关闭回调：独立编辑窗口（popup/editor.html）靠它在自己关掉后收起窗口 */
+      /* 关闭回调：供调用方在编辑器关闭后做自己的收尾 */
       onClose: o.onClose || null,
       saveLabel: editing ? '保存' : '添加',
       onSave: async () => {
