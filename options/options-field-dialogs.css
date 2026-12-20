@@ -1,0 +1,718 @@
+/* ============================================================================
+ * 字段列表工作台与字段配置弹窗 · 甲·书衣案头
+ * 覆盖「点击修改后」打开的：
+ *   1) .kh-lr-modal    字段列表工作台（核心词、标题词、抓取字段、固定词、动态词）
+ *   2) .kh-cfg-dialog  「取值与比对／指向与展示／取值与指向」配置弹窗
+ * 视觉范围：颜色、边框、阴影、圆角与标题字形。本文件加载在现有组件样式之后。
+ * ========================================================================== */
+body.kh-options .kh-lr-modal,
+body.kh-options .kh-cfg-dialog {
+  color: var(--ws-text);
+  border: 1px solid var(--ws-ledger-border);
+  border-top-color: var(--ws-eyebrow);
+  border-radius: 18px;
+  background: var(--ws-ledger-gradient);
+  box-shadow: inset 0 2px 0 var(--ws-eyebrow), var(--ws-shadow-card), 0 36px 90px var(--fd-color-001);
+}
+body.kh-options .kh-lr-modal .kh-modal-head,
+body.kh-options .kh-cfg-dialog .kh-modal-head {
+  background: transparent;
+  color: var(--ws-heading);
+  border-bottom-color: var(--ws-divider-strong);
+}
+body.kh-options .kh-lr-modal .kh-modal-title,
+body.kh-options .kh-cfg-dialog .kh-modal-title {
+  color: var(--ws-heading);
+  font-family: var(--font-serif), var(--font-sans);
+  letter-spacing: .015em;
+}
+body.kh-options .kh-lr-modal .kh-modal-x,
+body.kh-options .kh-cfg-dialog .kh-modal-x {
+  color: var(--ws-muted);
+  background: transparent;
+  border-radius: 10px;
+}
+body.kh-options .kh-lr-modal .kh-modal-x:hover,
+body.kh-options .kh-cfg-dialog .kh-modal-x:hover {
+  color: var(--ws-heading);
+  background: var(--ws-control-hover);
+}
+body.kh-options .kh-lr-modal .kh-modal-body,
+body.kh-options .kh-cfg-dialog .kh-modal-body { background: transparent; }
+body.kh-options .kh-lr-modal .kh-modal-foot,
+body.kh-options .kh-cfg-dialog .kh-modal-foot {
+  background: transparent;
+  border-top-color: var(--ws-divider-strong);
+  color: var(--ws-muted);
+}
+
+/* ---------- 字段列表工作台 ---------- */
+body.kh-options .kh-lr-modal .kh-list-search,
+body.kh-options .kh-lr-modal .kh-list-addinp {
+  border-color: var(--ws-border-strong);
+  background: var(--ws-control-bg);
+  color: var(--ws-text);
+  box-shadow: var(--ws-control-shadow);
+}
+body.kh-options .kh-lr-modal .kh-list-search::placeholder,
+body.kh-options .kh-lr-modal .kh-list-addinp::placeholder,
+body.kh-options .kh-lr-modal .kh-list-name::placeholder { color: var(--ws-placeholder); }
+body.kh-options .kh-lr-modal .kh-list-search:focus,
+body.kh-options .kh-lr-modal .kh-list-addinp:focus,
+body.kh-options .kh-lr-modal .kh-list-name:focus {
+  border-color: var(--ws-focus-border);
+  box-shadow: var(--ws-focus-shadow);
+}
+body.kh-options .kh-lr-modal .kh-list-context {
+  border-color: var(--ws-accent-line);
+  background: var(--ws-accent-soft);
+  color: var(--ws-accent-strong);
+  border-radius: 12px;
+}
+body.kh-options .kh-lr-modal .kh-list-rows { gap: 8px; }
+body.kh-options .kh-lr-modal .kh-list-row {
+  border-color: var(--ws-row-line);
+  border-radius: 12px;
+  background: var(--ws-control-bg);
+  box-shadow: 0 1px 2px var(--fd-color-002), inset 3px 0 0 var(--ws-row-selected-bar);
+}
+html[data-kh-theme="dark"] body.kh-options .kh-lr-modal .kh-list-row {
+  box-shadow: 0 1px 2px var(--fd-color-003), inset 3px 0 0 var(--ws-accent);
+}
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-group {
+  background: var(--ws-ledger-bg);
+}
+body.kh-options .kh-lr-modal .kh-list-row:hover {
+  border-color: var(--ws-border-strong);
+  background: var(--ws-control-hover);
+}
+body.kh-options .kh-lr-modal .kh-list-row.is-current {
+  border-color: var(--ws-focus-border);
+  background: var(--ws-row-selected);
+}
+body.kh-options .kh-lr-modal .kh-list-badge {
+  border-color: var(--ws-chip-border);
+  background: var(--ws-chip-bg);
+  color: var(--ws-chip-text);
+}
+body.kh-options .kh-lr-modal .kh-list-pick { accent-color: var(--ws-accent); }
+body.kh-options .kh-lr-modal .kh-mini-btn {
+  border-color: var(--ws-border);
+  border-radius: 9px;
+  background: var(--ws-btn-bg);
+  color: var(--ws-muted-strong);
+}
+body.kh-options .kh-lr-modal .kh-mini-btn:hover {
+  border-color: var(--ws-border-strong);
+  background: var(--ws-btn-hover);
+  color: var(--ws-heading);
+}
+body.kh-options .kh-lr-modal .kh-list-configbtn {
+  border-color: var(--ws-accent-line);
+  background: var(--ws-accent-soft);
+  color: var(--ws-accent-strong);
+  font-weight: 650;
+}
+body.kh-options .kh-lr-modal .kh-list-configbtn:hover {
+  border-color: var(--ws-accent);
+  background: var(--ws-accent-soft);
+  color: var(--ws-accent-strong);
+}
+body.kh-options .kh-lr-modal .kh-modal-foot .kh-btn {
+  border-color: var(--ws-border);
+  background: var(--ws-btn-bg);
+  color: var(--ws-text);
+  border-radius: 10px;
+  box-shadow: var(--ws-btn-shadow);
+}
+body.kh-options .kh-lr-modal .kh-modal-foot .kh-btn-primary,
+body.kh-options .kh-cfg-dialog .kh-modal-foot .kh-btn-primary {
+  border-color: var(--ws-primary-border);
+  background: var(--ws-primary-bg);
+  color: var(--ws-primary-ink);
+  border-radius: 10px;
+  box-shadow: var(--ws-primary-shadow);
+}
+body.kh-options .kh-lr-modal .kh-modal-foot .kh-btn-primary:hover,
+body.kh-options .kh-cfg-dialog .kh-modal-foot .kh-btn-primary:hover { box-shadow: var(--ws-primary-shadow-hover); }
+
+/* ---------- 单字段配置弹窗 ---------- */
+body.kh-options .kh-cfg-dialog .kh-cfg-over {
+  color: var(--ws-eyebrow);
+  font-weight: 650;
+  letter-spacing: .08em;
+}
+body.kh-options .kh-cfg-dialog .kh-cfg-headline b {
+  color: var(--ws-heading);
+  font-family: var(--font-serif), var(--font-sans);
+}
+body.kh-options .kh-cfg-dialog .kh-cfg-pill {
+  border-color: var(--ws-count-line);
+  background: var(--ws-count-bg);
+  color: var(--ws-count-text);
+}
+body.kh-options .kh-cfg-dialog .kh-cfg-notice {
+  border-color: var(--ws-accent-line);
+  border-left-color: var(--ws-accent);
+  background: var(--ws-accent-soft);
+  color: var(--ws-accent-strong);
+}
+body.kh-options .kh-cfg-dialog .kh-cfg-group {
+  border-color: var(--ws-divider-strong);
+  border-radius: 14px;
+  background: var(--ws-ledger-bg);
+  box-shadow: var(--ws-btn-shadow);
+}
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-group {
+  background: var(--fd-color-004);
+  box-shadow: inset 0 1px 0 var(--fd-color-005);
+}
+body.kh-options .kh-cfg-dialog .kh-cfg-group-compare { border-color: var(--ws-accent-line); background: var(--ws-bulk-bg); }
+body.kh-options .kh-cfg-dialog .kh-cfg-gt { color: var(--ws-accent-strong); }
+body.kh-options .kh-cfg-dialog .kh-cfg-fg,
+body.kh-options .kh-cfg-dialog .kh-cfg-info,
+body.kh-options .kh-cfg-dialog .kh-cfg-note,
+body.kh-options .kh-cfg-dialog .kh-cfg-hint { color: var(--ws-muted); }
+body.kh-options .kh-cfg-dialog .kh-cfg-select,
+body.kh-options .kh-cfg-dialog .kh-cfg-num,
+body.kh-options .kh-cfg-dialog .kh-cfg-text,
+body.kh-options .kh-cfg-dialog .kh-cfg-search,
+body.kh-options .kh-cfg-dialog .kh-cfg-dialog textarea {
+  border-color: var(--ws-border-strong);
+  border-radius: 10px;
+  background: var(--ws-control-bg);
+  color: var(--ws-text);
+  box-shadow: var(--ws-control-shadow);
+}
+body.kh-options .kh-cfg-dialog .kh-cfg-select:focus,
+body.kh-options .kh-cfg-dialog .kh-cfg-num:focus,
+body.kh-options .kh-cfg-dialog .kh-cfg-text:focus,
+body.kh-options .kh-cfg-dialog .kh-cfg-search:focus {
+  border-color: var(--ws-focus-border);
+  box-shadow: var(--ws-focus-shadow);
+}
+body.kh-options .kh-cfg-dialog .kh-cfg-cap,
+body.kh-options .kh-cfg-dialog .kh-cfg-pill {
+  border-color: var(--ws-border);
+  background: var(--ws-chip-soft-bg);
+  color: var(--ws-chip-soft-text);
+}
+body.kh-options .kh-cfg-dialog .kh-cfg-cap.is-on,
+body.kh-options .kh-cfg-dialog .kh-cfg-group .kh-cfg-pill.is-on {
+  border-color: var(--ws-accent-line);
+  background: var(--ws-accent-soft);
+  color: var(--ws-accent-strong);
+}
+body.kh-options .kh-cfg-dialog .kh-cfg-check { color: var(--ws-text); }
+body.kh-options .kh-cfg-dialog input[type="checkbox"] { accent-color: var(--ws-accent); }
+body.kh-options .kh-cfg-dialog .kh-cfg-preview {
+  border-color: var(--ws-accent-line);
+  background: var(--ws-accent-soft);
+  color: var(--ws-text);
+}
+
+/* ---------- 夜间：组件内层仍有一组固定色号，逐项把表面与文字拉回书衣夜色 ---------- */
+html[data-kh-theme="dark"] body.kh-options .kh-lr-modal .kh-modal-body {
+  background: transparent !important;
+}
+html[data-kh-theme="dark"] body.kh-options .kh-lr-modal .kh-lr-crumbroot {
+  color: var(--fd-color-006) !important;
+}
+html[data-kh-theme="dark"] body.kh-options .kh-lr-modal .kh-lr-title {
+  color: var(--fd-color-007) !important;
+}
+html[data-kh-theme="dark"] body.kh-options .kh-lr-modal .kh-lr-count {
+  border-color: var(--fd-color-008) !important;
+  background: var(--fd-color-009) !important;
+  color: var(--fd-color-010) !important;
+}
+html[data-kh-theme="dark"] body.kh-options .kh-lr-modal .kh-list-addbar,
+html[data-kh-theme="dark"] body.kh-options .kh-lr-modal .kh-list-toolbar {
+  background: transparent !important;
+  border-bottom-color: var(--fd-color-011) !important;
+}
+html[data-kh-theme="dark"] body.kh-options .kh-lr-modal .kh-list-search {
+  border-color: var(--fd-color-012) !important;
+  background: var(--fd-color-013) !important;
+  color: var(--fd-color-014) !important;
+}
+html[data-kh-theme="dark"] body.kh-options .kh-lr-modal .kh-list-search::placeholder { color: var(--fd-color-015) !important; }
+html[data-kh-theme="dark"] body.kh-options .kh-lr-modal .kh-list-count { color: var(--fd-color-016) !important; }
+html[data-kh-theme="dark"] body.kh-options .kh-lr-modal .kh-lr-footnote { color: var(--fd-color-017) !important; }
+html[data-kh-theme="dark"] body.kh-options .kh-lr-modal .kh-list-warn {
+  border-color: var(--fd-color-018) !important;
+  background: var(--fd-color-019) !important;
+  color: var(--fd-color-020) !important;
+}
+html[data-kh-theme="dark"] body.kh-options .kh-lr-modal .kh-list-issues {
+  border-top-color: var(--fd-color-021) !important;
+  background: var(--fd-color-022) !important;
+  color: var(--fd-color-020) !important;
+}
+html[data-kh-theme="dark"] body.kh-options .kh-lr-modal .kh-list-issue { color: var(--fd-color-020) !important; }
+html[data-kh-theme="dark"] body.kh-options .kh-lr-modal .kh-list-workbench,
+html[data-kh-theme="dark"] body.kh-options .kh-lr-modal .kh-list-rows {
+  background: transparent !important;
+}
+html[data-kh-theme="dark"] body.kh-options .kh-lr-modal .kh-list-row {
+  border-color: var(--fd-color-023) !important;
+  background: linear-gradient(180deg, var(--fd-color-024) 0%, var(--fd-color-025) 100%) !important;
+  color: var(--fd-color-014) !important;
+  box-shadow: inset 3px 0 0 var(--fd-color-026), 0 1px 2px var(--fd-color-027) !important;
+}
+html[data-kh-theme="dark"] body.kh-options .kh-lr-modal .kh-list-row:hover {
+  border-color: var(--fd-color-028) !important;
+  background: linear-gradient(180deg, var(--fd-color-029) 0%, var(--fd-color-030) 100%) !important;
+}
+html[data-kh-theme="dark"] body.kh-options .kh-lr-modal .kh-list-row.is-current {
+  border-color: var(--fd-color-031) !important;
+  background: linear-gradient(180deg, var(--fd-color-032) 0%, var(--fd-color-033) 100%) !important;
+  box-shadow: inset 3px 0 0 var(--fd-color-034), 0 0 0 1px var(--fd-color-035) !important;
+}
+html[data-kh-theme="dark"] body.kh-options .kh-lr-modal .kh-list-row::before { color: var(--fd-color-036) !important; }
+html[data-kh-theme="dark"] body.kh-options .kh-lr-modal .kh-list-name { color: var(--fd-color-037) !important; }
+html[data-kh-theme="dark"] body.kh-options .kh-lr-modal .kh-list-name:hover { background: var(--fd-color-038) !important; border-color: var(--fd-color-039) !important; }
+html[data-kh-theme="dark"] body.kh-options .kh-lr-modal .kh-list-badge {
+  color: var(--fd-color-040) !important;
+  border-color: var(--fd-color-041) !important;
+  background: var(--fd-color-042) !important;
+}
+html[data-kh-theme="dark"] body.kh-options .kh-lr-modal .kh-list-pick {
+  border-color: var(--fd-color-043) !important;
+  background: var(--fd-color-044) !important;
+}
+html[data-kh-theme="dark"] body.kh-options .kh-lr-modal .kh-list-pick:checked {
+  border-color: var(--fd-color-045) !important;
+  background: var(--fd-color-045) !important;
+}
+html[data-kh-theme="dark"] body.kh-options .kh-lr-modal .kh-mini-btn {
+  color: var(--fd-color-046) !important;
+  border-color: var(--fd-color-012) !important;
+  background: var(--fd-color-047) !important;
+}
+html[data-kh-theme="dark"] body.kh-options .kh-lr-modal .kh-mini-btn:hover:not(:disabled) {
+  color: var(--fd-color-048) !important;
+  border-color: var(--fd-color-049) !important;
+  background: var(--fd-color-050) !important;
+}
+html[data-kh-theme="dark"] body.kh-options .kh-lr-modal .kh-list-configbtn {
+  color: var(--fd-color-051) !important;
+  border-color: var(--fd-color-052) !important;
+  background: var(--fd-color-053) !important;
+}
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-root,
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-group,
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-check,
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-inline,
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-field,
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-subgt,
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-info,
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-note,
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-hint {
+  color: var(--fd-color-054) !important;
+}
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-fg,
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-fg * { color: var(--fd-color-055) !important; }
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-gt { color: var(--fd-color-051) !important; }
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-group {
+  border-color: var(--fd-color-056) !important;
+  background: var(--fd-color-057) !important;
+}
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-group-show {
+  border-color: var(--fd-color-056) !important;
+  background: var(--fd-color-057) !important;
+}
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-preview {
+  border-color: var(--fd-color-058) !important;
+  background: var(--fd-color-059) !important;
+  color: var(--fd-color-060) !important;
+}
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-preview * { color: var(--fd-color-061) !important; }
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-preview .kh-cfg-pvval { color: var(--fd-color-062) !important; }
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-preview .kh-cfg-pvval {
+  border: 1px solid var(--fd-color-063) !important;
+  background: var(--fd-color-044) !important;
+  color: var(--fd-color-064) !important;
+}
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-preview .kh-cfg-pvrow > span { color: var(--fd-color-065) !important; }
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-preview .kh-cfg-pvrule { color: var(--fd-color-066) !important; }
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-preview .kh-cfg-pvtitle {
+  border-color: var(--fd-color-067) !important;
+  background: var(--fd-color-068) !important;
+  color: var(--fd-color-051) !important;
+}
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-preview .kh-cfg-note { color: var(--fd-color-055) !important; }
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-seg {
+  border-color: var(--fd-color-069) !important;
+  background: var(--fd-color-044) !important;
+}
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-segbtn { color: var(--fd-color-055) !important; }
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-segbtn.is-on {
+  background: var(--fd-color-045) !important;
+  color: var(--fd-color-070) !important;
+}
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-sfx-edit,
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-sfx-format,
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-sfx-text,
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-sfx-details { color: var(--fd-color-054) !important; }
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-point-default {
+  border-color: var(--fd-color-071) !important;
+  background: var(--fd-color-044) !important;
+  color: var(--fd-color-014) !important;
+}
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-point-default.is-on {
+  border-color: var(--fd-color-072) !important;
+  background: var(--fd-color-073) !important;
+  box-shadow: 0 0 0 2px var(--fd-color-074) !important;
+}
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-point-deftext b { color: var(--fd-color-007) !important; }
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-point-deftext small { color: var(--fd-color-075) !important; }
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-point-dot {
+  border-color: var(--fd-color-043) !important;
+  background: var(--fd-color-076) !important;
+}
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-point-default.is-on .kh-cfg-point-dot {
+  border-color: var(--fd-color-045) !important;
+  background: var(--fd-color-045) !important;
+}
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-point-default.is-on .kh-cfg-point-dot::after { color: var(--fd-color-077) !important; }
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-point-state {
+  background: var(--fd-color-078) !important;
+  color: var(--fd-color-079) !important;
+}
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-point-default.is-on .kh-cfg-point-state {
+  background: var(--fd-color-080) !important;
+  color: var(--fd-color-077) !important;
+}
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-point-tray {
+  border-color: var(--fd-color-081) !important;
+  background: var(--fd-color-082) !important;
+}
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-point-trayhead b { color: var(--fd-color-051) !important; }
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-point-trayhead .kh-cfg-note,
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-pointinfo,
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-pickmeta,
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-pickempty { color: var(--fd-color-075) !important; }
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-linkbtn { color: var(--fd-color-051) !important; }
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-point-chip {
+  border-color: var(--fd-color-083) !important;
+  background: var(--fd-color-084) !important;
+  color: var(--fd-color-085) !important;
+}
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-point-chip:hover {
+  border-color: var(--fd-color-086) !important;
+  background: var(--fd-color-087) !important;
+  color: var(--fd-color-007) !important;
+}
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-chipx { color: var(--fd-color-006) !important; }
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-pickbox {
+  border-color: var(--fd-color-071) !important;
+  background: var(--fd-color-076) !important;
+}
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-pickrow { color: var(--fd-color-054) !important; }
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-pickrow:hover { background: var(--fd-color-088) !important; color: var(--fd-color-089) !important; }
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-pickrow.is-on {
+  border-color: var(--fd-color-090) !important;
+  background: var(--fd-color-091) !important;
+  color: var(--fd-color-092) !important;
+}
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-pickmark {
+  border-color: var(--fd-color-093) !important;
+  background: var(--fd-color-076) !important;
+}
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-pickrow.is-on .kh-cfg-pickmark {
+  border-color: var(--fd-color-045) !important;
+  background: var(--fd-color-045) !important;
+}
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-pickrow.is-on .kh-cfg-pickmark::after { color: var(--fd-color-077) !important; }
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-pickhint {
+  background: var(--fd-color-078) !important;
+  color: var(--fd-color-075) !important;
+}
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-pickrow.is-on .kh-cfg-pickhint {
+  background: var(--fd-color-094) !important;
+  color: var(--fd-color-051) !important;
+}
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-target {
+  border-color: var(--fd-color-071) !important;
+  background: var(--fd-color-044) !important;
+}
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-target-tray {
+  border-color: var(--fd-color-081) !important;
+  background: var(--fd-color-076) !important;
+}
+
+/* 日间：把仍沿用旧蓝控件的指向列表、比对列表与分段按钮收到暖纸／靛青／黄铜。 */
+html:not([data-kh-theme="dark"]) body.kh-options .kh-cfg-dialog .kh-cfg-point-default {
+  border-color: var(--fd-color-095) !important;
+  background: linear-gradient(180deg, var(--fd-color-096) 0%, var(--fd-color-097) 100%) !important;
+  color: var(--fd-color-098) !important;
+}
+html:not([data-kh-theme="dark"]) body.kh-options .kh-cfg-dialog .kh-cfg-point-default.is-on {
+  border-color: var(--fd-color-099) !important;
+  background: var(--fd-color-100) !important;
+  box-shadow: 0 0 0 2px var(--fd-color-101) !important;
+}
+html:not([data-kh-theme="dark"]) body.kh-options .kh-cfg-dialog .kh-cfg-point-deftext b { color: var(--fd-color-102) !important; }
+html:not([data-kh-theme="dark"]) body.kh-options .kh-cfg-dialog .kh-cfg-point-deftext small { color: var(--fd-color-103) !important; }
+html:not([data-kh-theme="dark"]) body.kh-options .kh-cfg-dialog .kh-cfg-point-dot { border-color: var(--fd-color-104) !important; background: var(--fd-color-105) !important; }
+html:not([data-kh-theme="dark"]) body.kh-options .kh-cfg-dialog .kh-cfg-point-default.is-on .kh-cfg-point-dot {
+  border-color: var(--fd-color-106) !important; background: var(--fd-color-106) !important;
+}
+html:not([data-kh-theme="dark"]) body.kh-options .kh-cfg-dialog .kh-cfg-point-default.is-on .kh-cfg-point-dot::after { color: var(--fd-color-107) !important; }
+html:not([data-kh-theme="dark"]) body.kh-options .kh-cfg-dialog .kh-cfg-point-state { background: var(--fd-color-108) !important; color: var(--fd-color-109) !important; }
+html:not([data-kh-theme="dark"]) body.kh-options .kh-cfg-dialog .kh-cfg-point-default.is-on .kh-cfg-point-state {
+  background: var(--fd-color-110) !important; color: var(--fd-color-107) !important;
+}
+html:not([data-kh-theme="dark"]) body.kh-options .kh-cfg-dialog .kh-cfg-point-tray { border-color: var(--fd-color-095) !important; background: var(--fd-color-111) !important; }
+html:not([data-kh-theme="dark"]) body.kh-options .kh-cfg-dialog .kh-cfg-point-chip {
+  border-color: var(--fd-color-112) !important; background: var(--fd-color-105) !important; color: var(--fd-color-113) !important;
+}
+html:not([data-kh-theme="dark"]) body.kh-options .kh-cfg-dialog .kh-cfg-pickbox { border-color: var(--fd-color-095) !important; background: var(--fd-color-105) !important; }
+html:not([data-kh-theme="dark"]) body.kh-options .kh-cfg-dialog .kh-cfg-pickrow { color: var(--fd-color-114) !important; }
+html:not([data-kh-theme="dark"]) body.kh-options .kh-cfg-dialog .kh-cfg-pickrow:hover { background: var(--fd-color-115) !important; color: var(--fd-color-116) !important; }
+html:not([data-kh-theme="dark"]) body.kh-options .kh-cfg-dialog .kh-cfg-pickrow.is-on {
+  border-color: var(--fd-color-117) !important; background: var(--fd-color-100) !important; color: var(--fd-color-102) !important; box-shadow: none !important;
+}
+html:not([data-kh-theme="dark"]) body.kh-options .kh-cfg-dialog .kh-cfg-pickmark { border-color: var(--fd-color-118) !important; background: var(--fd-color-105) !important; }
+html:not([data-kh-theme="dark"]) body.kh-options .kh-cfg-dialog .kh-cfg-pickrow.is-on .kh-cfg-pickmark {
+  border-color: var(--fd-color-110) !important; background: var(--fd-color-110) !important;
+}
+html:not([data-kh-theme="dark"]) body.kh-options .kh-cfg-dialog .kh-cfg-pickrow.is-on .kh-cfg-pickmark::after { color: var(--fd-color-107) !important; }
+html:not([data-kh-theme="dark"]) body.kh-options .kh-cfg-dialog .kh-cfg-pickhint { background: var(--fd-color-119) !important; color: var(--fd-color-120) !important; }
+html:not([data-kh-theme="dark"]) body.kh-options .kh-cfg-dialog .kh-cfg-pickrow.is-on .kh-cfg-pickhint { background: var(--fd-color-121) !important; color: var(--fd-color-122) !important; }
+html:not([data-kh-theme="dark"]) body.kh-options .kh-cfg-dialog .kh-cfg-target { border-color: var(--fd-color-095) !important; background: var(--fd-color-111) !important; }
+html:not([data-kh-theme="dark"]) body.kh-options .kh-cfg-dialog .kh-cfg-target-tray { border-color: var(--fd-color-095) !important; background: var(--fd-color-105) !important; }
+html:not([data-kh-theme="dark"]) body.kh-options .kh-cfg-dialog .kh-cfg-seg {
+  border-color: var(--fd-color-123) !important;
+  background: var(--fd-color-124) !important;
+}
+html:not([data-kh-theme="dark"]) body.kh-options .kh-cfg-dialog .kh-cfg-segbtn { color: var(--fd-color-125) !important; }
+html:not([data-kh-theme="dark"]) body.kh-options .kh-cfg-dialog .kh-cfg-segbtn.is-on {
+  background: linear-gradient(135deg, var(--fd-color-126) 0%, var(--fd-color-127) 100%) !important;
+  color: var(--fd-color-128) !important;
+}
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-sfx-text,
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-sfx-format {
+  border-color: var(--fd-color-056) !important;
+  background: var(--fd-color-057) !important;
+}
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-nearimg {
+  border-color: var(--fd-color-028) !important;
+  background: var(--fd-color-129) !important;
+}
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-term {
+  border-color: var(--fd-color-130) !important;
+  background: var(--fd-color-131) !important;
+}
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-nearimg .kh-cfg-check,
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-term .kh-cfg-check { color: var(--fd-color-132) !important; }
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-nearimg .kh-cfg-note { color: var(--fd-color-133) !important; }
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-select,
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-num,
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-text {
+  color: var(--fd-color-134) !important;
+  border-color: var(--fd-color-135) !important;
+  background: var(--fd-color-044) !important;
+}
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog input[type="checkbox"] {
+  accent-color: var(--fd-color-136) !important;
+}
+
+
+/* ============================================================
+ * 说明收口（2026-12-20 确认）：操作控件、分组标题、当前选择、
+ * 缺项校验与错误提示全部保留；文字试算只留静态说明。
+ * ============================================================ */
+/* 说明收口：文字试算只留静态说明；重复解释收起，必要标签、选项、错误提示保留。 */
+
+/* 文字试算：只保留标题和一句说明，不再显示试算输入框、文字结果、实际后缀。 */
+body.kh-options .kh-cfg-dialog .kh-cfg-preview .kh-cfg-preview-input,
+body.kh-options .kh-cfg-dialog .kh-cfg-preview .kh-cfg-pvrow {
+  display: none !important;
+}
+body.kh-options .kh-cfg-dialog .kh-cfg-preview {
+  border-style: solid !important;
+  background: var(--ws-accent-soft) !important;
+  box-shadow: none !important;
+}
+body.kh-options .kh-cfg-dialog .kh-cfg-preview .kh-cfg-preview-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 9px;
+}
+
+/* 说明文字收起：操作控件、分组标题、当前选择、缺项校验与错误提示都不动。 */
+body.kh-options .kh-cfg-dialog .kh-cfg-notice,
+body.kh-options .kh-cfg-dialog .kh-cfg-info,
+body.kh-options .kh-cfg-dialog .kh-cfg-note,
+body.kh-options .kh-cfg-dialog .kh-cfg-stepnote,
+body.kh-options .kh-cfg-dialog .kh-cfg-modehint,
+body.kh-options .kh-cfg-dialog .kh-cfg-termhelp,
+body.kh-options .kh-cfg-dialog .kh-cfg-hint,
+body.kh-options .kh-cfg-dialog .kh-cfg-pickmeta,
+body.kh-options .kh-cfg-dialog .kh-cfg-pickhint,
+body.kh-options .kh-cfg-dialog .kh-cfg-point-deftext small,
+body.kh-options .kh-cfg-dialog .kh-cfg-targethelp {
+  display: none !important;
+}
+
+/* 唯一保留的静态说明：.kh-cfg-preview 内的那一句。 */
+body.kh-options .kh-cfg-dialog .kh-cfg-preview .kh-cfg-note {
+  display: inline !important;
+  font-size: 12px !important;
+  line-height: 1.55 !important;
+  color: var(--ws-muted-strong) !important;
+}
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-preview .kh-cfg-note {
+  color: var(--fd-color-055) !important;
+}
+
+/* 列表底栏的重复说明收起；底栏只留保存动作。真实问题警告 .kh-list-issues 保留。 */
+body.kh-options .kh-lr-modal .kh-lr-footnote {
+  display: none !important;
+}
+
+
+/* ============================================================
+ * 多选指向候选：书签胶囊
+ * 仅覆盖多选指向；单选比对目标仍沿用原清单。
+ * ============================================================ */
+/* 多选指向候选：书签胶囊。
+   范围：仅多选「指向」候选与其已选摘要；不改单选「比对目标」列表。
+   长字段名在待选与已选两处均单行省略，title 悬停看全名。 */
+
+body.kh-options .kh-cfg-dialog .kh-cfg-pickbox:not(.kh-cfg-targetbox) {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-content: flex-start !important;
+  align-items: flex-start !important;
+  gap: 7px 8px !important;
+  padding: 10px !important;
+  max-height: min(310px, 42vh) !important;
+}
+
+body.kh-options .kh-cfg-dialog .kh-cfg-pickbox:not(.kh-cfg-targetbox) .kh-cfg-pickrow {
+  flex: 0 1 auto !important;
+  width: auto !important;
+  max-width: min(190px, 100%) !important;
+  min-width: 0 !important;
+  min-height: 28px !important;
+  align-items: center !important;
+  gap: 0 !important;
+  padding: 4px 11px !important;
+  border: 1px solid transparent !important;
+  border-radius: 999px !important;
+  line-height: 1.4 !important;
+  font-weight: 600 !important;
+  letter-spacing: .01em !important;
+  box-shadow: none !important;
+}
+
+body.kh-options .kh-cfg-dialog .kh-cfg-pickbox:not(.kh-cfg-targetbox) .kh-cfg-pickmark {
+  display: none !important;
+}
+
+body.kh-options .kh-cfg-dialog .kh-cfg-pickbox:not(.kh-cfg-targetbox) .kh-cfg-pickrow.is-on::before {
+  content: '✓';
+  flex: none;
+  margin-right: 4px;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+body.kh-options .kh-cfg-dialog .kh-cfg-pickbox:not(.kh-cfg-targetbox) .kh-cfg-pickname {
+  display: block !important;
+  flex: 0 1 auto !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+  overflow-wrap: normal !important;
+  word-break: normal !important;
+}
+
+body.kh-options .kh-cfg-dialog .kh-cfg-point-chips .kh-cfg-point-chip {
+  flex: 0 1 auto !important;
+  max-width: min(190px, 100%) !important;
+  min-width: 0 !important;
+}
+
+body.kh-options .kh-cfg-dialog .kh-cfg-point-chips .kh-cfg-point-chip > span:first-child {
+  display: block !important;
+  flex: 0 1 auto !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+  overflow-wrap: normal !important;
+  word-break: normal !important;
+}
+
+body.kh-options .kh-cfg-dialog .kh-cfg-point-chips .kh-cfg-chipx {
+  flex: none !important;
+}
+
+html:not([data-kh-theme="dark"]) body.kh-options .kh-cfg-dialog .kh-cfg-pickbox:not(.kh-cfg-targetbox) {
+  background: var(--fd-color-137) !important;
+  border-color: var(--fd-color-138) !important;
+}
+html:not([data-kh-theme="dark"]) body.kh-options .kh-cfg-dialog .kh-cfg-pickbox:not(.kh-cfg-targetbox) .kh-cfg-pickrow {
+  background: var(--fd-color-105) !important;
+  border-color: var(--fd-color-139) !important;
+  color: var(--fd-color-140) !important;
+}
+html:not([data-kh-theme="dark"]) body.kh-options .kh-cfg-dialog .kh-cfg-pickbox:not(.kh-cfg-targetbox) .kh-cfg-pickrow:hover {
+  background: var(--fd-color-141) !important;
+  border-color: var(--fd-color-142) !important;
+  color: var(--fd-color-143) !important;
+}
+html:not([data-kh-theme="dark"]) body.kh-options .kh-cfg-dialog .kh-cfg-pickbox:not(.kh-cfg-targetbox) .kh-cfg-pickrow.is-on {
+  background: linear-gradient(180deg, var(--fd-color-144) 0%, var(--fd-color-145) 100%) !important;
+  border-color: var(--fd-color-146) !important;
+  color: var(--fd-color-147) !important;
+  box-shadow: 0 2px 5px var(--fd-color-148), inset 0 1px 0 var(--fd-color-149) !important;
+  font-weight: 700 !important;
+}
+
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-pickbox:not(.kh-cfg-targetbox) {
+  background: var(--fd-color-150) !important;
+  border-color: var(--fd-color-151) !important;
+}
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-pickbox:not(.kh-cfg-targetbox) .kh-cfg-pickrow {
+  background: var(--fd-color-152) !important;
+  border-color: var(--fd-color-069) !important;
+  color: var(--fd-color-153) !important;
+}
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-pickbox:not(.kh-cfg-targetbox) .kh-cfg-pickrow:hover {
+  background: var(--fd-color-154) !important;
+  border-color: var(--fd-color-155) !important;
+  color: var(--fd-color-156) !important;
+}
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-pickbox:not(.kh-cfg-targetbox) .kh-cfg-pickrow.is-on {
+  background: linear-gradient(135deg, var(--fd-color-034) 0%, var(--fd-color-157) 100%) !important;
+  border-color: var(--fd-color-158) !important;
+  color: var(--fd-color-159) !important;
+  box-shadow: 0 2px 7px var(--fd-color-160), inset 0 1px 0 var(--fd-color-161) !important;
+  font-weight: 750 !important;
+}
+
+@media (max-width: 720px) {
+  body.kh-options .kh-cfg-dialog .kh-cfg-pickbox:not(.kh-cfg-targetbox) {
+    gap: 6px !important;
+    padding: 8px !important;
+    max-height: min(280px, 40vh) !important;
+  }
+  body.kh-options .kh-cfg-dialog .kh-cfg-pickbox:not(.kh-cfg-targetbox) .kh-cfg-pickrow {
+    min-height: 30px !important;
+    max-width: calc(50% - 3px) !important;
+    padding: 4px 10px !important;
+  }
+  body.kh-options .kh-cfg-dialog .kh-cfg-point-chips .kh-cfg-point-chip {
+    max-width: calc(50% - 3px) !important;
+  }
+}

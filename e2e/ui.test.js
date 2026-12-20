@@ -3777,6 +3777,126 @@ module.exports = async function runUi(ctx) {
     await closeEditor();
   });
 
+  await test('★ 字段弹窗正式皮肤：试算只留静态说明，指向候选与已选摘要都是单行书签胶囊', async () => {
+    const longName = 'APP电子版权认证证书页内信息';
+    const setDraft = () => opt.evaluate((name) => {
+      const set = (id, v) => {
+        const el = document.getElementById('fld-' + id);
+        el.value = v;
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+      };
+      const fe = document.getElementById('fld-fetchEnabled');
+      if (fe && !fe.checked) { fe.checked = true; fe.dispatchEvent(new Event('change', { bubbles: true })); }
+      set('fetchLabels', '版本号|' + name + '#图|应用截图#图');
+      const ocr = document.getElementById('fld-imgOcr');
+      ocr.checked = true;
+      ocr.dispatchEvent(new Event('change', { bubbles: true }));
+      set('imgOcrKeyword', '书签胶囊长词|另一个词');
+    }, longName);
+
+    /* ① 抓取字段配置：动态试算输入框与结果行视觉隐藏，唯一保留的是静态说明。 */
+    await openFreshEditor();
+    await setDraft();
+    await opt.waitForTimeout(250);
+    await opt.click('.kh-cand-box[data-for="fld-fetchLabels"] .kh-list-btn');
+    await opt.waitForTimeout(260);
+    const skin = await opt.evaluate(() => {
+      const modal = document.querySelector('.kh-modal.kh-lr-modal');
+      const cs = modal ? getComputedStyle(modal) : null;
+      return {
+        linked: Array.from(document.styleSheets).some((s) => /options-field-dialogs\.css/.test(String(s.href || ''))),
+        radius: cs ? parseFloat(cs.borderTopLeftRadius) : 0,
+        bg: cs ? cs.backgroundColor : '',
+        bgImage: cs ? cs.backgroundImage : ''
+      };
+    });
+    truthy(skin.linked, '正式设置页必须加载 options/options-field-dialogs.css');
+    eq(skin.radius, 18, '字段列表弹窗套用书衣案头的 18px 圆角，实际 ' + JSON.stringify(skin));
+    truthy((skin.bg !== 'rgba(0, 0, 0, 0)' && skin.bg !== 'transparent') || (skin.bgImage && skin.bgImage !== 'none'), '列表弹窗必须有暖纸/深靛底纹：' + JSON.stringify(skin));
+
+    await opt.click('.kh-modal .kh-list-configbtn');
+    await opt.waitForTimeout(280);
+    const preview = await opt.evaluate(() => {
+      const dlg = document.querySelector('.kh-modal.kh-cfg-dialog');
+      const box = dlg && dlg.querySelector('.kh-cfg-preview');
+      if (!box) return null;
+      const inp = box.querySelector('.kh-cfg-preview-input');
+      const rows = Array.from(box.querySelectorAll('.kh-cfg-pvrow'));
+      const notes = Array.from(box.querySelectorAll('.kh-cfg-note'));
+      return {
+        hasInput: !!inp, inputDisplay: inp ? getComputedStyle(inp).display : null,
+        rowCount: rows.length, rowDisplays: rows.map((r) => getComputedStyle(r).display),
+        noteCount: notes.length,
+        noteStyles: notes.map((n) => ({ display: getComputedStyle(n).display, h: Math.round(n.getBoundingClientRect().height) })),
+        previewText: (box.textContent || '').trim()
+      };
+    });
+    truthy(preview, '抓取字段配置弹窗应有 .kh-cfg-preview');
+    truthy(preview.hasInput, '试算输入框仍留在 DOM 中，功能节点不删');
+    eq(preview.inputDisplay, 'none', '试算输入框视觉隐藏');
+    truthy(preview.rowCount >= 1 && preview.rowDisplays.every((d) => d === 'none'), '动态试算结果行全部视觉隐藏：' + JSON.stringify(preview));
+    truthy(preview.noteStyles.some((n) => n.display !== 'none' && n.h > 0), '至少保留一条可见的静态说明：' + JSON.stringify(preview.noteStyles));
+    truthy(/只试文字/.test(preview.previewText), '静态说明应写清只试文字、不模拟图片/占位/期限：' + preview.previewText);
+    await closeEditor();
+
+    /* ② 图片固定词 →「指向与展示」：候选与已选都是单行书签胶囊，悬停 title 保留完整字段名。 */
+    await openFreshEditor();
+    await setDraft();
+    await opt.waitForTimeout(250);
+    await opt.click('.kh-cand-box[data-for="fld-imgOcrKeyword"] .kh-list-btn');
+    await opt.waitForTimeout(260);
+    await opt.click('.kh-modal .kh-list-configbtn');
+    await opt.waitForTimeout(280);
+    const before = await opt.evaluate((name) => {
+      const dlg = document.querySelector('.kh-modal.kh-cfg-dialog');
+      const box = dlg && dlg.querySelector('.kh-cfg-pickbox:not(.kh-cfg-targetbox)');
+      const rows = box ? Array.from(box.querySelectorAll('.kh-cfg-pickrow')) : [];
+      const row = rows.find((r) => r.getAttribute('data-point') === name);
+      const nameEl = row && row.querySelector('.kh-cfg-pickname');
+      const cs = nameEl ? getComputedStyle(nameEl) : null;
+      return {
+        isCapsules: !!box && getComputedStyle(box).flexWrap === 'wrap' && getComputedStyle(box).display === 'flex',
+        count: rows.length, hasLong: !!row, title: row ? row.getAttribute('title') : '',
+        radius: row ? parseFloat(getComputedStyle(row).borderTopLeftRadius) : 0,
+        whiteSpace: cs ? cs.whiteSpace : '', overflow: cs ? cs.overflow : '', ellipsis: cs ? cs.textOverflow : '',
+        rowH: row ? Math.round(row.getBoundingClientRect().height) : 0,
+        rowW: row ? Math.round(row.getBoundingClientRect().width) : 0
+      };
+    }, longName);
+    truthy(before.isCapsules, '多选指向候选应为可换行的书签胶囊容器：' + JSON.stringify(before));
+    truthy(before.count >= 2 && before.hasLong, '长字段应出现在待选胶囊里：' + JSON.stringify(before));
+    truthy(before.title.indexOf(longName) >= 0, '待选胶囊 title 保留完整字段名：' + before.title);
+    truthy(before.radius >= 18, '待选胶囊是圆角书签形态：' + JSON.stringify(before));
+    eq(before.whiteSpace, 'nowrap', '待选胶囊名称单行不折行');
+    eq(before.overflow, 'hidden', '待选胶囊溢出裁切');
+    eq(before.ellipsis, 'ellipsis', '待选胶囊过长显示省略号');
+
+    await opt.locator('.kh-modal.kh-cfg-dialog .kh-cfg-pickrow[data-point="' + longName + '"]').click();
+    await opt.waitForTimeout(240);
+    const picked = await opt.evaluate((name) => {
+      const dlg = document.querySelector('.kh-modal.kh-cfg-dialog');
+      const chip = dlg && dlg.querySelector('.kh-cfg-point-chip');
+      const label = chip && chip.querySelector('span');
+      const cs = label ? getComputedStyle(label) : null;
+      return {
+        named: dlg.closest('body') ? Array.from(dlg.querySelectorAll('button')).some((b) => /已选/.test(b.textContent || '')) : false,
+        hasChip: !!chip, title: chip ? chip.getAttribute('title') : '',
+        data: label ? (label.textContent || '').trim() : '',
+        whiteSpace: cs ? cs.whiteSpace : '', overflow: cs ? cs.overflow : '', ellipsis: cs ? cs.textOverflow : '',
+        h: chip ? Math.round(chip.getBoundingClientRect().height) : 0
+      };
+    }, longName);
+    truthy(picked.hasChip, '点击待选后应出现已选摘要胶囊：' + JSON.stringify(picked));
+    truthy(picked.title.indexOf(longName) >= 0, '已选摘要 title 保留完整字段名：' + picked.title);
+    eq(picked.data, longName, '省略只发生在视觉层，胶囊绑定的数据仍是完整字段名');
+    eq(picked.whiteSpace, 'nowrap', '已选摘要同样单行不折行');
+    eq(picked.overflow, 'hidden', '已选摘要溢出裁切');
+    eq(picked.ellipsis, 'ellipsis', '已选摘要过长显示省略号');
+    truthy(picked.h > 0 && picked.h <= 34, '已选摘要保持紧凑单行高度：' + picked.h);
+    await closeEditor();
+  });
+
   await test('★ 编辑弹窗尺寸自适应：窄视口不出血、三列自动折行（1040px 只是上限）', async () => {
     await openFreshEditor();
     const geom = () => opt.evaluate(() => {

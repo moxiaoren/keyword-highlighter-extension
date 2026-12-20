@@ -227,7 +227,7 @@ module.exports = async function run() {
     eq(KH.ui.Modal.depth(), 0, '没改过直接关');
   });
 
-  await test('★ 长字段名不挤压列表：指向在胶囊里完整保留，候选只列只要图片的抓取字段', () => {
+  await test('★ 长字段名不挤压列表：指向数据完整保留，待选与已选胶囊单行省略并可悬停看全名', () => {
     const longName = 'APP电子版权认证证书页内信息';
     setFetch('文本字段#0|' + longName + '#图|截图#图');
     const modal = openList(mk('imgOcrKeyword', '核心词@' + longName));
@@ -240,11 +240,31 @@ module.exports = async function run() {
     truthy(caps.indexOf('文本字段') < 0, '#0 只文字字段不算含图片抓取字段');
     const picked = cfg.querySelector('.kh-cfg-point .kh-cfg-pickrow[data-point="' + longName + '"]');
     truthy(/is-on/.test(String(picked.className)), '原指向在弹窗中高亮');
-    const css = read('src/ui/components/components.css');
-    truthy(/\.kh-cfg-pickbox[^\{]*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/s.test(css), '候选清单宽屏为双列可扫读布局');
-    truthy(/\.kh-cfg-pickname[^\{]*\{[^}]*overflow-wrap:\s*anywhere/s.test(css), '长字段名在候选行允许折行完整显示');
-    truthy(/\.kh-cfg-point-chip[^\{]*\{[^}]*overflow-wrap:\s*anywhere/s.test(css), '已选胶囊中的长名称也允许折行');
+    truthy(String(picked.getAttribute('title')).indexOf(longName) >= 0, '候选胶囊悬停标题保留完整字段名');
+    const chip = cfg.querySelector('.kh-cfg-point-chip');
+    truthy(chip && String(chip.getAttribute('title')).indexOf(longName) >= 0, '已选摘要胶囊悬停标题保留完整字段名');
+    eq(String(chip.querySelector('span').textContent), longName, '已选胶囊的文本数据不截断，省略只发生在视觉层');
+    const css = read('options/options-field-dialogs.css');
+    truthy(/\.kh-cfg-pickbox:not\(\.kh-cfg-targetbox\)[^\{]*\{[^}]*flex-wrap:\s*wrap/s.test(css), '多选指向候选宽屏为可换行的书签胶囊');
+    truthy(/\.kh-cfg-pickname[^\{]*\{[^}]*text-overflow:\s*ellipsis[^}]*white-space:\s*nowrap/s.test(css), '待选胶囊中的长名称单行省略');
+    truthy(/\.kh-cfg-point-chip\s*>\s*span:first-child[^\{]*\{[^}]*text-overflow:\s*ellipsis[^}]*white-space:\s*nowrap/s.test(css), '已选摘要胶囊中的长名称同样单行省略');
+    truthy(/\.kh-cfg-pickbox:not\(\.kh-cfg-targetbox\)[^\{]*\{[^}]*max-width/s.test(css) || /\.kh-cfg-pickrow\s*\{[^}]*max-width/s.test(css) || /\.kh-cfg-pickbox:not\(\.kh-cfg-targetbox\)\s+\.kh-cfg-pickrow\s*\{[^}]*max-width/s.test(css), '待选书签有宽度上限');
     eq(valOf(modal.querySelectorAll('.kh-list-name')[0]), '核心词', '词名和指向分开显示');
+    KH.ui.Modal.closeAll();
+  });
+
+  await test('★ 弹窗说明收口：文字试算只留静态说明，隐藏仅影响展示不删 DOM 与交互', () => {
+    const html = read('options/options.html');
+    const css = read('options/options-field-dialogs.css');
+    truthy(/options-workbench\.css[^]*options-field-dialogs\.css/.test(html), '字段弹窗样式作为正式样式表在公共外壳之后加载');
+    truthy(/\.kh-cfg-preview \.kh-cfg-preview-input[^\{]*\{[^}]*display:\s*none\s*!important/s.test(css), '文字试算不再显示输入框');
+    truthy(/\.kh-cfg-preview \.kh-cfg-pvrow[^\{]*\{[^}]*display:\s*none\s*!important/s.test(css), '文字试算不再显示动态结果行');
+    truthy(/\.kh-cfg-preview \.kh-cfg-note\s*\{[^}]*display:\s*inline\s*!important/s.test(css), '唯一保留的静态说明在试算标题下显示');
+    setFetch('应用名称|版本号#图|截图#图');
+    const modal = openList(mk('fetchLabels', '应用名称@应用名称'));
+    const cfg = rowCfg(modal, 0);
+    truthy(!!cfg.querySelector('.kh-cfg-preview .kh-cfg-preview-input'), '试算输入框仍保留在 DOM 中');
+    truthy(!!cfg.querySelector('.kh-cfg-preview .kh-cfg-note'), '静态说明节点存在');
     KH.ui.Modal.closeAll();
   });
 };

@@ -2428,7 +2428,7 @@
         pCands.forEach((name) => {
           const b = h('button', {
             class: 'kh-cfg-pickrow', type: 'button', role: 'checkbox', 'aria-checked': 'false',
-            'data-point': name, title: '多选：点一下选中，再点取消'
+            'data-point': name, title: name + ' · 多选：点一下选中，再点取消'
           }, [
             h('span', { class: 'kh-cfg-pickmark', 'aria-hidden': 'true' }),
             h('span', { class: 'kh-cfg-pickname', text: name })
