@@ -4089,6 +4089,112 @@ module.exports = async function runUi(ctx) {
     void p;
   });
 
+  await test('★ 2.0.23.19 分组管理：书签索引皮肤保留原分组入口', async () => {
+    await opt.click('.kh-tab[data-tab="groups"]');
+    await opt.waitForTimeout(250);
+    const r = await opt.evaluate(async () => {
+      const stored = await new Promise((res) => chrome.storage.local.get(['groups'], res));
+      const rows = Array.from(document.querySelectorAll('#group-list .kh-ip-gp-row'));
+      const first = rows[0] || null;
+      const cs = first ? getComputedStyle(first) : null;
+      const name = first ? first.querySelector('.kh-ip-gp-name') : null;
+      return {
+        heading: (document.querySelector('#sec-groups h2') || {}).textContent || '',
+        rows: rows.length,
+        display: cs ? cs.display : '',
+        ribbon: !!(first && first.querySelector('.kh-ip-ribbon')),
+        nameBold: name ? parseInt(getComputedStyle(name).fontWeight, 10) : 0,
+        counts: rows.map((row) => {
+          const b = row.querySelector('.kh-ip-gp-count b');
+          return b ? parseInt(b.textContent, 10) : -1;
+        }),
+        actions: rows.map((row) => Array.from(row.querySelectorAll('.kh-ip-gp-actions .kh-ip-act')).map((b) => b.textContent.trim())),
+        important: rows.map((row) => !!row.querySelector('.kh-ip-pin')),
+        expectedImportant: (stored.groups || []).filter((g) => g.important).length
+      };
+    });
+    eq(r.heading.trim(), '分组管理', '分组页标题应保持原文案');
+    truthy(r.rows >= 1, '分组列表应仍输出真实分组行');
+    eq(r.display, 'grid', '分组行应是书签索引式四列网格（不换成卡片拼接）');
+    truthy(r.ribbon, '每行应有颜色织带');
+    truthy(r.nameBold >= 600, '组名应是主层级（半粗以上）');
+    truthy(r.counts.every((n) => n >= 0), '每组应显示真实关键词计数：' + JSON.stringify(r.counts));
+    truthy(r.actions.every((a) => a.length === 2 && a[0] === '编辑' && a[1] === '删除'), '编辑/删除入口必须保留：' + JSON.stringify(r.actions));
+    eq(r.important.filter(Boolean).length, r.expectedImportant, '重要分组标记数应等于存储中 important=true 的组数');
+    await opt.click('#group-list .kh-ip-gp-actions .kh-ip-act');
+    await opt.waitForTimeout(350);
+    const opened = await opt.evaluate(() => {
+      const m = document.querySelector('.kh-modal');
+      const name = document.querySelector('#fld-g-name');
+      return { open: !!m, value: name ? name.value : '' };
+    });
+    truthy(opened.open && opened.value, '点真实「编辑」应仍打开原分组字段弹窗并带出组名：' + JSON.stringify(opened));
+    await opt.click('.kh-modal .kh-modal-foot .kh-btn:not(.kh-btn-primary), .kh-modal .kh-modal-x');
+    await opt.waitForTimeout(250);
+  });
+
+  await test('★ 2.0.23.19 样式：三态主题按钮 / 三组九项 / 备注实时预览与恢复默认', async () => {
+    await opt.click('.kh-tab[data-tab="style"]');
+    await opt.waitForTimeout(350);
+    const before = await opt.evaluate(async () => {
+      const cfg = await new Promise((res) => chrome.storage.local.get(null, res));
+      const buttons = Array.from(document.querySelectorAll('#ui-theme .kh-ip-theme-btn')).map((b) => ({
+        mode: b.dataset.uiThemeMode, text: b.textContent.trim(), on: b.classList.contains('is-on'), pressed: b.getAttribute('aria-pressed')
+      }));
+      return {
+        uiTheme: cfg.uiTheme || 'auto', buttons,
+        oldSelect: !!document.querySelector('#ui-theme select'),
+        subheads: Array.from(document.querySelectorAll('#nc-fields .kh-ip-subhead')).map((x) => x.textContent.trim()),
+        fields: Array.from(document.querySelectorAll('#nc-fields [id^="fld-nc-"]')).map((x) => x.id),
+        preview: document.getElementById('nc-preview') ? getComputedStyle(document.getElementById('nc-preview')).maxWidth : ''
+      };
+    });
+    eq(before.buttons.map((b) => b.mode).join('/'), 'auto/light/dark', '界面主题应是三枚分段按钮');
+    eq(before.buttons.map((b) => b.text).join('/'), '自动/浅色/深色', '主题按钮文案应为自动/浅色/深色');
+    truthy(!before.oldSelect, '旧主题 select 应已退出（同一控件不再出现两套入口）');
+    truthy(before.buttons.filter((b) => b.on).length === 1 && before.buttons.some((b) => b.pressed === 'true'), '仅当前主题一枚高亮且 aria-pressed=true');
+    eq(before.subheads.join('/'), '配色/边框与阴影/尺寸与排版', '备注卡片三组小标题');
+    ['bgColor', 'textColor', 'borderColor', 'borderWidth', 'borderRadius', 'shadow', 'maxWidth', 'opacity', 'fontSize'].forEach((k) => {
+      truthy(before.fields.indexOf('fld-nc-' + k) >= 0, '九项原有控件应保留 id=fld-nc-' + k);
+    });
+    await opt.click('[data-ui-theme-mode="dark"]');
+    await opt.waitForTimeout(600);
+    const dark = await opt.evaluate(async () => {
+      const cfg = await new Promise((res) => chrome.storage.local.get(null, res));
+      return { stored: cfg.uiTheme, html: document.documentElement.getAttribute('data-ui-theme') || document.documentElement.getAttribute('data-kh-theme') || '', on: (document.querySelector('.kh-ip-theme-btn.is-on') || {}).textContent || '' };
+    });
+    truthy(dark.stored === 'dark' && /深色/.test(dark.on), '点「深色」应写回 uiTheme=dark 并高亮当前按钮：' + JSON.stringify(dark));
+    await opt.evaluate(() => {
+      const el = document.getElementById('fld-nc-maxWidth');
+      el.value = '444px';
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const live = await opt.evaluate(() => getComputedStyle(document.getElementById('nc-preview')).maxWidth);
+    eq(live, '444px', '改最大宽度输入时应先即时驱动右侧预览（无需等失焦保存）');
+    await opt.evaluate(() => document.getElementById('fld-nc-maxWidth').dispatchEvent(new Event('change', { bubbles: true })));
+    await opt.waitForTimeout(500);
+    const storedBeforeReset = await opt.evaluate(() => new Promise((res) => chrome.storage.local.get(['noteCardStyle'], (x) => res(x.noteCardStyle && x.noteCardStyle.maxWidth))));
+    eq(storedBeforeReset, '444px', 'change 后才落库最大宽度');
+    await opt.click('#btn-nc-reset');
+    await opt.waitForTimeout(800);
+    const afterReset = await opt.evaluate(async () => {
+      const cfg = await new Promise((res) => chrome.storage.local.get(null, res));
+      return { stored: cfg.noteCardStyle.maxWidth, preview: getComputedStyle(document.getElementById('nc-preview')).maxWidth, expect: window.KH.Config.defaults.noteCardStyle.maxWidth };
+    });
+    eq(afterReset.stored, afterReset.expect, '恢复卡片默认应恢复全部默认值');
+    eq(afterReset.preview, afterReset.expect, '恢复后右侧预览应同步回默认最大宽度');
+    await opt.evaluate(() => document.querySelector('[data-ui-theme-mode="light"]').click());
+    await opt.waitForTimeout(500);
+    const hl = await opt.evaluate(() => {
+      const mark = document.getElementById('hl-preview');
+      const cs = getComputedStyle(mark);
+      return { bg: mark.style.background || cs.backgroundColor, text: mark.style.color || cs.color };
+    });
+    truthy(!!hl.bg && !!hl.text, '高亮颜色应保留实时预览');
+    await opt.evaluate((old) => document.querySelector('[data-ui-theme-mode="' + old + '"]').click(), before.uiTheme);
+    await opt.waitForTimeout(500);
+  });
+
   await test('站点规则分区与禁用列表存在', async () => {
     const r = await opt.evaluate(() => ({
       rules: !!document.getElementById('site-rule-list'),

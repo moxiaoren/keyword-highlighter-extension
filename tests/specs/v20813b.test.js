@@ -91,13 +91,15 @@ test('uiTheme 进配置：默认 auto，坏值回 auto 并记账', () => {
   truthy(/changed\.invalid\.push\('uiTheme'\)/.test(src), '坏值要记进 invalid，不能静默');
 });
 
-test('面板深色落在 shadow host 上，绝不改宿主文档；设置页有下拉', () => {
+test('面板深色落在 shadow host 上，绝不改宿主文档；设置页用三段主题按钮', () => {
   const panel = read('src/features/important-note.js');
   truthy(/this\.host\.setAttribute\('data-kh-theme', 'dark'\)/.test(panel), '面板把主题写在自己的 host 上');
   truthy(/:host\(\[data-kh-theme="dark"\]\) \.khin-panel/.test(panel), '面板深色样式走 :host 属性选择器');
   truthy(!/document\.documentElement\.setAttribute\(['"]data-kh-theme/.test(panel), '绝不许改宿主文档属性');
   const html = read('options/options.html');
-  truthy(/id="ui-theme"/.test(html), '设置页要有外观下拉');
-  truthy(/跟随系统/.test(html), '要有"跟随系统"这一档');
+  truthy(/id="ui-theme"[^>]*role="group"/.test(html), '设置页的外观由同一语义组承载（仍保留 ui-theme 钩子）');
+  truthy(/data-ui-theme-mode="auto"/.test(html) && /data-ui-theme-mode="light"/.test(html) && /data-ui-theme-mode="dark"/.test(html), '自动/浅色/深色三档都要能点选');
+  truthy(/<div[^>]*id="ui-theme"/.test(html) && !/<select[^>]*id="ui-theme"/.test(html), '外观已确认从下拉改为三段按钮，不再保留旧 select');
+  truthy(/跟随系统/.test(html), '要有"自动（跟随系统）"这一档');
 });
 };

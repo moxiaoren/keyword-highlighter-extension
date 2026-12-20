@@ -7,8 +7,9 @@
   <link rel="stylesheet" href="../src/ui/tokens.css">
   <link rel="stylesheet" href="../src/ui/components/components.css">
   <link rel="stylesheet" href="options.css">
-  <link rel="stylesheet" href="options-workbench.css">
-  <link rel="stylesheet" href="options-field-dialogs.css">
+<link rel="stylesheet" href="options-workbench.css">
+<link rel="stylesheet" href="options-field-dialogs.css">
+<link rel="stylesheet" href="options-inner-pages.css">
 </head>
 <body class="kh-options">
   <!-- 左固定侧边栏：sticky + 100vh（页面滚动时导航不跟着走）。
@@ -162,72 +163,98 @@
     </section>
 
     <!-- ============================================================ 分组管理 -->
-    <section class="kh-card" id="sec-groups" hidden>
-      <div class="kh-card-head">
-        <h2>分组管理</h2>
-      <p class="kh-sec-lead">分组只是给关键词加一层归类，也方便整组换色、整组标重要。没有分组需求的话，这页可以一直不打开。</p>
-        <div class="kh-card-head-ops">
-          <button class="kh-btn kh-btn-primary" id="btn-group-add" type="button">＋ 新建分组</button>
+    <section class="kh-card kh-ip kh-ip-groups" id="sec-groups" hidden>
+      <header class="kh-ip-head">
+        <div class="kh-ip-head-copy">
+          <span class="kh-ip-eyebrow">KEYWORD GROUPS · 关键词分组</span>
+          <h2>分组管理</h2>
+          <p class="kh-ip-lede">分组给关键词一层归类：统一高亮底色、整组标记「重要」并共用一个备注，<strong>组内关键词自动跟随</strong>。</p>
         </div>
+        <button class="kh-btn kh-btn-primary kh-ip-add" id="btn-group-add" type="button"><span data-kh-icon="plus" data-kh-size="15" aria-hidden="true"></span>新建分组</button>
+      </header>
+      <div class="kh-ip-paper kh-ip-gp-panel">
+        <div class="kh-ip-gp-inner">
+          <div class="kh-ip-gp-listhead">
+            <span class="kh-ip-gp-listtitle"><span data-kh-icon="groups" data-kh-size="16" aria-hidden="true"></span>全部分组</span>
+            <span class="kh-ip-gp-listnote">按分组在关键词表里筛选；组内关键词自动跟随分组设置。</span>
+          </div>
+          <div id="group-list" class="kh-group-list kh-ip-gp-list"></div>
+        </div>
+        <div class="kh-ip-gp-foot"><span data-kh-icon="info" data-kh-size="14" aria-hidden="true"></span>分组只做归类与统一设置。删除分组不会删除其中的关键词，组内词会回到「未分组」。</div>
       </div>
-      <p class="kh-sec-lead">分组可统一高亮颜色、整组标记「重要」并共用一条重要笔记；组内关键词自动跟随，改分组色后组内同步生效。</p>
-      <div id="group-list" class="kh-group-list"></div>
     </section>
 
     <!-- ============================================================ 样式（高亮 + 备注卡片合并） -->
-    <section class="kh-card" id="sec-style" hidden>
-      <h2>样式</h2>
-      <p class="kh-sec-lead">这里配的都是<strong>全局默认值</strong>：单个关键词或分组没设时才会用到。
-        优先级固定为「分组色 &gt; 关键词色 &gt; 全局默认色」，在关键词编辑弹窗里留空即表示「继承」。</p>
-
-      <h3 class="kh-sub">界面主题</h3>
-      <div class="kh-form-row">
-        <div class="kh-form-fld">
-          <label class="kh-fld-label" for="ui-theme">外观</label>
-          <select class="kh-input" id="ui-theme">
-            <option value="auto">跟随系统</option>
-            <option value="light">浅色</option>
-            <option value="dark">深色</option>
-          </select>
+    <section class="kh-card kh-ip kh-ip-style" id="sec-style" hidden>
+      <header class="kh-ip-head">
+        <div class="kh-ip-head-copy">
+          <span class="kh-ip-eyebrow">APPEARANCE DEFAULTS · 外观默认</span>
+          <h2>样式 <span class="kh-ip-badge">全局默认</span></h2>
+          <p class="kh-ip-lede">这里配置的是<strong>全局默认值</strong>，按 <strong>分组色 › 关键词色 › 全局默认</strong> 依次继承；没有单独设置时才会落在这里。</p>
         </div>
-        <div class="kh-form-fld">
-          <span class="kh-dim">只影响扩展自己的界面（设置页、弹窗、欢迎页、笔记面板），不改你正在看的网页。</span>
+      </header>
+      <div class="kh-ip-st-wrap">
+        <div class="kh-ip-st-top">
+          <article class="kh-ip-paper kh-ip-panel kh-ip-theme-card">
+            <div class="kh-ip-panel-head">
+              <span class="kh-ip-panel-icon"><span data-kh-icon="auto" data-kh-size="19" aria-hidden="true"></span></span>
+              <div class="kh-ip-panel-copy">
+                <h3>界面主题</h3>
+                <p>只影响扩展自己的界面（设置页、弹窗、欢迎页、笔记面板），不改正在浏览的网页。</p>
+              </div>
+            </div>
+            <div class="kh-ip-theme-grid" id="ui-theme" role="group" aria-label="界面外观">
+              <button class="kh-ip-theme-btn" type="button" data-ui-theme-mode="auto" aria-pressed="false"><span data-kh-icon="auto" data-kh-size="22" aria-hidden="true"></span><span>自动</span></button>
+              <button class="kh-ip-theme-btn" type="button" data-ui-theme-mode="light" aria-pressed="false"><span data-kh-icon="sun" data-kh-size="22" aria-hidden="true"></span><span>浅色</span></button>
+              <button class="kh-ip-theme-btn" type="button" data-ui-theme-mode="dark" aria-pressed="false"><span data-kh-icon="moon" data-kh-size="22" aria-hidden="true"></span><span>深色</span></button>
+            </div>
+            <p class="kh-ip-theme-foot"><span data-kh-icon="style" data-kh-size="14" aria-hidden="true"></span>「自动」跟随系统；也可固定为浅色或深色。</p>
+          </article>
+          <article class="kh-ip-paper kh-ip-panel kh-ip-color-card">
+            <div class="kh-ip-panel-head">
+              <span class="kh-ip-panel-icon"><span data-kh-icon="color" data-kh-size="19" aria-hidden="true"></span></span>
+              <div class="kh-ip-panel-copy">
+                <h3>高亮颜色</h3>
+                <p>网页正文里命中关键词时的默认底色与字色。</p>
+              </div>
+              <button class="kh-ip-reset" id="btn-hl-reset" type="button"><span data-kh-icon="undo" data-kh-size="13" aria-hidden="true"></span>恢复颜色默认</button>
+            </div>
+            <div class="kh-ip-color-row">
+              <div class="kh-ip-color-field"><label class="kh-fld-label">默认背景色</label><div id="hl-bg"></div></div>
+              <div class="kh-ip-color-field"><label class="kh-fld-label">默认文字颜色</label><div id="hl-fg"></div></div>
+            </div>
+            <div class="kh-ip-preview kh-ip-hl-preview">
+              <div class="kh-ip-preview-cap">实时预览</div>
+              <p class="kh-ip-preview-line">网页正文命中时：<mark id="hl-preview" class="kh-preview-mark">关键词高亮示例</mark>，后面文字保持原样。</p>
+            </div>
+          </article>
         </div>
-      </div>
-
-      <h3 class="kh-sub">高亮颜色</h3>
-      <div class="kh-form-row">
-        <div class="kh-form-fld">
-          <label class="kh-fld-label">默认背景色</label>
-          <div id="hl-bg"></div>
-        </div>
-        <div class="kh-form-fld">
-          <label class="kh-fld-label">默认文字颜色</label>
-          <div id="hl-fg"></div>
-        </div>
-        <button class="kh-mini-btn" id="btn-hl-reset" type="button">恢复颜色默认</button>
-      </div>
-      <div class="kh-preview-wrap">
-        <div class="kh-preview-label">实时预览</div>
-        <p class="kh-preview-line">命中效果：<mark id="hl-preview" class="kh-preview-mark">关键词高亮示例</mark> 后面的文字保持原样。</p>
-      </div>
-
-      <h3 class="kh-sub">备注卡片</h3>
-      <p class="kh-muted">点击页面上的高亮词会弹出该词的备注卡片。以下各项可调，「恢复卡片默认」可整体还原。</p>
-      <div class="kh-nc-grid" id="nc-fields"></div>
-      <div class="kh-preview-wrap">
-        <div class="kh-preview-head">
-          <div class="kh-preview-label">卡片预览</div>
-          <button class="kh-mini-btn" id="btn-nc-reset" type="button">恢复卡片默认</button>
-        </div>
-        <div class="kh-nc-preview" id="nc-preview">
-          <div class="kh-nc-preview-title">关键词名称</div>
-          <div class="kh-nc-preview-body">这是备注内容，多行换行
+        <article class="kh-ip-paper kh-ip-panel kh-ip-note-card">
+          <div class="kh-ip-panel-head">
+            <span class="kh-ip-panel-icon"><span data-kh-icon="note" data-kh-size="19" aria-hidden="true"></span></span>
+            <div class="kh-ip-panel-copy">
+              <h3>备注卡片</h3>
+              <p>点击页面上的高亮词时弹出的卡片。配色、边框、阴影与排版都可调，右侧实时预览。</p>
+            </div>
+            <button class="kh-ip-reset" id="btn-nc-reset" type="button"><span data-kh-icon="undo" data-kh-size="13" aria-hidden="true"></span>恢复卡片默认</button>
+          </div>
+          <div class="kh-ip-card-grid">
+            <div class="kh-ip-card-fields">
+              <div class="kh-nc-grid kh-ip-nc-grid" id="nc-fields"></div>
+            </div>
+            <aside class="kh-ip-pv-side">
+              <div class="kh-ip-pv-head"><span class="kh-ip-pv-title"><span data-kh-icon="eye" data-kh-size="14" aria-hidden="true"></span>卡片预览</span></div>
+              <div class="kh-ip-pv-stage">
+                <div class="kh-nc-preview kh-ip-nc-preview" id="nc-preview">
+                  <div class="kh-nc-preview-title">关键词名称</div>
+                  <div class="kh-nc-preview-body">这是备注内容，多行换行
 会原样保留。</div>
-        </div>
+                </div>
+              </div>
+            </aside>
+          </div>
+        </article>
       </div>
-
-
     </section>
     <!-- ============================================================ AI 助手（2.0.16.7 从「样式」拆出，独立成页）
          只保留太极AI 一条通路（用户 m19483）；面板里的「AI 助手」页签由这里控制。

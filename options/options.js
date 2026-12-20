@@ -1177,25 +1177,37 @@
     clear(box);
     const groups = cfg.groups || [];
     if (!groups.length) {
-      box.appendChild(emptyGuide('groups', '还没有分组', [
-        '点下面的「＋ 添加分组」，给它起个名字（例如「客户」「合同条款」）。',
-        '选一个底色：同一分组的关键词会用这个颜色高亮。',
-        '需要整组提醒时勾上「重要」，被高亮的词会自动生成重要笔记卡片。'
-      ]));
+      /* 仍复用共享 emptyGuide（其它页也用它，保持单一空态实现）；
+       * 这里只把同一条引导换成分组页专属的书签插画 + 一个直接入口。 */
+      const empty = emptyGuide('groups', '还没有分组', ['点「新建第一个分组」开始。']);
+      empty.classList.add('kh-ip-gp-empty');
+      const art = empty.querySelector('.kh-empty-guide-icon');
+      if (art) art.classList.add('kh-ip-gp-empty-art');
+      const title = empty.querySelector('.kh-empty-guide-title');
+      if (title) title.replaceWith(h('h3', { text: '还没有分组' }));
+      const steps = empty.querySelector('.kh-empty-guide-steps');
+      if (steps) steps.replaceWith(h('p', { text: '把需要一起换色、标重要或共用笔记的关键词归到一组。没有分组时，所有关键词照常独立生效。' }));
+      const first = h('button', { class: 'kh-btn kh-btn-primary', id: 'btn-group-empty', type: 'button' });
+      first.innerHTML = ((KH.Icons && KH.Icons.svg) ? KH.Icons.svg('plus', 15) : '') + '<span>新建第一个分组</span>';
+      first.addEventListener('click', () => openGroup(null));
+      empty.appendChild(first);
+      box.appendChild(empty);
       return;
     }
     for (const g of groups) {
       const count = (cfg.keywords || []).filter(k => k.groupId === g.id).length;
-      const row = h('div', { class: 'kh-group-row' }, [
-        h('span', { class: 'kh-color-dot', style: 'background:' + (g.bgColor || cfg.highlightStyle.defaultBgColor), title: g.bgColor || '未设色（跟随全局默认）' }),
-        h('span', { class: 'kh-group-name', text: g.name || '(未命名)' }),
-        g.important ? impBadge() : null,
-        g.impNoteUseHlColor ? h('span', { class: 'kh-tag-mini', text: '复用底色' }) : null,
-        h('span', { class: 'kh-group-count', text: count + ' 条关键词' })
-      ]);
-      const ops = h('span', { class: 'kh-row-ops' });
-      const edit = h('button', { class: 'kh-link-btn', type: 'button', text: '编辑' });
-      const del = h('button', { class: 'kh-link-btn kh-link-danger', type: 'button', text: '删除' });
+      const ribbon = h('span', { class: 'kh-color-dot kh-ip-ribbon', 'aria-hidden': 'true', title: g.bgColor || '未设色（跟随全局默认）' });
+      ribbon.style.background = g.bgColor || cfg.highlightStyle.defaultBgColor;
+      const main = h('div', { class: 'kh-ip-gp-main' });
+      main.appendChild(h('span', { class: 'kh-group-name kh-ip-gp-name', text: g.name || '(未命名)' }));
+      if (g.important) { const b = impBadge(); b.classList.add('kh-ip-pin'); main.appendChild(b); }
+      if (g.impNoteUseHlColor) main.appendChild(h('span', { class: 'kh-tag-mini kh-ip-inherit', text: '复用底色' }));
+      const countEl = h('span', { class: 'kh-group-count kh-ip-gp-count' }, [h('b', { text: String(count) }), h('span', { text: ' 条关键词' })]);
+      const ops = h('span', { class: 'kh-row-ops kh-ip-gp-actions' });
+      const edit = h('button', { class: 'kh-link-btn kh-ip-act', type: 'button' });
+      edit.innerHTML = ((KH.Icons && KH.Icons.svg) ? KH.Icons.svg('edit', 14) : '') + '<span>编辑</span>';
+      const del = h('button', { class: 'kh-link-btn kh-link-danger kh-ip-act kh-ip-act-danger', type: 'button' });
+      del.innerHTML = ((KH.Icons && KH.Icons.svg) ? KH.Icons.svg('delete', 14) : '') + '<span>删除</span>';
       edit.addEventListener('click', () => openGroup(g));
       del.addEventListener('click', async () => {
         const ok = await D.confirmBox('删除分组「' + (g.name || '') + '」？\n组内 ' + count + ' 条关键词不会被删除，会移出分组。', { title: '删除分组', danger: true, saveLabel: '删除' });
@@ -1204,7 +1216,7 @@
         D.toast('分组已删除', 'ok');
       });
       ops.appendChild(edit); ops.appendChild(del);
-      row.appendChild(ops);
+      const row = h('div', { class: 'kh-group-row kh-ip-gp-row' }, [ribbon, main, countEl, ops]);
       box.appendChild(row);
     }
   }
@@ -1417,22 +1429,45 @@
       const c = ui.Fields.create(spec, values[f.key], { idPrefix: 'fld-nc-' });
       items.push({ spec, ctrl: c });
       if (f.type !== 'color') {
-        /* 文本类字段没有 spec.onChange 通道：直接监听内部 input 的 change（与旧实现同语义） */
+        /* 文本类字段：input 只驱动右侧预览（不改配置）；change 才落库（与旧语义一致） */
         const inp = c.el.querySelector('input');
-        if (inp) inp.addEventListener('change', () => saveNested({ noteCardStyle: { [f.key]: inp.value } }));
+        if (inp) {
+          inp.addEventListener('input', () => applyNotePreview());
+          inp.addEventListener('change', () => saveNested({ noteCardStyle: { [f.key]: inp.value } }));
+        }
       }
     }
     ui.Fields.layout(items, box);
+    /* 视觉分组标题：字段生成与布局仍完全交给共享工厂，这里只在已生成的节点前插入
+     * 三个无交互的小标题（不改变字段、id、顺序或保存语义）。 */
+    {
+      const sub = (text) => h('div', { class: 'kh-ip-subhead', text });
+      const firstBorder = items.find(it => it.spec.key === 'borderWidth');
+      const firstSize = items.find(it => it.spec.key === 'maxWidth');
+      if (firstBorder) box.insertBefore(sub('边框与阴影'), firstBorder.ctrl.el);
+      if (firstSize) box.insertBefore(sub('尺寸与排版'), firstSize.ctrl.el);
+      box.insertBefore(sub('配色'), box.firstChild);
+    }
     const s = cfg.noteCardStyle;
     const pv = $('nc-preview');
-    pv.style.background = s.bgColor;
-    pv.style.color = s.textColor;
-    pv.style.border = s.borderWidth + ' solid ' + s.borderColor;
-    pv.style.borderRadius = s.borderRadius;
-    pv.style.boxShadow = s.shadow;
-    pv.style.maxWidth = s.maxWidth;
-    pv.style.opacity = s.opacity;
-    pv.style.fontSize = s.fontSize;
+    function applyNotePreview() {
+      /* 读取当前控件值（颜色在点确定后已写回 cfg；文本可能还在编辑，但尚未 change） */
+      const cur = Object.assign({}, cfg.noteCardStyle);
+      for (const it of items) {
+        if (it.spec.type === 'color') continue;
+        const inp = it.ctrl.el.querySelector('input');
+        if (inp) cur[it.spec.key] = inp.value;
+      }
+      pv.style.background = cur.bgColor;
+      pv.style.color = cur.textColor;
+      pv.style.border = cur.borderWidth + ' solid ' + cur.borderColor;
+      pv.style.borderRadius = cur.borderRadius;
+      pv.style.boxShadow = cur.shadow;
+      pv.style.maxWidth = cur.maxWidth;
+      pv.style.opacity = cur.opacity;
+      pv.style.fontSize = cur.fontSize;
+    }
+    applyNotePreview();
   }
 
   $('btn-nc-reset').addEventListener('click', async () => {
@@ -2040,10 +2075,12 @@
     if (file) await importCSVText(await file.text());
   });
 
-  const uiThemeSel = $('ui-theme');
-  if (uiThemeSel) {
-    uiThemeSel.addEventListener('change', async () => {
-      const next = uiThemeSel.value;
+  /* 界面主题：外观选择由下拉框改为三枚分段按钮（已确认的设计稿）；
+   * 落库仍只走 mutate → KH.Store.patch({ uiTheme })，语义不变。 */
+  const uiThemeButtons = Array.from(document.querySelectorAll('[data-ui-theme-mode]'));
+  for (const btn of uiThemeButtons) {
+    btn.addEventListener('click', async () => {
+      const next = btn.dataset.uiThemeMode;
       const ok = await mutate(() => KH.Store.patch({ uiTheme: next }));
       if (!ok) { syncTheme(); return; }
       syncTheme();
@@ -3305,7 +3342,7 @@
     showSection(SECTIONS.indexOf(fromHash) >= 0 ? fromHash : 'keywords');
   }
 
-  /** 界面主题：把 cfg.uiTheme 落到 <html> 上，并让下拉框回显。
+  /** 界面主题：把 cfg.uiTheme 落到 <html> 上，并让三枚分段按钮回显。
    *  读不到主题模块（旧包/测试垫片）时**静默跳过** —— 主题不该成为页面起不来的原因。 */
   function syncTheme() {
     const t = (KH.ui && KH.ui.theme) ? KH.ui.theme : null;
@@ -3313,8 +3350,12 @@
     if (t && typeof t.apply === 'function') {
       try { t.apply(mode); } catch (e) { /* 主题失败不影响页面 */ }
     }
-    const sel = $('ui-theme');
-    if (sel) sel.value = (t && typeof t.normMode === 'function') ? t.normMode(mode) : mode;
+    const active = (t && typeof t.normMode === 'function') ? t.normMode(mode) : mode;
+    for (const btn of document.querySelectorAll('[data-ui-theme-mode]')) {
+      const on = btn.dataset.uiThemeMode === active;
+      btn.classList.toggle('is-on', on);
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
   }
 
   function renderAll() {
