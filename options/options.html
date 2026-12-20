@@ -10,6 +10,7 @@
 <link rel="stylesheet" href="options-workbench.css">
 <link rel="stylesheet" href="options-field-dialogs.css">
 <link rel="stylesheet" href="options-inner-pages.css">
+<link rel="stylesheet" href="options-remaining-pages.css">
 </head>
 <body class="kh-options">
   <!-- 左固定侧边栏：sticky + 100vh（页面滚动时导航不跟着走）。
@@ -259,7 +260,8 @@
     <!-- ============================================================ AI 助手（2.0.16.7 从「样式」拆出，独立成页）
          只保留太极AI 一条通路（用户 m19483）；面板里的「AI 助手」页签由这里控制。
          密码只用于这一次登录，不落盘、不进导出。 -->
-    <section class="kh-card" id="sec-ai" hidden>
+    <section class="kh-card kh-ip-rp kh-rp-ai" id="sec-ai" hidden>
+      <span class="kh-rp-eyebrow">AI ASSISTANT · 对话助手</span>
       <h2>AI 助手</h2>
       <p class="kh-sec-lead">重要笔记面板里的「<strong>AI 助手</strong>」页签：只走 <strong>太极AI</strong>，请求由扩展后台直连站点，
         <strong>不会开任何标签页</strong>。在这里登录一次即可，会话由浏览器记住；密码不保存，也不进导出。</p>
@@ -389,7 +391,8 @@
     <!-- ============================================================ 重要笔记（2.0.16.7 从「样式」拆出）
          用户 m20966/m20977：设置页要「好好设计、便于普通用户理解」——面板外观与自动化不再和颜色混在一起。
          字段 id 一个不变（options.js 与门禁全按 id 取），只搬位置、加小节标题。 -->
-    <section class="kh-card" id="sec-note" hidden>
+    <section class="kh-card kh-ip-rp kh-rp-note" id="sec-note" hidden>
+      <span class="kh-rp-eyebrow">IMPORTANT NOTES · 面板与自动化</span>
       <h2>重要笔记</h2>
       <p class="kh-sec-lead">页面左上角那块「<strong>重要笔记</strong>」面板长什么样、里面固定排哪些词，都在这一页。
         改这里只影响面板，<strong>不会改你正在看的网页</strong>。</p>
@@ -524,7 +527,8 @@
 
 
     <!-- ============================================================ 图片识别（OCR） -->
-    <section class="kh-card" id="sec-ocr" hidden>
+    <section class="kh-card kh-ip-rp kh-rp-ocr" id="sec-ocr" hidden>
+      <span class="kh-rp-eyebrow">IMAGE RECOGNITION · 本机识别</span>
       <h2>图片识别</h2>
       <div class="kh-steps">
         <div class="kh-step"><span class="kh-step-n">1</span><div><strong>右键任意图片</strong> → 「识别这张图」</div></div>
@@ -625,6 +629,7 @@
         </div>
       </details>
 
+      <div class="kh-rp-block kh-rp-cross">
       <h3 class="kh-sub">跨域图片</h3>
       <p class="kh-muted">
         默认只识别<strong>同源 / data: / 页面自己声明过 CORS</strong> 的图片。其它网站的图片需要在这里<strong>按站点</strong>授权后，才会由扩展代为读取
@@ -644,6 +649,7 @@
         <button class="kh-btn" id="btn-ocr-site-add" type="button">＋ 允许这个站点</button>
       </div>
       <div id="ocr-site-list" class="kh-disabled-list"></div>
+      </div>
 
       <!-- 只读「高级信息」（票 #17 D-17.7）：10 个引擎参数一律**不给可配**，但用户可以看一眼
            "现在到底按什么参数在跑"，出问题时复制给我们。所有值都由代码常量决定（本页只展示）。 -->
@@ -690,7 +696,8 @@
     </section>
 
     <!-- ============================================================ 站点规则 -->
-    <section class="kh-card" id="sec-sites" hidden>
+    <section class="kh-card kh-ip-rp kh-rp-sites" id="sec-sites" hidden>
+      <span class="kh-rp-eyebrow">SITE RULES · 白名单与黑名单</span>
       <h2>站点规则</h2>
       <p class="kh-sec-lead">默认所有网站都生效。只想在特定网站开或关，就在这页加白名单 / 黑名单；临时开关在扩展弹窗里点一下即可。</p>
       <p class="kh-sec-lead">
@@ -710,11 +717,13 @@
     </section>
 
     <!-- ============================================================ 导入导出 -->
-    <section class="kh-card" id="sec-data" hidden>
+    <section class="kh-card kh-ip-rp kh-rp-data" id="sec-data" hidden>
+      <span class="kh-rp-eyebrow">BACKUP &amp; TRANSFER · 本机数据</span>
       <h2>导入导出</h2>
       <p class="kh-sec-lead">换电脑、备份、清空数据都在这。平时不用动这里；要完整备份（含分组、站点规则、样式）请用「导出 JSON」。</p>
       <p class="kh-sec-lead"><span data-kh-copy="localData"></span>。建议导入前先导出备份。</p>
 
+      <div class="kh-rp-block kh-rp-export">
       <h3 class="kh-sub">导出数据</h3>
       <div class="kh-checks">
         <label class="kh-check"><input type="checkbox" id="exp-keywords" checked> 关键词与分组</label>
@@ -727,7 +736,9 @@
         <button class="kh-btn" id="btn-export-csv" type="button">导出 CSV（关键词 18 列）</button>
         <button class="kh-btn" id="btn-export-xls" type="button" title="一份 HTML 单表，Excel 可直接打开：带边框、冻结首行、底色/文字色按真实颜色上色">导出 Excel 表格（.xls）</button>
       </div>
+      </div>
 
+      <div class="kh-rp-block kh-rp-share">
       <h3 class="kh-sub">分享给别人（分享码）</h3>
       <p class="kh-sec-lead">把关键词连同<strong>图片识别、进表后缀、指向</strong>这些细配置一起打包成一段文本，发给别人粘贴即可。不含站点禁用状态与任何账号。</p>
       <div class="kh-btn-row">
@@ -738,7 +749,9 @@
         <span class="kh-dim" id="share-code-hint"></span>
       </div>
       <textarea class="kh-share-code" id="share-code-text" rows="3" spellcheck="false" placeholder="在这里粘贴别人给你的分享码（以 KH1: 开头），再点上面的「导入分享码」"></textarea>
+      </div>
 
+      <div class="kh-rp-block kh-rp-import">
       <h3 class="kh-sub">导入数据</h3>
       <div class="kh-checks">
         <label class="kh-check"><input type="checkbox" id="imp-keywords" checked> 关键词与分组</label>
@@ -764,7 +777,9 @@
         <button class="kh-btn" id="btn-undo-import" type="button">撤销上次导入</button>
         <span class="kh-dim" id="undo-hint"></span>
       </div>
+      </div>
 
+      <div class="kh-rp-block kh-rp-reset">
       <h3 class="kh-sub">重置数据</h3>
       <div class="kh-checks">
         <label class="kh-check"><input type="checkbox" id="rst-keywords"> 关键词与分组</label>
@@ -779,10 +794,12 @@
       <div class="kh-btn-row">
         <button class="kh-btn kh-btn-danger" id="btn-reset" type="button">重置所选数据</button>
       </div>
+      </div>
     </section>
 
     <!-- ============================================================ 帮助 -->
-    <section class="kh-card" id="sec-help" hidden>
+    <section class="kh-card kh-ip-rp kh-rp-help" id="sec-help" hidden>
+      <span class="kh-rp-eyebrow">HELP &amp; PRIVACY · 使用手册</span>
       <h2>帮助与隐私</h2>
       <p class="kh-sec-lead">刚装好先看「<strong>功能</strong>」；遇到问题看「<strong>常见</strong>」；隐私与权限在「<strong>隐私</strong>」。一句话：<span data-kh-copy="localData"></span>。</p>
 
