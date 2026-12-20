@@ -27,14 +27,20 @@ body.kh-options .kh-btn {
   box-shadow: var(--ws-btn-shadow);
   color: var(--ws-text);
 }
-body.kh-options .kh-btn:hover { border-color: var(--ws-border-strong); background: var(--ws-btn-hover); }
+body.kh-options .kh-btn:hover:not(:disabled) { border-color: var(--ws-border-strong); background: var(--ws-btn-hover); }
 body.kh-options .kh-btn-primary {
   border-color: var(--ws-primary-border);
   background: var(--ws-primary-bg);
   box-shadow: var(--ws-primary-shadow);
   color: var(--ws-primary-ink);
 }
-body.kh-options .kh-btn-primary:hover { box-shadow: var(--ws-primary-shadow-hover); }
+/* 主按钮的 hover 不能继承普通按钮的浅色 hover 底，否则白字/深字与底色反差过低。 */
+body.kh-options .kh-btn-primary:hover:not(:disabled) {
+  border-color: var(--ws-primary-border);
+  background: var(--ws-primary-bg);
+  box-shadow: var(--ws-primary-shadow-hover);
+  color: var(--ws-primary-ink);
+}
 
 /* ---------- 左侧：深靛书衣 ---------- */
 body.kh-options .kh-sidebar {

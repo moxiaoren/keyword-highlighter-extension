@@ -102,10 +102,17 @@ body.kh-options .kh-lr-modal .kh-mini-btn {
   background: var(--ws-btn-bg);
   color: var(--ws-muted-strong);
 }
-body.kh-options .kh-lr-modal .kh-mini-btn:hover {
+body.kh-options .kh-lr-modal .kh-mini-btn:hover:not(:disabled) {
   border-color: var(--ws-border-strong);
   background: var(--ws-btn-hover);
   color: var(--ws-heading);
+}
+/* 禁用按钮必须保持静止外观：旧通用 .kh-mini-btn:hover 仍会刷蓝，这里以同色显式压住。 */
+body.kh-options .kh-lr-modal .kh-mini-btn:disabled:hover {
+  border-color: var(--ws-border);
+  background: var(--ws-btn-bg);
+  color: var(--ws-muted-strong);
+  cursor: not-allowed;
 }
 body.kh-options .kh-lr-modal .kh-list-configbtn {
   border-color: var(--ws-accent-line);
@@ -113,7 +120,7 @@ body.kh-options .kh-lr-modal .kh-list-configbtn {
   color: var(--ws-accent-strong);
   font-weight: 650;
 }
-body.kh-options .kh-lr-modal .kh-list-configbtn:hover {
+body.kh-options .kh-lr-modal .kh-list-configbtn:hover:not(:disabled) {
   border-color: var(--ws-accent);
   background: var(--ws-accent-soft);
   color: var(--ws-accent-strong);
@@ -492,6 +499,30 @@ html:not([data-kh-theme="dark"]) body.kh-options .kh-cfg-dialog .kh-cfg-segbtn.i
   background: linear-gradient(135deg, var(--fd-color-126) 0%, var(--fd-color-127) 100%) !important;
   color: var(--fd-color-128) !important;
 }
+/* 排版修正：文字整理的字段是纵向排列，不能沿用组件里横向输入的 flex-basis:180px。
+   否则单个锚点会被撑成 180px 高，A–B 两格还会在次级行里挤成两行。 */
+body.kh-options .kh-cfg-dialog .kh-sfx-text .kh-cfg-field {
+  flex: 0 0 auto !important;
+}
+body.kh-options .kh-cfg-dialog .kh-sfx-text > .kh-cfg-step > .kh-cfg-field {
+  width: 100% !important;
+}
+body.kh-options .kh-cfg-dialog .kh-sfx-text .kh-cfg-row.kh-cfg-step {
+  align-items: flex-end !important;
+}
+body.kh-options .kh-cfg-dialog .kh-sfx-text .kh-cfg-row.kh-cfg-step > .kh-cfg-stepcol {
+  flex: 0 1 auto !important;
+}
+body.kh-options .kh-cfg-dialog .kh-sfx-text .kh-cfg-row.kh-cfg-step > .kh-cfg-field,
+body.kh-options .kh-cfg-dialog .kh-sfx-text .kh-cfg-row.kh-cfg-step > .kh-cfg-row > .kh-cfg-field {
+  flex: 0 0 112px !important;
+  width: 112px !important;
+}
+body.kh-options .kh-cfg-dialog .kh-sfx-text .kh-cfg-row.kh-cfg-step > .kh-cfg-field .kh-cfg-num,
+body.kh-options .kh-cfg-dialog .kh-sfx-text .kh-cfg-row.kh-cfg-step > .kh-cfg-row .kh-cfg-num {
+  width: 100% !important;
+  max-width: 112px !important;
+}
 html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-sfx-text,
 html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-sfx-format {
   border-color: var(--fd-color-056) !important;
@@ -715,4 +746,24 @@ html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-pickbox:not(.k
   body.kh-options .kh-cfg-dialog .kh-cfg-point-chips .kh-cfg-point-chip {
     max-width: calc(50% - 3px) !important;
   }
+}
+
+/* --------------------------------------------------------------------------
+ * 2.0.23.18 · 夜间悬停补口
+ * 早期通用组件用固定的浅色（tokens.css 的 --kh-ui13-*）写了一批 :hover。
+ * 夜间版若只覆盖静止态，鼠标一移上去就会被这些规则刷成浅蓝底；
+ * 下面把深色主题里仍会翻浅的:悬停目标按同一对夜灯令牌收口。
+ * ----------------------------------------------------------------------- */
+html[data-kh-theme="dark"] body.kh-options .kh-cfg-dialog .kh-cfg-segbtn:hover:not(.is-on):not(:disabled) {
+  background: var(--ws-control-hover) !important;
+  color: var(--ws-heading) !important;
+}
+html[data-kh-theme="dark"] body.kh-options .kh-lr-modal .kh-list-rowtools .kh-row-del:hover:not(:disabled) {
+  background: var(--ws-danger-bg) !important;
+  border-color: var(--ws-danger-line) !important;
+  color: var(--ws-danger-strong) !important;
+}
+html[data-kh-theme="dark"] body.kh-options .kh-lr-modal .kh-list-futurebtn:hover:not(:disabled) {
+  background: var(--ws-primary-bg) !important;
+  color: var(--ws-primary-ink) !important;
 }

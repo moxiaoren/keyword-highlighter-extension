@@ -10,7 +10,8 @@
 
 * { margin: 0; padding: 0; box-sizing: border-box; }
 
-html, body { background: var(--pui-edge); }
+/* 让浏览器扩展弹窗的窗口边缘由 .kh-pop 的圆角决定；根节点铺底色会把四角重新填成方块。 */
+html, body { background: transparent; }
 
 body {
   width: 348px;

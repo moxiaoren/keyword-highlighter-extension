@@ -81,7 +81,9 @@
       });
       for (const col of o.columns) {
         if (col.key === '__check') {
-          tr.appendChild(h('th', { class: col.class || 'col-check' }, [checkAll]));
+          const checkTh = h('th', { class: col.class || 'col-check' }, [checkAll]);
+          if (col.width) checkTh.style.width = col.width + 'px';
+          tr.appendChild(checkTh);
           continue;
         }
         const th = h('th', { class: (col.class || '') + (col.sortable ? ' is-sortable' : ''), title: col.title || '' },

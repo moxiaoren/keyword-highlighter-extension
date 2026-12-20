@@ -168,7 +168,7 @@
   /* ==================================================================== ① 关键词管理 */
 
   const COLUMNS = [
-    { key: '__check', class: 'col-check' },
+    { key: '__check', class: 'col-check', width: 38 },
     {
       key: 'text', class: 'col-kw', label: '关键词', sortable: true, width: 112,
       render(kw) {

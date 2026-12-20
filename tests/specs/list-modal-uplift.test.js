@@ -267,4 +267,41 @@ module.exports = async function run() {
     truthy(!!cfg.querySelector('.kh-cfg-preview .kh-cfg-note'), '静态说明节点存在');
     KH.ui.Modal.closeAll();
   });
+
+  await test('★ 宽屏总表首列固定 38px：唯一无宽列不再吞掉剩余宽度，复选框回到最左', () => {
+    const dt = read('src/ui/components/data-table.js');
+    const opt = read('options/options.js');
+    truthy(/\{ key: '__check', class: 'col-check', width: 38 \}/.test(opt), '勾选列必须显式声明 38px 宽');
+    truthy(/if \(col\.width\) checkTh\.style\.width = col\.width \+ 'px'/.test(dt), '表头必须把勾选列宽写到 th 上，宽屏 Auto 布局才有可用基准');
+  });
+
+  await test('★ 文字整理不出现占位空洞：纵向字段不继承 180px 横向 flex-basis，A/B 字数输入并排', () => {
+    const css = read('options/options-field-dialogs.css');
+    truthy(/\.kh-sfx-text \.kh-cfg-field\s*\{\s*flex:\s*0 0 auto\s*!important/s.test(css), '文字整理里的字段不能保留纵向 180px flex-basis');
+    truthy(/\.kh-sfx-text \.kh-cfg-row\.kh-cfg-step\s*\{[^}]*align-items:\s*flex-end\s*!important/s.test(css), '字数截取控件与输入框底部对齐');
+    truthy(/\.kh-sfx-text \.kh-cfg-row\.kh-cfg-step > \.kh-cfg-field,\s*body\.kh-options \.kh-cfg-dialog \.kh-sfx-text \.kh-cfg-row\.kh-cfg-step > \.kh-cfg-row > \.kh-cfg-field\s*\{[^}]*flex:\s*0 0 112px\s*!important/s.test(css), '前 N 字与第 A/B 字字段使用紧凑固定宽度');
+  });
+
+  await test('★ 主按钮悬停保持主色底与主色字，普通按钮悬停不作用于禁用态', () => {
+    const css = read('options/options-workbench.css');
+    truthy(/\.kh-btn:hover:not\(:disabled\)\s*\{[^}]*background:\s*var\(--ws-btn-hover\)/s.test(css), '普通按钮只在可用时套悬停底色');
+    truthy(/\.kh-btn-primary:hover:not\(:disabled\)\s*\{[^}]*background:\s*var\(--ws-primary-bg\)[^}]*color:\s*var\(--ws-primary-ink\)/s.test(css), '主按钮悬停后仍用主色渐变底和主色文字，不能被浅色 hover 底覆盖');
+  });
+
+  await test('★ popup 外轮廓靠透明根底与 28px 壳体圆角：不透明 html/body 不得再把四角填方', () => {
+    const popup = read('popup/popup.css');
+    const tokens = read('src/ui/tokens.css');
+    truthy(/html,\s*body\s*\{[^}]*background:\s*transparent/s.test(popup), 'popup 根节点必须透明，圆角才能透出窗口底');
+    truthy(!/html,\s*body\s*\{[^}]*background:\s*var\(--pui-edge\)/s.test(popup), '禁止恢复不透明的根节点底色');
+    truthy(/\.kh-pop\s*\{[^}]*border-radius:\s*var\(--pui-r-shell\)/s.test(popup), '弹窗外壳仍使用统一圆角令牌');
+    truthy(/--pui-r-shell:\s*28px\s*;/.test(tokens), '弹窗外壳圆角为 28px（比旧 22px 更圆润）');
+  });
+
+  await test('★ 夜间悬停保持同主题：分段按钮不再刷浅蓝底，删除走暗红，禁用工具按钮悬停前后不变', () => {
+    const css = read('options/options-field-dialogs.css');
+    truthy(/\.kh-mini-btn:hover:not\(:disabled\)\s*\{[^}]*background:\s*var\(--ws-btn-hover\)[^}]*color:\s*var\(--ws-heading\)/s.test(css), '普通小按钮只在可用时套浅色主题悬停');
+    truthy(/\.kh-mini-btn:disabled:hover\s*\{[^}]*background:\s*var\(--ws-btn-bg\)[^}]*color:\s*var\(--ws-muted-strong\)/s.test(css), '禁用小按钮悬停保持静止配色');
+    truthy(/html\[data-kh-theme="dark"\]\s+body\.kh-options\s+\.kh-cfg-dialog\s+\.kh-cfg-segbtn:hover:not\(\.is-on\):not\(:disabled\)\s*\{[^}]*background:\s*var\(--ws-control-hover\)[^}]*color:\s*var\(--ws-heading\)/s.test(css), '夜间分段按钮悬停使用夜间控件底与亮字');
+    truthy(/html\[data-kh-theme="dark"\]\s+body\.kh-options\s+\.kh-lr-modal\s+\.kh-list-rowtools\s+\.kh-row-del:hover:not\(:disabled\)\s*\{[^}]*background:\s*var\(--ws-danger-bg\)[^}]*border-color:\s*var\(--ws-danger-line\)[^}]*color:\s*var\(--ws-danger-strong\)/s.test(css), '夜间行内删除悬停使用同一套暗红危险色令牌');
+  });
 };
