@@ -277,8 +277,14 @@
            （chat.deepseek.com 内容脚本、AI_WEB_* 消息、apiKey 输入框）已整条删除。
            三条口径：设置页里登录、模型自选、**永不开标签页**（后台 fetch，会话回写浏览器 cookie）。
            密码输入框只是「这一次登录用」，保存动作里没有 password 这个键（不落盘、不进导出）。 -->
-      <div class="kh-sub-card">
-        <h3 class="kh-sub">登录与模型</h3>
+      <div class="kh-sub-card kh-ai-connect-card">
+        <div class="kh-ai-card-head">
+          <div>
+            <h3 class="kh-sub">连接太极AI</h3>
+            <p class="kh-ai-card-sub">登录、会话与模型清单都在这一处；密码只用于这一次登录。</p>
+          </div>
+          <span class="kh-ai-local-badge">本机会话 · 密码不保存</span>
+        </div>
       <div id="ai-taiji-fields">
         <div class="kh-form-row">
           <div class="kh-form-fld">
@@ -290,10 +296,10 @@
             <input class="kh-input" id="ai-taiji-password" type="password" autocomplete="current-password" placeholder="登录一次，会话由浏览器记住">
           </div>
           <div class="kh-form-fld">
-            <label class="kh-fld-label">登录</label>
+            <label class="kh-fld-label">登录 / 测试连接</label>
             <div class="kh-ai-actions">
-              <button class="kh-btn" id="ai-taiji-login" type="button">登录</button>
-              <button class="kh-btn" id="ai-taiji-test" type="button">测试连接</button>
+              <button class="kh-btn kh-ai-login-btn" id="ai-taiji-login" type="button">登录</button>
+              <button class="kh-btn kh-ai-quiet-btn" id="ai-taiji-test" type="button">测试连接</button>
             </div>
           </div>
         </div>
@@ -305,7 +311,7 @@
           <div class="kh-form-fld">
             <label class="kh-fld-label">模型清单</label>
             <div class="kh-ai-actions">
-              <button class="kh-btn" id="ai-taiji-refresh" type="button">刷新</button>
+              <button class="kh-btn kh-ai-quiet-btn" id="ai-taiji-refresh" type="button">刷新</button>
             </div>
           </div>
           <div class="kh-form-fld kh-form-fld-wide">
@@ -314,20 +320,12 @@
           </div>
         </div>
         <p class="kh-muted" id="ai-taiji-state"></p>
-      </div>
-      </div>
-
-      <div class="kh-sub-card">
-        <h3 class="kh-sub">会话</h3>
-      <div class="kh-form-row">
-        <div class="kh-form-fld">
-          <label class="kh-fld-label">会话</label>
-          <div class="kh-ai-actions">
-            <button class="kh-btn" id="ai-taiji-logout" type="button">退出登录</button>
+        <div class="kh-ai-session-row">
+          <div class="kh-ai-session-copy">
+            <strong>本机会话</strong>
+            <p class="kh-muted">退出只清掉本机浏览器里的太极AI 会话 cookie，账号仍保留（下次登录不用重填账号）。</p>
           </div>
-        </div>
-        <div class="kh-form-fld kh-form-fld-wide">
-          <p class="kh-muted">退出只清掉本机浏览器里的太极AI 会话 cookie，账号仍保留（下次登录不用重填账号）。</p>
+          <button class="kh-btn kh-ai-logout" id="ai-taiji-logout" type="button">退出登录</button>
         </div>
       </div>
       </div>
@@ -335,7 +333,7 @@
       <!-- ============================================================ 通路口径（2.0.20.1 · 用户 m09112/m09433）
            通道只影响「AI 深查」；面板里的 AI 助手固定走太极AI，不看这个值。
            自定义网页 AI 已下架，只剩太极AI 与九问 Bot API 两条。 -->
-      <div class="kh-sub-card">
+      <div class="kh-sub-card kh-ai-route-card">
         <h3 class="kh-sub">通路口径</h3>
         <div class="kh-form-row">
           <div class="kh-form-fld">
@@ -353,7 +351,7 @@
 
       <!-- 【2.0.20】九问 Bot API（内网 Dify 兼容）。评审 B1：地址与 Key 只存本机，不进导出、不进分享码；
            Key 保存后永不回填，只显示末 4 位。后台只往这一个 origin 发请求，重定向一律拒绝。 -->
-      <div class="kh-sub-card" id="ai-jiuwen-card" hidden>
+      <div class="kh-sub-card kh-ai-jiuwen-card" id="ai-jiuwen-card" hidden>
         <h3 class="kh-sub">九问 Bot API（内网）</h3>
         <p class="kh-muted">公司内网的 Dify 兼容接口。地址与 Key <strong>只存本机</strong>：不进导出、不进分享码。
           保存后 Key 只显示末 4 位，<strong>不会回填</strong>。先点「端点探测」看服务器认哪种契约，再点「测试连接」。</p>

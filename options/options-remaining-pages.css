@@ -78,7 +78,7 @@ body.kh-options .kh-ip-rp .kh-sub::before { content: ""; width: 3px; height: 14p
 
 /* ---------------------------------------------------------------- AI 助手 */
 body.kh-options .kh-rp-ai {
-  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  display: grid; grid-template-columns: minmax(0, 1fr);
   column-gap: 14px; align-items: start;
 }
 body.kh-options .kh-rp-ai > :not(.kh-sub-card) { grid-column: 1 / -1; }
@@ -88,7 +88,6 @@ body.kh-options .kh-rp-ai > .kh-sub-card {
 body.kh-options .kh-rp-ai > .kh-sub-card:has(#ai-taiji-fields),
 body.kh-options .kh-rp-ai > #ai-jiuwen-card { grid-column: 1 / -1; }
 body.kh-options .kh-rp-ai > #ai-jiuwen-card[hidden] { display: none !important; }
-body.kh-options .kh-rp-ai > h3.kh-sub { margin-top: 10px; }
 body.kh-options .kh-rp-ai > .kh-check {
   justify-self: start; align-items: center; margin: 4px 0 2px; padding: 9px 13px;
   border: 1px solid var(--ws-accent-line); border-radius: 12px;
@@ -111,6 +110,87 @@ body.kh-options .kh-rp-ai #ai-jw-key-state:not(:empty) {
 }
 body.kh-options .kh-rp-ai #ai-jw-out:empty { display: none; }
 body.kh-options .kh-rp-ai #ai-jw-out { margin: 10px 0 0; padding: 10px 12px; border: 1px solid var(--ws-border); border-radius: 11px; background: var(--ws-control-bg); color: var(--ws-heading); }
+
+/* 连接卡：登录、会话、模型共用一张任务卡，不再让「会话」单独占卡只剩一个退出按钮。 */
+body.kh-options .kh-rp-ai > .kh-ai-connect-card {
+  margin-top: 14px; padding: 20px 22px 17px;
+}
+body.kh-options .kh-rp-ai .kh-ai-card-head {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 16px;
+  margin-bottom: 14px;
+}
+body.kh-options .kh-rp-ai .kh-ai-card-head .kh-sub { margin-bottom: 4px; font-size: 18px; }
+body.kh-options .kh-rp-ai .kh-ai-card-head .kh-sub::before { height: 16px; }
+body.kh-options .kh-rp-ai .kh-ai-card-sub {
+  margin: 0; color: var(--ws-muted); font-size: 12.5px; line-height: 1.65;
+}
+body.kh-options .kh-rp-ai .kh-ai-local-badge {
+  flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px;
+  border: 1px solid var(--ws-accent-line); border-radius: 999px;
+  background: var(--ws-accent-soft); color: var(--ws-accent-strong);
+  font-size: 12px; font-weight: 600; line-height: 1.5; white-space: nowrap;
+}
+body.kh-options .kh-rp-ai .kh-ai-local-badge::before {
+  content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: .8;
+}
+body.kh-options .kh-rp-ai .kh-ai-connect-card #ai-taiji-fields > .kh-form-row {
+  display: grid; align-items: end; gap: 10px 14px; margin: 0 0 13px;
+}
+body.kh-options .kh-rp-ai .kh-ai-connect-card #ai-taiji-fields > .kh-form-row:nth-of-type(1) {
+  grid-template-columns: minmax(170px, 1fr) minmax(210px, 1.15fr) auto;
+}
+body.kh-options .kh-rp-ai .kh-ai-connect-card #ai-taiji-fields > .kh-form-row:nth-of-type(2) {
+  grid-template-columns: minmax(200px, 1.1fr) auto minmax(280px, 1.7fr);
+}
+body.kh-options .kh-rp-ai .kh-ai-connect-card .kh-form-fld { min-width: 0; width: auto; }
+body.kh-options .kh-rp-ai .kh-ai-connect-card .kh-form-fld-wide { flex: none; }
+body.kh-options .kh-rp-ai .kh-ai-connect-card .kh-form-fld > .kh-input { width: 100%; }
+body.kh-options .kh-rp-ai .kh-ai-connect-card .kh-ai-actions { flex-wrap: nowrap; gap: 8px; }
+body.kh-options .kh-rp-ai .kh-ai-connect-card .kh-ai-actions .kh-btn { min-width: 74px; padding: 0 14px; white-space: nowrap; }
+body.kh-options .kh-rp-ai .kh-ai-login-btn,
+body.kh-options .kh-rp-ai .kh-ai-login-btn:hover:not(:disabled) {
+  border-color: var(--ws-primary-border); background: var(--ws-primary-bg); color: var(--ws-primary-ink);
+  box-shadow: var(--ws-primary-shadow);
+}
+body.kh-options .kh-rp-ai .kh-ai-login-btn:hover:not(:disabled) { box-shadow: var(--ws-primary-shadow-hover); filter: brightness(1.045); }
+body.kh-options .kh-rp-ai .kh-ai-quiet-btn {
+  border: 1px solid var(--ws-border); background: var(--ws-btn-bg); color: var(--ws-muted-strong);
+  box-shadow: var(--ws-control-shadow);
+}
+body.kh-options .kh-rp-ai .kh-ai-quiet-btn:hover:not(:disabled) {
+  border-color: var(--ws-border-strong); background: var(--ws-btn-hover); color: var(--ws-heading);
+}
+body.kh-options .kh-rp-ai .kh-ai-session-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 20px;
+  margin-top: 14px; padding-top: 13px; border-top: 1px solid var(--ws-divider);
+}
+body.kh-options .kh-rp-ai .kh-ai-session-copy { min-width: 0; }
+body.kh-options .kh-rp-ai .kh-ai-session-copy strong {
+  display: block; margin-bottom: 2px; color: var(--ws-heading); font-size: 13px; font-weight: 650; line-height: 1.5;
+}
+body.kh-options .kh-rp-ai .kh-ai-session-copy .kh-muted { margin: 0; }
+body.kh-options .kh-rp-ai .kh-ai-logout {
+  flex: none; min-width: 96px; border: 1px solid var(--ws-border); border-radius: 10px;
+  background: transparent; color: var(--ws-muted-strong); box-shadow: none;
+}
+body.kh-options .kh-rp-ai .kh-ai-logout:hover:not(:disabled) {
+  border-color: var(--ws-danger-line); background: var(--ws-danger-bg); color: var(--ws-danger-strong);
+}
+body.kh-options .kh-rp-ai .kh-ai-logout:disabled { opacity: .5; }
+
+/* 通路口径：左选路、右说明，成为单独的横向纸卡；九问卡片仅在选中时出现。 */
+body.kh-options .kh-rp-ai > .kh-ai-route-card { padding: 20px 22px 19px; }
+body.kh-options .kh-rp-ai > .kh-ai-route-card > .kh-form-row {
+  display: grid; grid-template-columns: minmax(250px, .85fr) minmax(0, 1.65fr);
+  align-items: center; gap: 22px; margin: 0;
+}
+body.kh-options .kh-rp-ai > .kh-ai-route-card .kh-form-fld { min-width: 0; width: auto; }
+body.kh-options .kh-rp-ai > .kh-ai-route-card .kh-form-fld > .kh-input { width: 100%; }
+body.kh-options .kh-rp-ai > .kh-ai-route-card .kh-form-fld-wide .kh-muted {
+  margin: 0; padding-left: 14px; border-left: 1px solid var(--ws-divider); line-height: 1.75;
+}
+body.kh-options .kh-rp-ai > .kh-ai-jiuwen-card { padding: 20px 22px 19px; }
+body.kh-options .kh-rp-ai > .kh-ai-jiuwen-card > .kh-muted { max-width: 860px; }
 
 /* ---------------------------------------------------------------- 重要笔记 */
 body.kh-options .kh-rp-note {
@@ -529,6 +609,14 @@ body.kh-options .kh-ip-rp .kh-share-code::placeholder { color: var(--ws-muted); 
   body.kh-options .kh-rp-note > .kh-sub-card:nth-of-type(2) > *,
   body.kh-options .kh-rp-note > .kh-sub-card:nth-of-type(5) > * { grid-area: auto; grid-column: auto; grid-row: auto; }
   body.kh-options .kh-rp-ocr .kh-fn-grid { grid-template-columns: 1fr; }
+  body.kh-options .kh-rp-ai .kh-ai-connect-card #ai-taiji-fields > .kh-form-row:nth-of-type(1) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  body.kh-options .kh-rp-ai .kh-ai-connect-card #ai-taiji-fields > .kh-form-row:nth-of-type(1) > .kh-form-fld:nth-child(3) { grid-column: 1 / -1; }
+  body.kh-options .kh-rp-ai .kh-ai-connect-card #ai-taiji-fields > .kh-form-row:nth-of-type(2) {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  body.kh-options .kh-rp-ai .kh-ai-connect-card #ai-taiji-fields > .kh-form-row:nth-of-type(2) > .kh-form-fld:nth-child(3) { grid-column: 1 / -1; }
 }
 @media (max-width: 900px) {
   body.kh-options .kh-rp-ocr .kh-steps { grid-template-columns: 1fr; }
@@ -536,6 +624,8 @@ body.kh-options .kh-ip-rp .kh-share-code::placeholder { color: var(--ws-muted); 
   body.kh-options .kh-rp-sites .kh-card-head-ops .kh-btn { margin-left: 0; }
   body.kh-options .kh-rp-sites > h3.kh-sub { margin-top: 14px; }
   body.kh-options .kh-rp-help .kh-fn-grid { grid-template-columns: 1fr; }
+  body.kh-options .kh-rp-ai > .kh-ai-route-card > .kh-form-row { grid-template-columns: 1fr; gap: 10px; align-items: start; }
+  body.kh-options .kh-rp-ai > .kh-ai-route-card .kh-form-fld-wide .kh-muted { padding-left: 0; border-left: 0; }
 }
 @media (max-width: 680px) {
   body.kh-options .kh-ip-rp > h2 { font-size: 31px; }
@@ -545,6 +635,14 @@ body.kh-options .kh-ip-rp .kh-share-code::placeholder { color: var(--ws-muted); 
   body.kh-options .kh-rp-data > .kh-rp-block,
   body.kh-options .kh-rp-ocr .kh-rp-block,
   body.kh-options .kh-rp-help .kh-hpanel.active { padding: 15px 15px 16px; border-radius: 15px; }
+  body.kh-options .kh-rp-ai .kh-ai-card-head { flex-wrap: wrap; gap: 8px; }
+  body.kh-options .kh-rp-ai .kh-ai-connect-card #ai-taiji-fields > .kh-form-row:nth-of-type(1),
+  body.kh-options .kh-rp-ai .kh-ai-connect-card #ai-taiji-fields > .kh-form-row:nth-of-type(2) { grid-template-columns: 1fr; }
+  body.kh-options .kh-rp-ai .kh-ai-connect-card .kh-ai-actions { flex-wrap: wrap; }
+  body.kh-options .kh-rp-ai .kh-ai-connect-card .kh-ai-actions .kh-btn { flex: 1 1 auto; }
+  body.kh-options .kh-rp-ai .kh-ai-session-row { align-items: flex-start; flex-direction: column; gap: 10px; }
+  body.kh-options .kh-rp-ai .kh-ai-session-copy { flex: 0 0 auto; }
+  body.kh-options .kh-rp-ai .kh-ai-logout { align-self: flex-start; }
   body.kh-options .kh-ip-rp .kh-form-row { align-items: stretch; }
   body.kh-options .kh-ip-rp .kh-form-fld,
   body.kh-options .kh-ip-rp .kh-form-fld-wide { min-width: 0; flex: 1 1 100%; }

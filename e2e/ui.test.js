@@ -5071,6 +5071,112 @@ module.exports = async function runUi(ctx) {
     }
   });
 
+  group('12. options · 后缀勾选回填与 AI 助手布局（2.0.23.23）', { aspects: ['ui'] });
+
+  await test('★ 已配置的 #占 / #期 重新打开配置弹窗时保持勾选', async () => {
+    const op = await api.extensionPage('options/options.html');
+    try {
+      await op.setViewportSize({ width: 1360, height: 860 });
+      await op.bringToFront();
+      await op.waitForTimeout(800);
+      await op.evaluate(() => {
+        const cfg = KH.Config.normalize ? KH.Config.normalize({}) : {};
+        const kw = { id: 'suffix-readback-e2e', text: '占位回填测试', enabled: true, fetchEnabled: true,
+          fetchLabels: '应用截图#占|授权期限#期=有效期|开发者!|版本号%4|官网*https://x/{v}' };
+        KH.ui.openEditor({ keyword: kw, cfg, mode: 'options' });
+      });
+      await op.waitForFunction(() => !!document.querySelector('.kh-editor') && !!document.getElementById('fld-fetchLabels'), null, { timeout: 8000 });
+      await op.click('.kh-cand-box[data-for="fld-fetchLabels"] .kh-list-btn');
+      await op.waitForSelector('.kh-modal .kh-list-row');
+      const labels = await op.evaluate(() => [...document.querySelectorAll('.kh-modal .kh-list-summary')].map((x) => x.textContent.trim()));
+      truthy(labels.some((t) => /占位/.test(t)), '第一条摘要应明确写明图片按占位展示：' + JSON.stringify(labels));
+      truthy(labels.some((t) => /抓期限/.test(t)), '第二条摘要应明确写明自动抓期限：' + JSON.stringify(labels));
+      await op.click('.kh-modal .kh-list-configbtn');
+      await op.waitForSelector('.kh-modal.kh-cfg-dialog .kh-cfg-cb', { state: 'attached' });
+      await op.waitForTimeout(250);
+      const ph = await op.evaluate(() => {
+        const l = [...document.querySelectorAll('.kh-modal.kh-cfg-dialog .kh-cfg-check')].find((x) => x.querySelector('input').dataset.kh === 'ph');
+        const cb = l && l.querySelector('input');
+        return cb ? { checked: cb.checked, visible: l.getBoundingClientRect().height > 0, text: l.textContent.trim() } : null;
+      });
+      truthy(ph && ph.visible && ph.checked, '#占 打开后必须仍为勾选且可见：' + JSON.stringify(ph));
+      await op.keyboard.press('Escape');
+      await op.waitForTimeout(350);
+      await op.locator('.kh-modal .kh-list-configbtn').nth(1).click();
+      await op.waitForFunction(() => {
+        const l = [...document.querySelectorAll('.kh-modal.kh-cfg-dialog .kh-cfg-check')].find((x) => x.querySelector('input').dataset.kh === 'term');
+        return !!l && l.getBoundingClientRect().height > 0;
+      }, null, { timeout: 5000 });
+      const term = await op.evaluate(() => {
+        const l = [...document.querySelectorAll('.kh-modal.kh-cfg-dialog .kh-cfg-check')].find((x) => x.querySelector('input').dataset.kh === 'term');
+        const cb = l && l.querySelector('input');
+        return cb ? { checked: cb.checked, text: l.textContent.trim() } : null;
+      });
+      truthy(term && term.checked, '#期 同样属于 suffix，打开后必须仍为勾选：' + JSON.stringify(term));
+    } finally {
+      try { await op.close(); } catch (e) { /* 忽略 */ }
+    }
+  });
+
+  await test('★ AI 助手登录与会话合并为一张卡，日夜布局无孤立按钮且手机无横向溢出', async () => {
+    const op = await api.extensionPage('options/options.html');
+    try {
+      await op.setViewportSize({ width: 1360, height: 860 });
+      await op.bringToFront();
+      await op.waitForTimeout(700);
+      await op.click('.kh-tab[data-tab="ai"]');
+      await op.waitForTimeout(350);
+      const wide = await op.evaluate(() => {
+        const sec = document.getElementById('sec-ai');
+        const cards = [...sec.querySelectorAll(':scope > .kh-sub-card')];
+        const card = sec.querySelector('.kh-ai-connect-card');
+        const logout = document.getElementById('ai-taiji-logout');
+        const rr = (el) => { const r = el.getBoundingClientRect(); return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) }; };
+        const rows = [...card.querySelectorAll('#ai-taiji-fields > .kh-form-row')];
+        return {
+          cards: cards.length, heads: cards.map((c) => (c.querySelector('h3') || {}).textContent || ''),
+          logoutInside: card.contains(logout), sessionRow: !!card.querySelector('.kh-ai-session-row'),
+          logoutRect: rr(logout), sessionRowRect: card.querySelector('.kh-ai-session-row') ? rr(card.querySelector('.kh-ai-session-row')) : null,
+          firstRow: rows[0] ? rr(rows[0]) : null, secondRow: rows[1] ? rr(rows[1]) : null,
+          account: rr(document.getElementById('ai-taiji-account')), pass: rr(document.getElementById('ai-taiji-password')),
+          login: rr(document.getElementById('ai-taiji-login')), test: rr(document.getElementById('ai-taiji-test')),
+          route: rr(sec.querySelector('.kh-ai-route-card')), routeSelect: rr(document.getElementById('ai-channel')),
+          sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth
+        };
+      });
+      eq(wide.cards, 3, 'AI 页剩三张职责卡：连接、通路口径、九问：' + JSON.stringify(wide.heads));
+      truthy(wide.logoutInside && wide.sessionRow, '退出登录应放进连接卡的「本机会话」条，不再是独立孤立卡片');
+      truthy(wide.heads.indexOf('会话') < 0, '不再保留只有「退出登录」的独立会话卡：' + JSON.stringify(wide.heads));
+      truthy(Math.abs(wide.account.y - wide.pass.y) <= 1 && Math.abs(wide.login.y - wide.test.y) <= 1, '第一行账号、密码、登录/测试按钮应同排对齐：' + JSON.stringify({ account: wide.account, pass: wide.pass, login: wide.login, test: wide.test }));
+      truthy(Math.abs(wide.login.y - (wide.account.y + wide.account.h - wide.login.h)) <= 3, '登录按钮与账号输入框底边对齐：' + JSON.stringify({ account: wide.account, login: wide.login }));
+      truthy(wide.sessionRowRect && wide.logoutRect.x > wide.sessionRowRect.x + wide.sessionRowRect.w * 0.65, '宽屏时退出按钮靠右、说明在左：' + JSON.stringify(wide));
+      truthy(wide.secondRow && wide.secondRow.w > 800 && wide.route.w > wide.routeSelect.w * 2 && (wide.routeSelect.x + wide.routeSelect.w) < (wide.route.x + wide.route.w - 300),
+        '模型行与通路口径应在宽屏展开成正常横向布局（通路说明位于下拉右侧而非被挤到下方）：' + JSON.stringify(wide));
+      eq(wide.sw, wide.cw, '宽屏 AI 页不能横向溢出');
+
+      await op.setViewportSize({ width: 390, height: 844 });
+      await op.waitForTimeout(350);
+      const narrow = await op.evaluate(() => {
+        const sec = document.getElementById('sec-ai');
+        const rr = (el) => { const r = el.getBoundingClientRect(); return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height), right: Math.round(r.right) }; };
+        const logout = document.getElementById('ai-taiji-logout');
+        const row = sec.querySelector('.kh-ai-session-row');
+        const kids = [...sec.querySelectorAll('input,select,button')].filter((e) => e.getBoundingClientRect().width > 0);
+        return {
+          logout: rr(logout), row: rr(row), logoutTop: rr(logout).y - rr(row).y,
+          overflow: kids.filter((e) => rr(e).right > document.documentElement.clientWidth + 1).map((e) => e.id || e.textContent.trim().slice(0, 12)),
+          sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth,
+          h: rr(sec).h
+        };
+      });
+      truthy(narrow.sw <= narrow.cw, '手机 390 宽 AI 页不得横向溢出：' + JSON.stringify(narrow));
+      eq(narrow.overflow.length, 0, '手机端可见控件都应在屏内：' + JSON.stringify(narrow.overflow));
+      truthy(narrow.row.w <= 350 && narrow.logout.w >= 80, '手机端连接卡和退出按钮按窄屏规则排布：' + JSON.stringify(narrow));
+    } finally {
+      try { await op.close(); } catch (e) { /* 忽略 */ }
+    }
+  });
+
   await shot(pop, '13-popup-full');
   await pop.close();
 

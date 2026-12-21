@@ -2199,8 +2199,12 @@
       };
       const txt = (key, attrs) => bind(h('input', Object.assign({ type: 'text', 'data-kh': key }, attrs || {})), key);
       const check = (key, label, attrs) => {
+        /* 取值后缀的勾选项存放在 d.suffix（bind 的写入端也在这里分流）；
+           读取端必须走同一个来源，否则打开既有配置时 #占 / #期 / 去空白 / 单行 / 超链接 / 仅所选图片 会被误画成未勾选。 */
+        const inSuffix = !!(d.suffix && Object.prototype.hasOwnProperty.call(d.suffix, key));
+        const checkedNow = inSuffix ? d.suffix[key] : d[key];
         const cb = bind(h('input', Object.assign({
-          type: 'checkbox', class: 'kh-cfg-cb', 'data-kh': key, checked: d[key] ? true : null
+          type: 'checkbox', class: 'kh-cfg-cb', 'data-kh': key, checked: checkedNow ? true : null
         }, attrs || {})), key);
         return h('label', { class: 'kh-cfg-check' }, [cb, h('span', { text: label })]);
       };
