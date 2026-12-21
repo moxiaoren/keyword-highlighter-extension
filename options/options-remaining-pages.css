@@ -138,7 +138,11 @@ body.kh-options .kh-rp-note .kh-pin-head { color: var(--ws-muted); }
 body.kh-options .kh-rp-note .kh-pin-count { color: var(--ws-heading); }
 body.kh-options .kh-rp-note .kh-pin-order-hint { color: var(--ws-muted); }
 body.kh-options .kh-rp-note .kh-pin-empty { color: var(--ws-muted); }
-body.kh-options .kh-rp-note .kh-pin-list { gap: 5px; margin: 5px 0 2px; }
+body.kh-options .kh-rp-note .kh-pin-list {
+  gap: 5px; margin: 5px 0 2px; padding-right: 5px;
+  max-height: 344px; overflow-y: auto; overscroll-behavior: contain;
+  scrollbar-width: thin; scrollbar-color: var(--ws-border-strong) transparent;
+}
 body.kh-options .kh-rp-note .kh-pin-item {
   border: 1px solid var(--ws-border); border-radius: 10px; background: var(--ws-btn-bg);
   color: var(--ws-heading); box-shadow: var(--ws-control-shadow);

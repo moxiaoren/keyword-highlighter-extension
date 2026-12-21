@@ -4939,6 +4939,117 @@ module.exports = async function runUi(ctx) {
     }
   });
 
+  group('11. options · 长内容滚动与置顶列表（2.0.23.20 修复）', { aspects: ['ui'] });
+
+  await test('★ 桌面矮视口六页都能滚到底，重要笔记 24 条置顶在列表内滚动且可继续调整顺序', async () => {
+    const op = await api.extensionPage('options/options.html');
+    try {
+      await op.setViewportSize({ width: 1280, height: 720 });
+      await op.bringToFront();
+      await op.waitForTimeout(700);
+      /* 六页都必须是可滚动容器；sites/groups 空态一屏能放下也保留 auto，便于以后长起来。 */
+      const shells = {};
+      for (const tab of ['ai', 'note', 'ocr', 'sites', 'data', 'help', 'groups', 'style', 'keywords']) {
+        await op.click(`.kh-tab[data-tab="${tab}"]`);
+        await op.waitForTimeout(180);
+        shells[tab] = await op.evaluate((t) => {
+          const m = document.querySelector('.kh-main');
+          const cs = getComputedStyle(m);
+          m.scrollTop = m.scrollHeight;
+          const maxTop = Math.round(m.scrollTop);
+          const sec = document.getElementById('sec-' + t);
+          const last = sec && sec.lastElementChild;
+          const bottom = last ? Math.round(last.getBoundingClientRect().bottom) : 0;
+          return {
+            overflowY: cs.overflowY, clientH: m.clientHeight, scrollH: m.scrollHeight,
+            maxTop, bottom, reached: maxTop > 0 ? bottom <= m.clientHeight + 2 : true
+          };
+        }, tab);
+        truthy(['auto', 'scroll'].includes(shells[tab].overflowY), `#sec-${tab} 所在主区必须可纵向滚动：` + JSON.stringify(shells[tab]));
+      }
+      for (const tab of ['ai', 'note', 'ocr', 'data']) {
+        truthy(shells[tab].scrollH > shells[tab].clientH && shells[tab].maxTop > 0 && shells[tab].reached,
+          `矮桌面视口 #sec-${tab} 超出一屏时必须能滚到内容底部：` + JSON.stringify(shells[tab]));
+      }
+      /* 帮助页默认短，切到很长的常见问题后同样必须可滚。 */
+      await op.click('.kh-tab[data-tab="help"]');
+      await op.click('.kh-htab[data-hpan="faq"]');
+      await op.waitForTimeout(180);
+      const faq = await op.evaluate(() => {
+        const m = document.querySelector('.kh-main');
+        m.scrollTop = m.scrollHeight;
+        return { scrollH: m.scrollHeight, clientH: m.clientHeight, maxTop: Math.round(m.scrollTop) };
+      });
+      truthy(faq.scrollH > faq.clientH && faq.maxTop > 0, '帮助-常见问题很长时也必须可滚到底：' + JSON.stringify(faq));
+
+      /* 重要笔记：24 条置顶，列表自身有界可滚，页面还能继续往下把其它卡片看完。 */
+      await op.evaluate(() => new Promise((resolve) => {
+        const kws = Array.from({ length: 24 }, (_, i) => ({
+          id: 'pin-scroll-' + String(i + 1).padStart(2, '0'),
+          text: '置顶滚动样例 ' + String(i + 1).padStart(2, '0'), enabled: true
+        }));
+        chrome.storage.local.set({ keywords: kws, importantNote: { pinOrder: kws.map((k) => k.id) } }, resolve);
+      }));
+      await op.reload({ waitUntil: 'load' });
+      await op.waitForTimeout(900);
+      await op.click('.kh-tab[data-tab="note"]');
+      await op.waitForTimeout(350);
+      const pins = await op.evaluate(() => {
+        const m = document.querySelector('.kh-main');
+        const list = document.querySelector('#pin-caps .kh-pin-list');
+        const r = list.getBoundingClientRect();
+        m.scrollTop = 0;
+        return {
+          count: list.children.length, clientH: list.clientHeight, scrollH: list.scrollHeight,
+          overflowY: getComputedStyle(list).overflowY,
+          cx: r.left + r.width / 2, cy: r.top + r.height / 2,
+          mainClientH: m.clientHeight, mainScrollH: m.scrollHeight
+        };
+      });
+      eq(pins.count, 24, '24 条置顶都应保留在管理列表中');
+      truthy(pins.overflowY === 'auto' && pins.scrollH > pins.clientH && pins.clientH <= 360,
+        '置顶很多时列表应自身限高并可滚，不再无限向下积压：' + JSON.stringify(pins));
+      await op.mouse.move(Math.round(pins.cx), Math.round(pins.cy));
+      await op.mouse.wheel(0, 420);
+      await op.waitForTimeout(450);
+      const pinWheel = await op.evaluate(() => Math.round(document.querySelector('#pin-caps .kh-pin-list').scrollTop));
+      truthy(pinWheel > 0, '真实滚轮停在置顶列表上应滚动列表，实际 scrollTop=' + pinWheel);
+      await op.mouse.move(760, 560);
+      await op.mouse.wheel(0, 1300);
+      await op.waitForTimeout(450);
+      const mainWheel = await op.evaluate(() => Math.round(document.querySelector('.kh-main').scrollTop));
+      truthy(mainWheel > 0, '真实滚轮在页面上应继续滚动整个重要笔记页面，实际 scrollTop=' + mainWheel);
+      const opened = await op.evaluate(() => {
+        const m = document.querySelector('.kh-main'), list = document.querySelector('#pin-caps .kh-pin-list');
+        m.scrollTop = m.scrollHeight; list.scrollTop = list.scrollHeight;
+        const last = list.lastElementChild, r = last.getBoundingClientRect(), lr = list.getBoundingClientRect();
+        return {
+          listAtEnd: Math.round(list.scrollTop) === list.scrollHeight - list.clientHeight,
+          lastText: (last.querySelector('.kh-pin-name') || {}).textContent || '',
+          lastVisible: r.top >= lr.top - 1 && r.bottom <= lr.bottom + 1,
+          mainAtEnd: Math.round(m.scrollTop) === m.scrollHeight - m.clientHeight
+        };
+      });
+      truthy(opened.listAtEnd && opened.lastVisible && opened.lastText.includes('24'), '最后一条置顶及操作按钮必须可滚到可见：' + JSON.stringify(opened));
+      truthy(opened.mainAtEnd, '页面外层也必须能到达底部：' + JSON.stringify(opened));
+      await op.click('#pin-caps .kh-pin-item:last-child [data-pin-action="up"]');
+      /* 落盘格式是逗号分隔的 id 字符串（KH.Config.normalizePinOrder），读回来按同一口径拆开断言。 */
+      const orderAt = () => op.evaluate(() => new Promise((res) => chrome.storage.local.get(['importantNote'], (r) => {
+        const raw = String((r.importantNote || {}).pinOrder || '');
+        res(raw ? raw.split(',').map((s) => s.trim()) : []);
+      })));
+      for (let i = 0; i < 15; i++) {
+        if ((await orderAt())[22] === 'pin-scroll-24') break;
+        await op.waitForTimeout(120);
+      }
+      const order = await orderAt();
+      eq(order[22], 'pin-scroll-24', '列表滚到底后，最后一条的上移按钮仍可操作并写回顺序：' + JSON.stringify(order.slice(20)));
+      await shot(op, '84-pin-list-scrolled-bottom');
+    } finally {
+      try { await op.close(); } catch (e) { /* 忽略 */ }
+    }
+  });
+
   await shot(pop, '13-popup-full');
   await pop.close();
 
