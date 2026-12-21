@@ -264,15 +264,14 @@
       <span class="kh-rp-eyebrow">AI ASSISTANT · 对话助手</span>
       <h2>AI 助手</h2>
       <p class="kh-sec-lead">重要笔记面板里的「<strong>AI 助手</strong>」页签：只走 <strong>太极AI</strong>，请求由扩展后台直连站点，
-        <strong>不会开任何标签页</strong>。在这里登录一次即可，会话由浏览器记住；密码不保存，也不进导出。</p>
+        <strong>不会开任何标签页</strong>。在这里登录一次即可，会话由浏览器记住，模型从站点清单里自选；密码不保存，也不进导出。
+        对话是<strong>纯自由对话</strong>：只发你自己打的那几句，不携带页面标题、网址或笔记内容。</p>
       <label class="kh-check"><input type="checkbox" id="ai-enabled"> 在面板里显示「AI 助手」页签</label>
       <div id="ai-migrate-note" hidden>
         <p class="kh-muted"><strong>旧版 AI 接口配置已清理。</strong>已下架的 OpenAI 兼容地址、模型、旧 API Key 等字段不再保存；当前只保留太极AI 与九问的内网通道配置，九问 Key 不受影响。</p>
         <div class="kh-form-row"><button class="kh-mini-btn" id="btn-ai-migrate-ok" type="button">知道了</button></div>
       </div>
 
-      <h3 class="kh-sub">AI 对话助手</h3>
-      <p class="kh-sec-lead">页面「重要笔记」面板里多一个「<strong>AI 助手</strong>」页签（悬窗里），只走 <strong>太极AI</strong>：请求由扩展后台直接发到站点，<strong>不会开任何标签页</strong>；在这里登录一次，会话由浏览器记住，模型从站点清单里自选。对话是<strong>纯自由对话</strong>：只发你自己打的那几句，不携带页面标题、网址或笔记内容。</p>
       <!-- ============================================================ AI 助手（2.0.16.4 · 用户 m19483）
            只保留太极AI 一条通路：「其余 AI 接口和调用路径全部移除」。DeepSeek 网页对话与 API 模式
            （chat.deepseek.com 内容脚本、AI_WEB_* 消息、apiKey 输入框）已整条删除。
@@ -758,11 +757,6 @@
         <label class="kh-check"><input type="checkbox" id="imp-site" checked> 站点规则</label>
         <label class="kh-check"><input type="checkbox" id="imp-styles" checked> 样式与配置</label>
       </div>
-      <details class="kh-legacy-restore" id="legacy-import-restore">
-        <summary>旧版本恢复数据（仅兼容旧版备份）</summary>
-        <p class="kh-muted">只在恢复升级前导出的旧备份时使用。新版只提供弹窗里的当前标签页临时禁用，不再新增站点级禁用。</p>
-        <label class="kh-check"><input type="checkbox" id="imp-disabled"> 旧版站点禁用状态</label>
-      </details>
       <div class="kh-checks">
         <label class="kh-check"><input type="radio" name="imp-mode" value="merge" checked> 合并（追加去重，不删除现有数据）</label>
         <label class="kh-check"><input type="radio" name="imp-mode" value="overwrite"> 覆盖（用文件内容替换被勾选的块）</label>
@@ -787,14 +781,30 @@
         <label class="kh-check"><input type="checkbox" id="rst-styles"> 样式与配置（恢复默认）</label>
         <label class="kh-check"><input type="checkbox" id="rst-cache"> 读正文缓存（隐私政策正文，不占配置）</label>
       </div>
-      <details class="kh-legacy-restore" id="legacy-reset-restore">
-        <summary>旧版本恢复数据（仅兼容旧版备份）</summary>
-        <label class="kh-check"><input type="checkbox" id="rst-legacy-sites"> 同时清除旧版站点禁用记录</label>
-      </details>
       <div class="kh-btn-row">
         <button class="kh-btn kh-btn-danger" id="btn-reset" type="button">重置所选数据</button>
       </div>
       </div>
+
+      <details class="kh-legacy-compat" id="legacy-compat">
+        <summary><span>旧版本恢复数据</span><small>仅兼容旧版备份 · 一般无需使用</small></summary>
+        <div class="kh-legacy-compat-body">
+          <div class="kh-legacy-compat-item" id="legacy-import-restore">
+            <div class="kh-legacy-compat-copy">
+              <h4>导入旧备份</h4>
+              <p>只在恢复升级前导出的旧备份时使用。新版只提供弹窗里的当前标签页临时禁用，不再新增站点级禁用。</p>
+            </div>
+            <label class="kh-check"><input type="checkbox" id="imp-disabled"> 旧版站点禁用状态</label>
+          </div>
+          <div class="kh-legacy-compat-item" id="legacy-reset-restore">
+            <div class="kh-legacy-compat-copy">
+              <h4>重置时清理旧记录</h4>
+              <p>旧版「禁用本站」留下的记录独立于新版站点规则；只有需要一并清除时再勾选。</p>
+            </div>
+            <label class="kh-check"><input type="checkbox" id="rst-legacy-sites"> 同时清除旧版站点禁用记录</label>
+          </div>
+        </div>
+      </details>
     </section>
 
     <!-- ============================================================ 帮助 -->
@@ -1118,8 +1128,6 @@
 
     <footer class="kh-foot">
       <span id="foot-version">—</span>
-      <span class="kh-foot-sep">·</span>
-      <a href="../welcome/welcome.html" target="_blank" rel="noreferrer" id="link-welcome">欢迎页 / 更新日志</a>
       <span class="kh-foot-sep">·</span>
       <span data-kh-copy="localData"></span>
     </footer>

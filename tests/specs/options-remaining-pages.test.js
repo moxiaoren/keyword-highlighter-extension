@@ -56,4 +56,38 @@ module.exports = function run() {
     truthy(/\.kh-rp-data\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*repeat\(2/.test(css), '导入导出桌面四卡两列');
     truthy(/@media \(max-width: 1120px\)/.test(css) && /@media \(max-width: 900px\)/.test(css) && /@media \(max-width: 680px\)/.test(css), '三档响应式齐全');
   });
+
+  test('精简一：AI 助手说明只保留一份，独特口径不丢', () => {
+    const sec = html.slice(html.indexOf('id="sec-ai"'), html.indexOf('id="sec-note"'));
+    truthy(!sec.includes('AI 对话助手'), '不再保留重复的二级说明标题');
+    for (const text of ['不会开任何标签页', '密码不保存，也不进导出', '模型从站点清单里自选', '纯自由对话', '不携带页面标题、网址或笔记内容']) {
+      truthy(sec.includes(text), '合并后的说明缺少原口径：' + text);
+      truthy(sec.split(text).length - 1 === 1, '同一口径只出现一次：' + text);
+    }
+    truthy((sec.match(/class="kh-sec-lead"/g) || []).length === 1, 'AI 页只留一段说明');
+  });
+
+  test('精简二：两条旧版恢复数据移入同一折叠区，控件与位置顺序保留', () => {
+    const at = html.indexOf('<details class="kh-legacy-compat" id="legacy-compat">');
+    truthy(at > html.indexOf('class="kh-rp-block kh-rp-reset"'), '旧版折叠区位于常规导入、重置纸卡之后');
+    const seg = html.slice(at, html.indexOf('</section>', at));
+    truthy(!/^<details[^>]*\bopen\b/.test(seg), '旧版折叠区默认收起');
+    for (const id of ['legacy-import-restore', 'imp-disabled', 'legacy-reset-restore', 'rst-legacy-sites']) truthy(seg.includes('id="' + id + '"'), '旧版折叠区缺少 #' + id);
+    for (const cls of ['export', 'share', 'import', 'reset']) {
+      const start = html.indexOf('class="kh-rp-block kh-rp-' + cls + '"');
+      const end = html.indexOf('<div class="kh-rp-block', start + 20);
+      const stop = end < 0 ? html.indexOf('<details class="kh-legacy-compat"', start) : Math.min(end, html.indexOf('<details class="kh-legacy-compat"', start) > 0 ? html.indexOf('<details class="kh-legacy-compat"', start) : end);
+      truthy(!html.slice(start, stop).includes('旧版本恢复数据') && !html.slice(start, stop).includes('imp-disabled') && !html.slice(start, stop).includes('rst-legacy-sites'), cls + ' 纸卡不再直接露出旧版恢复控件');
+    }
+    truthy(/\.kh-rp-data > \.kh-legacy-compat/.test(css) && /\.kh-legacy-compat-body\s*\{[^}]*grid-template-columns:\s*repeat\(2/.test(css), '旧版折叠区桌面两列布局');
+    truthy(/@media \(max-width: 680px\)[\s\S]*\.kh-legacy-compat-body\s*\{[^}]*grid-template-columns:\s*1fr/.test(css), '旧版折叠区窄屏单列');
+  });
+
+  test('精简三：帮助页脚移除重复的欢迎页 / 更新日志入口，保留版本与本地数据提示', () => {
+    truthy(!html.includes('id="link-welcome"'), '页脚不再保留重复的更新日志链接');
+    const at = html.indexOf('<footer class="kh-foot">');
+    const seg = html.slice(at, html.indexOf('</footer>', at));
+    truthy(seg.includes('id="foot-version"') && seg.includes('data-kh-copy="localData"'), '页脚仍保留版本与本地数据提示');
+    truthy((seg.match(/class="kh-foot-sep"/g) || []).length === 1, '去掉链接后只留一个分隔点');
+  });
 };

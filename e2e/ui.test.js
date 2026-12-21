@@ -4885,6 +4885,60 @@ module.exports = async function runUi(ctx) {
     }
   });
 
+  group('10. options · 2.0.23.20 冗余入口精简（原逻辑保留）', { aspects: ['ui'] });
+
+  await test('★ AI 助手说明合并为一份，旧版恢复折叠可展开且控件可点，帮助页脚不再重复更新日志入口', async () => {
+    const op = await api.extensionPage('options/options.html');
+    try {
+      await op.waitForTimeout(700);
+      const r = await op.evaluate(() => {
+        const ai = document.getElementById('sec-ai');
+        const data = document.getElementById('sec-data');
+        const d = document.getElementById('legacy-compat');
+        const footer = document.querySelector('footer.kh-foot');
+        return {
+          aiLeads: ai ? Array.from(ai.querySelectorAll('.kh-sec-lead')).map((p) => (p.textContent || '').replace(/\s+/g, ' ').trim()) : [],
+          dataCards: ['export', 'share', 'import', 'reset'].map((k) => {
+            const c = data && data.querySelector('.kh-rp-' + k);
+            return c ? { legacy: c.querySelectorAll('.kh-legacy-restore,#legacy-compat,[id^="legacy-"]').length, impDisabled: !!c.querySelector('#imp-disabled'), rstLegacy: !!c.querySelector('#rst-legacy-sites') } : null;
+          }),
+          compatExists: !!d, compatInData: !!(d && data && data.contains(d)), compatOpen: !!(d && d.open),
+          innerCount: d ? d.querySelectorAll('#legacy-import-restore, #imp-disabled, #legacy-reset-restore, #rst-legacy-sites').length : 0,
+          innerVisibleWhenClosed: d ? Array.from(d.querySelectorAll('#legacy-import-restore, #legacy-reset-restore')).some((e) => e.getClientRects().length > 0) : true,
+          footerText: footer ? (footer.textContent || '').replace(/\s+/g, ' ').trim() : '',
+          welcomeId: !!document.getElementById('link-welcome'),
+          versionText: (document.getElementById('foot-version') || {}).textContent || ''
+        };
+      });
+      truthy(r.aiLeads.length === 1 && /单纯|纯自由对话/.test(r.aiLeads[0]) && /密码不保存/.test(r.aiLeads[0]), 'AI 助手只留一份完整说明：' + JSON.stringify(r.aiLeads));
+      truthy(r.dataCards.every((c) => c && c.legacy === 0 && !c.impDisabled && !c.rstLegacy), '导入/导出/分享/重置纸卡不再直接露出旧版恢复控件：' + JSON.stringify(r.dataCards));
+      truthy(r.compatExists && r.compatInData && !r.compatOpen && r.innerCount === 4, '旧版恢复数据应在数据页同一折叠区内且默认收起：' + JSON.stringify(r));
+      falsy(r.innerVisibleWhenClosed, '折叠时旧版恢复控件不应占据版面');
+      falsy(r.welcomeId, '页脚不应再有重复的欢迎页/更新日志链接');
+      truthy(!r.footerText.includes('欢迎页') && r.versionText !== '—' && /本地|本机/.test(r.footerText), '页脚只保留版本与本地数据提示：' + r.footerText);
+      await op.evaluate(() => { if (typeof showSection === 'function') showSection('data'); else document.querySelector('.kh-tab[data-tab="data"]').click(); });
+      await op.waitForTimeout(250);
+      await op.click('#legacy-compat > summary');
+      await op.waitForTimeout(200);
+      const open = await op.evaluate(() => {
+        const d = document.getElementById('legacy-compat');
+        const a = document.getElementById('imp-disabled');
+        const b = document.getElementById('rst-legacy-sites');
+        return {
+          open: d.open,
+          impBox: a ? a.getBoundingClientRect() : null, rstBox: b ? b.getBoundingClientRect() : null,
+          impLabel: a ? a.closest('label').textContent.trim() : '', rstLabel: b ? b.closest('label').textContent.trim() : ''
+        };
+      });
+      truthy(open.open && open.impBox && open.impBox.width > 0 && open.rstBox && open.rstBox.width > 0, '点击折叠标题后两处原控件可见可点：' + JSON.stringify(open));
+      includes(open.impLabel, '旧版站点禁用状态', '导入旧备份的旧版开关保留');
+      includes(open.rstLabel, '同时清除旧版站点禁用记录', '重置旧版记录开关保留');
+      await shot(op, '83-legacy-compat-open');
+    } finally {
+      try { await op.close(); } catch (e) { /* 忽略 */ }
+    }
+  });
+
   await shot(pop, '13-popup-full');
   await pop.close();
 
