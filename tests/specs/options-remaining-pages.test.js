@@ -54,6 +54,7 @@ module.exports = function run() {
     truthy(/var\(--ws-ledger-bg\)/.test(css) && /var\(--ws-accent-soft\)/.test(css) && /var\(--ws-danger-line\)/.test(css), '纸面/强调/危险语义全部走书衣令牌');
     truthy(/\.kh-rp-note\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*repeat\(2/.test(css), '重要笔记桌面双栏纸卡');
     truthy(/\.kh-rp-data\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*repeat\(2/.test(css), '导入导出桌面四卡两列');
+    truthy(/\.kh-rp-data\s*\{[^}]*align-items:\s*stretch/.test(css), '导入导出同一排两张纸卡应等高，下沿对齐');
     truthy(/@media \(max-width: 1120px\)/.test(css) && /@media \(max-width: 900px\)/.test(css) && /@media \(max-width: 680px\)/.test(css), '三档响应式齐全');
   });
 
@@ -89,5 +90,20 @@ module.exports = function run() {
     const seg = html.slice(at, html.indexOf('</footer>', at));
     truthy(seg.includes('id="foot-version"') && seg.includes('data-kh-copy="localData"'), '页脚仍保留版本与本地数据提示');
     truthy((seg.match(/class="kh-foot-sep"/g) || []).length === 1, '去掉链接后只留一个分隔点');
+  });
+
+  test('收尾补漏：重要笔记成对对齐且页头不后置，设置页四类共享弹窗都有书衣皮肤', () => {
+    truthy(/\.kh-rp-note > \.kh-rp-eyebrow\s*\{[^}]*grid-row:\s*1/.test(css), '页头小标必须锁定第 1 行');
+    truthy(/\.kh-rp-note > h2\s*\{[^}]*grid-row:\s*2/.test(css), '页标题必须锁定第 2 行');
+    truthy(/\.kh-rp-note > \.kh-sec-lead\s*\{[^}]*grid-row:\s*3/.test(css), '页说明必须锁定第 3 行');
+    truthy(/nth-of-type\(1\)\s*\{[^}]*grid-column:\s*1;[^}]*grid-row:\s*4/.test(css) && /nth-of-type\(4\)\s*\{[^}]*grid-column:\s*2;[^}]*grid-row:\s*4/.test(css), '面板大小与自动核对成对一行');
+    truthy(/nth-of-type\(3\)\s*\{[^}]*grid-column:\s*1;[^}]*grid-row:\s*5/.test(css) && /nth-of-type\(6\)\s*\{[^}]*grid-column:\s*2;[^}]*grid-row:\s*5/.test(css), '卡片展开与隐私政策成对一行');
+    truthy(/nth-of-type\(2\)\s*\{[^}]*grid-column:\s*1\s*\/\s*-1;[^}]*grid-row:\s*6/.test(css) && /nth-of-type\(5\)\s*\{[^}]*grid-column:\s*1\s*\/\s*-1;[^}]*grid-row:\s*7/.test(css), '置顶与 OCR 各自通栏，不与短卡硬配对');
+    truthy(/grid-template-areas:\s*"pin-title pin-title"/.test(css) && /grid-template-columns:\s*repeat\(2, minmax\(0, 1fr\)\)/.test(css), '置顶与 OCR 通栏内部各有两列布局');
+    for (const cls of ['kh-group-dialog', 'kh-site-dialog', 'kh-confirm-dialog', 'kh-utility-dialog']) {
+      truthy(css.includes('.' + cls), '共享弹窗皮肤缺少 ' + cls);
+      truthy(js.includes("classList.add('" + cls + "')") || (cls === 'kh-confirm-dialog' && read('src/ui/components/dom.js').includes("classList.add('kh-confirm-dialog')")), '弹窗没有挂上 ' + cls);
+    }
+    truthy((js.match(/classList\.add\('kh-utility-dialog'\)/g) || []).length === 7, '批量/分享/导入预览七处通用弹窗都须接入书衣皮肤');
   });
 };

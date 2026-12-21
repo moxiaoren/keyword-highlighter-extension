@@ -855,7 +855,7 @@
       options: [{ v: '', t: '（移出分组）' }].concat((cfg.groups || []).map(g => ({ v: g.id, t: g.name || '(未命名)' })))
     }];
     const fb = fieldBody(specs, { groupId: '' });
-    ui.Modal.open({
+    const dialog = ui.Modal.open({
       title: '批量设置分组（选中 ' + selection.size + ' 条）', size: 'sm',
       body: fb.body,
       onSave: async () => {
@@ -864,6 +864,7 @@
         D.toast('分组已更新', 'ok');
       }
     });
+    if (dialog && dialog.el) dialog.el.classList.add('kh-utility-dialog');
   });
 
   $('batch-color').addEventListener('click', () => {
@@ -877,7 +878,7 @@
         hint: '批量设置文字颜色（点「清除」＝设为继承）', onChange: (v) => { fg = v; } }
     ];
     const fb = fieldBody(specs, { bgColor: '', textColor: '' });
-    ui.Modal.open({
+    const dialog = ui.Modal.open({
       title: '批量设置颜色（选中 ' + selection.size + ' 条）', size: 'sm',
       body: h('div', { class: 'kh-editor-sec-body' }, [
         h('p', { class: 'kh-muted', text: '没点过的颜色不会被修改；点「清除」＝设为继承（回退到分组色 / 全局默认色）。' }),
@@ -892,6 +893,7 @@
         D.toast('颜色已更新', 'ok');
       }
     });
+    if (dialog && dialog.el) dialog.el.classList.add('kh-utility-dialog');
   });
   /**
    * 批量「⚙️ 匹配」—— 必须覆盖**两组共 6 个开关**：
@@ -969,7 +971,7 @@
         placeholder: '与页面显示一致：图片、加粗、表格、链接直接在框内显示；留空＝清空' }
     ];
     const fb = fieldBody(specs, {});
-    ui.Modal.open({
+    const dialog = ui.Modal.open({
       title: '批量备注 / 重要笔记（选中 ' + selection.size + ' 条）', size: 'md',
       body: h('div', { class: 'kh-editor-sec-body' }, [
         h('p', { class: 'kh-muted', text: '先点选要修改的字段：没点的字段不会被修改，内容留空表示清空该字段。' }),
@@ -985,6 +987,7 @@
         D.toast('已更新', 'ok');
       }
     });
+    if (dialog && dialog.el) dialog.el.classList.add('kh-utility-dialog');
   });
 
 
@@ -1082,7 +1085,7 @@
     fromIn.addEventListener('input', sync);
     toIn.addEventListener('input', sync);
     sync();
-    ui.Modal.open({
+    const dialog = ui.Modal.open({
       title: '批量改指向（选中 ' + picked.length + ' 条）', size: 'sm',
       body: h('div', { class: 'kh-editor-sec-body' }, [
         h('p', { class: 'kh-muted', text: '只改「@ 指向的抓取字段名」，进表后缀（#图 / #比 …）和取值偏移（@2）都不动。改完 10 分钟内可撤销。' }),
@@ -1113,6 +1116,7 @@
         D.toast('已把 ' + plan.ids.length + ' 条词的 @' + from + ' 改成 @' + to, 'ok');
       }
     });
+    if (dialog && dialog.el) dialog.el.classList.add('kh-utility-dialog');
   });
 
   $('batch-scope-undo').addEventListener('click', async () => {
@@ -1254,7 +1258,7 @@
       return out;
     };
 
-    ui.Modal.open({
+    const dialog = ui.Modal.open({
       title: group ? '编辑分组' : '新建分组', size: 'md',
       body: body,
       onSave: async () => {
@@ -1274,6 +1278,7 @@
         D.toast(group ? '分组已保存' : '分组已创建', 'ok');
       }
     });
+    if (dialog && dialog.el) dialog.el.classList.add('kh-group-dialog');
   }
 
   $('btn-group-add').addEventListener('click', () => openGroup(null));
@@ -1547,7 +1552,7 @@
     /* 统一走共享字段工厂（原先是四处手写 `.kh-fld`，没有 id/for） */
     const fb = fieldBody(fm.SITE_RULE_FIELDS, r, { idPrefix: 'fld-sr-' });
 
-    ui.Modal.open({
+    const dialog = ui.Modal.open({
       title: rule ? '编辑站点规则' : '添加站点规则', size: 'sm',
       body: fb.body,
       onSave: async () => {
@@ -1562,6 +1567,7 @@
         D.toast('站点规则已保存', 'ok');
       }
     });
+    if (dialog && dialog.el) dialog.el.classList.add('kh-site-dialog');
   }
 
   $('btn-site-add').addEventListener('click', () => openSiteRule(null));
@@ -1738,7 +1744,7 @@
     };
     searchEl.addEventListener('input', paint);
 
-    KH.ui.Modal.open({
+    const dialog = KH.ui.Modal.open({
       title: '分享哪些词？',
       size: 'md',
       body: h('div', { class: 'kh-sharep' }, [searchEl, listEl]),
@@ -1749,6 +1755,7 @@
         return true;
       }
     });
+    if (dialog && dialog.el) dialog.el.classList.add('kh-utility-dialog');
     paint();
   }
 
@@ -1858,7 +1865,7 @@
       styles: !!plan.hasStyles
     };
     const ok = await new Promise((resolve) => {
-      KH.ui.Modal.open({
+      const dialog = KH.ui.Modal.open({
         title: '导入分享码（选择要添加的项）',
         body: sharePickBody(plan, state),
         size: 'md',
@@ -1873,6 +1880,7 @@
         },
         onClose: () => resolve(false)
       });
+      if (dialog && dialog.el) dialog.el.classList.add('kh-utility-dialog');
     });
     if (!ok) return;
     const pick = {
@@ -2024,7 +2032,7 @@
     }
 
     const ok = await new Promise((resolve) => {
-      KH.ui.Modal.open({
+      const dialog = KH.ui.Modal.open({
         title: '导入 CSV 预览',
         body: csvPreviewBody(plan),
         size: 'md',
@@ -2032,6 +2040,7 @@
         onSave: () => { resolve(true); return true; },
         onClose: () => resolve(false)
       });
+      if (dialog && dialog.el) dialog.el.classList.add('kh-utility-dialog');
     });
     if (!ok) return;
 

@@ -115,13 +115,51 @@ body.kh-options .kh-rp-ai #ai-jw-out { margin: 10px 0 0; padding: 10px 12px; bor
 /* ---------------------------------------------------------------- 重要笔记 */
 body.kh-options .kh-rp-note {
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
-  column-gap: 14px; align-items: start;
+  gap: 14px; align-items: stretch;
 }
 body.kh-options .kh-rp-note > :not(.kh-sub-card) { grid-column: 1 / -1; }
+/* 网格显式定位卡片后，页头三行也必须显式占住前 3 行，否则浏览器的自动放置会把它们推到卡片后面。 */
+body.kh-options .kh-rp-note > .kh-rp-eyebrow { grid-row: 1; }
+body.kh-options .kh-rp-note > h2 { grid-row: 2; }
+body.kh-options .kh-rp-note > .kh-sec-lead { grid-row: 3; }
 body.kh-options .kh-rp-note > .kh-sub-card {
-  min-width: 0; margin: 0 0 14px; padding: 18px 20px 19px; border-radius: 16px;
+  min-width: 0; margin: 0; padding: 18px 20px 19px; border-radius: 16px;
 }
-body.kh-options .kh-rp-note > .kh-sub-card:last-child { grid-column: 1 / -1; }
+/* 按内容高度组织，而不是让统一行高去撑空白：
+   ① 面板大小 ↔ 自动核对；② 卡片展开 ↔ 隐私政策（两对高度接近）；
+   ③ 置顶与分页通栏，内部左侧管理列表、右侧说明；④ OCR 预热通栏，两项开关各占一列；
+   ⑤ 风险词库本来就是高密度表格，通栏。置顶 0 条或 24 条都只改变自己的卡片高度，不牵动其他卡片。 */
+body.kh-options .kh-rp-note > .kh-sub-card:nth-of-type(1) { grid-column: 1; grid-row: 4; }
+body.kh-options .kh-rp-note > .kh-sub-card:nth-of-type(4) { grid-column: 2; grid-row: 4; }
+body.kh-options .kh-rp-note > .kh-sub-card:nth-of-type(3) { grid-column: 1; grid-row: 5; }
+body.kh-options .kh-rp-note > .kh-sub-card:nth-of-type(6) { grid-column: 2; grid-row: 5; }
+body.kh-options .kh-rp-note > .kh-sub-card:nth-of-type(2) { grid-column: 1 / -1; grid-row: 6; }
+body.kh-options .kh-rp-note > .kh-sub-card:nth-of-type(5) { grid-column: 1 / -1; grid-row: 7; }
+body.kh-options .kh-rp-note > .kh-sub-card:last-child { grid-column: 1 / -1; grid-row: 8; }
+
+/* 置顶与分页：通栏后内部两栏；左栏是原来的字段/管理器/下拉，右栏是原说明与分页开关。 */
+body.kh-options .kh-rp-note > .kh-sub-card:nth-of-type(2) {
+  display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr);
+  grid-template-areas: "pin-title pin-title" "pin-fields pin-guide1" "pin-fields pin-toggle" "pin-fields pin-guide2";
+  column-gap: 26px; align-items: start;
+}
+body.kh-options .kh-rp-note > .kh-sub-card:nth-of-type(2) > h3 { grid-area: pin-title; }
+body.kh-options .kh-rp-note > .kh-sub-card:nth-of-type(2) > .kh-form-row { grid-area: pin-fields; display: block; margin: 0; }
+body.kh-options .kh-rp-note > .kh-sub-card:nth-of-type(2) .kh-pin-fld { width: 100%; }
+body.kh-options .kh-rp-note > .kh-sub-card:nth-of-type(2) > p.kh-muted:first-of-type { grid-area: pin-guide1; margin-top: 4px; }
+body.kh-options .kh-rp-note > .kh-sub-card:nth-of-type(2) > label.kh-check { grid-area: pin-toggle; margin-top: 14px; }
+body.kh-options .kh-rp-note > .kh-sub-card:nth-of-type(2) > label.kh-check + p.kh-muted { grid-area: pin-guide2; margin-top: 7px; }
+body.kh-options .kh-rp-note > .kh-sub-card:nth-of-type(2) .kh-pin-manager { width: 100%; }
+
+/* OCR 预热与核验：两个原本独立的开关，在通栏里并排成两张等高说明区，不再上下堆成长条。 */
+body.kh-options .kh-rp-note > .kh-sub-card:nth-of-type(5) {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 24px; align-items: start;
+}
+body.kh-options .kh-rp-note > .kh-sub-card:nth-of-type(5) > h3 { grid-column: 1 / -1; }
+body.kh-options .kh-rp-note > .kh-sub-card:nth-of-type(5) > .kh-check:nth-of-type(1) { grid-column: 1; }
+body.kh-options .kh-rp-note > .kh-sub-card:nth-of-type(5) > p.kh-muted:nth-of-type(1) { grid-column: 1; grid-row: 3; }
+body.kh-options .kh-rp-note > .kh-sub-card:nth-of-type(5) > .kh-check:nth-of-type(2) { grid-column: 2; grid-row: 2; }
+body.kh-options .kh-rp-note > .kh-sub-card:nth-of-type(5) > p.kh-muted:nth-of-type(2) { grid-column: 2; grid-row: 3; }
 body.kh-options .kh-rp-note > .kh-sub-card > .kh-check {
   margin-top: 9px; padding: 8px 11px; border: 1px solid var(--ws-border); border-radius: 11px;
   background: var(--ws-control-bg); box-shadow: var(--ws-control-shadow);
@@ -332,7 +370,7 @@ body.kh-options .kh-ip-rp .kh-disabled-list .kh-mini-btn { border: 1px solid var
 /* ---------------------------------------------------------------- 导入导出 */
 body.kh-options .kh-rp-data {
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0 14px; align-items: start;
+  gap: 0 14px; align-items: stretch;
 }
 body.kh-options .kh-rp-data > :not(.kh-rp-block) { grid-column: 1 / -1; }
 body.kh-options .kh-rp-data > h2 + .kh-sec-lead { margin-top: 7px; }
@@ -482,6 +520,14 @@ body.kh-options .kh-ip-rp .kh-share-code::placeholder { color: var(--ws-muted); 
   body.kh-options .kh-rp-note > .kh-sub-card,
   body.kh-options .kh-rp-ocr .kh-fn-grid,
   body.kh-options .kh-rp-help .kh-fn-grid { grid-column: auto; }
+  body.kh-options .kh-rp-note > .kh-sub-card { grid-column: 1 / -1; grid-row: auto; }
+  body.kh-options .kh-rp-note > .kh-rp-eyebrow,
+  body.kh-options .kh-rp-note > h2,
+  body.kh-options .kh-rp-note > .kh-sec-lead { grid-column: 1 / -1; grid-row: auto; }
+  body.kh-options .kh-rp-note > .kh-sub-card:nth-of-type(2),
+  body.kh-options .kh-rp-note > .kh-sub-card:nth-of-type(5) { display: block; }
+  body.kh-options .kh-rp-note > .kh-sub-card:nth-of-type(2) > *,
+  body.kh-options .kh-rp-note > .kh-sub-card:nth-of-type(5) > * { grid-area: auto; grid-column: auto; grid-row: auto; }
   body.kh-options .kh-rp-ocr .kh-fn-grid { grid-template-columns: 1fr; }
 }
 @media (max-width: 900px) {
@@ -516,3 +562,103 @@ body.kh-options .kh-ip-rp .kh-share-code::placeholder { color: var(--ws-muted); 
   body.kh-options .kh-rp-help .kh-privacy { padding: 13px 14px; }
   body.kh-options .kh-rp-help .kh-sub-card { padding: 14px 14px 15px; }
 }
+
+/* ---------------------------------------------------------------- 设置页内弹窗（分组 / 站点规则 / 确认框）
+ * 只接管选项页里这三类“轻弹窗”；字段列表与配置大弹窗继续用各自已定稿的皮肤。
+ * 结构、字段工厂、按钮文案、保存/校验/危险确认逻辑都不变，只做纸面、层级与间距。 */
+body.kh-options .kh-modal:is(.kh-group-dialog, .kh-site-dialog, .kh-confirm-dialog, .kh-utility-dialog) {
+  border: 1px solid var(--ws-border-strong);
+  border-radius: 24px;
+  background: var(--ws-ledger-gradient);
+  box-shadow: var(--ws-shadow-card);
+  color: var(--ws-text);
+}
+body.kh-options .kh-modal.kh-group-dialog { max-width: 620px; }
+body.kh-options .kh-modal.kh-site-dialog { max-width: 430px; }
+body.kh-options .kh-modal.kh-confirm-dialog { max-width: 420px; }
+body.kh-options .kh-modal:is(.kh-group-dialog, .kh-site-dialog, .kh-confirm-dialog, .kh-utility-dialog) .kh-modal-head {
+  position: relative; align-items: center; padding: 21px 24px 15px; border-bottom: 1px solid var(--ws-divider);
+}
+body.kh-options .kh-modal:is(.kh-group-dialog, .kh-site-dialog, .kh-confirm-dialog, .kh-utility-dialog) .kh-modal-title {
+  color: var(--ws-heading); font-family: var(--font-serif); font-size: 24px; font-weight: 700; line-height: 1.25; letter-spacing: .012em;
+}
+body.kh-options .kh-modal:is(.kh-group-dialog, .kh-site-dialog, .kh-confirm-dialog, .kh-utility-dialog) .kh-modal-x {
+  display: grid; place-items: center; width: 32px; height: 32px; border: 1px solid transparent; border-radius: 10px;
+  color: var(--ws-muted-strong); font-family: var(--font-sans); font-size: 19px;
+}
+body.kh-options .kh-modal:is(.kh-group-dialog, .kh-site-dialog, .kh-confirm-dialog, .kh-utility-dialog) .kh-modal-x:hover {
+  border-color: var(--ws-border); background: var(--ws-control-hover); color: var(--ws-heading);
+}
+body.kh-options .kh-modal:is(.kh-group-dialog, .kh-site-dialog, .kh-confirm-dialog, .kh-utility-dialog) .kh-modal-body {
+  padding: 18px 24px 20px; background: transparent; scrollbar-width: thin; scrollbar-color: var(--ws-border-strong) transparent;
+}
+body.kh-options .kh-modal:is(.kh-group-dialog, .kh-site-dialog, .kh-confirm-dialog, .kh-utility-dialog) .kh-modal-foot {
+  padding: 14px 24px; border-top: 1px solid var(--ws-divider); background: var(--ws-bulk-bg); gap: 9px;
+}
+body.kh-options .kh-modal:is(.kh-group-dialog, .kh-site-dialog, .kh-confirm-dialog, .kh-utility-dialog) .kh-modal-foot .kh-btn {
+  min-height: 38px; padding: 0 18px; border: 1px solid var(--ws-border); border-radius: 11px;
+  background: var(--ws-btn-bg); color: var(--ws-muted-strong); box-shadow: var(--ws-control-shadow);
+  font-family: var(--font-sans); font-size: 13px; font-weight: 600;
+}
+body.kh-options .kh-modal:is(.kh-group-dialog, .kh-site-dialog, .kh-confirm-dialog, .kh-utility-dialog) .kh-modal-foot .kh-btn:hover:not(:disabled) {
+  border-color: var(--ws-border-strong); background: var(--ws-btn-hover); color: var(--ws-heading);
+}
+body.kh-options .kh-modal:is(.kh-group-dialog, .kh-site-dialog, .kh-confirm-dialog, .kh-utility-dialog) .kh-modal-foot .kh-btn-primary {
+  border-color: var(--ws-primary-border); background: var(--ws-primary-bg); color: var(--ws-primary-ink); box-shadow: var(--ws-primary-shadow);
+}
+body.kh-options .kh-modal:is(.kh-group-dialog, .kh-site-dialog, .kh-confirm-dialog, .kh-utility-dialog) .kh-modal-foot .kh-btn-primary:hover:not(:disabled) {
+  border-color: var(--ws-primary-border); background: var(--ws-primary-bg); color: var(--ws-primary-ink); box-shadow: var(--ws-primary-shadow-hover); filter: brightness(1.045);
+}
+body.kh-options .kh-modal:is(.kh-group-dialog, .kh-site-dialog, .kh-confirm-dialog, .kh-utility-dialog) .kh-modal-foot .kh-btn-danger {
+  border-color: var(--ws-danger-line); background: var(--ws-danger-bg); color: var(--ws-danger-strong); box-shadow: none;
+}
+body.kh-options .kh-modal:is(.kh-group-dialog, .kh-site-dialog, .kh-confirm-dialog, .kh-utility-dialog) .kh-modal-foot .kh-btn-danger:hover:not(:disabled) {
+  border-color: var(--ws-danger); background: var(--ws-danger-line); color: var(--ws-danger-strong);
+}
+body.kh-options .kh-modal:is(.kh-group-dialog, .kh-site-dialog, .kh-confirm-dialog, .kh-utility-dialog) .kh-btn:disabled { opacity: .52; }
+
+/* 共享字段工厂：统一纸面控件，深浅主题跟随 --ws-*；不改字段宽度/顺序。 */
+body.kh-options .kh-modal:is(.kh-group-dialog, .kh-site-dialog, .kh-utility-dialog) .kh-fld-label {
+  color: var(--ws-muted-strong); font-size: 12px; font-weight: 600; line-height: 1.5;
+}
+body.kh-options .kh-modal:is(.kh-group-dialog, .kh-site-dialog, .kh-utility-dialog) .kh-input,
+body.kh-options .kh-modal:is(.kh-group-dialog, .kh-site-dialog) .kh-textarea,
+body.kh-options .kh-modal:is(.kh-group-dialog, .kh-site-dialog, .kh-utility-dialog) select.kh-input {
+  border: 1px solid var(--ws-border); border-radius: 11px; background: var(--ws-control-bg); color: var(--ws-heading);
+  box-shadow: var(--ws-control-shadow); font-family: var(--font-sans); font-size: 13px;
+}
+body.kh-options .kh-modal:is(.kh-group-dialog, .kh-site-dialog, .kh-utility-dialog) .kh-input { min-height: 38px; padding: 0 12px; }
+body.kh-options .kh-modal:is(.kh-group-dialog, .kh-site-dialog, .kh-utility-dialog) select.kh-input { padding-right: 30px; }
+body.kh-options .kh-modal:is(.kh-group-dialog, .kh-site-dialog, .kh-utility-dialog) .kh-input:focus,
+body.kh-options .kh-modal:is(.kh-group-dialog, .kh-site-dialog, .kh-utility-dialog) .kh-rte:focus {
+  outline: none; border-color: var(--ws-focus-border); box-shadow: var(--ws-focus-shadow);
+}
+body.kh-options .kh-modal:is(.kh-group-dialog, .kh-utility-dialog) .kh-editor-sec-body { gap: 10px 10px; align-items: flex-start; }
+body.kh-options .kh-modal:is(.kh-group-dialog, .kh-utility-dialog) .kh-fld { min-width: 0; }
+body.kh-options .kh-modal:is(.kh-group-dialog, .kh-utility-dialog) .kh-fld-chip {
+  min-height: 32px; padding-inline: 10px; border: 1px solid var(--ws-border); border-radius: 10px;
+  background: var(--ws-btn-bg); color: var(--ws-heading); box-shadow: var(--ws-control-shadow);
+}
+body.kh-options .kh-modal:is(.kh-group-dialog, .kh-utility-dialog) .kh-fld-chip:has(input:checked) {
+  border-color: var(--ws-focus-border); background: var(--ws-accent-soft); color: var(--ws-accent-strong);
+}
+body.kh-options .kh-modal:is(.kh-group-dialog, .kh-utility-dialog) .kh-rt-editor {
+  border: 1px solid var(--ws-border); border-radius: 12px; background: var(--ws-control-bg); box-shadow: var(--ws-control-shadow); overflow: hidden;
+}
+body.kh-options .kh-modal:is(.kh-group-dialog, .kh-utility-dialog) .kh-rt-toolbar {
+  border-bottom: 1px solid var(--ws-divider); background: var(--ws-bulk-bg);
+}
+body.kh-options .kh-modal:is(.kh-group-dialog, .kh-utility-dialog) .kh-rte {
+  border: 0; border-radius: 0; background: var(--ws-control-bg); color: var(--ws-heading); box-shadow: none;
+}
+body.kh-options .kh-modal:is(.kh-group-dialog, .kh-utility-dialog) .kh-rt-toolbar .kh-mini-btn { border-radius: 8px; color: var(--ws-muted-strong); }
+body.kh-options .kh-modal:is(.kh-group-dialog, .kh-utility-dialog) .kh-rt-toolbar .kh-mini-btn:hover { background: var(--ws-control-hover); color: var(--ws-heading); }
+body.kh-options .kh-modal:is(.kh-group-dialog, .kh-site-dialog, .kh-utility-dialog) .kh-input::placeholder,
+body.kh-options .kh-modal:is(.kh-group-dialog, .kh-utility-dialog) .kh-rte::placeholder { color: var(--ws-placeholder); opacity: .86; }
+body.kh-options .kh-modal.kh-site-dialog .kh-editor-sec-body { gap: 9px 12px; align-items: flex-start; }
+
+/* 确认框：危险操作只改按钮的语义色；文字与取消/确认逻辑保持原样。 */
+body.kh-options .kh-modal.kh-confirm-dialog .kh-confirm-text {
+  margin: 0; color: var(--ws-muted-strong); font-size: 13.5px; line-height: 1.8; white-space: pre-line;
+}
+body.kh-options .kh-modal.kh-confirm-dialog .kh-modal-body { padding-top: 16px; padding-bottom: 18px; }

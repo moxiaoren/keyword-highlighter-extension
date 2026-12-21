@@ -103,7 +103,7 @@
     const o = opts || {};
     return new Promise((resolve) => {
       const body = h('p', { class: 'kh-confirm-text', text: message });
-      ui.Modal.open({
+      const inst = ui.Modal.open({
         title: o.title || '请确认',
         body,
         saveLabel: o.saveLabel || '确定',
@@ -112,6 +112,7 @@
         onSave: () => { resolve(true); return true; },
         onClose: () => resolve(false)
       });
+      if (inst && inst.el) inst.el.classList.add('kh-confirm-dialog');
     });
   }
 
