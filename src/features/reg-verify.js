@@ -202,6 +202,84 @@
     return out;
   }
 
+  /* 多著作权人菜单：仍在原 <details> 里，展开时 fixed 浮在摘要整行的正下方，不参与卡片排版。
+   * 宽度始终取摘要整行（不是文字宽度），右/下边越界时夹回视口；点外面、Esc、滚动重排都由这里收口。 */
+  let activeOwnerPick = null;
+  let activeOwnerDoc = null;
+  function placeOwnerFloat(det) {
+    if (!det || !det.open) return;
+    const sum = det.querySelector(':scope > summary');
+    const menu = det.querySelector(':scope > .kh-owner-menu');
+    if (!sum || !menu) return;
+    const r = sum.getBoundingClientRect();
+    const win = det.ownerDocument && det.ownerDocument.defaultView ? det.ownerDocument.defaultView : window;
+    const vw = win.document.documentElement.clientWidth || win.innerWidth;
+    const vh = win.document.documentElement.clientHeight || win.innerHeight;
+    const margin = 8, gap = 4;
+    const width = Math.max(0, Math.min(Math.round(r.width), vw - margin * 2));
+    menu.style.position = 'fixed';
+    menu.style.width = width + 'px';
+    menu.style.left = Math.max(margin, Math.min(Math.round(r.left), vw - margin - width)) + 'px';
+    menu.style.top = (Math.round(r.bottom) + gap) + 'px';
+    menu.style.right = 'auto';
+    menu.style.bottom = 'auto';
+    const h = menu.getBoundingClientRect().height || (menu.children.length * 34 + 8);
+    if (Math.round(r.bottom) + gap + h > vh - margin && Math.round(r.top) - gap - h > margin) {
+      menu.style.top = (Math.round(r.top) - gap - h) + 'px';
+    }
+  }
+  function onOwnerToggle(ev) {
+    const det = ev.currentTarget;
+    if (!det || !det.open) {
+      if (det && activeOwnerPick === det) closeOwnerFloat();
+      return;
+    }
+    if (activeOwnerPick && activeOwnerPick !== det) {
+      const old = activeOwnerPick;
+      closeOwnerFloat();
+      old.open = false;
+    }
+    activeOwnerPick = det;
+    activeOwnerDoc = det.ownerDocument || document;
+    activeOwnerDoc.addEventListener('pointerdown', onOwnerDocDown, true);
+    activeOwnerDoc.addEventListener('keydown', onOwnerDocKey, true);
+    activeOwnerDoc.addEventListener('scroll', onOwnerViewport, true);
+    window.addEventListener('resize', onOwnerViewport);
+    placeOwnerFloat(det);
+  }
+  function closeOwnerFloat() {
+    const det = activeOwnerPick, doc = activeOwnerDoc;
+    activeOwnerPick = null;
+    activeOwnerDoc = null;
+    if (!det || !doc) return;
+    doc.removeEventListener('pointerdown', onOwnerDocDown, true);
+    doc.removeEventListener('keydown', onOwnerDocKey, true);
+    doc.removeEventListener('scroll', onOwnerViewport, true);
+    window.removeEventListener('resize', onOwnerViewport);
+  }
+  function onOwnerDocDown(ev) {
+    if (!activeOwnerPick) return;
+    const path = ev && ev.composedPath ? ev.composedPath() : [];
+    if (path.indexOf(activeOwnerPick) < 0) {
+      const det = activeOwnerPick;
+      closeOwnerFloat();
+      det.open = false;
+    }
+  }
+  function onOwnerDocKey(ev) {
+    if (!activeOwnerPick || (ev.key !== 'Escape' && ev.key !== 'Esc')) return;
+    const det = activeOwnerPick;
+    closeOwnerFloat();
+    det.open = false;
+    const sum = det.querySelector(':scope > summary');
+    if (sum && sum.focus) sum.focus();
+  }
+  function onOwnerViewport() {
+    if (!activeOwnerPick) return;
+    if (!activeOwnerPick.isConnected || !activeOwnerPick.open) { closeOwnerFloat(); return; }
+    placeOwnerFloat(activeOwnerPick);
+  }
+
   /* 只给自动子项的官方著作权人行着色（不改文字、不改复制值）；悬停说明写清比了谁、为何是这个结论。 */
   function applyOwnerCompare(card, entry) {
     if (!card || !card.querySelectorAll) return;
@@ -264,6 +342,8 @@
       }
       const curEl = row.querySelector('.kh-owner-cur');
       const sumEl = row.querySelector('.kh-owner-pick > summary');
+      const pickEl = row.querySelector('details.kh-owner-pick');
+      if (pickEl && pickEl.addEventListener) pickEl.addEventListener('toggle', onOwnerToggle);
       const choose = function (idx) {
         const name = names[idx] || '';
         if (curEl) curEl.textContent = name;
