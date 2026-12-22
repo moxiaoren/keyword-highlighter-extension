@@ -1401,7 +1401,7 @@
       color: var(--nw-ink) !important; background: transparent !important;
       padding: 0 !important; border: 0 !important; border-radius: 0 !important;
       font-family: "Noto Serif SC", "Source Han Serif SC", "Songti SC", SimSun, serif;
-      font-size: 13.5px; font-weight: 700; line-height: 24px; gap: 4px;
+      font-size: 11px; font-weight: 700; line-height: 16px; gap: 4px;
     }
     .khin-item-kw .kh-ico, .khin-item-kw svg { color: var(--nw-brass); opacity: .95; }
     .khin-item-tag-more, .khin-tag-more {
@@ -1417,6 +1417,10 @@
     .khin-item-note b, .khin-item-note strong { color: var(--nw-ink); }
     .khin-item-note a, .khin-panel a { color: var(--nw-indigo); }
     .khin-item-note mark, .khin-panel mark { background: var(--nw-mark-bg); color: inherit; border-radius: 3px; padding: 0 2px; }
+    /* 收起态只留一枚紧凑的纸签：仍保留 24px 点击热区，不再为隐藏的正文留一条分隔线和上下留白。 */
+    .khin-item.khin-folded { padding-top: 3px; padding-bottom: 3px; margin-bottom: 4px; }
+    .khin-item.khin-folded:last-child { margin-bottom: 0; }
+    .khin-item.khin-folded .khin-item-head { padding-top: 3px; padding-bottom: 3px; border-bottom-color: transparent; }
     .khin-empty { color: var(--nw-muted); }
     .khin-default-menu {
       background: var(--nw-paper-2); border-color: var(--nw-line); color: var(--nw-ink);
@@ -1515,6 +1519,14 @@
     .kh-vc-body { color: var(--nw-ink-2); }
     .kh-vc-title, .kh-vc-num, .kh-vc-full, .kh-vc-app { color: var(--nw-ink); }
     .kh-vc-k, .kh-vc-short, .kh-vc-when, .kh-vc-foot { color: var(--nw-muted); }
+    .kh-vc-app { border-bottom-color: var(--nw-line-2); }
+    .kh-vc-foot { border-top-color: var(--nw-line-2); }
+    .kh-vc-grid dt, .kh-vc-k, .kh-vc-when { color: var(--nw-muted); }
+    .kh-vc-grid dd { color: var(--nw-ink-2); }
+    .kh-vc-grid dd.kh-vc-num { color: var(--nw-ink); }
+    .kh-vc-note { color: var(--nw-ink-2); }
+    .kh-vc-short { color: var(--nw-indigo-2); background: var(--nw-inset); }
+    .kh-vc-short-tag { color: var(--nw-muted); }
     .kh-vc-body table, .kh-vc-body .kh-table { border-color: var(--nw-line-2); color: var(--nw-ink-2); }
     .kh-vc-body td, .kh-vc-body th { border-color: var(--nw-line-2); }
     .kh-vc-body tr:nth-child(odd) td { background: var(--nw-inset); }
@@ -4178,6 +4190,91 @@
     return out;
   }
 
+  const cardBgRgb = (raw) => {
+    const m = /^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.exec(String(raw || '').trim());
+    if (!m) return null;
+    let h = m[1];
+    if (h.length <= 4) h = h.split('').map((c) => c + c).join('');
+    return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+  };
+  /* 自定义卡片底色：整张卡（含内层表格、链接、标签）一起切换纸墨语义，而不是只刷一层背景。
+   * 选墨/选纸按 WCAG 相对亮度取对比更高的一端；中间亮度改用近黑/纯白，避免“浅奶油字压浅黄底”。 */
+  const cardBgPalette = (raw) => {
+    const rgb = cardBgRgb(raw);
+    if (!rgb) return null;
+    const lin = (v) => { v /= 255; return v <= .03928 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); };
+    const L = .2126 * lin(rgb[0]) + .7152 * lin(rgb[1]) + .0722 * lin(rgb[2]);
+    const mix = (to, a) => 'rgb(' + rgb.map((v, i) => Math.round(v * (1 - a) + to[i] * a)).join(', ') + ')';
+    const paper = 'rgb(' + rgb.join(', ') + ')';
+    const lightTokens = {
+      '--nw-paper-2': paper, '--nw-inset': mix([23, 42, 51], .07),
+      '--nw-ink': '#14262f', '--nw-ink-2': '#1f353d', '--nw-muted': '#2c4148',
+      '--nw-line': mix([23, 42, 51], .24), '--nw-line-2': mix([23, 42, 51], .13),
+      '--nw-indigo': '#17333e', '--nw-indigo-2': '#102a34', '--nw-on-accent': '#fbf5e8',
+      '--nw-brass': '#946a30', '--nw-brass-bg': '#f4e4c4', '--nw-brass-ink': '#694914', '--nw-brass-line': '#b9965b',
+      '--nw-ok': '#236a53', '--nw-ok-bg': '#e3f1e9', '--nw-ok-line': '#9fcab8',
+      '--nw-warn': '#835114', '--nw-warn-bg': '#fbeac6', '--nw-warn-line': '#d7b36b',
+      '--nw-bad': '#963d32', '--nw-bad-bg': '#f8e4dd', '--nw-bad-line': '#e0b5a8',
+      '--nw-unknown': '#255b7b', '--nw-unknown-bg': '#e3eff5', '--nw-unknown-line': '#a9c8da',
+      '--nw-wait': '#365c92', '--nw-wait-bg': '#e7eef8', '--nw-wait-line': '#b4c8e2',
+      '--nw-idle': '#62594e', '--nw-idle-bg': '#eee7da', '--nw-idle-line': '#d8cdbb',
+      '--nw-mark-bg': '#f6dda2', '--nw-card-shadow': '0 1px 0 rgba(255,255,255,.5) inset, 0 1px 2px rgba(73,52,23,.08)',
+      '--nw-active-bg': '#234b59', '--nw-active-ink': '#fbf5e8',
+    };
+    const darkTokens = {
+      '--nw-paper-2': paper, '--nw-inset': mix([255, 255, 255], .07),
+      '--nw-ink': '#fbf6ec', '--nw-ink-2': '#e2e9e7', '--nw-muted': '#cdd9d9',
+      '--nw-line': mix([255, 255, 255], .22), '--nw-line-2': mix([255, 255, 255], .12),
+      '--nw-indigo': '#8fd5df', '--nw-indigo-2': '#a7e0e8', '--nw-on-accent': '#11212a',
+      '--nw-brass': '#d7b16d', '--nw-brass-bg': '#40321c', '--nw-brass-ink': '#f1cc82', '--nw-brass-line': '#82683a',
+      '--nw-ok': '#79c8b1', '--nw-ok-bg': '#143a35', '--nw-ok-line': '#285b53',
+      '--nw-warn': '#f0c277', '--nw-warn-bg': '#403016', '--nw-warn-line': '#745727',
+      '--nw-bad': '#f0a89c', '--nw-bad-bg': '#3d2220', '--nw-bad-line': '#6e3a35',
+      '--nw-unknown': '#9bcfee', '--nw-unknown-bg': '#183545', '--nw-unknown-line': '#31576c',
+      '--nw-wait': '#a8c5f4', '--nw-wait-bg': '#1c304b', '--nw-wait-line': '#36527a',
+      '--nw-idle': '#beb6a6', '--nw-idle-bg': '#28323a', '--nw-idle-line': '#3b4750',
+      '--nw-mark-bg': '#655026', '--nw-card-shadow': '0 1px 0 rgba(255,255,255,.06) inset, 0 2px 8px rgba(0,0,0,.16)',
+      '--nw-active-bg': '#d7b16d', '--nw-active-ink': '#172028',
+    };
+    let t;
+    if (L >= .36) t = lightTokens;
+    else if (L >= .179) {
+      t = Object.assign({}, lightTokens, { '--nw-ink': '#000000', '--nw-ink-2': '#000000', '--nw-muted': '#000000', '--nw-indigo': '#000000', '--nw-indigo-2': '#000000', '--nw-brass': '#000000' });
+    } else if (L > .10) {
+      t = Object.assign({}, darkTokens, { '--nw-ink': '#ffffff', '--nw-ink-2': '#ffffff', '--nw-muted': '#ffffff', '--nw-indigo': '#ffffff', '--nw-indigo-2': '#ffffff', '--nw-brass': '#ffffff' });
+    } else t = darkTokens;
+    /* 旧暗色规则（如 `:host([data-kh-theme="dark"]) .kh-table td`）读的是 --khin-*。
+     * 仅设置 --nw-* 会让自定义浅底卡里的嵌套表格/核验子块继续沿用宿主的深色变量。
+     * 把这些旧名映射到同一套卡片级自适应色板；它们只写在当前卡片上，不影响其他卡或面板。 */
+    Object.assign(t, {
+      '--khin-card': t['--nw-paper-2'], '--khin-card-2': t['--nw-paper-2'],
+      '--khin-bg': t['--nw-paper-2'], '--khin-bg-2': t['--nw-paper-2'],
+      '--khin-border': t['--nw-line'], '--khin-border-2': t['--nw-line-2'],
+      '--khin-note': t['--nw-ink-2'], '--khin-text': t['--nw-ink'],
+      '--khin-text-2': t['--nw-ink'], '--khin-text-3': t['--nw-muted'],
+      '--khin-text-4': t['--nw-muted'], '--khin-text-5': t['--nw-muted'],
+      '--khin-table-label-bg': t['--nw-inset'],
+      '--khin-brand': t['--nw-indigo'], '--khin-brand-2': t['--nw-indigo-2'],
+      '--khin-brand-deep': t['--nw-indigo'], '--khin-brand-soft': t['--nw-inset'],
+      '--khin-brand-on-soft': t['--nw-ink'], '--khin-ink-on-solid': t['--nw-on-accent'],
+      '--khin-hover-on-dark': t['--nw-inset'], '--khin-avatar': t['--nw-inset'],
+      '--khin-tab-on-border': t['--nw-line'], '--khin-warn-ink': t['--nw-warn'],
+      '--khin-danger-ink': t['--nw-bad'], '--khin-danger-border': t['--nw-bad-line'],
+      '--khin-danger-soft': t['--nw-bad-bg'], '--khin-err-bg': t['--nw-bad-bg'],
+      '--khin-err-border': t['--nw-bad-line'], '--khin-stop-bg': t['--nw-warn'],
+      '--khin-chip-x-hover': t['--nw-line'],
+    });
+    return t;
+  };
+  const applyCardBg = (el, raw) => {
+    if (el._khBgPalette) Object.keys(el._khBgPalette).forEach((k) => el.style.removeProperty(k));
+    el._khBgPalette = null;
+    el.style.background = cardBgRgb(raw) ? raw : '';
+    const p = cardBgPalette(raw);
+    if (!p) return;
+    Object.keys(p).forEach((k) => el.style.setProperty(k, p[k]));
+    el._khBgPalette = p;
+  };
   const panel = {
     host: null,
     root: null,          // shadow 内的 .khin-wrap
@@ -7689,8 +7786,8 @@
          * 该变量由 `.khin-item-note`（笔记正文）与抓取字段表格统一消费，所以写在这一层就能同时管住两者。 */
         if (item.noteFontSize) el.style.setProperty('--kh-note-fs', item.noteFontSize + 'px');
         else if (el.style && typeof el.style.removeProperty === 'function') el.style.removeProperty('--kh-note-fs');
-        // 「复用高亮底色」：铺该词实际底色（分组色 > 词色 > 全局默认）；空串不铺
-        el.style.background = /^#[0-9a-fA-F]{3,8}$/.test(item.bg || '') ? item.bg : '';
+        // 「复用高亮底色」：铺该词实际底色（分组色 > 词色 > 全局默认）；空串不铺。自定义底色自带可读的整套纸墨变量。
+        applyCardBg(el, item.bg || '');
       };
       for (let i = 0; i < this.items.length; i++) {
         const item = this.items[i];

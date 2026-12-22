@@ -822,7 +822,10 @@
     el.setAttribute('aria-label', '核验结果');
     el._khBadge = badge;
     el._khCard = card;
-    root.appendChild(el);
+    /* 【2026-12-22】必须挂进 .khin-wrap：书衣/夜灯皮肤变量定义在它上面，旧位置直接挂 shadow root
+     * 会令卡片的背景、边框与文字颜色变量全部失效（透明叠字）。浮卡仍由 activeDetail(root) 查找。 */
+    const mount = root.querySelector ? root.querySelector('.khin-wrap') : null;
+    (mount || root).appendChild(el);
     renderDetail(el, badge);
     placeDetail(el, badge, badge._khAnchor);
     return true;

@@ -970,3 +970,215 @@ body.kh-options .kh-cfg-dialog {
   --border: var(--ws-border);
   --border-2: var(--ws-border-strong);
 }
+
+
+/* ============================================================================
+ * 欢迎页「甲 · 书衣案头 / 夜灯」语义令牌（2026-12-22）
+ * 真源并入本文件；welcome/welcome-bookcloth.css 只引用，不复制也不硬编码。
+ * ========================================================================= */
+html {
+  /* 纸与墨（日间 · 书衣案头） */
+  --w-serif: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", "SimSun", Georgia, serif;
+  --w-paper: #f3ebdb;
+  --w-paper-hi: #fbf7ed;
+  --w-paper-card: #fffaf0;
+  --w-paper-card-2: #faf3e5;
+  --w-ink: #263b43;
+  --w-ink-strong: #152b35;
+  --w-muted: #4d6062;
+  --w-faint: #5d6d6c;
+  --w-line: rgba(83, 63, 35, .16);
+  --w-line-soft: rgba(83, 63, 35, .10);
+  --w-brass: #b48845;
+  --w-brass-strong: #865f24;
+  --w-brass-soft: #f3e4c5;
+  --w-brass-line: rgba(163, 120, 57, .38);
+  --w-link: #214f5e;
+  --w-link-hover: #173d4a;
+  --w-success: #3d7d62;
+  --w-success-ring: rgba(61, 125, 98, .15);
+  --w-warning: #b9772f;
+  --w-warning-ring: rgba(185, 119, 47, .16);
+  --w-focus: #b07d32;
+
+  /* 纸张底纹 */
+  --w-page-bg:
+    radial-gradient(1050px 520px at 92% -8%, rgba(212, 170, 98, .24), transparent 62%),
+    radial-gradient(760px 460px at -2% 8%, rgba(225, 208, 177, .62), transparent 64%),
+    linear-gradient(180deg, #f2e9d8 0%, #f5eee0 42%, #efe6d4 100%);
+  --w-weave:
+    repeating-linear-gradient(0deg, rgba(84, 62, 32, .036) 0 1px, transparent 1px 5px),
+    repeating-linear-gradient(90deg, rgba(84, 62, 32, .022) 0 1px, transparent 1px 5px);
+  --w-weave-opacity: .85;
+
+  /* 书衣（日间：深靛青布面 + 黄铜书脊线） */
+  --w-cover-bg:
+    radial-gradient(700px 300px at 88% -26%, rgba(255, 227, 168, .24), transparent 64%),
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, .045) 0 1px, transparent 1px 4px),
+    repeating-linear-gradient(0deg, rgba(8, 22, 29, .17) 0 1px, transparent 1px 4px),
+    linear-gradient(132deg, #28576a 0%, #1c4353 46%, #102d3b 100%);
+  --w-cover-border: rgba(232, 200, 135, .54);
+  --w-cover-ink: #fff5df;
+  --w-cover-sub: #dde5dd;
+  --w-cover-shadow:
+    0 28px 50px -28px rgba(9, 28, 38, .80),
+    0 10px 20px -14px rgba(9, 28, 38, .48),
+    inset 0 1px 0 rgba(255, 242, 212, .22);
+  --w-cover-weave:
+    repeating-linear-gradient(0deg, rgba(255, 246, 222, .04) 0 1px, transparent 1px 5px),
+    repeating-linear-gradient(90deg, rgba(3, 15, 22, .16) 0 1px, transparent 1px 5px);
+  --w-cover-hem: linear-gradient(90deg, transparent, #c99a53 20%, #f6dda7 50%, #c5924a 80%, transparent);
+  --w-seal-bg: linear-gradient(145deg, #fbecc8, #dfbb77 58%, #b8894b);
+  --w-seal-ink: #1b3340;
+  --w-seal-border: rgba(255, 246, 218, .62);
+  --w-seal-shadow: 0 7px 15px rgba(4, 21, 29, .36), inset 0 1px 0 rgba(255, 255, 255, .62);
+  --w-badge-cover-bg: rgba(255, 245, 221, .10);
+  --w-badge-cover-border: rgba(240, 207, 145, .48);
+  --w-badge-cover-ink: #f6dca5;
+  --w-chip-border: rgba(241, 213, 164, .30);
+  --w-chip-bg: rgba(250, 236, 204, .075);
+  --w-chip-ink: #f0e3cb;
+
+  /* 内容卡片与控件 */
+  --w-inset-bg: rgba(255, 252, 244, .72);
+  --w-card-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, .80),
+    0 12px 26px -24px rgba(72, 49, 20, .55);
+  --w-card-shadow-hover:
+    inset 0 1px 0 rgba(255, 255, 255, .85),
+    0 18px 32px -24px rgba(72, 49, 20, .62);
+  --w-soft-shadow: 0 8px 20px -18px rgba(72, 49, 20, .42);
+  --w-icon-bg: linear-gradient(150deg, #fff6df, #f1e1c0);
+  --w-icon-border: rgba(169, 129, 68, .34);
+  --w-icon-ink: #8c6127;
+  --w-where-bg: #f7eedf;
+  --w-where-border: rgba(145, 105, 51, .18);
+  --w-step-bg: linear-gradient(155deg, #fffaf0 0%, #fcf5e8 100%);
+  --w-step-no-bg: linear-gradient(150deg, #faeccf, #ecd5a4);
+  --w-step-no-border: rgba(167, 127, 62, .44);
+  --w-step-no-ink: #6c4919;
+  --w-version-bg: #f5e8cc;
+  --w-version-border: rgba(150, 112, 57, .32);
+  --w-version-ink: #75501e;
+  --w-kbd-bg: linear-gradient(180deg, #fffdf6, #f5ecda);
+  --w-kbd-border: rgba(113, 89, 55, .32);
+  --w-kbd-ink: #3d3426;
+  --w-kbd-shadow: inset 0 1px 0 #ffffff, 0 1px 0 rgba(90, 68, 39, .12);
+  --w-code-bg: #f7eedf;
+  --w-code-border: rgba(140, 105, 56, .22);
+  --w-code-ink: #3f5060;
+  --w-btn-bg: #fffaf0;
+  --w-btn-hover-bg: #f7edda;
+  --w-btn-border: rgba(102, 79, 48, .25);
+  --w-btn-ink: #233d49;
+  --w-btn-shadow: 0 5px 12px -10px rgba(82, 61, 34, .5);
+  --w-btn-primary-bg: linear-gradient(180deg, #2c5d6e, #1f495a);
+  --w-btn-primary-hover-bg: linear-gradient(180deg, #346a7d, #245368);
+  --w-btn-primary-border: #173b49;
+  --w-btn-primary-ink: #fff9ec;
+  --w-btn-primary-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, .18),
+    0 8px 16px -9px rgba(17, 48, 61, .76);
+}
+
+html[data-kh-theme="dark"] {
+  /* 纸与墨（夜间 · 夜灯：深墨青纸面、暖白墨、浅黄铜） */
+  --w-paper: #0e1b24;
+  --w-paper-hi: #1a2c39;
+  --w-paper-card: #152633;
+  --w-paper-card-2: #192c3a;
+  --w-ink: #e8e1d2;
+  --w-ink-strong: #fff5df;
+  --w-muted: #bcc8c5;
+  --w-faint: #9fb0ad;
+  --w-line: rgba(232, 208, 164, .16);
+  --w-line-soft: rgba(232, 208, 164, .10);
+  --w-brass: #d2a962;
+  --w-brass-strong: #edcc94;
+  --w-brass-soft: #2a3734;
+  --w-brass-line: rgba(224, 179, 103, .44);
+  --w-link: #e7bf80;
+  --w-link-hover: #f6d9a6;
+  --w-success: #6ec4a0;
+  --w-success-ring: rgba(110, 196, 160, .15);
+  --w-warning: #e1ac62;
+  --w-warning-ring: rgba(225, 172, 98, .16);
+  --w-focus: #ecc889;
+
+  --w-page-bg:
+    radial-gradient(1050px 520px at 90% -10%, rgba(223, 166, 89, .17), transparent 62%),
+    radial-gradient(760px 480px at 0% 16%, rgba(40, 88, 104, .28), transparent 66%),
+    linear-gradient(180deg, #0c1821 0%, #10202b 48%, #0c171f 100%);
+  --w-weave:
+    repeating-linear-gradient(0deg, rgba(255, 237, 200, .025) 0 1px, transparent 1px 5px),
+    repeating-linear-gradient(90deg, rgba(255, 237, 200, .016) 0 1px, transparent 1px 5px);
+  --w-weave-opacity: .75;
+
+  --w-cover-bg:
+    radial-gradient(720px 300px at 88% -26%, rgba(244, 184, 97, .22), transparent 65%),
+    repeating-linear-gradient(90deg, rgba(255, 239, 205, .04) 0 1px, transparent 1px 4px),
+    repeating-linear-gradient(0deg, rgba(2, 10, 15, .20) 0 1px, transparent 1px 4px),
+    linear-gradient(132deg, #233a3c 0%, #182a2f 48%, #101c25 100%);
+  --w-cover-border: rgba(221, 179, 107, .42);
+  --w-cover-ink: #f9e9c9;
+  --w-cover-sub: #d6d8ce;
+  --w-cover-shadow:
+    0 30px 54px -28px rgba(0, 0, 0, .92),
+    0 12px 22px -14px rgba(0, 0, 0, .56),
+    inset 0 1px 0 rgba(255, 236, 196, .16);
+  --w-cover-weave:
+    repeating-linear-gradient(0deg, rgba(255, 236, 196, .03) 0 1px, transparent 1px 5px),
+    repeating-linear-gradient(90deg, rgba(0, 0, 0, .16) 0 1px, transparent 1px 5px);
+  --w-cover-hem: linear-gradient(90deg, transparent, #8e6b3d 18%, #e4bb77 50%, #8a6438 82%, transparent);
+  --w-seal-bg: linear-gradient(145deg, #edcf91, #bd8f54 60%, #896338);
+  --w-seal-ink: #1c160d;
+  --w-seal-border: rgba(255, 233, 191, .45);
+  --w-seal-shadow: 0 7px 15px rgba(0, 0, 0, .45), inset 0 1px 0 rgba(255, 243, 214, .50);
+  --w-badge-cover-bg: rgba(250, 215, 154, .10);
+  --w-badge-cover-border: rgba(236, 192, 121, .42);
+  --w-badge-cover-ink: #efd09a;
+  --w-chip-border: rgba(233, 201, 148, .24);
+  --w-chip-bg: rgba(250, 230, 190, .06);
+  --w-chip-ink: #eee0c8;
+
+  --w-inset-bg: rgba(20, 37, 49, .78);
+  --w-card-shadow:
+    inset 0 1px 0 rgba(255, 239, 209, .045),
+    0 16px 30px -26px rgba(0, 0, 0, .9);
+  --w-card-shadow-hover:
+    inset 0 1px 0 rgba(255, 239, 209, .085),
+    0 22px 34px -24px rgba(0, 0, 0, .96);
+  --w-soft-shadow: 0 12px 24px -20px rgba(0, 0, 0, .82);
+  --w-icon-bg: linear-gradient(150deg, #243b46, #1a2b35);
+  --w-icon-border: rgba(226, 182, 112, .26);
+  --w-icon-ink: #e8c78c;
+  --w-where-bg: #10212c;
+  --w-where-border: rgba(230, 203, 159, .12);
+  --w-step-bg: linear-gradient(155deg, #192b38 0%, #142531 100%);
+  --w-step-no-bg: linear-gradient(150deg, #e7c686, #bb8e53);
+  --w-step-no-border: rgba(255, 227, 176, .34);
+  --w-step-no-ink: #20180d;
+  --w-version-bg: rgba(226, 184, 111, .13);
+  --w-version-border: rgba(226, 184, 111, .34);
+  --w-version-ink: #edce97;
+  --w-kbd-bg: linear-gradient(180deg, #253846, #1a2b37);
+  --w-kbd-border: rgba(234, 211, 171, .24);
+  --w-kbd-ink: #f1e4ce;
+  --w-kbd-shadow: inset 0 1px 0 rgba(255, 243, 215, .10), 0 1px 0 rgba(0, 0, 0, .32);
+  --w-code-bg: #10212d;
+  --w-code-border: rgba(230, 203, 159, .16);
+  --w-code-ink: #e5d7bb;
+  --w-btn-bg: #1b303d;
+  --w-btn-hover-bg: #233b49;
+  --w-btn-border: rgba(235, 211, 166, .22);
+  --w-btn-ink: #f2e6d0;
+  --w-btn-shadow: 0 5px 12px -10px rgba(0, 0, 0, .9);
+  --w-btn-primary-bg: linear-gradient(180deg, #f0d39b, #d6ac69);
+  --w-btn-primary-hover-bg: linear-gradient(180deg, #f8dfac, #e2b978);
+  --w-btn-primary-border: #b3884e;
+  --w-btn-primary-ink: #1c2830;
+  --w-btn-primary-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, .40),
+    0 10px 20px -11px rgba(0, 0, 0, .86);
+}
+
