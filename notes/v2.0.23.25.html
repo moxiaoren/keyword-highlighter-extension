@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="paper" data-mode="auto" data-style="80">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-IWz6I1ZnM5GLy/wsQ1vnBlEDqPNGdkZrdLf6gq76JbA=' 'sha256-U29bHzy4sZKP875375HeDK+KOJw9yvgTM3ocXP1TGOw=' 'self'; style-src 'unsafe-inline' 'self'; img-src data:; font-src data:; media-src data:; connect-src 'self'; form-action 'none'; base-uri 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="generator" content="Answer me with HTML 0.6.4">
+<title>2.0.23.25 · 欢迎页换上书衣，悬窗继续打磨</title>
+<link rel="stylesheet" href="assets/e6b9e86b0f8507ff.css">
+</head>
+<body>
+<div class="am-toolbar" data-am-root-lang="zh-CN" data-am-root-theme="paper" data-am-root-mode="auto" data-am-root-style="80">
+<button class="am-btn am-btn--update" type="button" data-am="update" popovertarget="am-update" aria-label="新版本 0.6.5" hidden>● <span class="am-update-text">新版本 <bdi>0.6.5</bdi></span></button>
+<label class="am-pick">主题<select data-am="theme"><option value="blueprint">图纸</option><option value="shadcn">卡片</option><option value="paper" selected>纸张</option></select></label>
+<label class="am-pick">明暗<select data-am="mode"><option value="auto" selected>跟随系统</option><option value="light">亮</option><option value="dark">暗</option></select></label>
+<button class="am-btn" type="button" data-am="scale-down" data-min="0.8" data-max="1.5" data-step="0.05" aria-label="缩小文字" title="缩小文字" hidden>A−</button><button class="am-btn" type="button" data-am="scale-up" data-min="0.8" data-max="1.5" data-step="0.05" aria-label="放大文字" title="放大文字" hidden>A+</button>
+<button class="am-btn am-btn--reply" type="button" data-am="reply" data-ui="{&quot;button&quot;:&quot;回复&quot;,&quot;comment&quot;:&quot;评论&quot;,&quot;commentHint&quot;:&quot;对这个面板的意见&quot;,&quot;title&quot;:&quot;你的回复&quot;,&quot;hint&quot;:&quot;复制后粘贴回和 Agent 的对话，它会按你的选择和意见继续。&quot;,&quot;copy&quot;:&quot;复制回复&quot;,&quot;copyFailed&quot;:&quot;复制失败 — 请按 Cmd/Ctrl+C&quot;,&quot;close&quot;:&quot;关闭&quot;,&quot;suggested&quot;:&quot;建议&quot;,&quot;empty&quot;:&quot;先选择选项，或在面板上写评论。&quot;,&quot;decisions&quot;:&quot;决定&quot;,&quot;comments&quot;:&quot;评论&quot;,&quot;confirmed&quot;:&quot;确认了建议&quot;,&quot;untouched&quot;:&quot;未作答，建议&quot;,&quot;was&quot;:&quot;原为&quot;,&quot;typed&quot;:&quot;以 \&quot;&gt;\&quot; 开头的行是读者输入的文字。&quot;,&quot;raw&quot;:&quot;查看将复制的文本&quot;,&quot;preview&quot;:&quot;预览&quot;,&quot;count&quot;:{&quot;answered&quot;:&quot;已作答 {n} 项&quot;,&quot;comments&quot;:&quot;评论 {n} 条&quot;,&quot;remarks&quot;:&quot;标注 {n} 处&quot;},&quot;done&quot;:&quot;已复制 ✓&quot;,&quot;remarks&quot;:&quot;标注&quot;,&quot;kinds&quot;:{&quot;suggestion&quot;:&quot;建议&quot;,&quot;keep&quot;:&quot;保留&quot;,&quot;question&quot;:&quot;疑问&quot;,&quot;concern&quot;:&quot;关注&quot;}}">回复</button>
+<button class="am-btn am-btn--remark" type="button" data-am="remark" data-ui="{&quot;button&quot;:&quot;标注&quot;,&quot;need&quot;:&quot;选择标签后才能保存&quot;,&quot;hint&quot;:&quot;批注（可选）&quot;,&quot;save&quot;:&quot;保存&quot;,&quot;remove&quot;:&quot;删除&quot;,&quot;clear&quot;:&quot;清除所有标注&quot;,&quot;clearConfirm&quot;:&quot;再次点击以清除 {n} 条标注&quot;,&quot;section&quot;:&quot;标注&quot;,&quot;kinds&quot;:{&quot;suggestion&quot;:&quot;建议&quot;,&quot;keep&quot;:&quot;保留&quot;,&quot;question&quot;:&quot;疑问&quot;,&quot;concern&quot;:&quot;关注&quot;}}">标注</button>
+<button class="am-btn" type="button" data-am="copy" data-done="已复制 ✓" data-failed="复制失败">复制源稿</button>
+<button class="am-btn am-btn--export" type="button" data-am="export" popovertarget="am-export" aria-haspopup="menu" aria-expanded="false" aria-controls="am-export" hidden>导出</button>
+</div>
+<div class="am-update" id="am-update" popover>
+<p class="am-update-title">新版本 <bdi>0.6.5</bdi></p>
+<p>当前 <bdi>0.6.4</bdi>。生成此页时检测到新版本。</p>
+<p class="am-update-label">这次更新：</p>
+<ul class="am-update-notes"><li>新增 explorer 模板：能一层层点进去的架构浏览页</li><li>打开 resize 后，读者能调页面宽度，下一页沿用</li><li>diff 块标出改动的词，图片可以点开看大图</li></ul>
+<p class="am-update-label">在终端运行：</p>
+<div class="am-update-row"><code dir="ltr">dsh plugin --profile desktop up answer-me-with-html</code><button class="am-btn" type="button" data-am="copy-text" data-text="dsh plugin --profile desktop up answer-me-with-html" data-done="已复制 ✓">复制</button></div>
+<p class="am-update-label">或者告诉 Agent：</p>
+<div class="am-update-row"><span>更新 answer-me-with-html</span><button class="am-btn" type="button" data-am="copy-text" data-text="更新 answer-me-with-html" data-done="已复制 ✓">复制</button></div>
+<a href="https://github.com/QingYunA/answer-me-with-html/releases" target="_blank" rel="noopener">查看更新内容</a>
+</div>
+<div class="am-export" id="am-export" popover role="menu" aria-label="导出" data-working="正在生成…" data-copied="已复制 ✓" data-saved="已保存 ✓" data-failed="导出失败" data-unavailable-browser="当前浏览器不支持导出图片。" data-unavailable-clipboard="当前浏览器不支持写入剪贴板。" data-unavailable-policy="当前预览窗口未开启剪贴板权限，不支持复制。" data-unverified-effect="当前浏览器导出效果可能不保证。">
+<button class="am-export-item" type="button" role="menuitem" data-export="copy" aria-describedby="am-export-copy-note"><span>复制为图片</span><small class="am-export-note" id="am-export-copy-note" aria-hidden="true"></small></button>
+<button class="am-export-item" type="button" role="menuitem" data-export="download" aria-describedby="am-export-download-note"><span>下载 PNG</span><small class="am-export-note" id="am-export-download-note" aria-hidden="true"></small></button>
+<button class="am-export-item" type="button" role="menuitem" data-export="pdf" aria-describedby="am-export-pdf-note"><span>保存为 PDF</span><small class="am-export-note" id="am-export-pdf-note" aria-hidden="true"></small></button>
+</div>
+<main class="am-sheet">
+<header class="am-head"><p class="am-colophon">Generated by <a href="https://github.com/QingYunA/answer-me-with-html" target="_blank" rel="noopener">Answer me with HTML</a> 0.6.4 · 2026-12-22 22:33 · <a href="https://github.com/QingYunA/answer-me-with-html" target="_blank" rel="noopener">★ Star on GitHub</a></p><h1>2.0.23.25 · 欢迎页换上书衣，悬窗继续打磨</h1><p class="am-sub">欢迎页与设置页共用一套案头书衣；重要笔记更紧凑，自定义底色在深色主题下也能清楚阅读。</p><div class="am-intro am-md"><div class="am-md"><p>2.0.23.25 是书衣主题与稳定性测试版。本次把「甲 · 书衣案头／夜灯」延伸到欢迎页，并完成重要笔记第二阶段打磨、核验浮卡修复与一轮性能体检。原有功能、数据与操作入口保留。</p>
+</div></div></header>
+<div class="am-frame">
+<div class="am-ruler am-ruler--top" aria-hidden="true"><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span></div><div class="am-ruler am-ruler--bottom" aria-hidden="true"><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span></div><div class="am-ruler am-ruler--left" aria-hidden="true"><span>A</span><span>B</span><span>C</span><span>D</span></div><div class="am-ruler am-ruler--right" aria-hidden="true"><span>A</span><span>B</span><span>C</span><span>D</span></div>
+<div class="am-grid" style="--cols: 2">
+<section class="am-panel" id="panel-A">
+<header class="am-panel-head"><span class="am-panel-id">A</span><h2>欢迎页：同一张案头，日夜各一套</h2><span class="am-panel-meta">欢迎 · 视觉</span></header>
+<div class="am-panel-body"><div class="am-md"><ul>
+<li>抬头改成深靛青布面书脊，配暖白文字与黄铜细边；能力卡、卖点、上手步骤与快捷键统一为暖纸分层。</li>
+<li>夜间切到深青墨纸、柔和正文与黄铜灯色。两套主题随已保存的外观设置切换，不另设开关。</li>
+<li>六张能力卡、五条卖点、三步上手、快捷键与更新说明全部保留；手机窄屏单列排布，无横向溢出。</li>
+</ul>
+</div></div>
+</section>
+<section class="am-panel" id="panel-B">
+<header class="am-panel-head"><span class="am-panel-id">B</span><h2>重要笔记：更紧凑，也更适合自定义底色</h2><span class="am-panel-meta">悬窗 · 第二阶段</span></header>
+<div class="am-panel-body"><div class="am-md"><ul>
+<li>卡片标题改为 11px；收起态进一步减少分隔线与上下留白，保留 24px 折叠点击区。</li>
+<li>自定义卡片底色会按明暗自动选择文字、表格与子项颜色，深色主题下也能看清。</li>
+<li>清除自定义底色后恢复当前主题默认；切换著作权人仍只更新当前项与高亮，不改动比对结果与校验逻辑。</li>
+</ul>
+</div></div>
+</section>
+<section class="am-panel am-span-wide" id="panel-C" style="grid-column: span 2">
+<header class="am-panel-head"><span class="am-panel-id">C</span><h2>核验浮卡：完整展示官方结果</h2><span class="am-panel-meta">核验 · 修复</span></header>
+<div class="am-panel-body"><div class="am-md"><ul>
+<li>修复部分主题下浮卡文字与纸面颜色丢失的问题，书衣与夜灯主题均恢复完整浮卡外观。</li>
+<li>核验完成时展示官方渠道返回的应用名称、全部著作权人、登记号、登记日期、权利范围、版本号与取得方式。</li>
+</ul>
+</div></div>
+</section>
+<section class="am-panel am-span-wide" id="panel-D" style="grid-column: span 2" data-span="2">
+<header class="am-panel-head"><span class="am-panel-id">D</span><h2>体检读数</h2><span class="am-panel-meta">门禁与性能</span></header>
+<div class="am-panel-body"><div class="am-md"><ul>
+<li>单元与静态契约测试 1970 项通过，机械红线 97 项通过；Edge 真机回归内容层 101 项、UI 层 189 项全部通过。</li>
+<li>2000 行重页面空闲 5 秒无重建、无长任务；连续重建后堆内存稳定，销毁后回落。</li>
+<li>本次只发布测试通道，稳定通道保持原版本。</li>
+</ul>
+</div></div>
+</section>
+</div>
+</div>
+</main>
+<textarea id="am-source" hidden readonly aria-hidden="true">---
+template: sheet
+theme: paper
+title: &quot;2.0.23.25 · 欢迎页换上书衣，悬窗继续打磨&quot;
+subtitle: &quot;欢迎页与设置页共用一套案头书衣；重要笔记更紧凑，自定义底色在深色主题下也能清楚阅读。&quot;
+cols: 2
+---
+
+2.0.23.25 是书衣主题与稳定性测试版。本次把「甲 · 书衣案头／夜灯」延伸到欢迎页，并完成重要笔记第二阶段打磨、核验浮卡修复与一轮性能体检。原有功能、数据与操作入口保留。
+
+## 欢迎页：同一张案头，日夜各一套 {meta=&quot;欢迎 · 视觉&quot;}
+
+- 抬头改成深靛青布面书脊，配暖白文字与黄铜细边；能力卡、卖点、上手步骤与快捷键统一为暖纸分层。
+- 夜间切到深青墨纸、柔和正文与黄铜灯色。两套主题随已保存的外观设置切换，不另设开关。
+- 六张能力卡、五条卖点、三步上手、快捷键与更新说明全部保留；手机窄屏单列排布，无横向溢出。
+
+## 重要笔记：更紧凑，也更适合自定义底色 {meta=&quot;悬窗 · 第二阶段&quot;}
+
+- 卡片标题改为 11px；收起态进一步减少分隔线与上下留白，保留 24px 折叠点击区。
+- 自定义卡片底色会按明暗自动选择文字、表格与子项颜色，深色主题下也能看清。
+- 清除自定义底色后恢复当前主题默认；切换著作权人仍只更新当前项与高亮，不改动比对结果与校验逻辑。
+
+## 核验浮卡：完整展示官方结果 {meta=&quot;核验 · 修复&quot;}
+
+- 修复部分主题下浮卡文字与纸面颜色丢失的问题，书衣与夜灯主题均恢复完整浮卡外观。
+- 核验完成时展示官方渠道返回的应用名称、全部著作权人、登记号、登记日期、权利范围、版本号与取得方式。
+
+## 体检读数 {span=2 meta=&quot;门禁与性能&quot;}
+
+- 单元与静态契约测试 1970 项通过，机械红线 97 项通过；Edge 真机回归内容层 101 项、UI 层 189 项全部通过。
+- 2000 行重页面空闲 5 秒无重建、无长任务；连续重建后堆内存稳定，销毁后回落。
+- 本次只发布测试通道，稳定通道保持原版本。
+</textarea>
+<script src="assets/216cfa2356673391.js"></script>
+</body>
+</html>
