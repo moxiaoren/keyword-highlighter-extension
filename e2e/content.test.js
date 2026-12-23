@@ -4434,7 +4434,7 @@ module.exports = async function runContent(ctx) {
     }));
     await fresh('list.html');
     /* 内容脚本跑在隔离世界，主世界拿不到 window.KH —— 用 CDP 取扩展上下文的 id（同 e2e/verify-20819.js）。
-     * 断言只看 DOM 里的标记元素与文案，不比较颜色：这正是这条需求的意义。 */
+     * 断言看 DOM 里的标记元素、文案与三态底色：只涂内容列，不再画行内符号。 */
     const cdp = await api.context.newCDPSession(page);
     let extCtx = 0;
     cdp.on('Runtime.executionContextCreated', (e) => {
@@ -4454,10 +4454,10 @@ module.exports = async function runContent(ctx) {
     try {
       /* 【2026-11-16 · 用户 m00548】内置自动比对（企业名称↔开发者 / 承诺对象↔放行名单）已退场，
        * 现在**只剩**开发者 ↔ 核准主体名称 这条独立链路（同法人也算一致）。三态/超时都从它来：
-       *   ① 名字相同 + 法人相同 ⇒ 一致（浅绿，不画符号）
-       *   ② 名字不同 + 法人不同 ⇒ 不一致（浅黄，不画符号）
-       *   ③ 两边法人都查不到 ⇒ 无法判断（淡蓝，不画符号）
-       *   ④ 20 秒没回执 ⇒ 无法判断的超时说明（淡蓝，不画符号） */
+       *   ① 名字相同 + 法人相同 ⇒ 一致（柔绿，不画符号）
+       *   ② 名字不同 + 法人不同 ⇒ 不一致（橙红，不画符号）
+       *   ③ 两边法人都查不到 ⇒ 无法判断（浅黄，不画符号）
+       *   ④ 20 秒没回执 ⇒ 无法判断的超时说明（浅黄，不画符号） */
       await page.evaluate(() => {
         const mk = (id, rows) => {
           const box = document.createElement('div');
@@ -4512,7 +4512,7 @@ module.exports = async function runContent(ctx) {
         + '    out.push({ box: boxes[b], label: window.KH.Compare.Sources.labelText(tds[i]),'
         + '      mark: m ? String(m.textContent) : "", hadMark: !!m,'
         + '      state: String(tds[i].parentNode.getAttribute("data-kh-verdict") || ""),'
-        + '      bg: String(tds[i].style.background || ""), tip: String(tds[i].title || ""),'
+        + '      bg: String(vcell && vcell.style.background || ""), labelBg: String(tds[i].style.background || ""), tip: String(tds[i].title || ""),'
         + '      ev: ev });'
         + '  }'
         + '}'
@@ -4532,18 +4532,22 @@ module.exports = async function runContent(ctx) {
       eq(warn.state, 'diff');
       eq(unknown.hadMark, false, '无法判断同样不挂行内符号');
       eq(unknown.mark, '', '无法判断行内没有符号文字');
-      truthy(same.bg && warn.bg && unknown.bg, '三种结论都必须有底色，实际 ' + JSON.stringify([same.bg, warn.bg, unknown.bg]));
+      truthy(same.bg && warn.bg && unknown.bg, '三种结论的内容列都必须有底色，实际 ' + JSON.stringify([same.bg, warn.bg, unknown.bg]));
+      eq(same.labelBg, '', '一致态标题列不上底色');
+      eq(warn.labelBg, '', '不一致态标题列不上底色');
+      eq(unknown.labelBg, '', '无法判断态标题列不上底色');
       truthy(same.bg !== warn.bg && same.bg !== unknown.bg && warn.bg !== unknown.bg, '三种结论的底色必须两两不同，实际 ' + JSON.stringify([same.bg, warn.bg, unknown.bg]));
       truthy(String(unknown.tip).indexOf('无法核实') >= 0, '未查明的悬停说明必须非空且写明原因，实际 = ' + JSON.stringify(unknown.tip));
       eq(unknown.label, '核准主体名称', '标记是后缀，字段名照旧认得出来');
-      /* 【台账 #8】超时归入无法判断的淡蓝底色，但悬停仍要写「超时」，
+      /* 【台账 #8】超时归入无法判断的浅黄底色，但悬停仍要写「超时」，
        * 与普通的未查明分开（一个该等会儿再看，一个就是查不到）。 */
       const timeout = pick('e2e-verdict-timeout', '核准主体');
       truthy(timeout, '超时那张表要画出来，实际 ' + JSON.stringify(rowsOut.map((x) => x.label)));
+      eq(timeout.labelBg, '', '超时态标题列不上底色');
       eq(timeout.hadMark, false, '查询超时同样不挂行内符号');
       eq(timeout.mark, '', '查询超时行内没有符号文字');
       eq(timeout.state, 'timeout');
-      eq(timeout.bg, unknown.bg, '查询超时与无法判断共用同一种淡蓝底色');
+      eq(timeout.bg, unknown.bg, '查询超时与无法判断共用同一种浅黄底色');
       truthy(String(timeout.tip).indexOf('超时') >= 0, '悬停要写明超时，实际 = ' + JSON.stringify(timeout.tip));
       /* 【2.0.11 · 用户 m00001】逐字段证据行（值 / 来源 / 读取时间 / 原页）已删。 */
       eq(same.ev, false, '判定行的值格里不许再出现证据行');
@@ -4724,6 +4728,125 @@ module.exports = async function runContent(ctx) {
       }
       eq(marked.length, 2, '★ 三张截图里只有两张写着南京石诚星桥 ⇒ 恰好两张红框；实际：' + JSON.stringify(marked.map((m) => m.title)));
       for (const m of marked) includes(m.title, '南京石诚星桥', '红框悬停说明要带出图片固定词，实际 ' + JSON.stringify(m.title));
+    } finally {
+      await api.setConfig(CONFIG).catch(() => {});
+    }
+  });
+
+  /* ---------------------------------------------------------- 红底自定义卡片可读性（用户 m01223） */
+  /* 自定义红底会让卡片正文/标签切到白墨，但表格内容格固定白底黑字，标题和抬头文字/按钮也固定深色墨；
+   * 不随自定义底色把内容格改纸色，也不把标题、抬头切白。 */
+  group('红底卡片回归：内容格白底黑字 + 标题抬头黑字', { aspects: ['visual'] });
+
+  await test('★ 红底卡里内容格白底黑字、标题/抬头保持黑字、链接保持原蓝且可读；未自定义底色对照不变', async () => {
+    const mkKw = (bgColor, impNoteUseHlColor) => ({
+      id: 'kRedBgCard', text: '范围检查', note: '', groupId: null, enabled: true,
+      caseSensitive: false, wholeWord: false, useRegex: false, bgColor, textColor: '',
+      important: true, importantNote: '红底卡片可读性回归', impNoteUseHlColor, imgSize: '',
+      cellVerifyEnabled: false, cellVerify: '', comboAxis: 'lr',
+      cellVerifyMatchMode: 'include', cellVerifyCaseSensitive: false, cellVerifyUseRegex: false,
+      fetchLabels: '驳回原因|运营备注', fetchEnabled: true, fetchScope: 'auto', cellOffset: '',
+      imgOcr: false, imgOcrKeyword: '', imgOcrMax: '',
+      createdAt: 1700000000000, updatedAt: 1700000000000
+    });
+    const readCard = () => page.evaluate(() => {
+      const host = document.getElementById('kh-important-note-host');
+      const sr = host && host.shadowRoot;
+      if (!sr) return { panel: false };
+      const items = Array.from(sr.querySelectorAll('.khin-item'));
+      const card = items.find((it) => it.querySelector('table.kh-table-fetch'));
+      if (!card) return { panel: true, hasTable: false, cards: items.length };
+      const table = card.querySelector('table.kh-table-fetch');
+      const rows = Array.from(table.querySelectorAll('tr')).map((tr) => {
+        const tds = Array.from(tr.children);
+        return tds.map((td) => ({ text: (td.textContent || '').trim(), bg: getComputedStyle(td).backgroundColor, color: getComputedStyle(td).color }));
+      });
+      const label = table.querySelector('td.kh-table-label');
+      const value = label && label.nextElementSibling;
+      const lcs = label ? getComputedStyle(label) : null;
+      const vcs = value ? getComputedStyle(value) : null;
+      let linkColor = '';
+      if (value) {
+        const a = document.createElement('a');
+        a.className = 'kh-val-link';
+        a.textContent = '样例链接';
+        value.appendChild(a);
+        linkColor = getComputedStyle(a).color;
+        a.remove();
+      }
+      const kw = card.querySelector('.khin-item-kw');
+      const kwIcon = kw ? kw.querySelector('.kh-ico, svg') : null;
+      const headBtns = Array.from(card.querySelectorAll('.khin-item-head .khin-item-fold, .khin-item-head .khin-item-more, .khin-item-head .khin-item-close'));
+      const colorOf = (el) => (el ? getComputedStyle(el).color : '');
+      const cardCs = getComputedStyle(card);
+      return {
+        panel: true, hasTable: true, cards: items.length,
+        theme: host.getAttribute('data-kh-theme') || '',
+        tableText: (table.textContent || '').replace(/\s+/g, ' ').trim(),
+        labelBg: lcs ? lcs.backgroundColor : '', labelColor: lcs ? lcs.color : '',
+        valueBg: vcs ? vcs.backgroundColor : '', valueColor: vcs ? vcs.color : '',
+        linkColor, cardBg: cardCs.backgroundColor,
+        titleColor: colorOf(kw), titleIconColor: colorOf(kwIcon),
+        headerBtns: headBtns.map((b) => ({ cls: String(b.className), color: colorOf(b) })),
+        rows
+      };
+    });
+    const parseRgb = (s) => {
+      const m = String(s || '').match(/rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/);
+      return m ? [+m[1], +m[2], +m[3]] : null;
+    };
+    const lum = (rgb) => {
+      const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+      return 0.2126 * f(rgb[0]) + 0.7152 * f(rgb[1]) + 0.0722 * f(rgb[2]);
+    };
+    const contrast = (fg, bg) => {
+      const a = parseRgb(fg), b = parseRgb(bg);
+      if (!a || !b) return 0;
+      const la = lum(a), lb = lum(b);
+      return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+    };
+    try {
+      /* 臂①：红底 #c0392b + 复用高亮底色 → 卡片正文墨色会切白，但内容格仍白底黑字、标题/抬头固定深色墨，链接保留原蓝色。 */
+      await api.setConfig(Object.assign({}, CONFIG, { keywords: [mkKw('#c0392b', true)] }));
+      await fresh('fake-scope.html');
+      await page.waitForTimeout(800);
+      const red = await readCard();
+      console.log('        红底卡: ' + JSON.stringify({ theme: red.theme, labelBg: red.labelBg, labelColor: red.labelColor, valueBg: red.valueBg, valueColor: red.valueColor, linkColor: red.linkColor, cardBg: red.cardBg, tableText: (red.tableText || '').slice(0, 80) }));
+      truthy(red.panel && red.hasTable, '红底词应渲染出带抓取表格的卡片，实际 ' + JSON.stringify({ panel: red.panel, hasTable: red.hasTable, cards: red.cards }));
+      includes(red.tableText, '资质材料不清晰', '卡片表格应抓到 fixture 的「驳回原因→资质材料不清晰」');
+      truthy(red.theme !== 'dark', '前置：默认浅色宿主，实际 data-kh-theme=' + JSON.stringify(red.theme));
+      truthy(red.cardBg === 'rgb(192, 57, 43)', '前置：卡片应真的是红底 #c0392b，实际 ' + JSON.stringify(red.cardBg));
+      truthy(red.valueBg === 'rgb(255, 255, 255)', '★ 红底卡内容格底色应保持白色（不随卡片纸色改变），实际 ' + JSON.stringify(red.valueBg));
+      truthy(red.valueColor !== red.valueBg, '内容格文字色不能等于底色');
+      const vc = parseRgb(red.valueColor);
+      truthy(vc && vc[0] < 80 && vc[1] < 80 && vc[2] < 80, '★ 红底卡内容格文字应为黑色（深色墨），实际 ' + JSON.stringify(red.valueColor));
+      truthy(contrast(red.valueColor, red.valueBg) >= 7, '★ 红底卡内容格黑字白底对比度须 ≥ 7，实际 ' + contrast(red.valueColor, red.valueBg).toFixed(2) + '（' + red.valueColor + ' on ' + red.valueBg + '）');
+      truthy(contrast(red.labelColor, red.labelBg) >= 4.5, '红底卡标签列文字对比度须 ≥ 4.5，实际 ' + contrast(red.labelColor, red.labelBg).toFixed(2) + '（' + red.labelColor + ' on ' + red.labelBg + '）');
+      truthy(red.labelBg !== red.valueBg, '标签列底色与内容列应可区分，实际都 ' + red.labelBg);
+      truthy(red.linkColor === 'rgb(26, 115, 232)', '★ 红底卡表格链接应保持原来的固定蓝 #1a73e8，实际 ' + JSON.stringify(red.linkColor));
+      truthy(contrast(red.linkColor, red.valueBg) >= 4.5, '★ 红底卡表格链接对比度须 ≥ 4.5，实际 ' + contrast(red.linkColor, red.valueBg).toFixed(2) + '（' + red.linkColor + ' on ' + red.valueBg + '）');
+      const tc = parseRgb(red.titleColor);
+      truthy(tc && tc[0] < 80 && tc[1] < 80 && tc[2] < 80, '★ 红底卡标题文字应保持黑色（深色墨），实际 ' + JSON.stringify(red.titleColor));
+      const ic = parseRgb(red.titleIconColor);
+      truthy(ic && ic[0] < 80 && ic[1] < 80 && ic[2] < 80, '红底卡标题图标应保持深色，实际 ' + JSON.stringify(red.titleIconColor));
+      truthy(red.headerBtns.length >= 3, '红底卡抬头应有展开/更多/关闭三个按钮，实际 ' + JSON.stringify(red.headerBtns));
+      for (const b of red.headerBtns) {
+        const bc = parseRgb(b.color);
+        truthy(bc && bc[0] < 80 && bc[1] < 80 && bc[2] < 80, '★ 红底卡抬头按钮图标（' + b.cls + '）应保持黑色（深色墨），实际 ' + JSON.stringify(b.color));
+      }
+      await shot(page, '28-red-bg-card-table');
+      /* 臂②：同一张表，不配自定义底色 → 仍是白底深字（防把默认浅色卡片误改坏）。 */
+      await api.setConfig(Object.assign({}, CONFIG, { keywords: [mkKw('', false)] }));
+      await fresh('fake-scope.html');
+      await page.waitForTimeout(800);
+      const plain = await readCard();
+      console.log('        默认卡: ' + JSON.stringify({ theme: plain.theme, valueBg: plain.valueBg, valueColor: plain.valueColor, cardBg: plain.cardBg, titleColor: plain.titleColor, headerBtns: plain.headerBtns.map((b) => b.color) }));
+      truthy(plain.panel && plain.hasTable, '默认底色对照臂也应有抓取表格');
+      truthy(plain.valueBg === 'rgb(255, 255, 255)', '未自定义底色的浅色卡片内容格应保持白底，实际 ' + JSON.stringify(plain.valueBg));
+      truthy(contrast(plain.valueColor, plain.valueBg) >= 4.5, '默认白底内容格文字对比度须 ≥ 4.5，实际 ' + contrast(plain.valueColor, plain.valueBg).toFixed(2));
+      const ptc = parseRgb(plain.titleColor);
+      truthy(ptc && ptc[0] < 120 && ptc[1] < 120 && ptc[2] < 120, '默认浅色卡标题应保持原来的深色墨，实际 ' + JSON.stringify(plain.titleColor));
+      truthy(plain.headerBtns.length >= 3 && plain.headerBtns.every((b) => { const c = parseRgb(b.color); return c && c[0] < 120 && c[1] < 120 && c[2] < 120; }), '默认浅色卡抬头按钮应保持原来的深色图标，实际 ' + JSON.stringify(plain.headerBtns));
     } finally {
       await api.setConfig(CONFIG).catch(() => {});
     }

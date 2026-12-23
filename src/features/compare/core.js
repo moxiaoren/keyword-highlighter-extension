@@ -18,10 +18,12 @@
   const C = (KH.Compare = KH.Compare || {});
 
   /* ---------- 颜色（单一来源，面板直接取） ---------- */
-  C.COLOR_OK = '#e6f4ea';
-  C.COLOR_BAD = '#fdf3d7';
-  /* 无法判断也是独立结论：淡蓝底，既不能留白，也不能借一致/不一致的颜色。 */
-  C.COLOR_UNKNOWN = '#e8effc';
+  /* 【2026-12-23】结果三态底色加强辨识度：一致=更明显的柔绿，不一致=橙红，无法判断=浅黄。
+   * 都是浅底（配深色正文/深色 ink 对比度 ≥ 9:1），不抢内容可读性；标题列不涂这层色。 */
+  C.COLOR_OK = '#c6e8cf';
+  C.COLOR_BAD = '#f8c9b3';
+  /* 无法判断也是独立结论：浅黄底，既不能留白，也不能借一致/不一致的颜色。 */
+  C.COLOR_UNKNOWN = '#fbf0bd';
 
   function raw(v) { return v == null ? '' : String(v); }
   function TN() { return KH.TextNorm || null; }

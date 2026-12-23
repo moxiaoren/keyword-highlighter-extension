@@ -1035,7 +1035,9 @@
     .kh-table { border-collapse: collapse; margin-top: 4px; width: 100%; max-width: 100%; }
     .kh-table td {
       border: 1px solid #d3dae3; padding: 3px 8px; font-size: var(--kh-note-fs, 11px); line-height: 1.5;
-      background: #fff; text-align: left; vertical-align: middle;
+      /* 【2026-12-23 · 用户口径】内容格固定白底黑字，不随自定义卡片底色改变；
+         自定义底色会把卡片墨色切成白字，若值格继续继承 --nw-ink-2 就会白字压白底。 */
+      background: #fff; color: #1f2c2b; text-align: left; vertical-align: middle;
       white-space: pre-line; word-break: break-word;
     }
     /* 抓取表格没有表头行：**只有**字段 label 格上色（它是左列列标题，右侧全是它的内容）。
@@ -1237,6 +1239,12 @@
       --nw-ink: #172a33;
       --nw-ink-2: #354b54;
       --nw-muted: #5b696d;
+      /* 【2026-12-23】抬头文字/按钮独立墨色：自定义红底等中间亮度底色会把卡片正文墨色切白，
+       * 但标题和抬头必须保持深色字（用户口径：字体黑色，不随底色变白）。 */
+      --nw-head-ink: var(--nw-ink);
+      --nw-head-icon: var(--nw-brass);
+      --nw-head-btn: var(--nw-muted);
+      --nw-head-btn-hover: var(--nw-ink);
       --nw-line: #d9cdb6;
       --nw-line-2: #e9dfce;
       --nw-indigo: #234b59;
@@ -1246,18 +1254,18 @@
       --nw-brass-bg: #f4e4c4;
       --nw-brass-ink: #694914;
       --nw-brass-line: #d6b77e;
-      --nw-ok: #236a53;
-      --nw-ok-bg: #e3f1e9;
-      --nw-ok-line: #9fcab8;
+      --nw-ok: #1b6349;
+      --nw-ok-bg: #c6e8cf;
+      --nw-ok-line: #86c79c;
       --nw-warn: #835114;
-      --nw-warn-bg: #fbeac6;
+      --nw-warn-bg: #fbe8bb;
       --nw-warn-line: #d7b36b;
-      --nw-bad: #963d32;
-      --nw-bad-bg: #f8e4dd;
-      --nw-bad-line: #e0b5a8;
-      --nw-unknown: #255b7b;
-      --nw-unknown-bg: #e3eff5;
-      --nw-unknown-line: #a9c8da;
+      --nw-bad: #8a351c;
+      --nw-bad-bg: #f8c9b3;
+      --nw-bad-line: #e6a086;
+      --nw-unknown: #6b4f0f;
+      --nw-unknown-bg: #fbf0bd;
+      --nw-unknown-line: #d9c06d;
       --nw-wait: #365c92;
       --nw-wait-bg: #e7eef8;
       --nw-wait-line: #b4c8e2;
@@ -1287,18 +1295,18 @@
       --nw-brass-bg: #40321c;
       --nw-brass-ink: #f1cc82;
       --nw-brass-line: #735a31;
-      --nw-ok: #79c8b1;
-      --nw-ok-bg: #143a35;
-      --nw-ok-line: #285b53;
+      --nw-ok: #8ad6b8;
+      --nw-ok-bg: #1c4a3d;
+      --nw-ok-line: #2f6b59;
       --nw-warn: #f0c277;
       --nw-warn-bg: #403016;
       --nw-warn-line: #745727;
-      --nw-bad: #f0a89c;
-      --nw-bad-bg: #3d2220;
-      --nw-bad-line: #6e3a35;
-      --nw-unknown: #9bcfee;
-      --nw-unknown-bg: #183545;
-      --nw-unknown-line: #31576c;
+      --nw-bad: #f5b29a;
+      --nw-bad-bg: #4a2a20;
+      --nw-bad-line: #7a4434;
+      --nw-unknown: #f0d27f;
+      --nw-unknown-bg: #4a3c18;
+      --nw-unknown-line: #79602a;
       --nw-wait: #a8c5f4;
       --nw-wait-bg: #1c304b;
       --nw-wait-line: #36527a;
@@ -1387,40 +1395,66 @@
       border-radius: 12px;
       box-shadow: var(--nw-card-shadow);
       overflow: hidden;
+      /* 【2026-12-23】展开与收起共用同一份卡片上下留白，避免展开态抬头凭空变高。 */
+      padding-top: 3px;
+      padding-bottom: 3px;
     }
     .khin-item:first-of-type { border-color: var(--nw-brass-line); }
     .khin-item-head {
       background: transparent;
       border-bottom: 1px solid var(--nw-line-2);
-      padding: 7px 6px 6px 9px;
-      gap: 3px;
+      /* 展开/收起共用同一套高度：按钮 18px + 上下 3px + 1px 边线 = 25px。 */
+      padding: 3px 6px 3px 9px;
+      margin: 0 -4px 0;
+      gap: 2px;
     }
     .khin-item-head:hover { background: var(--nw-inset); }
     .khin-item-tags { gap: 3px; align-items: center; min-width: 0; }
     .khin-item-kw {
-      color: var(--nw-ink) !important; background: transparent !important;
+      color: var(--nw-head-ink, var(--nw-ink)) !important; background: transparent !important;
       padding: 0 !important; border: 0 !important; border-radius: 0 !important;
       font-family: "Noto Serif SC", "Source Han Serif SC", "Songti SC", SimSun, serif;
       font-size: 11px; font-weight: 700; line-height: 16px; gap: 4px;
     }
-    .khin-item-kw .kh-ico, .khin-item-kw svg { color: var(--nw-brass); opacity: .95; }
+    .khin-item-kw .kh-ico, .khin-item-kw svg { color: var(--nw-head-icon, var(--nw-brass)); opacity: .95; }
     .khin-item-tag-more, .khin-tag-more {
       color: var(--nw-brass-ink); background: var(--nw-brass-bg); border-color: var(--nw-brass-line);
     }
     .khin-item-fold, .khin-item-more, .khin-item-close {
-      color: var(--nw-muted); background: transparent; border: 0; border-radius: 6px;
-      width: 24px; height: 24px; display: inline-grid; place-items: center;
+      color: var(--nw-head-btn, var(--nw-muted)); background: transparent; border: 0; border-radius: 6px;
+      width: 18px; height: 18px; display: inline-grid; place-items: center;
     }
-    .khin-item-fold:hover, .khin-item-more:hover { color: var(--nw-ink); background: var(--nw-inset); }
+    .khin-item-fold:hover, .khin-item-more:hover { color: var(--nw-head-btn-hover, var(--nw-ink)); background: var(--nw-inset); }
     .khin-item-close:hover { color: var(--nw-bad); background: var(--nw-bad-bg); }
+    .khin-pin-grip { color: var(--nw-head-btn, #8a94a6); width: 18px; height: 18px; margin: 0 0 0 2px; border-radius: 5px; font-size: 11px; }
+    /* 【2026-12-23】核验三态与新结果底色同源：一致柔绿 / 不一致橙红 / 无法判断浅黄。 */
+    .khin-risk-flag.is-ok, .khin-reg-flag.is-ok, .khin-reg-summary.is-ok, .khin-vd.is-ok, .kh-vc-state.is-ok {
+      color: var(--nw-ok); background: var(--nw-ok-bg); border-color: var(--nw-ok-line);
+    }
+    .khin-risk-flag.is-warn, .khin-reg-flag.is-warn, .khin-vd.is-warn {
+      color: var(--nw-warn); background: var(--nw-warn-bg); border-color: var(--nw-warn-line);
+    }
+    .khin-risk-flag.is-bad, .khin-reg-flag.is-bad, .khin-reg-summary.is-bad, .khin-vd.is-bad, .kh-vc-state.is-bad {
+      color: var(--nw-bad); background: var(--nw-bad-bg); border-color: var(--nw-bad-line);
+    }
+    .khin-reg-flag.is-unknown, .khin-reg-summary.is-unknown, .khin-vd.is-unknown, .kh-vc-state.is-unknown {
+      color: var(--nw-unknown); background: var(--nw-unknown-bg); border-color: var(--nw-unknown-line);
+    }
+    .khin-vd.is-unknown { border-style: solid; }
     .khin-item-note { color: var(--nw-ink-2); font-size: var(--kh-note-fs, 11px); line-height: 1.7; }
     .khin-item-note b, .khin-item-note strong { color: var(--nw-ink); }
     .khin-item-note a, .khin-panel a { color: var(--nw-indigo); }
     .khin-item-note mark, .khin-panel mark { background: var(--nw-mark-bg); color: inherit; border-radius: 3px; padding: 0 2px; }
-    /* 收起态只留一枚紧凑的纸签：仍保留 24px 点击热区，不再为隐藏的正文留一条分隔线和上下留白。 */
-    .khin-item.khin-folded { padding-top: 3px; padding-bottom: 3px; margin-bottom: 4px; }
+    /* 收起态：标题抬头与核验结果同一行垂直居中；抬头高度与展开态完全一致。 */
+    .khin-item.khin-folded { margin-bottom: 4px; }
     .khin-item.khin-folded:last-child { margin-bottom: 0; }
-    .khin-item.khin-folded .khin-item-head { padding-top: 3px; padding-bottom: 3px; border-bottom-color: transparent; }
+    .khin-item.khin-folded .khin-item-head { border-bottom-color: transparent; }
+    .khin-item.khin-folded .khin-verdicts {
+      flex: 0 1 auto; flex-wrap: nowrap; align-items: center; gap: 3px; min-width: 0;
+      margin: 0 0 0 1px; overflow: hidden;
+    }
+    .khin-item.khin-folded .khin-item-tags { flex-wrap: nowrap; overflow: hidden; }
+    .khin-item.khin-folded .khin-item-kw { max-width: 100%; min-width: 0; flex-shrink: 1; }
     .khin-empty { color: var(--nw-muted); }
     .khin-default-menu {
       background: var(--nw-paper-2); border-color: var(--nw-line); color: var(--nw-ink);
@@ -3935,19 +3969,47 @@
     }
   }
 
-  /** 整行（两个单元格）铺一层底色；传空串就还原。 */
+  /** 结果底色只涂内容列：标题列保持纸面/表头底色；传空串就还原。 */
   function tintRow(row, color) {
     if (!row || !row.querySelectorAll) return;
     const tds = row.querySelectorAll('td');
     if (!tds.length) {
       /* 嵌套自动行不是 tr：整项铺状态底色，保留原有左侧引线与内边距。 */
       if (row.style) row.style.background = color || '';
+      if (row.style) row.style.color = color ? '#1f2c2b' : '';
       return;
     }
     for (let i = 0; i < tds.length; i++) {
-      tds[i].style.background = color || '';
-      if (color) tds[i].title = tds[i].title || '';
+      const td = tds[i];
+      /* 【2026-12-23】结论色只属于内容列；标题单元格无论一致/不一致/未查明都保持原底色。 */
+      if (td.classList && td.classList.contains('kh-table-label')) {
+        td.style.background = '';
+        td.style.color = '';
+        continue;
+      }
+      td.style.background = color || '';
+      td.style.color = color ? '#1f2c2b' : '';
+      if (color) td.title = td.title || '';
     }
+  }
+
+  /**
+   * 【2026-12-23】核验结果胶囊的位置跟随折叠态：
+   * - 收起：并进抬头行（折叠按钮之前），与标题同一行垂直居中；
+   * - 展开：回到抬头下方作为独立一行，不挤占标题宽度。
+   */
+  function placeVerdicts(el, head, box) {
+    if (!el || !head || !box || !box.parentNode) return;
+    if (el.classList && el.classList.contains('khin-folded')) {
+      const btn = head.querySelector ? head.querySelector('.khin-item-fold') : null;
+      if (btn) {
+        if (box.parentNode !== head || box.nextSibling !== btn) head.insertBefore(box, btn);
+      } else if (box.parentNode !== head) {
+        head.appendChild(box);
+      }
+      return;
+    }
+    if (box.parentNode !== el || box.previousSibling !== head) el.insertBefore(box, head.nextSibling);
   }
 
   /**
@@ -4212,10 +4274,10 @@
       '--nw-line': mix([23, 42, 51], .24), '--nw-line-2': mix([23, 42, 51], .13),
       '--nw-indigo': '#17333e', '--nw-indigo-2': '#102a34', '--nw-on-accent': '#fbf5e8',
       '--nw-brass': '#946a30', '--nw-brass-bg': '#f4e4c4', '--nw-brass-ink': '#694914', '--nw-brass-line': '#b9965b',
-      '--nw-ok': '#236a53', '--nw-ok-bg': '#e3f1e9', '--nw-ok-line': '#9fcab8',
-      '--nw-warn': '#835114', '--nw-warn-bg': '#fbeac6', '--nw-warn-line': '#d7b36b',
-      '--nw-bad': '#963d32', '--nw-bad-bg': '#f8e4dd', '--nw-bad-line': '#e0b5a8',
-      '--nw-unknown': '#255b7b', '--nw-unknown-bg': '#e3eff5', '--nw-unknown-line': '#a9c8da',
+      '--nw-ok': '#1b6349', '--nw-ok-bg': '#c6e8cf', '--nw-ok-line': '#86c79c',
+      '--nw-warn': '#835114', '--nw-warn-bg': '#fbe8bb', '--nw-warn-line': '#d7b36b',
+      '--nw-bad': '#8a351c', '--nw-bad-bg': '#f8c9b3', '--nw-bad-line': '#e6a086',
+      '--nw-unknown': '#6b4f0f', '--nw-unknown-bg': '#fbf0bd', '--nw-unknown-line': '#d9c06d',
       '--nw-wait': '#365c92', '--nw-wait-bg': '#e7eef8', '--nw-wait-line': '#b4c8e2',
       '--nw-idle': '#62594e', '--nw-idle-bg': '#eee7da', '--nw-idle-line': '#d8cdbb',
       '--nw-mark-bg': '#f6dda2', '--nw-card-shadow': '0 1px 0 rgba(255,255,255,.5) inset, 0 1px 2px rgba(73,52,23,.08)',
@@ -4227,10 +4289,10 @@
       '--nw-line': mix([255, 255, 255], .22), '--nw-line-2': mix([255, 255, 255], .12),
       '--nw-indigo': '#8fd5df', '--nw-indigo-2': '#a7e0e8', '--nw-on-accent': '#11212a',
       '--nw-brass': '#d7b16d', '--nw-brass-bg': '#40321c', '--nw-brass-ink': '#f1cc82', '--nw-brass-line': '#82683a',
-      '--nw-ok': '#79c8b1', '--nw-ok-bg': '#143a35', '--nw-ok-line': '#285b53',
+      '--nw-ok': '#8ad6b8', '--nw-ok-bg': '#1c4a3d', '--nw-ok-line': '#2f6b59',
       '--nw-warn': '#f0c277', '--nw-warn-bg': '#403016', '--nw-warn-line': '#745727',
-      '--nw-bad': '#f0a89c', '--nw-bad-bg': '#3d2220', '--nw-bad-line': '#6e3a35',
-      '--nw-unknown': '#9bcfee', '--nw-unknown-bg': '#183545', '--nw-unknown-line': '#31576c',
+      '--nw-bad': '#f5b29a', '--nw-bad-bg': '#4a2a20', '--nw-bad-line': '#7a4434',
+      '--nw-unknown': '#f0d27f', '--nw-unknown-bg': '#4a3c18', '--nw-unknown-line': '#79602a',
       '--nw-wait': '#a8c5f4', '--nw-wait-bg': '#1c304b', '--nw-wait-line': '#36527a',
       '--nw-idle': '#beb6a6', '--nw-idle-bg': '#28323a', '--nw-idle-line': '#3b4750',
       '--nw-mark-bg': '#655026', '--nw-card-shadow': '0 1px 0 rgba(255,255,255,.06) inset, 0 2px 8px rgba(0,0,0,.16)',
@@ -4241,7 +4303,11 @@
     else if (L >= .179) {
       t = Object.assign({}, lightTokens, { '--nw-ink': '#000000', '--nw-ink-2': '#000000', '--nw-muted': '#000000', '--nw-indigo': '#000000', '--nw-indigo-2': '#000000', '--nw-brass': '#000000' });
     } else if (L > .10) {
-      t = Object.assign({}, darkTokens, { '--nw-ink': '#ffffff', '--nw-ink-2': '#ffffff', '--nw-muted': '#ffffff', '--nw-indigo': '#ffffff', '--nw-indigo-2': '#ffffff', '--nw-brass': '#ffffff' });
+      t = Object.assign({}, darkTokens, {
+        '--nw-ink': '#ffffff', '--nw-ink-2': '#ffffff', '--nw-muted': '#ffffff', '--nw-indigo': '#ffffff', '--nw-indigo-2': '#ffffff', '--nw-brass': '#ffffff',
+        /* 红底这类中间亮度底色仍用白墨保证正文/标签可读，但标题和抬头固定深墨不切白。 */
+        '--nw-head-ink': '#14262f', '--nw-head-icon': '#1f353d', '--nw-head-btn': '#2c4148', '--nw-head-btn-hover': '#14262f',
+      });
     } else t = darkTokens;
     /* 旧暗色规则（如 `:host([data-kh-theme="dark"]) .kh-table td`）读的是 --khin-*。
      * 仅设置 --nw-* 会让自定义浅底卡里的嵌套表格/核验子块继续沿用宿主的深色变量。
@@ -4995,16 +5061,17 @@
           : c.state === 'bad' ? (V.stBad || '有问题')
             : c.state === 'warn' ? (V.stWarn || '待确认') : (V.stUnknown || '未查明'))
           + (c.tip ? '\n' + c.tip : '');
-        if (c.row && c.row.scrollIntoView) {
-          chip.addEventListener('click', (e) => {
-            e.stopPropagation();
-            try { c.row.scrollIntoView({ block: 'nearest' }); } catch (err) { /* 老内核没有参数 */ }
-            c.row.classList.add('kh-flash');
-            setTimeout(() => { c.row.classList.remove('kh-flash'); }, 1200);
-          });
-        }
+        chip.addEventListener('click', (e) => {
+          /* 收起态胶囊在抬头内：无论有没有可跳转的行，都不能让点击冒泡去折叠卡片。 */
+          e.stopPropagation();
+          if (!c.row || !c.row.scrollIntoView) return;
+          try { c.row.scrollIntoView({ block: 'nearest' }); } catch (err) { /* 老内核没有参数 */ }
+          c.row.classList.add('kh-flash');
+          setTimeout(() => { c.row.classList.remove('kh-flash'); }, 1200);
+        });
         box.appendChild(chip);
       }
+      placeVerdicts(el, head, box);
 
       /* ③ 深查块：徽标 + 结论 + 依据（2.0.17.5 · 用户 m26340「看不清、要美观易读」）。
        * 三层固定结构：状态徽标（形状也能区分，不只靠颜色）→ 结论短语（11px 粗）→ 依据（10.5px 灰）。
@@ -6357,6 +6424,8 @@
       const folded = this.isCardCollapsed(item);
       el.classList.toggle('khin-folded', folded);
       const head = el.firstElementChild;
+      const vd = el.querySelector ? el.querySelector('.khin-verdicts') : null;
+      if (vd) placeVerdicts(el, head, vd);
       const btn = head ? head.querySelector('.khin-item-fold') : null;
       if (btn) {
         btn.textContent = folded ? '▸' : '▾';

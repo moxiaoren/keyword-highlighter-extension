@@ -12,7 +12,7 @@ const F = require('./policy-fixtures');
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const BASE = 'http://' + F.HOST;
-const RGB = { ok: 'rgb(230, 244, 234)', bad: 'rgb(253, 243, 215)', unknown: 'rgb(232, 239, 252)' };
+const RGB = { ok: 'rgb(198, 232, 207)', bad: 'rgb(248, 201, 179)', unknown: 'rgb(251, 240, 189)' };
 const RULE_BASE = {
   note: '', groupId: null, enabled: true, caseSensitive: false, wholeWord: false, useRegex: false,
   bgColor: '', textColor: '', impNoteUseHlColor: false, imgSize: '',
@@ -103,7 +103,7 @@ module.exports = async function runPrivacyPolicy(ctx) {
   await test('★ T-04 静态隐私政策：真实抓回正文，标题/开发者/链接命中并铺一致底色', async () => {
     const p = await runCase(ctx, 'static', { ok: (r) => r.verdict === 'ok' }, 30000);
     eq(p.verdict, 'ok');
-    eq(p.bg, RGB.ok, '一致底色应为浅绿；实际 ' + p.bg);
+    eq(p.bg, RGB.ok, '一致底色应为柔绿；实际 ' + p.bg);
     truthy(p.tip.startsWith('隐私政策校验：一致'), '悬停应明确为一致：' + p.tip.slice(0, 160));
     includes(p.tip, '正文来源：隐私政策链接抓回的正文', '正文来自真实抓回的链接而非卡片摘要');
     includes(p.tip, '主标题「' + F.CASES.static.title + '」', '主标题命中详情');
@@ -136,12 +136,12 @@ module.exports = async function runPrivacyPolicy(ctx) {
     includes(p.tip, '异步渲染样例应用');
   });
 
-  await test('★ T-04 只有短摘要：正文没抓全时只给淡蓝「暂时判不了」，绝不下不一致结论', async () => {
+  await test('★ T-04 只有短摘要：正文没抓全时只给浅黄「暂时判不了」，绝不下不一致结论', async () => {
     const p = await runCase(ctx, 'short', {
       wait: () => (r) => r.verdict === 'unknown' && r.tip.includes('正文来源：隐私政策链接抓回的正文') && r.tip.includes('正文只有')
     }, 35000);
     eq(p.verdict, 'unknown', '短摘要不能判成不一致或一致');
-    eq(p.bg, RGB.unknown, '暂时判不了必须是独立淡蓝底；实际 ' + p.bg);
+    eq(p.bg, RGB.unknown, '暂时判不了必须是独立浅黄底；实际 ' + p.bg);
     truthy(p.tip.startsWith('隐私政策校验：暂时判不了'), '悬停结论：' + p.tip.slice(0, 120));
     includes(p.tip, '正文只有');
     truthy(p.tip.includes('不据此判不一致') || p.tip.includes('没抓全时不下「不一致」'), '需解释未下不一致的原因');
