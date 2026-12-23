@@ -695,11 +695,13 @@
     /* 【2.0.22.11 · 用户优化五】自动抓取的值跟随来源图片，作为父字段下的可折叠子项。 */
     .kh-auto-kids {
       margin: 5px 0 1px; padding: 4px 6px 5px; border: 1px solid #dbe6f3; border-radius: 5px;
-      background: #f6f9fd; color: #43506a; font-size: 10px; line-height: 15px; text-align: left;
+      /* 内容子模块用内容面色：浅色为白底深字，不随卡片/标题的纸墨色走。 */
+      background: var(--nw-content-bg, #fff); color: var(--nw-content-ink, #1f2c2b);
+      font-size: 10px; line-height: 15px; text-align: left;
     }
     .kh-auto-kids > summary {
       display: flex; align-items: center; gap: 4px; cursor: pointer; list-style: none;
-      color: #2f6fb5; font-size: 10px; line-height: 16px; user-select: none;
+      color: var(--nw-content-ink, #2f6fb5); font-size: 10px; line-height: 16px; user-select: none;
     }
     .kh-auto-kids > summary::-webkit-details-marker { display: none; }
     .kh-auto-kids > summary::before {
@@ -768,6 +770,9 @@
     .kh-qr-kids .kh-qr-value { width: 100%; }
     .kh-auto-status {
       margin-left: auto; flex: 0 0 auto; min-width: 0; font-size: 8.5px; font-weight: 700; line-height: 14px;
+      /* 按钮作为 flex 子项会被块化成 block：文字若只靠 line-height 会贴在 22px 高胶囊顶部。
+         用显式 flex 居中，保证三态文字在胶囊里真正垂直居中。 */
+      display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box;
       padding: 0 4px; border: 0; border-radius: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
       color: #5a6572; background: #e9edf2; cursor: pointer; font-family: inherit;
     }
@@ -1277,6 +1282,13 @@
       --nw-card-shadow: 0 1px 0 rgba(255,255,255,.8) inset, 0 1px 2px rgba(73,52,23,.05);
       --nw-active-bg: var(--nw-indigo);
       --nw-active-ink: var(--nw-on-accent);
+      /* 内容子模块（抓取进表的自动识别/二维码等）的独立内容面色：
+         浅色恒为白底深字，不跟卡片自定义底色或纸面内嵌色走。 */
+      --nw-content-bg: #ffffff;
+      --nw-content-ink: #1f2c2b;
+      --nw-content-muted: #5b696d;
+      --nw-content-accent: #946a30;
+      --nw-content-line: #d7e4f4;
       --nw-grain: rgba(123, 92, 48, .038);
     }
     :host([data-kh-theme="dark"]) .khin-wrap {
@@ -1318,6 +1330,11 @@
       --nw-card-shadow: 0 1px 0 rgba(255,255,255,.035) inset, 0 2px 8px rgba(0,0,0,.12);
       --nw-active-bg: var(--nw-brass);
       --nw-active-ink: #172028;
+      --nw-content-bg: #0d1b23;
+      --nw-content-ink: #f1eadb;
+      --nw-content-muted: #a8b9bb;
+      --nw-content-accent: #d7b16d;
+      --nw-content-line: #2b3f48;
       --nw-grain: rgba(255, 236, 191, .022);
     }
     .khin-wrap :focus-visible { outline-color: var(--nw-indigo); }
@@ -1396,37 +1413,43 @@
       box-shadow: var(--nw-card-shadow);
       overflow: hidden;
       /* 【2026-12-23】展开与收起共用同一份卡片上下留白，避免展开态抬头凭空变高。 */
-      padding-top: 3px;
-      padding-bottom: 3px;
+      padding-top: 2px;
+      padding-bottom: 2px;
     }
     .khin-item:first-of-type { border-color: var(--nw-brass-line); }
     .khin-item-head {
       background: transparent;
       border-bottom: 1px solid var(--nw-line-2);
-      /* 展开/收起共用同一套高度：按钮 18px + 上下 3px + 1px 边线 = 25px。 */
-      padding: 3px 6px 3px 9px;
+      /* 展开/收起共用同一套高度：按钮 16px + 上 2px + 下 1px + 1px 下边线 = 20px。
+         上内边距比下多 1px，用来抵消下边线，让文字/按钮的中心与整条抬头的中心重合。 */
+      padding: 2px 5px 1px 8px;
       margin: 0 -4px 0;
-      gap: 2px;
+      gap: 1px;
     }
     .khin-item-head:hover { background: var(--nw-inset); }
-    .khin-item-tags { gap: 3px; align-items: center; min-width: 0; }
+    .khin-item-tags { gap: 2px; align-items: center; min-width: 0; }
     .khin-item-kw {
       color: var(--nw-head-ink, var(--nw-ink)) !important; background: transparent !important;
       padding: 0 !important; border: 0 !important; border-radius: 0 !important;
       font-family: "Noto Serif SC", "Source Han Serif SC", "Songti SC", SimSun, serif;
-      font-size: 11px; font-weight: 700; line-height: 16px; gap: 4px;
+      font-size: 10px; font-weight: 700; line-height: 14px; gap: 3px;
     }
-    .khin-item-kw .kh-ico, .khin-item-kw svg { color: var(--nw-head-icon, var(--nw-brass)); opacity: .95; }
+    .khin-item-kw .kh-ico, .khin-item-kw svg { color: var(--nw-head-icon, var(--nw-brass)); opacity: .95; width: 10px; height: 10px; vertical-align: -1px; }
     .khin-item-tag-more, .khin-tag-more {
       color: var(--nw-brass-ink); background: var(--nw-brass-bg); border-color: var(--nw-brass-line);
     }
     .khin-item-fold, .khin-item-more, .khin-item-close {
       color: var(--nw-head-btn, var(--nw-muted)); background: transparent; border: 0; border-radius: 6px;
-      width: 18px; height: 18px; display: inline-grid; place-items: center;
+      width: 16px; height: 16px; padding: 0; display: inline-grid; place-items: center; border-radius: 5px;
     }
+    .khin-item-fold { font-size: 8px; }
+    .khin-item-more { font-size: 11px; letter-spacing: .5px; }
+    .khin-item-close { font-size: 10px; }
     .khin-item-fold:hover, .khin-item-more:hover { color: var(--nw-head-btn-hover, var(--nw-ink)); background: var(--nw-inset); }
     .khin-item-close:hover { color: var(--nw-bad); background: var(--nw-bad-bg); }
-    .khin-pin-grip { color: var(--nw-head-btn, #8a94a6); width: 18px; height: 18px; margin: 0 0 0 2px; border-radius: 5px; font-size: 11px; }
+    .khin-pin-grip { color: var(--nw-head-btn, #8a94a6); width: 16px; height: 16px; margin: 0 0 0 2px; border-radius: 4px; font-size: 10px; }
+    .khin-risk-flag, .khin-reg-flag, .khin-reg-summary { font-size: 9px; line-height: 13px; padding: 0 4px; border-radius: 7px; }
+    .khin-reg-flag { margin-left: 3px; }
     /* 【2026-12-23】核验三态与新结果底色同源：一致柔绿 / 不一致橙红 / 无法判断浅黄。 */
     .khin-risk-flag.is-ok, .khin-reg-flag.is-ok, .khin-reg-summary.is-ok, .khin-vd.is-ok, .kh-vc-state.is-ok {
       color: var(--nw-ok); background: var(--nw-ok-bg); border-color: var(--nw-ok-line);
@@ -1450,9 +1473,12 @@
     .khin-item.khin-folded:last-child { margin-bottom: 0; }
     .khin-item.khin-folded .khin-item-head { border-bottom-color: transparent; }
     .khin-item.khin-folded .khin-verdicts {
-      flex: 0 1 auto; flex-wrap: nowrap; align-items: center; gap: 3px; min-width: 0;
+      flex: 0 1 auto; flex-wrap: nowrap; align-items: center; gap: 2px; min-width: 0;
       margin: 0 0 0 1px; overflow: hidden;
     }
+    /* 抬头内的核验胶囊跟着抬头一起收小：15px 高，中心与 16px 按钮/14px 标题对齐。 */
+    .khin-item.khin-folded .khin-vd { font-size: 9px; line-height: 13px; padding: 0 4px; gap: 2px; }
+    .khin-item.khin-folded .khin-vd b { font-size: 9px; }
     .khin-item.khin-folded .khin-item-tags { flex-wrap: nowrap; overflow: hidden; }
     .khin-item.khin-folded .khin-item-kw { max-width: 100%; min-width: 0; flex-shrink: 1; }
     .khin-empty { color: var(--nw-muted); }
@@ -1475,15 +1501,17 @@
     .khin-panel .kh-table tr.kh-merge-first > td { border-top-color: var(--nw-line); }
     .khin-panel .kh-table-fetch { border-color: var(--nw-line); border-radius: 8px; overflow: hidden; }
     .kh-auto-kids {
-      background: var(--nw-inset); border-color: var(--nw-line-2); border-radius: 7px; color: var(--nw-ink-2);
+      background: var(--nw-content-bg); border-color: var(--nw-content-line); border-radius: 7px; color: var(--nw-content-ink);
     }
-    .kh-auto-kids > summary { color: var(--nw-ink); font-weight: 600; }
-    .kh-auto-kids > summary::before { color: var(--nw-brass); }
-    .kh-auto-name, .kh-auto-v, .kh-auto-line { color: var(--nw-ink); }
-    .kh-auto-short { color: var(--nw-muted); }
+    .kh-auto-kids > summary { color: var(--nw-content-ink); font-weight: 600; }
+    .kh-auto-kids > summary::before { color: var(--nw-content-accent); }
+    .kh-auto-name, .kh-auto-v, .kh-auto-line { color: var(--nw-content-ink); }
+    .kh-auto-short { color: var(--nw-content-muted); }
+    .kh-auto-list { border-top-color: var(--nw-content-line); }
+    .kh-auto-kv, .kh-qr-kv { border-left-color: var(--nw-content-line); }
     .kh-auto-status {
       color: var(--nw-idle); background: var(--nw-idle-bg); border-color: var(--nw-idle-line);
-      min-height: 22px; padding: 0 7px; border-radius: 999px; font-weight: 600;
+      min-height: 18px; height: 18px; line-height: 1; padding: 0 6px; border-radius: 999px; font-weight: 600;
     }
     .kh-auto-status.is-ok { color: var(--nw-ok); background: var(--nw-ok-bg); border-color: var(--nw-ok-line); }
     .kh-auto-status.is-bad, .kh-auto-status.is-miss { color: var(--nw-bad); background: var(--nw-bad-bg); border-color: var(--nw-bad-line); }

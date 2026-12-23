@@ -4738,17 +4738,17 @@ module.exports = async function runContent(ctx) {
    * 不随自定义底色把内容格改纸色，也不把标题、抬头切白。 */
   group('红底卡片回归：内容格白底黑字 + 标题抬头黑字', { aspects: ['visual'] });
 
+  const mkKw = (bgColor, impNoteUseHlColor) => ({
+    id: 'kRedBgCard', text: '范围检查', note: '', groupId: null, enabled: true,
+    caseSensitive: false, wholeWord: false, useRegex: false, bgColor, textColor: '',
+    important: true, importantNote: '红底卡片可读性回归', impNoteUseHlColor, imgSize: '',
+    cellVerifyEnabled: false, cellVerify: '', comboAxis: 'lr',
+    cellVerifyMatchMode: 'include', cellVerifyCaseSensitive: false, cellVerifyUseRegex: false,
+    fetchLabels: '驳回原因|运营备注', fetchEnabled: true, fetchScope: 'auto', cellOffset: '',
+    imgOcr: false, imgOcrKeyword: '', imgOcrMax: '',
+    createdAt: 1700000000000, updatedAt: 1700000000000
+  });
   await test('★ 红底卡里内容格白底黑字、标题/抬头保持黑字、链接保持原蓝且可读；未自定义底色对照不变', async () => {
-    const mkKw = (bgColor, impNoteUseHlColor) => ({
-      id: 'kRedBgCard', text: '范围检查', note: '', groupId: null, enabled: true,
-      caseSensitive: false, wholeWord: false, useRegex: false, bgColor, textColor: '',
-      important: true, importantNote: '红底卡片可读性回归', impNoteUseHlColor, imgSize: '',
-      cellVerifyEnabled: false, cellVerify: '', comboAxis: 'lr',
-      cellVerifyMatchMode: 'include', cellVerifyCaseSensitive: false, cellVerifyUseRegex: false,
-      fetchLabels: '驳回原因|运营备注', fetchEnabled: true, fetchScope: 'auto', cellOffset: '',
-      imgOcr: false, imgOcrKeyword: '', imgOcrMax: '',
-      createdAt: 1700000000000, updatedAt: 1700000000000
-    });
     const readCard = () => page.evaluate(() => {
       const host = document.getElementById('kh-important-note-host');
       const sr = host && host.shadowRoot;
@@ -4774,6 +4774,30 @@ module.exports = async function runContent(ctx) {
         linkColor = getComputedStyle(a).color;
         a.remove();
       }
+      /* 抓取进表的子模块属于内容：红底卡片里也必须是白底深字；核验胶囊的文字要真正居中。 */
+      let auto = null;
+      if (value) {
+        const probe = document.createElement('div');
+        probe.innerHTML = '<details class="kh-auto-kids" open><summary><span class="kh-auto-status is-ok" data-kh-reg-state="ok" role="button" tabindex="0">核验完成</span></summary><div class="kh-auto-list"><div class="kh-auto-kv"><span class="kh-auto-v"><span class="kh-auto-line is-name">样例主体名称</span></span></div></div></details>';
+        const details = probe.firstElementChild;
+        value.appendChild(details);
+        const dcs = getComputedStyle(details);
+        const status = details.querySelector('.kh-auto-status');
+        const scs = getComputedStyle(status);
+        const vline = details.querySelector('.kh-auto-line');
+        const spr = status.getBoundingClientRect();
+        const stext = document.createRange();
+        stext.selectNodeContents(status);
+        const str = stext.getBoundingClientRect();
+        auto = {
+          bg: dcs.backgroundColor, color: dcs.color, valueColor: getComputedStyle(vline).color,
+          statusBg: scs.backgroundColor, statusColor: scs.color,
+          statusDisplay: scs.display, statusAlign: scs.alignItems, statusJustify: scs.justifyContent,
+          statusH: spr.height, statusLineH: scs.lineHeight,
+          textCenterDelta: (str.top + str.height / 2) - (spr.top + spr.height / 2)
+        };
+        details.remove();
+      }
       const kw = card.querySelector('.khin-item-kw');
       const kwIcon = kw ? kw.querySelector('.kh-ico, svg') : null;
       const headBtns = Array.from(card.querySelectorAll('.khin-item-head .khin-item-fold, .khin-item-head .khin-item-more, .khin-item-head .khin-item-close'));
@@ -4788,7 +4812,7 @@ module.exports = async function runContent(ctx) {
         linkColor, cardBg: cardCs.backgroundColor,
         titleColor: colorOf(kw), titleIconColor: colorOf(kwIcon),
         headerBtns: headBtns.map((b) => ({ cls: String(b.className), color: colorOf(b) })),
-        rows
+        rows, auto
       };
     });
     const parseRgb = (s) => {
@@ -4834,6 +4858,15 @@ module.exports = async function runContent(ctx) {
         const bc = parseRgb(b.color);
         truthy(bc && bc[0] < 80 && bc[1] < 80 && bc[2] < 80, '★ 红底卡抬头按钮图标（' + b.cls + '）应保持黑色（深色墨），实际 ' + JSON.stringify(b.color));
       }
+      truthy(red.auto, '必须能量到卡片内的抓取子模块探针');
+      console.log('        红底卡抓取子模块: ' + JSON.stringify(red.auto));
+      truthy(red.auto.bg === 'rgb(255, 255, 255)', '★ 红底卡抓取进表的子模块应是白底（内容面），实际 ' + JSON.stringify(red.auto.bg));
+      const avc = parseRgb(red.auto.valueColor);
+      truthy(avc && avc[0] < 80 && avc[1] < 80 && avc[2] < 80, '★ 红底卡抓取子模块内文字应为深色墨，实际 ' + JSON.stringify(red.auto.valueColor));
+      truthy(contrast(red.auto.valueColor, red.auto.bg) >= 7, '★ 红底卡抓取子模块深字白底对比度须 ≥ 7，实际 ' + contrast(red.auto.valueColor, red.auto.bg).toFixed(2));
+      truthy(red.auto.statusAlign === 'center' && red.auto.statusJustify === 'center', '核验胶囊内部必须水平/垂直居中，实际 ' + JSON.stringify({ display: red.auto.statusDisplay, align: red.auto.statusAlign, justify: red.auto.statusJustify }));
+      truthy(red.auto.statusH === 18, '核验胶囊高度应收到 18px，实际 ' + red.auto.statusH);
+      truthy(Math.abs(red.auto.textCenterDelta) <= 0.75, '★ 核验胶囊文字中心应落在胶囊中心（不再贴顶），实际偏差 ' + red.auto.textCenterDelta.toFixed(2) + 'px');
       await shot(page, '28-red-bg-card-table');
       /* 臂②：同一张表，不配自定义底色 → 仍是白底深字（防把默认浅色卡片误改坏）。 */
       await api.setConfig(Object.assign({}, CONFIG, { keywords: [mkKw('', false)] }));
@@ -4847,9 +4880,90 @@ module.exports = async function runContent(ctx) {
       const ptc = parseRgb(plain.titleColor);
       truthy(ptc && ptc[0] < 120 && ptc[1] < 120 && ptc[2] < 120, '默认浅色卡标题应保持原来的深色墨，实际 ' + JSON.stringify(plain.titleColor));
       truthy(plain.headerBtns.length >= 3 && plain.headerBtns.every((b) => { const c = parseRgb(b.color); return c && c[0] < 120 && c[1] < 120 && c[2] < 120; }), '默认浅色卡抬头按钮应保持原来的深色图标，实际 ' + JSON.stringify(plain.headerBtns));
+      truthy(plain.auto && plain.auto.bg === 'rgb(255, 255, 255)', '默认浅色卡的抓取子模块也应是白底内容面，实际 ' + JSON.stringify(plain.auto));
+      truthy(Math.abs(plain.auto.textCenterDelta) <= 0.75, '默认浅色卡核验胶囊文字中心也存在偏差：' + plain.auto.textCenterDelta.toFixed(2) + 'px');
     } finally {
       await api.setConfig(CONFIG).catch(() => {});
     }
+  });
+
+  /* ---------------------------------------------------------- 抬头再收紧与收起态同轴（用户 m01823） */
+  group('重要笔记抬头再收紧：展开/收起同高 + 收起态核验胶囊与标题同轴居中', { aspects: ['visual'] });
+
+  await test('★ 抬头 20px、标题 10/14、按钮 16px；点收起后标题/核验胶囊/按钮中心重合', async () => {
+    const readLayout = () => page.evaluate(() => {
+      const host = document.getElementById('kh-important-note-host');
+      const sr = host && host.shadowRoot;
+      if (!sr) return { panel: false };
+      const card = Array.from(sr.querySelectorAll('.khin-item')).find((it) => it.querySelector('table.kh-table-fetch'));
+      if (!card) return { panel: true, card: false };
+      const head = card.querySelector('.khin-item-head');
+      const kw = card.querySelector('.khin-item-kw');
+      const btns = Array.from(card.querySelectorAll('.khin-item-head .khin-item-fold, .khin-item-head .khin-item-more, .khin-item-head .khin-item-close'));
+      const box = card.querySelector('.khin-verdicts');
+      const chip = box && box.querySelector('.khin-vd');
+      const rectOf = (el) => { const r = el.getBoundingClientRect(); return { top: r.top, h: r.height, w: r.width, cy: r.top + r.height / 2 }; };
+      const hr = rectOf(head), kr = rectOf(kw);
+      const vdInHead = !!(box && box.parentNode === head);
+      const vr = box ? rectOf(box) : null;
+      const bcs = btns.map((b) => rectOf(b));
+      const kcs = getComputedStyle(kw);
+      const vcs2 = chip ? getComputedStyle(chip) : null;
+      const hcs = getComputedStyle(head);
+      return {
+        panel: true, card: true, folded: card.classList.contains('khin-folded'),
+        cardH: card.getBoundingClientRect().height, headH: hr.h, headCy: hr.cy,
+        kwFont: kcs.fontSize, kwLine: kcs.lineHeight, kwCy: kr.cy,
+        btnW: bcs[0] ? bcs[0].w : 0, btnH: bcs[0] ? bcs[0].h : 0,
+        btnCy: bcs.map((r) => r.cy), headPad: hcs.paddingTop + ' ' + hcs.paddingBottom,
+        vdInHead, vdCy: vr ? vr.cy : null, vdFont: vcs2 ? vcs2.fontSize : '', vdLine: vcs2 ? vcs2.lineHeight : ''
+      };
+    });
+    await api.setConfig(Object.assign({}, CONFIG, { keywords: [mkKw('', false)] }));
+    await fresh('fake-scope.html');
+    await page.waitForTimeout(800);
+    /* 用三枚核验胶囊做真实的收起/展开对齐探针；收起时由产品自己的 placeVerdicts 把它们并进抬头。 */
+    await page.evaluate(() => {
+      const sr = document.getElementById('kh-important-note-host').shadowRoot;
+      const card = Array.from(sr.querySelectorAll('.khin-item')).find((it) => it.querySelector('table.kh-table-fetch'));
+      const head = card.querySelector('.khin-item-head');
+      const old = card.querySelector('.khin-verdicts'); if (old) old.remove();
+      const box = document.createElement('div');
+      box.className = 'khin-verdicts';
+      box.innerHTML = '<span class="khin-vd is-ok"><span>标题</span><b>✓</b></span><span class="khin-vd is-ok"><span>法人</span><b>✓</b></span><span class="khin-vd is-unknown"><span>隐私</span><b>—</b></span>';
+      head.parentNode.insertBefore(box, head.nextSibling);
+    });
+    const exp = await readLayout();
+    console.log('        展开态抬头: ' + JSON.stringify(exp));
+    truthy(exp.panel && exp.card, '必须找到带抓取表格的真实卡片');
+    truthy(exp.folded === false, '初始应为展开态');
+    truthy(Math.abs(exp.headH - 20) <= 1, '★ 抬头高度应收到约 20px，实际 ' + exp.headH);
+    truthy(exp.kwFont === '10px' && exp.kwLine === '14px', '★ 标题字号/行高应为 10px/14px，实际 ' + exp.kwFont + '/' + exp.kwLine);
+    truthy(exp.btnW === 16 && exp.btnH === 16, '★ 抬头按钮（含展开/更多/关闭）应为 16px，实际 ' + exp.btnW + '×' + exp.btnH);
+    truthy(Math.abs(exp.kwCy - exp.headCy) <= 0.75, '展开态标题与抬头应垂直居中，实际标题中心 ' + exp.kwCy + ' / 抬头中心 ' + exp.headCy);
+    truthy(exp.btnCy.every((cy) => Math.abs(cy - exp.headCy) <= 0.75), '展开态按钮中心与抬头中心应对齐，实际 ' + JSON.stringify(exp.btnCy) + ' / ' + exp.headCy);
+    truthy(exp.vdInHead === false, '展开态核验胶囊应在抬头下方独立一行');
+
+    await page.evaluate(() => {
+      const sr = document.getElementById('kh-important-note-host').shadowRoot;
+      const card = Array.from(sr.querySelectorAll('.khin-item')).find((it) => it.querySelector('table.kh-table-fetch'));
+      /* 折叠小三角自身在 bindCardHead 的排除名单里（它只是图标）；真实热区是抬头/标题整行。 */
+      card.querySelector('.khin-item-kw').click();
+    });
+    await page.waitForTimeout(350);
+    const fold = await readLayout();
+    console.log('        收起态抬头: ' + JSON.stringify(fold));
+    truthy(fold.folded === true, '点抬头标题热区后卡片应进入 khin-folded 状态');
+    truthy(Math.abs(fold.headH - 20) <= 1, '★ 收起态抬头高度应与展开一致（约 20px），实际 ' + fold.headH + '（展开 ' + exp.headH + '）');
+    truthy(Math.abs(fold.headH - exp.headH) <= 0.5, '★ 展开与收起抬头高度必须一致，实际 ' + exp.headH + ' / ' + fold.headH);
+    truthy(fold.vdInHead === true, '★ 收起态核验胶囊应并进抬头行');
+    truthy(Math.abs(fold.kwCy - fold.headCy) <= 1, '★ 收起态标题应与抬头垂直居中，实际差 ' + (fold.kwCy - fold.headCy).toFixed(2) + 'px');
+    truthy(Math.abs(fold.vdCy - fold.headCy) <= 1, '★ 收起态核验胶囊应与抬头垂直居中，实际差 ' + (fold.vdCy - fold.headCy).toFixed(2) + 'px');
+    truthy(Math.abs(fold.kwCy - fold.vdCy) <= 1, '★ 收起态标题与核验胶囊中心应对齐，实际差 ' + (fold.kwCy - fold.vdCy).toFixed(2) + 'px');
+    truthy(fold.btnCy.every((cy) => Math.abs(cy - fold.vdCy) <= 1), '★ 收起态按钮与核验胶囊中心应对齐，实际按钮 ' + JSON.stringify(fold.btnCy) + ' / 胶囊 ' + fold.vdCy);
+    truthy(fold.vdFont === '9px' && fold.vdLine === '13px', '收起态核验胶囊应随抬头收到 9px/13px，实际 ' + fold.vdFont + '/' + fold.vdLine);
+    truthy(fold.cardH <= 28, '收起态整卡高度应明显小于上一版 33px（预期约 26px），实际 ' + fold.cardH);
+    await shot(page, '29-note-compact-folded');
   });
 
   await api.setConfig(CONFIG).catch(() => {});
