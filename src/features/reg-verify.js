@@ -26,6 +26,8 @@
   const CACHE_KEY = 'khRegVerifyV1';
   const TTL_HIT_MS = 30 * 864e5;   // 查到公开信息：30 天
   const TTL_MISS_MS = 7 * 864e5;   // 站点明确说查不到：7 天
+  /* 核验缓存跨案例长期累积：过期项清掉，最多保留最近 600 条，避免本地存储无限膨胀。 */
+  const STORE_MAX_ENTRIES = 600;
   /* 站点自己的编号校验（前端正则）：软著登记号 20xxSR…、APP 认证号 20xxSA…。
    * 形状不对的编号一律不发请求 —— 发了也是 400，白白消耗一次配额。 */
   const RE_SR = /^2\d{3}SR[A-Z0-9]{4,9}$/;
@@ -100,6 +102,19 @@
     return (now - entry.at) <= t;
   }
   function cacheable(state) { return state === 'hit' || state === 'miss'; }
+  function pruneStore(src, now) {
+    const rows = [];
+    const keys = Object.keys((src && typeof src === 'object') ? src : {});
+    for (let i = 0; i < keys.length; i++) {
+      const e = src[keys[i]];
+      if (!e || !e.at || !isFresh(e, now)) continue;
+      rows.push({ k: keys[i], e: e, at: e.at });
+    }
+    rows.sort(function (a, b) { return (b.at || 0) - (a.at || 0); });
+    const out = {};
+    for (let i = 0; i < rows.length && i < STORE_MAX_ENTRIES; i++) out[rows[i].k] = rows[i].e;
+    return out;
+  }
 
   function loadCache() {
     if (loaded) return Promise.resolve(store);
@@ -107,7 +122,9 @@
     loadP = new Promise(function (resolve) {
       try {
         chrome.storage.local.get(CACHE_KEY, function (obj) {
-          store = mergeStore(store, (obj && obj[CACHE_KEY]) || {});
+          const merged = mergeStore(store, (obj && obj[CACHE_KEY]) || {});
+          store = pruneStore(merged, Date.now());
+          if (Object.keys(store).length !== Object.keys(merged).length) saveCache();
           loaded = true;
           loadP = null;
           resolve(store);
@@ -123,6 +140,7 @@
   }
   function saveCache() {
     try {
+      store = pruneStore(store, Date.now());
       const o = {};
       o[CACHE_KEY] = store;
       chrome.storage.local.set(o);
@@ -251,11 +269,13 @@
     const det = activeOwnerPick, doc = activeOwnerDoc;
     activeOwnerPick = null;
     activeOwnerDoc = null;
-    if (!det || !doc) return;
-    doc.removeEventListener('pointerdown', onOwnerDocDown, true);
-    doc.removeEventListener('keydown', onOwnerDocKey, true);
-    doc.removeEventListener('scroll', onOwnerViewport, true);
+    if (doc) {
+      doc.removeEventListener('pointerdown', onOwnerDocDown, true);
+      doc.removeEventListener('keydown', onOwnerDocKey, true);
+      doc.removeEventListener('scroll', onOwnerViewport, true);
+    }
     window.removeEventListener('resize', onOwnerViewport);
+    if (det && det.open) det.open = false;
   }
   function onOwnerDocDown(ev) {
     if (!activeOwnerPick) return;
@@ -1034,6 +1054,8 @@
   function decorate(root, opts) {
     opts = opts || {};
     if (!root) return 0;
+    /* 页面切换/案例重绘可能把仍展开的浮层所属卡片摘走；在挂新卡前摘掉它登记的 document 监听。 */
+    if (activeOwnerPick && !activeOwnerPick.isConnected) closeOwnerFloat();
     /* 只收「重要笔记」那一小块设置（面板侧从整份配置里取出子对象传进来）——
      * 本文件不碰整份配置对象：那种读点只能在「归一 / 消费 / 设置页」三处（config-noop 门禁）。 */
     const auto = opts.regVerifyAuto !== false;    // 默认开

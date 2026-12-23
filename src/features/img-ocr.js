@@ -67,6 +67,19 @@
    * 等它到时 A 已经排上了图，一刀切会把新页的任务当旧页的撤掉（实测：A 首图 14.9s → 20.0s，
    * 就是被撤掉后重跑了一遍）。让取消带上 pageId，只撤"同一页"的任务。 */
   const PAGE_ID = 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  /** 生命周期代次：destroy 自增；在途回调 / 大图等待 / 迟到回执凭它作废旧轮次。 */
+  let sessionEpoch = 0;
+  /** 已销毁轮次发出过的 requestId（有上限）：防止「旧结果按 src 兜底认领」落到新页面的同名图上。 */
+  const staleReqIds = new Set();
+  function noteStaleReq(id) {
+    if (!id) return;
+    staleReqIds.add(String(id));
+    while (staleReqIds.size > 400) {
+      const first = staleReqIds.keys().next();
+      if (first.done) break;
+      staleReqIds.delete(first.value);
+    }
+  }
 
   /** 当前这轮扫描的图片命中项：key = ruleId|src */
   let items = new Map();
@@ -203,11 +216,18 @@
   }
 
   function cachePut(src, rec) {
+    /* 真 LRU：重写已有键也要先删再插，否则它仍停在"最旧"位置，下一个新图会把它挤掉。 */
+    textCache.delete(src);
     textCache.set(src, rec);
     if (textCache.size > CACHE_MAX) {
       const oldest = textCache.keys().next();
       if (!oldest.done) textCache.delete(oldest.value);
     }
+  }
+  function cacheGet(src) {
+    const c = textCache.get(src);
+    if (c !== undefined) { textCache.delete(src); textCache.set(src, c); }
+    return c;
   }
 
   /* ---------------- 取图与分类 ---------------- */
@@ -1796,7 +1816,8 @@
     }
     tokenSeq += 1;
     const token = 't' + tokenSeq;
-    held.set(token, { key: entry.key, src: cls.src, kind: isPdf ? 'pdf' : '', reqId: null, at: Date.now() });
+    const epoch = sessionEpoch;
+    held.set(token, { key: entry.key, src: cls.src, kind: isPdf ? 'pdf' : '', reqId: null, at: Date.now(), epoch: epoch });
     awaitingId += 1;
     if (cls.src) inflight.add(cls.src);
     entry.state = 'pending';
@@ -1810,10 +1831,13 @@
          * 两个时刻打架。所以发起方只管发图与关键词，回执里带**实际**用了哪个引擎。 */
       }, payload), (res) => {
         void chrome.runtime.lastError;
+        /* 这一轮已经销毁（换页/停用）：旧回调不许动新轮次的额度、映射或条目。 */
+        if (epoch !== sessionEpoch || !held.has(token)) return;
         awaitingId = Math.max(0, awaitingId - 1);
         if (res && res.requestId) {
           const rec = held.get(token);
-          if (rec) rec.reqId = res.requestId;
+          if (!rec) return;
+          rec.reqId = res.requestId;
           pending.set(res.requestId, token);
           /* 【2.0.20 · 体检 C3】后台蒸发时这笔映射永远等不到回执：给个上限，超了丢最老的
            * （丢了只是回到 sweepStale 的兜底，不会把结果记到别人头上）。 */
@@ -1834,6 +1858,7 @@
         }
       });
     } catch (e) {
+      if (epoch !== sessionEpoch || !held.has(token)) return true;
       awaitingId = Math.max(0, awaitingId - 1);
       releaseHold(token);
       entry.state = 'fail';
@@ -1946,7 +1971,7 @@
   function textOf(raw) {
     const s = absOf(raw);
     if (!s) return '';
-    const c = textCache.get(s) || textCache.get(String(raw || ''));
+    const c = cacheGet(s) || cacheGet(String(raw || ''));
     if (c && c.text) return String(c.text);
     for (const it of allItems()) {
       if (it && it.text && it.src && absOf(it.src) === s) return String(it.text);
@@ -1962,7 +1987,7 @@
   function linesOf(raw) {
     const s = absOf(raw);
     if (!s) return [];
-    const c = textCache.get(s) || textCache.get(String(raw || ''));
+    const c = cacheGet(s) || cacheGet(String(raw || ''));
     if (c && c.lineList && c.lineList.length) return c.lineList;
     for (const it of allItems()) {
       if (it && it.lineList && it.lineList.length && it.src && absOf(it.src) === s) return it.lineList;
@@ -1972,6 +1997,9 @@
 
   /** 大图 OCR 的回执：回填缓存 + 叫醒等它的那一个（不进 items/manual —— 它不挂在任何规则上） */
   function adoptLightbox(msg) {
+    /* 先确认还有人在等：销毁后迟到的回执不许再写缓存 / 通知订阅者。 */
+    const w = oneWaits.get(msg.requestId);
+    if (!w) return;
     const text = String(msg.text || '');
     if (msg.ok && msg.src) {
       cachePut(absOf(msg.src), {
@@ -1979,13 +2007,10 @@
         lineList: msg.lineList || []
       });
     }
-    const w = oneWaits.get(msg.requestId);
-    if (w) {
-      oneWaits.delete(msg.requestId);
-      if (w.timer) clearTimeout(w.timer);
-      if (msg.ok) w.resolve(text);
-      else w.reject(Object.assign(new Error(msg.error || lightboxText('paneOcrFail', 'OCR failed')), { code: msg.code || '' }));
-    }
+    oneWaits.delete(msg.requestId);
+    if (w.timer) clearTimeout(w.timer);
+    if (msg.ok) w.resolve(text);
+    else w.reject(Object.assign(new Error(msg.error || lightboxText('paneOcrFail', 'OCR failed')), { code: msg.code || '' }));
     notify();
   }
 
@@ -1999,6 +2024,7 @@
     if (!src) return Promise.reject(new Error(lightboxText('paneOcrFail', 'OCR failed')));
     const hit = textOf(src);
     if (hit) return Promise.resolve(hit);
+    const epoch = sessionEpoch;
     return new Promise((resolve, reject) => {
       let settled = false;
       const done = (err, text) => {
@@ -2013,6 +2039,10 @@
       try {
         chrome.runtime.sendMessage({ type: MSG.OCR_IMAGE, src: src, via: 'lightbox' }, (res) => {
           if (settled) return;
+          if (epoch !== sessionEpoch) {
+            done(Object.assign(new Error(lightboxText('paneOcrFail', 'OCR failed')), { code: 'cancelled' }));
+            return;
+          }
           if (!res || !res.ok) {
             const code = String((res && res.code) || '');
             done(Object.assign(new Error(code === 'src-rejected'
@@ -2041,6 +2071,11 @@
     if (msg.via === 'contextMenu') { adoptContextMenu(msg); return; }
     /* 大图里点的「OCR 识别」：不属扫描链、也不进面板，只回填缓存 + 叫醒灯箱那一边 */
     if (msg.via === 'lightbox') { adoptLightbox(msg); return; }
+    /* 已销毁轮次的迟到回执：即使新页面正好又提交了同一个 src，也不许按 src 兜底认领。 */
+    if (msg.requestId && staleReqIds.has(String(msg.requestId))) {
+      staleReqIds.delete(String(msg.requestId));
+      return;
+    }
     /* ① 先把这笔账认出来**按 token** 归还 —— 与 src 无关，这是 #16 ③ 的根治点 */
     let token = pending.get(msg.requestId) || null;
     const src = msg.src || '';
@@ -2049,6 +2084,7 @@
       for (const [t, rec] of held) { if (rec.src && rec.src === src) { token = t; break; } }
     }
     const rec = token ? held.get(token) : null;
+    if (!rec) return;                    /* 认领不到且不属于右键/大图：迟到或已作废的扫描回执，忽略 */
     const key = rec ? rec.key : null;
     if (token) releaseHold(token);      /* 幂等：认领不到就没有副作用 */
 
@@ -2393,7 +2429,7 @@
         /* 【2.0.6.2 需求①】缓存读和写要同键：右键/灯箱写的是 `absOf(src)`，扫描链写的是原始
          * `src`，这里只按原始 src 查 ⇒ 经过绝对化的同一张图会被当成没识别过、掉回 idle 重排队
          * （失败一次还会落进 `failSrc` 冻 10 分钟）。两边都试一遍，顺序与 `textOf` 一致。 */
-        const cached = src ? (textCache.get(src) || textCache.get(absOf(src))) : null;
+        const cached = src ? (cacheGet(src) || cacheGet(absOf(src))) : null;
         const label = String(labelOfImg.get(got.img) || '');
         /* 【2.0.7.1 需求②】这张图属于哪个字段，就只用那个字段的（+ 全局）词/判据 */
         const nf = needFor(label);
@@ -2455,7 +2491,7 @@
         /* 键里带上字段名：同一份 PDF 挂在两个字段下时，两边各自成条目（面板各自挂占位）。 */
         const key = rule.ruleId + '|pdf|' + label + '|' + src;
         if (next.has(key)) continue;
-        const cached = textCache.get(src) || textCache.get(absOf(src));
+        const cached = cacheGet(src) || cacheGet(absOf(src));
         const nf = needFor(label);
         /* 【2.0.11】这张图要核对哪几项（只有打了 `#比` 才有；没有就是空数组） */
         const creq = cmpReqs(rule, label, anchor.cell);
@@ -2567,14 +2603,27 @@
          * 右键识别的行**留着**（它不属于本轮命中，清掉就等于用户白右键一次） */
         if (destroy) manual.clear();
         /* 失败备忘跟着会话走：换页/停用才清（普通重扫保留，否则页面一动就又开始重排） */
-        if (destroy) failSrc.clear();
         items = new Map(Array.from(manual));
         if (destroy) {
+          /* 新一轮：作废回调，记住上一轮所有 requestId（按 src 兜底也不许把旧结果认成新图）。 */
+          sessionEpoch += 1;
+          for (const rec of held.values()) noteStaleReq(rec.reqId);
+          for (const id of pending.keys()) noteStaleReq(id);
           held.clear();
           pending.clear();
           awaitingId = 0;
           inflight.clear();
           if (sweepTimer) { clearInterval(sweepTimer); sweepTimer = null; }
+          /* 页面/面板销毁：识别文本与失败备忘全都是上一份案例的，不能长到 200 条后一直赖在内存里。 */
+          textCache.clear();
+          failSrc.clear();
+          failWhy.clear();
+          for (const [id, w] of Array.from(oneWaits.entries())) {
+            oneWaits.delete(id);
+            if (w.timer) clearTimeout(w.timer);
+            try { w.reject(Object.assign(new Error('识别已取消'), { code: 'cancelled' })); } catch (e) { /* ignore */ }
+          }
+          try { chrome.runtime.sendMessage({ type: MSG.OCR_CANCEL, pageId: PAGE_ID }); } catch (e) { /* 后台不在：忽略 */ }
         }
         notify();
       }
@@ -2686,6 +2735,8 @@
         it.canceledAt = now;
         n += 1;
       }
+      /* 已取消的 requestId 记黑名单：用户随后重试同一张图时，旧任务的迟到回执不许按 src 认领新账。 */
+      for (const id of pending.keys()) noteStaleReq(id);
       /* 额度与在途集必须整批清：`releaseHold` 是幂等的，重复调用不会把账减成负数 */
       for (const t of Array.from(held.keys())) releaseHold(t);
       awaitingId = 0;

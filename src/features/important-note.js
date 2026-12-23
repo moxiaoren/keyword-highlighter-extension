@@ -1596,6 +1596,9 @@
       max-width: 100%; min-width: 0; flex-shrink: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     }
     .khin-item-kw .kh-ico, .khin-item-kw svg { color: var(--nw-head-icon, var(--nw-brass)); opacity: .98; width: 11px; height: 11px; vertical-align: -1.5px; }
+    /* 纸面/夜灯皮肤下，命中计数胶囊跟随黄铜强调色，不再回退到旧冷蓝。 */
+    .khin-tag-more { color: var(--nw-brass-ink); background: var(--nw-brass-bg); border-color: var(--nw-brass-line); }
+    .khin-tag-more:hover { color: var(--nw-brass-ink); background: var(--nw-line-2); }
     .khin-item-fold, .khin-item-more, .khin-item-close {
       color: var(--nw-head-btn, var(--nw-muted)); background: transparent; border: 0; border-radius: 6px;
       width: 16px; height: 16px; padding: 0; display: inline-grid; place-items: center; border-radius: 5px;
@@ -2132,25 +2135,44 @@
   function imgThumbRequest(src) {
     if (!src) return Promise.resolve(null);
     const have = imgThumbs.get(src);
-    if (have) return have;
+    if (have) {
+      /* 命中即移到队尾（真 LRU）：正在看的图不会被刚扫过的旧图挤掉。 */
+      imgThumbs.delete(src);
+      imgThumbs.set(src, have);
+      return have;
+    }
     const type = KH.MSG && KH.MSG.IMG_THUMB;
     const p = new Promise((resolve) => {
       if (!type || typeof chrome === 'undefined' || !chrome.runtime || typeof chrome.runtime.sendMessage !== 'function') {
         resolve(null);
         return;
       }
+      /* 扩展重载时 sendMessage 的回调可能永远不来；给个上限，别让 img 卡在 loading、
+       * Promise 与监听闭包永久挂着。超时按失败处理（回退原图）。 */
+      let done = false;
+      let timer = null;
+      const finish = (v) => {
+        if (done) return;
+        done = true;
+        if (timer) { clearTimeout(timer); timer = null; }
+        resolve(v);
+      };
+      timer = setTimeout(() => finish(null), 15000);
+      if (timer && typeof timer.unref === 'function') timer.unref();
       try {
         chrome.runtime.sendMessage({ type: type, src: src }, (res) => {
           try { void chrome.runtime.lastError; } catch (e) { /* ignore */ }
-          resolve((res && res.ok && typeof res.dataUrl === 'string'
+          finish((res && res.ok && typeof res.dataUrl === 'string'
             && res.dataUrl.indexOf('data:image/') === 0) ? res.dataUrl : null);
         });
-      } catch (e) { resolve(null); }
+      } catch (e) { finish(null); }
     }).then((data) => {
-      if (!data) { imgThumbs.delete(src); return null; }
+      /* 只清理自己这一项：destroy/重开后的新请求可能已缓存了新 Promise，旧失败不许误删。 */
+      if (!data) { if (imgThumbs.get(src) === p) imgThumbs.delete(src); return null; }
+      if (imgThumbs.get(src) === p) { imgThumbs.delete(src); imgThumbs.set(src, p); }
       while (imgThumbs.size > IMG_THUMB_CACHE_MAX) {
         const oldest = imgThumbs.keys().next().value;
-        if (oldest === src) break;
+        if (oldest === undefined) break;
         imgThumbs.delete(oldest);
       }
       return data;
@@ -2281,7 +2303,9 @@
         }
       }
     };
-    for (const im of bodyEl.querySelectorAll('img')) collect(im, im.currentSrc || im.getAttribute('src') || im.src);
+    /* 2.0.23.30：缩略图模式下 src/currentSrc 是 1×1 占位，原图身份在 data-kh-full-src。
+     * 必须与 applyImgMarksTo 同源读 imgIdentity，否则 best 永远对不上，行结论会被撤销循环擦掉。 */
+    for (const im of bodyEl.querySelectorAll('img')) collect(im, imgIdentity(im) || im.currentSrc || im.src);
     /* 【2.0.19.10 · 用户 m06263】占位图也是这一行里的落点：不扫它，勾了 `#占` 就没有行底色、
      * 没有 ✔ 一致 / ⚠ 待确认，用户看到的就是「比对结论不显示」。 */
     for (const ph of bodyEl.querySelectorAll('span.khin-imgph[data-khimg]')) collect(ph, ph.getAttribute('data-khimg'));
@@ -3239,14 +3263,17 @@
        * 刻意做成闭包变量：挂 host 上会跨次开灯箱存活（host 是缓存的 DOM 宿主），
        * 存进扩展的持久化存储更会跨会话 —— 那都不是"临时收起全文"该有的生命周期。 */
       let sideHidden = false;
-      /* 【2.0.20 · 体检 ⑥】灯箱的 load / resize / wheel 挂在长期存活的节点上：不摘就每开一次再叠一份。
-       * close 统一摘；wheel 再加一层合帧（一轮滚动里 n 个事件只算一次缩放）。 */
-      /* 【2.0.20.4 · 用户 m17300】这三个监听**建宿主时只挂一次、close 不再摘**：
-       * 它们都在下面 `if (!host)` 的建宿主分支里注册，宿主是长期缓存的那一个 ——
-       * 2.0.20 体检把它们记进 lbCleanup、close 时 removeEventListener，结果从**第二次打开大图**起
-       * 滚轮 / load 重摆 / resize 全都不再挂上（用户：「滚动完全不生效，有时候正常」＝页面里首次打开那一次）。
-       * 现在改为宿主生命周期内常驻；close 只作废在途的 wheel RAF。 */
-      const track = (el, type, fn, opt) => { el.addEventListener(type, fn, opt); };
+      /* 【2.0.20.4 · 用户 m17300】监听只在 `if (!host)` 建宿主分支注册一次，close 不摘：
+       * 旧版在 close 里摘掉后，第二次打开大图滚轮 / load 重摆 / resize 全都不再挂上。
+       * wheel 另加一层合帧（一轮滚动里多个事件只算一次缩放），close 只作废在途的 wheel RAF。
+       * 【2.0.23.30】但面板 destroy 时必须一次性摘净（含 document/window 上的捕获监听），
+       * 否则换页/换案例后残留的闭包会扣住旧面板与旧图片。 */
+      const lbTeardown = [];
+      const lbTimers = new Set();
+      const track = (el, type, fn, opt) => {
+        el.addEventListener(type, fn, opt);
+        lbTeardown.push(() => { try { el.removeEventListener(type, fn, opt); } catch (e) { /* ignore */ } });
+      };
       let wheelRAF = 0;
       let wheelQueued = 0;
       const close = () => {
@@ -3272,6 +3299,12 @@
         /* 【第四轮 · 图片内存】关灯箱即放掉相册与原图回调引用；原图位图只活到 removeAttribute('src') 为止。 */
         host._gallery = [];
         host._idx = 0;
+        if (copyFxTimer) { clearTimeout(copyFxTimer); copyFxTimer = 0; }
+        for (const t of lbTimers) clearTimeout(t);
+        lbTimers.clear();
+        if (drag && drag.timer) { clearTimeout(drag.timer); drag.timer = 0; }
+        drag = null;
+        img.classList.remove('kh-lb-dragging');
       };
       /** 平移夹紧：图可以摆到**整屏任意位置**，只保证「至少 LIGHTBOX_PAN_KEEP 像素仍在视口内」，
        * 所以怎么拖都不会把图丢掉（缩放变化后也要重夹，继续走它）。
@@ -3693,10 +3726,12 @@
         copyToClipboard(KH.OcrCopy.sentenceOf(curText, w) || w, sr).then((ok) => {
           mk.classList.toggle('copied', !!ok);
           mk.classList.toggle('failed', !ok);
-          setTimeout(() => {
+          const mkTimer = setTimeout(() => {
+            lbTimers.delete(mkTimer);
             mk.classList.remove('copied');
             mk.classList.remove('failed');
           }, 1200);
+          lbTimers.add(mkTimer);
         });
       });
       /* 图片手势（2.0.19.28 · 用户 m14124 定稿）：
@@ -3766,7 +3801,7 @@
         for (const n of path) { if (n === host) return; }
         close();
       };
-      document.addEventListener('dblclick', onDocDbl, true);
+      track(document, 'dblclick', onDocDbl, true);
       const lbClose = sr.querySelector('.kh-lb-close');
       lbClose.textContent = KH.OcrCopy.VIEW.lbClose;
       lbClose.title = KH.OcrCopy.VIEW.lbClose;
@@ -3780,7 +3815,7 @@
         if (s) window.open(s, '_blank', 'noopener');
       });
       /* 键盘：只在灯箱真的开着时拦，避免影响页面自身行为 */
-      document.addEventListener('keydown', (e) => {
+      track(document, 'keydown', (e) => {
         if (box.hidden) return;
         if (e.key === 'Escape') { e.stopPropagation(); close(); return; }
         if (e.key === 'ArrowLeft') { e.stopPropagation(); step(-1); return; }
@@ -3801,6 +3836,12 @@
       }, true);
       host._apply = apply;
       host._close = close;
+      host._destroy = () => {
+        try { close(); } catch (e) { /* ignore */ }
+        for (const off of lbTeardown) { try { off(); } catch (e) { /* ignore */ } }
+        lbTeardown.length = 0;
+        if (host.parentNode) host.parentNode.removeChild(host);
+      };
       document.body.appendChild(host);
     }
     const list = (gallery && gallery.length) ? gallery : [{ src: src, alt: alt || '' }];
@@ -8575,6 +8616,18 @@
     emptyKeepShell() { /* 故意留空：重建期间不隐藏 */ },
 
     destroy() {
+      /* 灯箱是挂在 document.body 上的单例：面板下线时它若还开着，会留下大图、图库引用与
+       * document/window 捕获监听。必须连监听一起摘掉并移出 DOM，下次打开重新建干净的宿主。 */
+      try {
+        const lb = typeof document !== 'undefined' ? document.getElementById(LIGHTBOX_ID) : null;
+        if (lb) {
+          if (typeof lb._destroy === 'function') lb._destroy();
+          else {
+            if (typeof lb._close === 'function') lb._close();
+            if (lb.parentNode) lb.parentNode.removeChild(lb);
+          }
+        }
+      } catch (e) { /* 灯箱清理失败不能阻断面板下线 */ }
       if (this.host && this.host.parentNode) this.host.parentNode.removeChild(this.host);
       this.host = null;
       this.root = null;
@@ -8607,6 +8660,10 @@
       this._policyRetry = null;
       this._policyPending = null;
       this._policyRetryUsed = 0;
+      /* 面板级实体/关联缓存也随下线清空：它们虽各有 200 条上限，但换页换案例后旧公司数据不再有用。 */
+      this._entCache = new Map();
+      this._relCache = new Map();
+      this._defaultSaving = null;
       this.tab = 'note';
       /* 【2.0.8.5】长连接也要断：不断的话后台会在端口上继续推 chunk，面板对象却已经没了。 */
       if (this.aiPort) {

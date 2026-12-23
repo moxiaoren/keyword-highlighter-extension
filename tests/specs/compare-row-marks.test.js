@@ -23,10 +23,17 @@ function bodyWithRows(rows) {
     td.className = 'kh-table-label';
     td.textContent = '证书';
     tr.appendChild(td);
-    for (const s of srcs) {
+    for (const raw of srcs) {
+      const s = typeof raw === 'string' ? raw : raw.src;
       const cell = H.el('td');
       const im = H.el('img');
-      im.setAttribute('src', s);
+      /* 缩略图模式：src 是占位小图，原图身份只在 data-kh-full-src（2.0.23.29 起的真实 DOM 形状）。 */
+      if (raw && raw.identity) {
+        im.setAttribute('data-kh-full-src', raw.identity);
+        im.setAttribute('src', 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7');
+      } else {
+        im.setAttribute('src', s);
+      }
       cell.appendChild(im);
       tr.appendChild(cell);
     }
@@ -145,6 +152,19 @@ module.exports = async function run() {
     eq(cell.style.background + '|' + valueCell(p.bodyEl).style.background, '|' + C.COLOR_BAD, '标题列不涂；不能把明确不一致降成无法判断');
     const tip = String(cell.title);
     truthy(tip.indexOf('维沃') >= 0 && tip.indexOf('没取到值') >= 0 && tip.indexOf('开发者') >= 0, '确定缺项与无法比较的原因分别说明：' + tip);
+  });
+
+  await test('★ 缩略图占位 src 下仍按 data-kh-full-src 认图：行结论不闪丢、连续刷新不被撤销', () => {
+    const p = shadowPanel();
+    p.bodyEl = bodyWithRows([[{ src: 'https://ex.com/a.png', identity: 'https://ex.com/a.png' }]]);
+    p.imgItems = [item('https://ex.com/a.png', { state: 'same', items: [{ name: '著作权人', ok: true, kind: 'need', values: 1 }] })];
+    p.applyImgMarks();
+    eq(labelCell(p.bodyEl).parentNode.getAttribute('data-kh-verdict'), 'same', '占位图也能命中比对项');
+    eq(valueCell(p.bodyEl).style.background, C.COLOR_OK, '内容格铺一致绿底');
+    p.applyImgMarks();
+    p.applyImgMarks();
+    eq(labelCell(p.bodyEl).parentNode.getAttribute('data-kh-verdict'), 'same', '再次刷新后结论仍在');
+    eq(tintsOf(p.bodyEl), '|' + C.COLOR_OK, '底色不被撤销循环清掉');
   });
 
   await test('★ 没配比对项的图不挂结论；把比对项删掉后底色与徽标一起撤掉', () => {

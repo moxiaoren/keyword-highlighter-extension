@@ -64,12 +64,14 @@ module.exports = async function run() {
     }
   });
 
-  await test('契约：灯箱常驻监听不再有摘除表', async () => {
+  await test('契约：灯箱监听建宿主时注册、宿主销毁时摘净，close 不摘', async () => {
     const src = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'features', 'important-note.js'), 'utf8');
     eq(src.indexOf('const lbCleanup'), -1, 'close 不许再维护摘除表');
     eq(src.indexOf('while (lbCleanup.length)'), -1, 'close 不许逐个摘灯箱监听');
-    truthy(src.indexOf('const track = (el, type, fn, opt) => { el.addEventListener(type, fn, opt); };') >= 0,
-      'track 只挂不摘（宿主生命周期内常驻）');
+    truthy(src.indexOf('const lbTeardown = [];') >= 0 && src.indexOf('lbTeardown.push(') >= 0,
+      'track 记账到宿主级摘除表');
+    truthy(src.indexOf('host._destroy = () => {') >= 0 && src.indexOf('for (const off of lbTeardown)') >= 0,
+      '面板 destroy 时逐个摘除 document/window 监听');
     truthy(src.indexOf("track(box, 'wheel'") >= 0, '滚轮仍挂在灯箱根节点上');
   });
 

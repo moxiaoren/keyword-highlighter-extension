@@ -309,6 +309,8 @@ module.exports = async function run() {
       const feat = KH.features.get('img-ocr');
       truthy(feat && typeof feat.clear === 'function', 'img-ocr 必须是注册过的功能（销毁路径要它）');
       feat.clear(null, { reason: 'destroy' });
+      /* 销毁时新增的「取消本页旧任务」消息不计入本用例的额度观察；从空账开始数识别请求。 */
+      sent.length = 0;
 
       const imgs = [];
       for (let i = 0; i < 5; i++) {

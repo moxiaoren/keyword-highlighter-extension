@@ -51,12 +51,15 @@ module.exports = async function run() {
 
   await test('灯箱监听可摘 + 滚轮合帧：开 N 次不会叠 N 份回调', () => {
     const note = read('src/features/important-note.js');
-    /* 【2.0.20.4 · 用户 m17300】原先要求「可摘清单 + close 逐个摘」——那正是把滚轮挂死的原因：
-     * 监听只在建宿主分支里注册一次，close 摘掉后第二次打开就再也挂不回来。
-     * 现在的不变量是：**只挂一次、常驻到宿主生命周期结束**（close 只作废在途 wheel RAF）。 */
+    /* 【2.0.20.4】监听只在建宿主分支里注册一次，不能在 close 里摘（摘掉后第二次打开挂不回来）。
+     * 【2.0.23.30】但宿主的 document/window 监听必须能在面板销毁时一次性摘干净：
+     * track 记账、_destroy 调 close 后逐个摘除；close 本身仍只作废在途 RAF/计时器。 */
     truthy(note.indexOf('const lbCleanup') < 0, '不许再有可摘清单（摘掉就挂不回来）');
     truthy(note.indexOf('while (lbCleanup.length)') < 0, 'close 不许逐个摘灯箱监听');
-    truthy(note.indexOf('const track = (el, type, fn, opt) => { el.addEventListener(type, fn, opt); };') >= 0, 'track 只挂不摘');
+    truthy(note.indexOf('const lbTeardown = [];') >= 0, 'track 要记账供宿主销毁时摘除');
+    truthy(note.indexOf('const track = (el, type, fn, opt) => {') >= 0, 'track 统一注册');
+    truthy(note.indexOf('el.addEventListener(type, fn, opt);') >= 0 && note.indexOf('el.removeEventListener(type, fn, opt);') >= 0, 'track 可挂可摘');
+    truthy(note.indexOf('for (const off of lbTeardown)') >= 0 && note.indexOf('host._destroy = () => {') >= 0, '宿主销毁时一次性摘净');
     truthy(note.indexOf("track(img, 'load',") >= 0, 'img load 走 track');
     truthy(note.indexOf("track(window, 'resize',") >= 0, 'resize 走 track');
     truthy(note.indexOf("track(box, 'wheel',") >= 0, 'wheel 走 track');
