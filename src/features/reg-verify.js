@@ -314,15 +314,17 @@
     const owners = uniqueOwners(entry && entry.owners);
     const res = ownerCompareState(dev, owners);
     let tip = '';
-    if (!dev) tip = '著作权人比对：无法核实\n这张卡没有可用的开发者字段';
-    else if (!owners.length) tip = '著作权人比对：无法核实\n没有取得官方著作权人';
-    else if (res.state === 'same') tip = '著作权人比对：一致\n开发者「' + dev + '」与官方著作权人「' + res.matched + '」一致';
-    else if (res.state === 'diff') tip = '著作权人比对：不一致\n开发者「' + dev + '」与官方著作权人「' + owners.join('、') + '」均不一致';
-    else tip = '著作权人比对：无法核实\n开发者「' + dev + '」与官方著作权人「' + owners.join('、') + '」名称太短或无法判等';
+    if (!dev) tip = '著作权人：无法核实\n这张卡没有可用的开发者';
+    else if (!owners.length) tip = '著作权人：无法核实\n未取得官方著作权人';
+    else if (res.state === 'same') tip = '著作权人：一致\n「' + res.matched + '」';
+    else if (res.state === 'diff') tip = '著作权人：不一致\n开发者「' + dev + '」≠ 官方「' + owners.join('、') + '」';
+    else tip = '著作权人：无法核实\n名称过短，无法判等';
     for (let i = 0; i < rows.length; i += 1) {
       const row = rows[i];
       row.setAttribute('data-kh-owner-compare', res.state);
-      row.style.background = res.color || '';
+      /* 【2026-12-23】著作权人行仍用 data-kh-owner-compare 与悬停说明表达三态；
+       * 抓取子模块属于内容面，底色统一交给主题纸纹，不再铺行内结论底色。 */
+      row.style.background = '';
       row.title = tip;
       /* 【2026-12-17 需求②】多条官方著作权人收成一条后：默认展示与开发者一致的那个（都不一致就第一个）；
        * 用户手动切换后记住选择，直到卡片重绘。点当前内容展开完整名单（<details>），点某一项即切换并收起。 */

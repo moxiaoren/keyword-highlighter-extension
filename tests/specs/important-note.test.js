@@ -164,7 +164,7 @@ module.exports = async function run() {
   await test('★ 文案真源：小标悬停说明 / 下拉头行都从 KH.OcrCopy.VIEW 取，面板不写死中文', () => {
     const src = read('src/features/important-note.js');
     const copy = read('src/ui/ocr-copy.js');
-    truthy(/moreHits:\s*'点开看全部 \{n\} 个命中'/.test(copy), '文案真源要落在 ocr-copy.js 的 VIEW 表里');
+    truthy(/moreHits:\s*'展开全部 \{n\} 个命中'/.test(copy), '文案真源要落在 ocr-copy.js 的 VIEW 表里');
     truthy(/hitsTotal:\s*'共 \{n\} 条'/.test(copy), copy.slice(0, 40));
     truthy(src.indexOf('KH.OcrCopy.VIEW.moreHits') >= 0 && src.indexOf('KH.OcrCopy.VIEW.hitsTotal') >= 0,
       '面板只许引用 VIEW，不许自己写这两句');
@@ -1218,7 +1218,7 @@ module.exports = async function run() {
     const tip = cells[0].getAttribute('title') || cells[0].title;
     truthy(tip.indexOf('某某清理大师') >= 0, '悬停要写出主标题抓到的原文');
     truthy(tip.indexOf('北京某某科技有限公司') >= 0, '★ 悬停要写出开发者抓到的原文（合并行被吞时这里会是空的）');
-    truthy(tip.indexOf('找到了') >= 0, '要写命中结论');
+    truthy(tip.indexOf('命中') >= 0, '要写命中结论');
     truthy(tip.indexOf('正文') >= 0, '要写正文字数口径');
     /* 【2.0.8.17】全中 ⇒ 只留绿底，不插「名」「开」小标（用户原话：找到的情况不需要小标） */
     eq(policyTr.querySelectorAll('.kh-policy-flag').length, 0,
@@ -1231,7 +1231,8 @@ module.exports = async function run() {
      * （旧代码 devTr === entTr 直接 return，这条口径永远走不到）。 */
     const devTr = trs[1];
     const devTds = devTr.querySelectorAll('td');
-    eq(devTds[0].style.background + '|' + devTds[1].style.background, '|' + KH.Compare.COLOR_OK, '同值合并行标题列不涂；内容列铺一致柔绿底');
+    eq(devTds[0].style.background + '|' + devTds[1].style.background, '|',
+      '【2026-12-23】同值合并行的标题列与内容列都不铺内联色，内容面统一走主题纸纹');
     truthy(String(devTr.querySelectorAll('td')[0].getAttribute('title') || '').indexOf('名字完全相同') >= 0,
       '悬停要写清「为什么算同一主体」');
   });
@@ -1253,7 +1254,8 @@ module.exports = async function run() {
     truthy(flags[0].classList.contains('is-miss'), '缺项小标是 miss 态（橙色）');
     /* 【2.0.22.11 · 优化六】正文只有卡片摘要、未抓全 ⇒ 只能判「暂时判不了」，内容列用第三态浅黄底。 */
     const policyTds = policyTr.querySelectorAll('td');
-    eq(policyTds[0].style.background + '|' + policyTds[1].style.background, '|' + KH.Compare.COLOR_UNKNOWN, '正文没抓全 ⇒ 标题列不涂；内容列无法判断用浅黄独立底色，不借用橙红/绿，也不留白');
+    eq(policyTds[0].style.background + '|' + policyTds[1].style.background, '|',
+      '【2026-12-23】正文没抓全时只保留结论与悬停，标题列和内容列都不铺内联色');
   });
 
   await test('字段名一律走 labelText / fieldKeysOf（徽标与合并标签不许污染 readFields / rowOfField）', () => {
@@ -1355,9 +1357,10 @@ module.exports = async function run() {
       eq(calls[0].url, 'https://a.test/p', '发出去的必须就是这一格的链接');
       truthy(tip.indexOf('抓回的正文') >= 0, '悬停要写明正文来源（链接抓回）');
       truthy(tip.indexOf('北京某某科技有限公司') >= 0, '按正文重判要能找到开发者原文');
-      truthy(tip.indexOf('找到了') >= 0, '正文里明明有 ⇒ 必须判命中，不许说没有');
+      truthy(tip.indexOf('命中') >= 0, '正文里明明有 ⇒ 必须判命中，不许说没有');
       const policyTds = tr.querySelectorAll('td');
-      eq(policyTds[0].style.background + '|' + policyTds[1].style.background, '|' + KH.Compare.COLOR_OK, '三项都在正文里 ⇒ 标题列不涂；内容列铺一致柔绿底');
+      eq(policyTds[0].style.background + '|' + policyTds[1].style.background, '|',
+        '【2026-12-23】三项都在正文里只保留结论与悬停，标题列和内容列都不铺内联色');
     } finally {
       if (div.parentNode) div.parentNode.removeChild(div);
     }
@@ -1407,7 +1410,7 @@ module.exports = async function run() {
     eq(sameMark, null, '★ 一致行不再画可见 ✓');
     eq(sameTr.getAttribute('data-kh-verdict'), 'same', '成功状态仍记在行上（卡片汇总/样式仍可读）');
     truthy(String(sameCell.getAttribute('title') || '').indexOf('一致') >= 0, '中文含义留在悬停里');
-    truthy(sameCell.style.background, '绿底保留，颜色承担成功态的区分');
+    falsy(sameCell.style.background, '【2026-12-23】内容格不铺结论内联底色，统一用主题内容面');
     falsy(sameCell.classList.contains('kh-verdict-host'), '不占右侧给徽标留的空白');
     const divDiff = mk('上海乙信息技术有限公司');
     panel.decorateChecks(divDiff, item);
@@ -1417,7 +1420,7 @@ module.exports = async function run() {
     eq(warnMark, null, '★ 不一致行同样不画可见 !，避免挤占内容');
     eq(warnTr.getAttribute('data-kh-verdict'), 'diff', '不一致状态仍记在行上');
     truthy(String(warnCell.getAttribute('title') || '').length > 0, '不一致的中文详情改在悬停里');
-    truthy(warnCell.style.background, '⚠底色保留');
+    falsy(warnCell.style.background, '【2026-12-23】不一致也不铺内联底色，结论看悬停与状态属性');
     if (divSame.parentNode) divSame.parentNode.removeChild(divSame);
     if (divDiff.parentNode) divDiff.parentNode.removeChild(divDiff);
   });
@@ -1431,7 +1434,8 @@ module.exports = async function run() {
     panel.decorateChecks(div, { pairs: KH.Compare.Rules.pairsOfLabels('企业名称#比=开发者') });
     const tr0 = div.querySelectorAll('tr')[0];
     const td = tr0.querySelectorAll('td')[0];
-    eq(td.style.background + '|' + tr0.querySelectorAll('td')[1].style.background, '|' + KH.Compare.COLOR_UNKNOWN, '标题列不涂；内容列未查明用浅黄第三态底色，不再留白');
+    eq(td.style.background + '|' + tr0.querySelectorAll('td')[1].style.background, '|',
+      '【2026-12-23】未查明行也统一内容面，不铺内联结论色');
     const mark = tr0.querySelector('.kh-verdict');
     eq(mark, null, '★ 未查明不再画 —，但状态仍留在行上');
     eq(tr0.getAttribute('data-kh-verdict'), 'unknown');
@@ -1469,7 +1473,7 @@ module.exports = async function run() {
     const second = tr1.querySelector('.kh-verdict');
     eq(second, null, '★ 改判成功后不再保留待确认的 !，也不新建可见 ✓');
     eq(tr1.getAttribute('data-kh-verdict'), 'same', '成功状态记在行上');
-    eq(valCell.style.background, KH.Compare.COLOR_OK, '绿底保留');
+    eq(valCell.style.background, '', '【2026-12-23】改判一致后也不铺内联底色，状态在行属性与悬停中');
     truthy(String(valCell.getAttribute('title') || '').indexOf('一致') >= 0, '结论与详情仍可在悬停中读到');
     eq(String(KH.Compare.Sources.labelText(cell)), '著作权人', '没有徽标后字段名照旧');
     if (div.parentNode) div.parentNode.removeChild(div);
@@ -1529,8 +1533,10 @@ module.exports = async function run() {
     const mark = trs[1].querySelector('.kh-verdict');
     eq(mark, null, '★ 超时行同样不画行内符号');
     eq(trs[1].getAttribute('data-kh-verdict'), 'timeout');
-    eq(cell.style.background + '|' + trs[1].querySelectorAll('td')[1].style.background, '|' + KH.Compare.COLOR_UNKNOWN, '标题列不涂；内容列超时属于无法判断 ⇒ 浅黄第三态底色');
-    eq(trs[0].querySelectorAll('td')[0].style.background + '|' + trs[0].querySelectorAll('td')[1].style.background, '|' + KH.Compare.COLOR_UNKNOWN, '两侧都只在内容列标明无法判断');
+    eq(cell.style.background + '|' + trs[1].querySelectorAll('td')[1].style.background, '|',
+      '【2026-12-23】超时结论不铺内联底色，内容面保持统一主题色');
+    eq(trs[0].querySelectorAll('td')[0].style.background + '|' + trs[0].querySelectorAll('td')[1].style.background, '|',
+      '两侧都不铺内联结论底色');
     truthy(String(cell.getAttribute('title') || '').indexOf('超时') >= 0, '★ 悬停要写明超时，而不是只写未查明');
     if (div.parentNode) div.parentNode.removeChild(div);
   });
@@ -1631,7 +1637,8 @@ module.exports = async function run() {
     panel.decorateChecks(dA, { pairs: KH.Compare.Rules.pairsOfLabels('企业名称#比=主办单位') });
     const aTr = dA.querySelectorAll('tr')[0];
     const aCell = aTr.querySelectorAll('td')[0];
-    eq(aCell.style.background + '|' + aTr.querySelectorAll('td')[1].style.background, '|' + KH.Compare.COLOR_BAD, '两家不一致 ⇒ 标题列不涂；内容列橙红底');
+    eq(aCell.style.background + '|' + aTr.querySelectorAll('td')[1].style.background, '|',
+      '【2026-12-23】两家不一致只保留状态与悬停，标题列和内容列都不铺内联色');
     eq(aTr.querySelector('.kh-verdict'), null, '不一致也不画行内 !');
     eq(aTr.getAttribute('data-kh-verdict'), 'diff', '不一致状态仍可在行上读到');
     truthy(String(aCell.getAttribute('title') || '').length > 0, '不一致详情在悬停里');
@@ -1639,7 +1646,8 @@ module.exports = async function run() {
     panel.decorateChecks(dB, { pairs: KH.Compare.Rules.pairsOfLabels('企业名称#比=开发者') });
     const bTr = dB.querySelectorAll('tr')[0];
     const bCell = bTr.querySelectorAll('td')[0];
-    eq(bCell.style.background + '|' + bTr.querySelectorAll('td')[1].style.background, '|' + KH.Compare.COLOR_OK, '★ 换成同值的一对 ⇒ 标题列不涂；内容列柔绿底');
+    eq(bCell.style.background + '|' + bTr.querySelectorAll('td')[1].style.background, '|',
+      '【2026-12-23】换成同值的一对也不铺内联色，标题列和内容列统一主题内容面');
     eq(bTr.querySelector('.kh-verdict'), null, '★ 成功不画可见标识');
     eq(bTr.getAttribute('data-kh-verdict'), 'same', '成功状态仍可在行上读到');
     /* 同一张卡：对子删掉后重画 ⇒ 标记与底色必须撤回（否则屏幕上留着上一轮的结论） */

@@ -14,7 +14,7 @@ const H = require('./harness');
  * 否则测试装置直接抛错——绝不让拼错类型/陌生命令被假回执悄悄放行。 */
 const CONTENT_OUTBOUND_TYPES = new Set([
   'kh:ocr:image', 'kh:ocr:pdf', 'kh:ocr:cancel', 'kh:ocr:warm',
-  'kh:qr:bytes', 'kh:ai:taijiModels', 'kh:ai:openOptions', 'kh:ai:riskScan',
+  'kh:qr:bytes', 'kh:img:thumb', 'kh:ai:taijiModels', 'kh:ai:openOptions', 'kh:ai:riskScan',
   'kh:reg:verify', 'kh:policy:text', 'kh:entity:lookup', 'kh:entity:relation',
   'kh:pdf:grab', 'kh:pdf:grabDone', 'kh:pdf:synth', 'kh:pdf:stashQuery', 'kh:pdf:bytes'
 ]);

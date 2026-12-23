@@ -925,6 +925,65 @@ async function qrBytes(msg, sender) {
     if (timer) clearTimeout(timer);
   }
 }
+/* 【第四轮 · 图片内存】重要笔记悬窗的小图通道：按原图地址取一次、只在内存里缩成最长边 200px
+ * 的 webp 小图回传，随后立刻 bmp.close()。卡片只保存这份小图与原图 URL 字符串 —— 原图的
+ * 位图/大 data URL 不挂在缩略图 DOM 上，只有点开灯箱（或 OCR 自己按需取图）时才会完整解码。
+ * 这里刻意不套 pdfBytes 的 rejectPrivate：E2E fixture 与不少用户的业务图就在 localhost/内网；
+ * 本通道只回“这张图缩小后的样子”，不读文档、不写存储，且跨源仍不带凭据。 */
+const IMG_THUMB_EDGE = 200;
+const IMG_THUMB_FETCH_MAX = 16 * 1024 * 1024;
+const IMG_THUMB_MS = 12000;
+async function imgThumb(msg, sender) {
+  const url = String((msg && msg.src) || '');
+  if (!/^https?:\/\//i.test(url)) return { ok: false, error: '地址不可用' };
+  let target = null;
+  try { target = new URL(url); } catch (e) { return { ok: false, error: '地址不可用' }; }
+  let sameOrigin = false;
+  try {
+    const from = (sender && (sender.url || (sender.tab && sender.tab.url))) || '';
+    if (from) sameOrigin = new URL(from).origin === target.origin;
+  } catch (e) { sameOrigin = false; }
+  const ctl = (typeof AbortController === 'function') ? new AbortController() : null;
+  const timer = ctl ? setTimeout(() => { try { ctl.abort(); } catch (e) { /* ignore */ } }, IMG_THUMB_MS) : null;
+  let bmp = null;
+  try {
+    if (typeof createImageBitmap !== 'function' || typeof OffscreenCanvas !== 'function') {
+      return { ok: false, error: '当前环境不能生成小图' };
+    }
+    const r = await fetch(url, {
+      signal: ctl ? ctl.signal : undefined,
+      credentials: sameOrigin ? 'include' : 'omit',
+      cache: 'force-cache'
+    });
+    if (!r || !r.ok) return { ok: false, error: '取不到图片（HTTP ' + String(r && r.status) + '）' };
+    const type = String((r.headers.get('content-type') || '')).split(';')[0].trim().toLowerCase();
+    if (type && !/^image\//.test(type)) return { ok: false, error: '返回的不是图片' };
+    const len = Number(r.headers.get('content-length') || 0);
+    if (len > IMG_THUMB_FETCH_MAX) return { ok: false, error: '图片太大' };
+    const buf = await r.arrayBuffer();
+    if (!buf || !buf.byteLength) return { ok: false, error: '图片是空的' };
+    if (buf.byteLength > IMG_THUMB_FETCH_MAX) return { ok: false, error: '图片太大' };
+    bmp = await createImageBitmap(new Blob([buf], { type: type || 'image/*' }));
+    const w0 = bmp.width || 0, h0 = bmp.height || 0;
+    if (!w0 || !h0) return { ok: false, error: '图片尺寸无效' };
+    const scale = Math.min(1, IMG_THUMB_EDGE / Math.max(w0, h0));
+    const w = Math.max(1, Math.round(w0 * scale));
+    const h = Math.max(1, Math.round(h0 * scale));
+    const canvas = new OffscreenCanvas(w, h);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return { ok: false, error: '当前环境不能绘制小图' };
+    ctx.drawImage(bmp, 0, 0, w, h);
+    const out = await canvas.convertToBlob({ type: 'image/webp', quality: 0.72 });
+    if (!out || !out.size) return { ok: false, error: '小图为空' };
+    const bytes = new Uint8Array(await out.arrayBuffer());
+    return { ok: true, dataUrl: 'data:' + (out.type || 'image/webp') + ';base64,' + b64OfBytes(bytes), w: w, h: h };
+  } catch (e) {
+    return { ok: false, error: '生成小图失败：' + String((e && e.message) || e) };
+  } finally {
+    if (timer) clearTimeout(timer);
+    if (bmp && typeof bmp.close === 'function') { try { bmp.close(); } catch (e) { /* ignore */ } }
+  }
+}
 /* 【2.0.22.2 · 用户 m04212】深查两道闸的第二道：请求已经发出去了，结果不能在页面刷新时丢。
  *   · 同一个 key 在飞时第二个请求直接搭同一趟 —— 两个帧/to 两处面板要同一张卡只算一次；
  *   · 算完把结论自己写回 khRiskAuditV1 —— 页面被刷新掉、面板被关掉，重开直接读缓存。
@@ -1339,6 +1398,7 @@ const HANDLERS = {
   /* ---- ocr：内容脚本/设置页 → background → offscreen 文档（引擎在那里跑） ---- */
   [MSG.PDF_BYTES]: (msg, sender) => pdfBytes(msg, sender),
   [MSG.QR_BYTES]: (msg, sender) => qrBytes(msg, sender),
+  [MSG.IMG_THUMB]: (msg, sender) => imgThumb(msg, sender),
   [MSG.OCR_IMAGE]: (msg, sender) => self.OcrHost.submitImage(msg, sender),
   /* PDF 抽文字：与图片共用一套路由与看门狗，只是 offscreen 那边不跑引擎 */
   [MSG.OCR_PDF]: (msg, sender) => self.OcrHost.submitPdf(msg, sender),

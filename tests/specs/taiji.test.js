@@ -595,7 +595,7 @@ module.exports = async function run() {
   await test('★ 文案与隐私：默认通路的说明、needLogin 提示、隐私声明都要跟代码一致', () => {
     const V = read('src/ui/ocr-copy.js');
     truthy(V.indexOf("aiModeTaiji: '太极AI 网页通路'") >= 0, '缺少 aiModeTaiji 文案');
-    truthy(V.indexOf('后台直接请求，不开标签页') >= 0, '太极AI 的提示要说清不开标签页');
+    truthy(V.indexOf('后台直连太极AI') >= 0 && V.indexOf('不打开新标签页') >= 0, '太极AI 的提示要说清后台直连、不开新标签页');
     truthy(V.indexOf('aiNeedKey') >= 0 && V.indexOf('太极AI') >= 0, 'AI 不可用的提示要指向太极AI');
     truthy(V.indexOf('aiModeWeb') < 0 && V.indexOf('aiModeApi') < 0, '网页对话 / API 的文案要随通路一起删');
     const t = read('background/taiji.js');

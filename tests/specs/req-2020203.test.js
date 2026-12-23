@@ -59,7 +59,7 @@ module.exports = async function run() {
     eq(noteSrc.indexOf('!checking) this.riskEnqueue(key'), -1, '旧入队点还在：缺四件套也会发');
     truthy(noteSrc.indexOf('riskNeedTitle') > 0 && noteSrc.indexOf('riskNeedPkg') > 0, '缺包名提示');
     truthy(noteSrc.indexOf('riskNeedIcon') > 0 && noteSrc.indexOf('riskNeedDev') > 0, '缺图标/开发者提示');
-    truthy(noteSrc.indexOf("flag.title += '；'") > 0, '徽标没说明缺什么');
+    truthy(noteSrc.indexOf('flagTip.push(') > 0 && noteSrc.indexOf("flag.title = flagTip.join('\\n')") > 0, '徽标没按多行说明缺什么');
   });
 
   test('★ 副标题不算必需（只算四项）', () => {

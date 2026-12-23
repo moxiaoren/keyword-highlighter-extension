@@ -23,25 +23,32 @@ const ruleOf = (sel, from) => {
 module.exports = async function run() {
   suite('2026-12-23 · 重要笔记悬窗：内容面色、核验胶囊居中、抬头再收紧');
 
-  test('★ 抓取进表子模块改用独立内容面色：浅色白底深字、暗色深底浅字', () => {
-    truthy(src.indexOf('--nw-content-bg: #ffffff;') >= 0, '浅色主题必须定义白色内容面');
+  test('★ 抓取进表子模块与内容格共用同一张纸纹：浅色暖纸深字、暗色墨蓝内容白字/名称深字', () => {
+    /* 【2026-12-23 第四轮】用户改口径：内容格与抓取子模块不再单独用白底/深蓝底，
+     * 统一为悬窗自带的白天浅黄纸纹 / 夜晚墨蓝纸纹；墨色仍由独立 token 钉住。 */
+    truthy(src.indexOf('--nw-content-bg: #fbf6ec;') >= 0, '浅色主题内容面应与卡片共用暖纸底色');
     truthy(src.indexOf('--nw-content-ink: #1f2c2b;') >= 0, '浅色主题必须定义深色内容墨');
-    truthy(src.indexOf('--nw-content-bg: #0d1b23;') >= 0, '暗色主题仍需要有内容面 token');
-    truthy(src.indexOf('--nw-content-ink: #f1eadb;') >= 0, '暗色主题内容墨 token');
+    truthy(src.indexOf('--nw-content-bg: #111c23;') >= 0, '暗色主题内容面应与卡片共用墨蓝纸底色');
+    truthy(src.indexOf('--nw-content-ink: #fbf8f0;') >= 0, '暗色主题内容墨应为浅色');
+    truthy(src.indexOf('--nw-content-muted: #d1cbbd;') >= 0, '暗色子模块弱墨 token');
+    truthy(src.indexOf('background-color: var(--nw-content-bg);') >= 0, '内容格主题面要读内容底色 token');
+    truthy(src.indexOf('background-image: var(--nw-content-texture);') >= 0, '内容格与子模块共用同一层内容纸纹');
+    truthy(src.indexOf('color: var(--nw-content-ink);') >= 0, '内容格主题文字要读内容墨 token');
     const themeKids = ruleOf('.kh-auto-kids', themeStart);
-    truthy(themeKids.indexOf('background: var(--nw-content-bg)') >= 0, '主题子模块底色必须读内容面：' + themeKids);
+    truthy(themeKids.indexOf('background-color: var(--nw-content-bg)') >= 0 && themeKids.indexOf('background-image: var(--nw-content-texture)') >= 0, '主题子模块底色必须读内容面与内容纸纹：' + themeKids);
     truthy(themeKids.indexOf('color: var(--nw-content-ink)') >= 0, '主题子模块字色必须读内容墨');
     truthy(src.indexOf('.kh-auto-kids > summary { color: var(--nw-content-ink);') >= 0, '子模块摘要文字不能被卡片纸墨切色');
-    truthy(src.indexOf('.kh-auto-name, .kh-auto-v, .kh-auto-line { color: var(--nw-content-ink); }') >= 0, '子模块值文字必须读内容墨');
-    truthy(src.indexOf('.kh-auto-short { color: var(--nw-content-muted); }') >= 0, '子模块简称读内容弱墨');
+    truthy(src.indexOf('.khin-panel .kh-auto-kids .kh-auto-name,') >= 0 && src.indexOf('.kh-qr-value { color: var(--nw-content-ink); }') >= 0, '子模块值文字必须读内容墨');
+    truthy(src.indexOf('.khin-panel .kh-auto-kids .kh-auto-short { color: var(--nw-content-ink); }') >= 0, '子模块名称与简称统一读内容墨（夜间内容面为白字，不再是小灰字）');
   });
 
-  test('★ 自定义卡片底色不得覆盖内容面 tokens（红底卡里白底深字才稳）', () => {
+  test('★ 自定义卡片底色只覆盖文字墨，内容面底色/纸纹仍统一继承主题', () => {
     const a = src.indexOf('const cardBgPalette');
     const b = src.indexOf('const applyCardBg');
     truthy(a > 0 && b > a, '必须能定位自定义底色的色板函数');
     const palette = src.slice(a, b);
-    falsy(/--nw-content-/.test(palette), '卡片底色色板不得写 --nw-content-*，否则红底卡会把白底子模块漂回纸色/白字白底');
+    falsy(/--nw-content-/.test(palette), '自定义卡片底色不得覆盖内容面底色/墨色/纸纹，内容格与子模块始终统一跟主题');
+    truthy(/['"]--nw-head-ink['"]:\s*'#14262f'/.test(palette) && /['"]--nw-label-ink['"]:\s*'#14262f'/.test(palette), '红底卡必须把抬头/标题/标签文字钉回深色墨');
   });
 
   test('★ 核验胶囊用 flex 真正垂直居中，且不再靠 22px 高度吊着', () => {

@@ -63,7 +63,7 @@ module.exports = async function run() {
     const m = markOf(div, 0);
     eq(m, null, '未查明也不画行内破折号');
     eq(trOf(div, 0).getAttribute('data-kh-verdict'), 'unknown', '状态仍在行上');
-    eq(cellOf(div, 0).style.background + '|' + valOf(div, 0).style.background, '|' + KH.Compare.COLOR_UNKNOWN, '标题列不涂；内容列未查明用浅黄第三态底，不再留白');
+    eq(cellOf(div, 0).style.background + '|' + valOf(div, 0).style.background, '|', '【2026-12-23】两列都不铺内联结论色，内容面统一走主题');
     const tip = String(cellOf(div, 0).getAttribute('title') || '');
     truthy(tip.indexOf('无法核实') >= 0, '悬停写明无法核实：' + tip);
     truthy(tip.indexOf('不改底色') < 0, '悬停不再说旧口径');
@@ -78,7 +78,7 @@ module.exports = async function run() {
     eq(m, null, '★ 成功不再画可见 ✓');
     eq(trOf(div, 1).getAttribute('data-kh-verdict'), 'same', '著作权人这一行仍判为一致');
     truthy(String(cellOf(div, 1).getAttribute('title') || '').indexOf('一致') >= 0, '结论可在悬停中读到');
-    truthy(!cellOf(div, 1).style.background && valOf(div, 1).style.background === KH.Compare.COLOR_OK, '标题列不涂；内容列要铺一致柔绿底');
+    truthy(!cellOf(div, 1).style.background && !valOf(div, 1).style.background, '【2026-12-23】两列都不铺内联结论色，内容面统一走主题');
     eq(valOf(div, 1).querySelector('.kh-evidence'), null, '【2.0.11】证据行已删：结论只在徽标与悬停里');
   });
 
@@ -89,7 +89,7 @@ module.exports = async function run() {
     const m = markOf(div, 1);
     eq(m, null, '不一致不再画行内 !');
     eq(trOf(div, 1).getAttribute('data-kh-verdict'), 'diff', '不一致状态仍记在行上');
-    truthy(!cellOf(div, 1).style.background && valOf(div, 1).style.background === KH.Compare.COLOR_BAD, '标题列不涂；内容列橙红底色保留');
+    truthy(!cellOf(div, 1).style.background && !valOf(div, 1).style.background, '【2026-12-23】两列都不铺内联结论色，内容面统一走主题');
     const tip = String(cellOf(div, 1).getAttribute('title') || '');
     truthy(tip.indexOf('上海乙科技有限公司') >= 0 && tip.indexOf('北京甲科技有限公司') >= 0, tip);
   });
@@ -108,7 +108,7 @@ module.exports = async function run() {
     p.decorateChecks(div, itemOf('开发者#比=著作权人'));
     eq(markOf(div, 1), null, '成功行不画 ✓');
     eq(trOf(div, 1).getAttribute('data-kh-verdict'), 'same', '前提：上一轮判为一致');
-    truthy(!cellOf(div, 1).style.background && valOf(div, 1).style.background === KH.Compare.COLOR_OK, '前提：上一轮仅内容列铺了柔绿底');
+    truthy(!cellOf(div, 1).style.background && !valOf(div, 1).style.background, '前提：上一轮两列都没有内联结论色');
     p.decorateChecks(div, { pairs: [] });
     eq(markOf(div, 1), null, '删掉对子后标记必须撤掉');
     eq(trOf(div, 1).getAttribute('data-kh-verdict'), null, '成功状态也撤回');

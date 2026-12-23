@@ -1239,11 +1239,12 @@
   const PAPER_STYLE = `
     .khin-wrap {
       --nw-paper: #fbf6ec;
-      --nw-paper-2: #fffdf8;
-      --nw-inset: #f4ecdd;
-      --nw-ink: #172a33;
-      --nw-ink-2: #354b54;
-      --nw-muted: #5b696d;
+      /* 【2026-12-23】卡片纸面与面板/标题格同一张纸：标题格透明，只露出卡片自己的纸纹。 */
+      --nw-paper-2: #fbf6ec;
+      --nw-inset: #f2e9d8;
+      --nw-ink: #101820;
+      --nw-ink-2: #18242b;
+      --nw-muted: #36454a;
       /* 【2026-12-23】抬头文字/按钮独立墨色：自定义红底等中间亮度底色会把卡片正文墨色切白，
        * 但标题和抬头必须保持深色字（用户口径：字体黑色，不随底色变白）。 */
       --nw-head-ink: var(--nw-ink);
@@ -1284,67 +1285,128 @@
       --nw-active-ink: var(--nw-on-accent);
       /* 内容子模块（抓取进表的自动识别/二维码等）的独立内容面色：
          浅色恒为白底深字，不跟卡片自定义底色或纸面内嵌色走。 */
-      --nw-content-bg: #ffffff;
+      --nw-content-bg: #fbf6ec;
       --nw-content-ink: #1f2c2b;
       --nw-content-muted: #5b696d;
       --nw-content-accent: #946a30;
       --nw-content-line: #d7e4f4;
-      --nw-grain: rgba(123, 92, 48, .038);
+      --nw-label-ink: var(--nw-ink);
+      /* 一张纸两种用途：白天卡片/内容都用浅黄纸纹；夜晚卡片留暖纸黑字，只有内容面切成深色纸纹。 */
+      --nw-grain: rgba(123, 92, 48, .052);
+      --nw-paper-grain: var(--nw-grain);
+      --nw-content-grain: var(--nw-grain);
+      --nw-paper-texture:
+        repeating-linear-gradient(0deg, transparent 0 2px, var(--nw-paper-grain) 2px 3px),
+        linear-gradient(155deg, rgba(255,255,255,.15), transparent 40%);
+      --nw-content-texture:
+        repeating-linear-gradient(0deg, transparent 0 2px, var(--nw-content-grain) 2px 3px),
+        linear-gradient(155deg, rgba(255,255,255,.15), transparent 40%);
+      --nw-content-hover: rgba(16,24,32,.055);
+      --nw-content-link: #1a73e8;
     }
     :host([data-kh-theme="dark"]) .khin-wrap {
-      --nw-paper: #101d25;
-      --nw-paper-2: #182a33;
-      --nw-inset: #11232d;
-      --nw-ink: #f1eadb;
-      --nw-ink-2: #c9d3d1;
-      --nw-muted: #93a5a6;
-      --nw-line: #30424a;
-      --nw-line-2: #21343e;
-      --nw-indigo: #62adba;
-      --nw-indigo-2: #8fd0d8;
-      --nw-on-accent: #11212a;
-      --nw-brass: #d7b16d;
-      --nw-brass-bg: #40321c;
-      --nw-brass-ink: #f1cc82;
-      --nw-brass-line: #735a31;
-      --nw-ok: #8ad6b8;
-      --nw-ok-bg: #1c4a3d;
-      --nw-ok-line: #2f6b59;
-      --nw-warn: #f0c277;
-      --nw-warn-bg: #403016;
-      --nw-warn-line: #745727;
-      --nw-bad: #f5b29a;
-      --nw-bad-bg: #4a2a20;
-      --nw-bad-line: #7a4434;
-      --nw-unknown: #f0d27f;
-      --nw-unknown-bg: #4a3c18;
-      --nw-unknown-line: #79602a;
-      --nw-wait: #a8c5f4;
-      --nw-wait-bg: #1c304b;
-      --nw-wait-line: #36527a;
-      --nw-idle: #beb6a6;
-      --nw-idle-bg: #28323a;
-      --nw-idle-line: #3b4750;
-      --nw-mark-bg: #655026;
-      --nw-shadow: 0 24px 52px rgba(0, 0, 0, .48), 0 2px 8px rgba(0, 0, 0, .32);
-      --nw-card-shadow: 0 1px 0 rgba(255,255,255,.035) inset, 0 2px 8px rgba(0,0,0,.12);
-      --nw-active-bg: var(--nw-brass);
-      --nw-active-ink: #172028;
-      --nw-content-bg: #0d1b23;
-      --nw-content-ink: #f1eadb;
-      --nw-content-muted: #a8b9bb;
-      --nw-content-accent: #d7b16d;
-      --nw-content-line: #2b3f48;
-      --nw-grain: rgba(255, 236, 191, .022);
+      /* 【2026-12-23 · 用户口径】夜晚默认卡＝灯下暖纸黑字；内容格/抓取子模块＝深色纸纹白字。 */
+      --nw-paper: #eadfc8;
+      --nw-paper-2: #eadfc8;
+      --nw-inset: #dbcdb2;
+      --nw-ink: #0c1114;
+      --nw-ink-2: #121a1e;
+      --nw-muted: #343c3e;
+      --nw-head-ink: #090d10;
+      --nw-head-icon: #6c5122;
+      --nw-head-btn: #30393c;
+      --nw-head-btn-hover: #090d10;
+      --nw-line: #b9a98b;
+      --nw-line-2: #cfc0a5;
+      --nw-indigo: #1a4350;
+      --nw-indigo-2: #12333e;
+      --nw-on-accent: #fbf5e8;
+      --nw-brass: #7b5a25;
+      --nw-brass-bg: #dcc79d;
+      --nw-brass-ink: #3f2a0d;
+      --nw-brass-line: #a98a53;
+      --nw-ok: #1b6349;
+      --nw-ok-bg: #c6e8cf;
+      --nw-ok-line: #86c79c;
+      --nw-warn: #835114;
+      --nw-warn-bg: #fbe8bb;
+      --nw-warn-line: #d7b36b;
+      --nw-bad: #8a351c;
+      --nw-bad-bg: #f8c9b3;
+      --nw-bad-line: #e6a086;
+      --nw-unknown: #6b4f0f;
+      --nw-unknown-bg: #fbf0bd;
+      --nw-unknown-line: #d9c06d;
+      --nw-wait: #365c92;
+      --nw-wait-bg: #e7eef8;
+      --nw-wait-line: #b4c8e2;
+      --nw-idle: #5b5143;
+      --nw-idle-bg: #ded2bc;
+      --nw-idle-line: #c4b699;
+      --nw-mark-bg: #f0d58e;
+      --nw-shadow: 0 22px 50px rgba(0, 0, 0, .42), 0 2px 7px rgba(0, 0, 0, .24);
+      --nw-card-shadow: 0 1px 0 rgba(255,255,255,.34) inset, 0 1px 2px rgba(30,20,5,.12);
+      --nw-active-bg: #1a4350;
+      --nw-active-ink: #fbf5e8;
+      --nw-content-bg: #111c23;
+      --nw-content-ink: #fbf8f0;
+      --nw-content-muted: #d1cbbd;
+      --nw-content-accent: #e3bf7c;
+      --nw-content-line: #35474f;
+      --nw-content-hover: rgba(255,255,255,.085);
+      --nw-content-link: #9bd6ef;
+      --nw-label-ink: #0c1114;
+      --nw-grain: rgba(92, 72, 38, .075);
+      --nw-paper-grain: rgba(92, 72, 38, .075);
+      --nw-content-grain: rgba(255, 236, 191, .038);
+      --nw-paper-texture:
+        repeating-linear-gradient(0deg, transparent 0 2px, var(--nw-paper-grain) 2px 3px),
+        linear-gradient(155deg, rgba(255,255,255,.20), transparent 42%);
+      --nw-content-texture:
+        repeating-linear-gradient(0deg, transparent 0 2px, var(--nw-content-grain) 2px 3px),
+        linear-gradient(155deg, rgba(255,255,255,.045), transparent 42%);
+      /* 旧暗色规则读 --khin-*；在夜晚皮肤里把这套旧名改映射到暖纸黑字，避免旧规则把面板/列表又刷回深蓝。 */
+      --khin-bg: #eadfc8;
+      --khin-bg-2: #eadfc8;
+      --khin-card: #eadfc8;
+      --khin-card-2: #eadfc8;
+      --khin-border: #b9a98b;
+      --khin-border-2: #cfc0a5;
+      --khin-text: #0c1114;
+      --khin-text-2: #121a1e;
+      --khin-text-3: #343c3e;
+      --khin-text-4: #343c3e;
+      --khin-text-5: #52514b;
+      --khin-brand: #1a4350;
+      --khin-brand-2: #12333e;
+      --khin-brand-deep: #1a4350;
+      --khin-brand-soft: #dbcdb2;
+      --khin-brand-on-soft: #0c1114;
+      --khin-ink-on-solid: #fbf5e8;
+      --khin-warn-ink: #7a4a12;
+      --khin-danger-ink: #8a351c;
+      --khin-danger-soft: #f3d3c3;
+      --khin-note: #121a1e;
+      --khin-table-label-bg: #dbcdb2;
+      --khin-tab-on-border: #1a4350;
+      --khin-avatar: #d8cbb2;
+      --khin-bubble-me-border: #b59a68;
+      --khin-chip-x-hover: #c9ba9f;
+      --khin-err-bg: #f3d3c3;
+      --khin-err-border: #c78972;
+      --khin-stop-bg: #8a351c;
+      --khin-danger-border: #c78972;
+      --khin-mask: rgba(0, 0, 0, .35);
+      --khin-hover-on-dark: rgba(16, 24, 32, .07);
+      --kh-text: var(--khin-text);
+      --kh-brand-soft: var(--khin-brand-soft);
     }
     .khin-wrap :focus-visible { outline-color: var(--nw-indigo); }
     .khin-panel {
       position: fixed;
       color: var(--nw-ink);
       background-color: var(--nw-paper);
-      background-image:
-        repeating-linear-gradient(0deg, transparent 0 2px, var(--nw-grain) 2px 3px),
-        linear-gradient(155deg, rgba(255,255,255,.12), transparent 38%);
+      background-image: var(--nw-paper-texture);
       border: 1px solid var(--nw-line);
       border-radius: 16px;
       box-shadow: var(--nw-shadow);
@@ -1407,7 +1469,8 @@
 
     /* 卡片：纸面轻浮起；首张（置顶在前）用黄铜细边提示位置，不再用蓝底英雄卡。 */
     .khin-item {
-      background: var(--nw-paper-2);
+      background-color: var(--nw-paper-2);
+      background-image: var(--nw-paper-texture);
       border: 1px solid var(--nw-line-2);
       border-radius: 12px;
       box-shadow: var(--nw-card-shadow);
@@ -1493,22 +1556,44 @@
     .khin-dm-radio { accent-color: var(--nw-indigo); }
 
     /* 表格与自动提取：去掉冷蓝硬边，标签列改成浅纸墨印。 */
-    .khin-panel .kh-table { border-color: var(--nw-line); background: var(--nw-paper-2); color: var(--nw-ink-2); }
+    .khin-panel .kh-table { border-color: var(--nw-line); background: transparent; color: var(--nw-ink-2); }
     .khin-panel .kh-table td, .khin-panel .kh-table th { border-color: var(--nw-line-2); }
     .khin-panel .kh-table .kh-table-label, .khin-panel .kh-table td.kh-table-label {
-      background: var(--nw-inset); color: var(--nw-ink-2); border-color: var(--nw-line-2);
+      background: transparent; color: var(--nw-label-ink, var(--nw-ink-2)); border-color: var(--nw-line-2);
     }
+    /* 普通内容格与抓取子模块共用同一张内容面：白天浅黄纸纹，夜晚深色纸纹；标题格只透明露出卡片纸面。 */
+    .khin-panel .kh-table td {
+      color: var(--nw-content-ink);
+      background-color: var(--nw-content-bg);
+      background-image: var(--nw-content-texture);
+      border-color: var(--nw-line-2);
+    }
+    .khin-panel .kh-table td.kh-table-label {
+      color: var(--nw-label-ink, var(--nw-ink-2));
+      background: transparent;
+      background-image: none;
+    }
+    .khin-panel .kh-table td .kh-val-box { color: var(--nw-content-ink); }
+    .khin-panel .kh-table td .kh-val-link { color: var(--nw-content-link); }
     .khin-panel .kh-table tr.kh-merge-first > td { border-top-color: var(--nw-line); }
     .khin-panel .kh-table-fetch { border-color: var(--nw-line); border-radius: 8px; overflow: hidden; }
     .kh-auto-kids {
-      background: var(--nw-content-bg); border-color: var(--nw-content-line); border-radius: 7px; color: var(--nw-content-ink);
+      background-color: var(--nw-content-bg); background-image: var(--nw-content-texture);
+      border-color: var(--nw-content-line); border-radius: 7px; color: var(--nw-content-ink);
     }
-    .kh-auto-kids > summary { color: var(--nw-content-ink); font-weight: 600; }
-    .kh-auto-kids > summary::before { color: var(--nw-content-accent); }
-    .kh-auto-name, .kh-auto-v, .kh-auto-line { color: var(--nw-content-ink); }
-    .kh-auto-short { color: var(--nw-content-muted); }
-    .kh-auto-list { border-top-color: var(--nw-content-line); }
-    .kh-auto-kv, .kh-qr-kv { border-left-color: var(--nw-content-line); }
+    .khin-panel .kh-auto-kids > summary { color: var(--nw-content-ink); font-weight: 600; }
+    .khin-panel .kh-auto-kids > summary::before { color: var(--nw-content-accent); }
+    .khin-panel .kh-auto-kids .kh-auto-name,
+    .khin-panel .kh-auto-kids .kh-auto-v,
+    .khin-panel .kh-auto-kids .kh-auto-line,
+    .khin-panel .kh-auto-kids .kh-auto-line.is-owner,
+    .khin-panel .kh-auto-kids .kh-auto-line.is-name,
+    .khin-panel .kh-auto-kids .kh-qr-kv,
+    .khin-panel .kh-auto-kids .kh-qr-value { color: var(--nw-content-ink); }
+    .khin-panel .kh-auto-kids .kh-auto-short { color: var(--nw-content-ink); }
+    .khin-panel .kh-auto-kids .kh-auto-list { border-top-color: var(--nw-content-line); }
+    .khin-panel .kh-auto-kids .kh-auto-kv,
+    .khin-panel .kh-auto-kids .kh-qr-kv { border-left-color: var(--nw-content-line); }
     .kh-auto-status {
       color: var(--nw-idle); background: var(--nw-idle-bg); border-color: var(--nw-idle-line);
       min-height: 18px; height: 18px; line-height: 1; padding: 0 6px; border-radius: 999px; font-weight: 600;
@@ -1525,8 +1610,10 @@
       padding: 1px 5px; border-radius: 6px; transition: background .14s ease;
     }
     .kh-owner-pick > summary:hover, .kh-owner-pick[open] > summary { background: var(--nw-inset); }
-    .khin-panel .kh-owner-cur { flex: 1 1 auto; min-width: 0; color: var(--nw-ink); }
-    .kh-owner-pick > summary::after { flex: 0 0 auto; color: var(--nw-muted); }
+    .khin-panel .kh-owner-cur { flex: 1 1 auto; min-width: 0; color: var(--nw-content-ink); }
+    .khin-panel .kh-auto-kids .kh-owner-pick > summary:hover,
+    .khin-panel .kh-auto-kids .kh-owner-pick[open] > summary { background: var(--nw-content-hover); }
+    .khin-panel .kh-auto-kids .kh-owner-pick > summary::after { flex: 0 0 auto; color: var(--nw-content-accent); }
     .khin-panel .kh-owner-menu {
       position: fixed; z-index: 2147483000; display: flex; flex-direction: column; gap: 1px;
       margin: 0; padding: 4px; max-width: none; box-sizing: border-box; overflow: hidden;
@@ -1557,6 +1644,42 @@
     .khin-panel .khin-ai-txt { color: var(--nw-ink-2); }
     .khin-panel input, .khin-panel textarea, .khin-panel select {
       accent-color: var(--nw-indigo);
+    }
+    /* 夜晚暖纸皮肤要压过的旧深色规则：它们的选择器带 :host([dark])，比基础纸墨规则权重高。 */
+    :host([data-kh-theme="dark"]) .khin-wrap .khin-panel {
+      color: var(--nw-ink); background-color: var(--nw-paper); background-image: var(--nw-paper-texture);
+      border-color: var(--nw-line); box-shadow: var(--nw-shadow);
+    }
+    :host([data-kh-theme="dark"]) .khin-wrap .khin-panel .khin-item {
+      background-color: var(--nw-paper-2); background-image: var(--nw-paper-texture);
+      border-color: var(--nw-line-2);
+    }
+    :host([data-kh-theme="dark"]) .khin-wrap .khin-panel .khin-item:first-of-type { border-color: var(--nw-brass-line); }
+    :host([data-kh-theme="dark"]) .khin-wrap .khin-panel .khin-item-note { color: var(--nw-ink-2); }
+    :host([data-kh-theme="dark"]) .khin-wrap .khin-panel .khin-item-note a { color: var(--nw-indigo); }
+    :host([data-kh-theme="dark"]) .khin-wrap .khin-panel .kh-table td {
+      color: var(--nw-content-ink); background-color: var(--nw-content-bg); background-image: var(--nw-content-texture);
+      border-color: var(--nw-line-2);
+    }
+    :host([data-kh-theme="dark"]) .khin-wrap .khin-panel .kh-table td.kh-table-label {
+      color: var(--nw-label-ink, var(--nw-ink-2)); background: transparent; background-image: none;
+      border-color: var(--nw-line-2);
+    }
+    :host([data-kh-theme="dark"]) .khin-wrap .khin-panel .kh-table td .kh-val-box { color: var(--nw-content-ink); }
+    :host([data-kh-theme="dark"]) .khin-wrap .khin-panel .kh-table td .kh-val-link { color: var(--nw-content-link); }
+    :host([data-kh-theme="dark"]) .khin-wrap .khin-panel .khin-ptab {
+      background: transparent; border-color: transparent; color: var(--nw-ink-2);
+    }
+    :host([data-kh-theme="dark"]) .khin-wrap .khin-panel .khin-ptab.is-on {
+      background: var(--nw-active-bg); border-color: transparent; color: var(--nw-active-ink); font-weight: 600;
+    }
+    :host([data-kh-theme="dark"]) .khin-wrap .khin-panel .khin-ocrprog {
+      background: var(--nw-inset); color: var(--nw-ink-2); border-top-color: var(--nw-line-2);
+    }
+    :host([data-kh-theme="dark"]) .khin-wrap .khin-panel .khin-ocrprog-stop { color: var(--nw-bad); }
+    :host([data-kh-theme="dark"]) .khin-wrap .khin-panel .khin-tab.is-on { color: var(--nw-indigo); }
+    :host([data-kh-theme="dark"]) .khin-wrap .khin-panel .khin-ai {
+      background: var(--nw-paper); color: var(--nw-ink); border-color: var(--nw-line);
     }
 
     .kh-verify-card {
@@ -1844,18 +1967,95 @@
     const olds = new Map();
     const srcs = from.querySelectorAll('img');
     for (let k = 0; k < srcs.length; k++) {
-      const s0 = srcs[k].getAttribute('src') || '';
+      const s0 = imgIdentity(srcs[k]);
       if (s0 && !olds.has(s0)) olds.set(s0, srcs[k]);
     }
     if (!olds.size) return;
     const news = Array.prototype.slice.call(to.querySelectorAll('img'));
     for (const im of news) {
-      const s0 = im.getAttribute('src') || '';
+      const s0 = imgIdentity(im);
       const old = s0 && olds.get(s0);
       if (!old) continue;
       olds.delete(s0);                       // 同一张旧图只搬一次（一个格子里同图可能出现两次）
       if (im.parentNode) im.parentNode.replaceChild(old, im);
     }
+  }
+
+  /* 【第四轮 · 图片内存】卡片缩略图生命周期。
+   * 旧写法把原图 URL 直接写进卡片 <img>：虽然只显示 70px，浏览器却为每张图保留完整解码位图；
+   * 笔记一多就是几十张原图常驻。现在 <img> 只挂「原图 URL 字符串 + 占位/小图 data URL」：
+   *   · prepareImgThumb：进 DOM 前先把 src 换成 1×1 占位，原图地址留在 data-kh-full-src；
+   *   · watchThumbs：只有真的滚进可见区域才向后台要最长边 200px 的 webp 小图；
+   *   · 原图只有灯箱（点击看大图）或 OCR 自己按需取图时才完整存在，关灯箱即 removeAttribute('src')。
+   * 单测/jsdom 没有后台通道或后台失败时，回退到原图 src，行为与旧版一致。 */
+  const IMG_THUMB_PX = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+  const IMG_THUMB_CACHE_MAX = 80;
+  const imgThumbs = new Map();
+
+  /** 图片的身份：优先原图地址（小图模式下 src 是占位/小图，不能拿来配对）。 */
+  function imgIdentity(im) {
+    if (!im || typeof im.getAttribute !== 'function') return '';
+    return im.getAttribute('data-kh-full-src') || im.getAttribute('src') || '';
+  }
+
+  /** 向后台要一张小图：同 src 只发一次（存 Promise，成功结果有限复用；失败立即清掉可重试）。 */
+  function imgThumbRequest(src) {
+    if (!src) return Promise.resolve(null);
+    const have = imgThumbs.get(src);
+    if (have) return have;
+    const type = KH.MSG && KH.MSG.IMG_THUMB;
+    const p = new Promise((resolve) => {
+      if (!type || typeof chrome === 'undefined' || !chrome.runtime || typeof chrome.runtime.sendMessage !== 'function') {
+        resolve(null);
+        return;
+      }
+      try {
+        chrome.runtime.sendMessage({ type: type, src: src }, (res) => {
+          try { void chrome.runtime.lastError; } catch (e) { /* ignore */ }
+          resolve((res && res.ok && typeof res.dataUrl === 'string'
+            && res.dataUrl.indexOf('data:image/') === 0) ? res.dataUrl : null);
+        });
+      } catch (e) { resolve(null); }
+    }).then((data) => {
+      if (!data) { imgThumbs.delete(src); return null; }
+      while (imgThumbs.size > IMG_THUMB_CACHE_MAX) {
+        const oldest = imgThumbs.keys().next().value;
+        if (oldest === src) break;
+        imgThumbs.delete(oldest);
+      }
+      return data;
+    });
+    imgThumbs.set(src, p);
+    return p;
+  }
+
+  /** 进 DOM 前：http(s) 原图先换成占位，原图只留地址字符串；data:/blob: 等保持原样。 */
+  function prepareImgThumb(im) {
+    if (!im || typeof im.getAttribute !== 'function' || im.getAttribute('data-kh-full-src')) return;
+    const full = absSrc(im.getAttribute('src') || '');
+    if (!/^https?:\/\//i.test(full)) return;
+    im.setAttribute('data-kh-full-src', full);
+    im.setAttribute('data-kh-thumb', 'pending');
+    im.setAttribute('src', IMG_THUMB_PX);
+  }
+
+  /** 某个 <img> 进入可见区：取小图贴上；离开 DOM 就不回写，失败则回退原图。 */
+  function imgThumbLoad(im) {
+    if (!im || im.getAttribute('data-kh-thumb') !== 'pending') return;
+    const full = im.getAttribute('data-kh-full-src') || '';
+    if (!full) return;
+    im.setAttribute('data-kh-thumb', 'loading');
+    imgThumbRequest(full).then((data) => {
+      if (im.getAttribute('data-kh-full-src') !== full) return;
+      if (!im.isConnected) { im.setAttribute('data-kh-thumb', 'pending'); return; }
+      if (data) {
+        im.setAttribute('src', data);
+        im.setAttribute('data-kh-thumb', '1');
+      } else {
+        im.setAttribute('data-kh-thumb', 'fallback');
+        im.setAttribute('src', full);
+      }
+    });
   }
 
   /* 【2.0.6.5 需求②】PDF 占位的三态写在上面那张 `MARK_KINDS` 表里（`markOnePdf` 见上，
@@ -1880,7 +2080,7 @@
       if (!prev || rankOf(it) > rankOf(prev)) box.set(s, it);
     }
     for (const im of bodyEl.querySelectorAll('img')) {
-      const s = absSrc(im.currentSrc || im.getAttribute('src') || im.src);
+      const s = absSrc(imgIdentity(im) || im.currentSrc || im.src);
       markOneImg(im, s ? (at.get(s) || null) : null);
     }
     /* 【2.0.19.10 · 用户 m06263】勾了 `#占` 的字段里图是 `<span class="khin-imgph" data-khimg>`，
@@ -2939,6 +3139,9 @@
         sideHidden = false;
         /* 【2026-12-15 · 用户需求②】关掉大图即重置拖动位置；同一次打开里翻页/刷新保留。 */
         host._tx = 0; host._ty = 0;
+        /* 【第四轮 · 图片内存】关灯箱即放掉相册与原图回调引用；原图位图只活到 removeAttribute('src') 为止。 */
+        host._gallery = [];
+        host._idx = 0;
       };
       /** 平移夹紧：图可以摆到**整屏任意位置**，只保证「至少 LIGHTBOX_PAN_KEEP 像素仍在视口内」，
        * 所以怎么拖都不会把图丢掉（缩放变化后也要重夹，继续走它）。
@@ -3997,27 +4200,16 @@
     }
   }
 
-  /** 结果底色只涂内容列：标题列保持纸面/表头底色；传空串就还原。 */
+  /** 【2026-12-23】三态结论不再给内容格/子模块铺内联底色：整张内容面统一走主题纸纹，
+   * 一致/不一致/无法判断交给核验胶囊与悬停说明表达。这里保留函数只负责清掉旧内联色，兼容所有调用点。 */
   function tintRow(row, color) {
     if (!row || !row.querySelectorAll) return;
+    if (row.style) { row.style.background = ''; if (row.style) row.style.color = ''; }
     const tds = row.querySelectorAll('td');
-    if (!tds.length) {
-      /* 嵌套自动行不是 tr：整项铺状态底色，保留原有左侧引线与内边距。 */
-      if (row.style) row.style.background = color || '';
-      if (row.style) row.style.color = color ? '#1f2c2b' : '';
-      return;
-    }
     for (let i = 0; i < tds.length; i++) {
       const td = tds[i];
-      /* 【2026-12-23】结论色只属于内容列；标题单元格无论一致/不一致/未查明都保持原底色。 */
-      if (td.classList && td.classList.contains('kh-table-label')) {
-        td.style.background = '';
-        td.style.color = '';
-        continue;
-      }
-      td.style.background = color || '';
-      td.style.color = color ? '#1f2c2b' : '';
-      if (color) td.title = td.title || '';
+      td.style.background = '';
+      td.style.color = '';
     }
   }
 
@@ -4298,7 +4490,7 @@
     const paper = 'rgb(' + rgb.join(', ') + ')';
     const lightTokens = {
       '--nw-paper-2': paper, '--nw-inset': mix([23, 42, 51], .07),
-      '--nw-ink': '#14262f', '--nw-ink-2': '#1f353d', '--nw-muted': '#2c4148',
+      '--nw-ink': '#14262f', '--nw-ink-2': '#1f353d', '--nw-muted': '#2c4148', '--nw-label-ink': '#1f353d',
       '--nw-line': mix([23, 42, 51], .24), '--nw-line-2': mix([23, 42, 51], .13),
       '--nw-indigo': '#17333e', '--nw-indigo-2': '#102a34', '--nw-on-accent': '#fbf5e8',
       '--nw-brass': '#946a30', '--nw-brass-bg': '#f4e4c4', '--nw-brass-ink': '#694914', '--nw-brass-line': '#b9965b',
@@ -4313,7 +4505,7 @@
     };
     const darkTokens = {
       '--nw-paper-2': paper, '--nw-inset': mix([255, 255, 255], .07),
-      '--nw-ink': '#fbf6ec', '--nw-ink-2': '#e2e9e7', '--nw-muted': '#cdd9d9',
+      '--nw-ink': '#fbf6ec', '--nw-ink-2': '#e2e9e7', '--nw-muted': '#cdd9d9', '--nw-label-ink': '#e2e9e7',
       '--nw-line': mix([255, 255, 255], .22), '--nw-line-2': mix([255, 255, 255], .12),
       '--nw-indigo': '#8fd5df', '--nw-indigo-2': '#a7e0e8', '--nw-on-accent': '#11212a',
       '--nw-brass': '#d7b16d', '--nw-brass-bg': '#40321c', '--nw-brass-ink': '#f1cc82', '--nw-brass-line': '#82683a',
@@ -4335,6 +4527,7 @@
         '--nw-ink': '#ffffff', '--nw-ink-2': '#ffffff', '--nw-muted': '#ffffff', '--nw-indigo': '#ffffff', '--nw-indigo-2': '#ffffff', '--nw-brass': '#ffffff',
         /* 红底这类中间亮度底色仍用白墨保证正文/标签可读，但标题和抬头固定深墨不切白。 */
         '--nw-head-ink': '#14262f', '--nw-head-icon': '#1f353d', '--nw-head-btn': '#2c4148', '--nw-head-btn-hover': '#14262f',
+        '--nw-label-ink': '#14262f',
       });
     } else t = darkTokens;
     /* 旧暗色规则（如 `:host([data-kh-theme="dark"]) .kh-table td`）读的是 --khin-*。
@@ -4546,7 +4739,7 @@
           const im = all[i];
           /* 缩略图取解析后的 src；占位小牌取 data-khimg（同一条归一化路径，防"相对 vs 绝对"对不上） */
           const isPh = !!(im.classList && im.classList.contains('khin-imgph'));
-          const rawSrc = isPh ? (im.getAttribute('data-khimg') || '') : (im.src || '');
+          const rawSrc = isPh ? (im.getAttribute('data-khimg') || '') : (imgIdentity(im) || im.src || '');
           const s = isPh ? absSrc(rawSrc) : rawSrc;
           if (!s || !LIGHTBOX_SRC_OK.test(s)) continue;       // 占位/非法协议不进相册
           if (im === openEl) index = list.length;
@@ -5038,9 +5231,10 @@
       const flagTxt = badCount > 0 ? ('⚠' + badCount) : (scanning ? '…' : (titleState === 'ok' ? '✓' : '?'));
       if (flag.className !== 'khin-risk-flag ' + flagCls) flag.className = 'khin-risk-flag ' + flagCls;
       if (String(flag.textContent || '') !== flagTxt) flag.textContent = flagTxt;
-      flag.title = String(V.riskTipPrefix || '') + '「' + cardName + '」'
-        + (badCount > 0 ? String(V.riskTipCount || '').replace('{n}', String(badCount)) : String(V.riskTipClean || ''));
-      if (!ready) flag.title += '；' + String(V.riskNeedMore || '深查还需补：{names}').replace('{names}', missNeed.join('、'));
+      const flagTip = [String(V.riskTipPrefix || '风险初筛 · 本地词库'),
+        '「' + cardName + '」' + (badCount > 0 ? String(V.riskTipCount || '').replace('{n}', String(badCount)) : String(V.riskTipClean || ''))];
+      if (!ready) flagTip.push(String(V.riskNeedMore || '深查还需补：{names}').replace('{names}', missNeed.join('、')));
+      flag.title = flagTip.join('\n');
 
       /* ② 体检条：标题 / 法人 / 隐私，一类一格，顺序固定；缺类不占位。 */
       const SYM = { ok: '✓', warn: '?', bad: '!', unknown: '—' };
@@ -5645,8 +5839,8 @@
          * 【台账 #5】未查明也必须有标记与文案 —— 旧写法在没链接时 tip 是空串，
          * 外观跟「这张卡没配隐私政策校验」完全一样，用户分不出「没判」和「没这项」。 */
         const tip = src
-          ? ('隐私政策校验：暂时判不了（正文还没回来）\n' + sourceLine + '\n展开链接后会自动重判。')
-          : '隐私政策校验：无法核实（这张卡没有隐私政策正文）\n加一个「隐私政策」字段，或让它抓链接，就能自动判。';
+          ? ('隐私政策校验：暂时判不了（正文未返回）\n' + sourceLine + '\n打开链接后会自动重判。')
+          : '隐私政策校验：无法核实（缺少正文）\n添加「隐私政策」字段或允许抓取链接后再试。';
         tintRow(tr, KH.Compare.COLOR_UNKNOWN);
         setCheckTip(tr, tip);
         setVerdictMark(tr, 'unknown', tip);
@@ -5665,17 +5859,16 @@
         const name = labelOf[it.key] || it.key;
         const needle = String(it.needle || '').replace(/\s+/g, ' ').trim();
         const shown = needle.length > 90 ? needle.slice(0, 90) + '…' : needle;
-        /* 【2.0.8.22】近似命中要说明白：用户看到卡片写「上海市松江区…」、正文写「上海松江…」，
-         * 不注明就会怀疑插件在乱认。 */
+        /* 2026-12-23：主悬停只留「命中 / 没找到 + 简短原因」，不再塞长解释。 */
         const tail = it.hit
           ? (it.mode === 5
-            ? '：正文是通用模板（没写主体名），链接参数里写着这一项'
-            : ('：在隐私政策正文里找到了' + (it.mode === 4
-              ? '（正文写法差 1 个字，多为 OCR / 录入误差）'
-              : (it.mode >= 2 ? '（写法略有差异，已按同一主体匹配）' : ''))))
+            ? '：一致（通用模板，主体名取自链接参数）'
+            : '：命中' + (it.mode === 4
+              ? '（差 1 字，疑似录入误差）'
+              : (it.mode >= 2 ? '（写法略有差异）' : '')))
           : (weakBody
-            ? '：暂时没在正文里找到（正文可能没抓全，不据此判不一致）'
-            : '：正文里没有这段文字');
+            ? '：暂未找到（正文可能没抓全，不据此判不一致）'
+            : '：正文未找到');
         return name + '「' + shown + '」' + tail;
       };
       /* 【2.0.19.25 · 用户 m12696】卡片那一格只有 94 字时（多半是摘要 / 按钮文字，不是政策正文），
@@ -5717,21 +5910,21 @@
       /* 没抓到的项也要写出来：不写的话用户会以为「这一项校验过并且通过了」。 */
       for (let i = 0; i < (v.missing || []).length; i++) {
         const k = v.missing[i];
-        lines.push((labelOf[k] || k) + '：这张卡没抓到，不参与校验');
+        lines.push((labelOf[k] || k) + '：未抓到，不参与校验');
       }
-      /* 【T6】悬停最多三句：结论 → 逐项依据（压成一行）→ 比对口径。 */
+      /* 悬停最多三句：结论 → 依据（压成一行）→ 口径。 */
       const miss = (v.missing || []).map((k) => labelOf[k] || k);
       const tipHead = weakBody
         ? (truncated
-          ? ('暂时判不了（正文超过抓取上限、已被截断，截掉的部分没参与比对；没抓全时不下「不一致」的结论，可点这条链接在浏览器里打开一次再点重试）')
-          : ('暂时判不了（正文只有 ' + bodyLen + ' 字，多半是卡片上的摘要，不是政策正文；正文没抓全时不下「不一致」的结论，可点这条链接在浏览器里打开一次再点重试）'))
+          ? ('暂时判不了（正文被截断，没抓全；不下「不一致」结论，可点链接打开后重试）')
+          : ('暂时判不了（正文只有 ' + bodyLen + ' 字，多半是摘要；没抓全时不下「不一致」，可点链接打开后重试）'))
         : (v.ok
-          ? (v.paramUsed ? '一致（正文是通用模板，主体名取自链接参数）' : '一致（主标题 / 开发者 / 链接 都在正文里）')
+          ? (v.paramUsed ? '一致（通用模板，主体名取自链接参数）' : '一致（主标题 / 开发者 / 链接 均命中）')
           : '不一致（有项没对上）');
       const tip = [
         '隐私政策校验：' + tipHead,
-        '正文 ' + v.len + ' 字（' + sourceLine + '）；' + (lines.join('；') || '没有可比的项') + (miss.length ? '；没抓到：' + miss.join(' / ') : ''),
-        '忽略空格 / 全半角差异按原文找；链接整串找不到时只比域名。'
+        sourceLine + '；' + (lines.join('；') || '无可比项') + (miss.length ? '；未抓到：' + miss.join(' / ') : ''),
+        '规则：忽略空格与全半角差异；链接整串找不到时只比域名。'
       ].join('\n');
       setCheckTip(tr, tip);
       /* 【台账 #3/#4】一致态挂 ✔一致；不一致态本来就有「名」「开」橙色小标（文字标记），
@@ -5856,7 +6049,7 @@
             devTr.setAttribute('data-kh-ent-sig', sigSame);
             tintRow(devTr, KH.Compare.COLOR_OK);
             const tipSame = '同法人校验：同一主体（两边名字完全相同，不联网）\n'
-              + '开发者「' + dev + '」；核准主体「' + ent + '」';
+              + '开发者与核准主体：「' + dev + '」';
             setCheckTip(devTr, tipSame);
             setVerdictMark(devTr, 'same', tipSame);
           }
@@ -5891,7 +6084,7 @@
           return label ? '（来源：' + label + '）' : '';
         };
         const sides = '开发者「' + dev + '」→ ' + (reps[0] || '未查到法人') + srcMark(sides0[0]) + why(sides0[0])
-          + '；核准主体「' + ent + '」→ ' + (reps[1] || '未查到法人') + srcMark(sides0[1]) + why(sides0[1]);
+          + '\n核准主体「' + ent + '」→ ' + (reps[1] || '未查到法人') + srcMark(sides0[1]) + why(sides0[1]);
 
         const finish = (rel) => {
           if (el && el.isConnected === false) return;
@@ -5901,15 +6094,16 @@
            * 不参与风险计分，不影响任何现有功能。 */
           const relRelated = !!(rel && rel.ok && rel.relation === 'related');
           const relLine = relRelated
-            ? '股权关联参考（AI 推断，非工商登记，仅作附加提示，不改变上述同法人判定）：'
-              + String(rel.label || '存在直接控股关联') + (rel.reason ? '；依据：' + String(rel.reason) : '')
+            ? '股权关联（AI 推断，非工商登记，不改变上述同法人判定）：'
+              + String(rel.label || '存在直接控股关联') + (rel.reason ? '；' + String(rel.reason) : '')
             : '';
           if (verdict === 'unknown') {
             /* 无法判断用独立底色，原因也要说得清：【台账 #8】等满 20 秒没回执 = 超时（可以等会儿再看），
              * 其余才是「未查明」。两种情况以前都只写「未查明」，用户分不出该重试还是该放弃。 */
             const tip = (timedOut
-              ? '同法人校验：超时（20 秒没有回执）\n' + sides
-              : '同法人校验：无法核实（法人未查到）\n' + sides)
+              ? '同法人校验：超时（20 秒无回执）'
+              : '同法人校验：暂时判不了（法人未查到）')
+              + '\n' + sides
               + (relLine ? '\n' + relLine : '')
               + '\n稍后重新打开这张卡会自动重查。';
             setCheckTip(devTr, tip);
@@ -5927,11 +6121,11 @@
           let relNote = relLine ? '\n' + relLine : '';
           if (!relRelated && verdict !== 'same' && rel && rel.ok && rel.relation === 'none') {
             if (rel.note) relNote = '\n' + rel.note;
-            else relNote = '\n股权关联核验：未发现直接控股关系（AI 推断，仅供参考，非工商登记）';
+            else relNote = '\n股权关联：未发现直接控股（AI 推断，非工商登记）';
           } else if (verdict !== 'same' && rel && rel.ok && rel.relation === 'unknown') {
-            relNote = '\n股权关联核验：未能判断是否存在直接控股关系（AI 推断未确定，不改判为关联）';
+            relNote = '\n股权关联：暂未查明（AI 推断未确定，不改判）';
           }
-          const tip = '同法人校验：' + (verdict === 'same' ? '同一主体（同一个法定代表人）' : '不是同一主体（法人不同）')
+          const tip = '同法人校验：' + (verdict === 'same' ? '同一主体（法定代表人相同）' : '不是同一主体（法定代表人不同）')
             + relNote + '\n' + sides;
           setCheckTip(devTr, tip);
           setCheckTip(entTr, tip);
@@ -5947,7 +6141,7 @@
       }).catch(() => {
         /* 查询失败 = 无法判断：与一致/不一致不同底色，并留标记与说明（不然失败和「没校验」长得一样）。 */
         /* 走到这里说明 Promise 链自己出错了，拿不到每一侧的结果：不能引用 then 里的 `sides`（越作用域）。 */
-        const tip = '同法人校验：无法核实（查询失败，暂时无法判断）\n稍后重新打开这张卡会自动重查。';
+        const tip = '同法人校验：暂时判不了（查询失败）\n稍后重新打开这张卡会自动重查。';
         setCheckTip(devTr, tip);
         setCheckTip(entTr, tip);
         tintRow(devTr, KH.Compare.COLOR_UNKNOWN);
@@ -7641,6 +7835,7 @@
         im.setAttribute('src', it.src);           // 原串进 DOM：相对地址交给浏览器解析，与抓取表格一致
         im.setAttribute('alt', String(it.label || ''));
         im.setAttribute('loading', 'lazy');
+        prepareImgThumb(im);
         td.appendChild(im);
         drawn++;
       }
@@ -7686,7 +7881,7 @@
           btn.type = 'button';
           btn.className = 'khin-ghost-fix';
           btn.textContent = KH.OcrCopy.render(KH.OcrCopy.VIEW.ghostFix, { name: name });
-          btn.title = '把「' + spec + '」复制到剪贴板，粘到「抓取后续字段」就能固定成字段';
+    btn.title = '复制「' + spec + '」· 粘贴到抓取字段即可固定';
           btn.addEventListener('click', (e) => {
             e.stopPropagation();
             copyToClipboard(spec, el).then((ok) => {
@@ -7736,6 +7931,28 @@
         if (this.ctxEl) this.bodyEl.appendChild(this.ctxEl);
       }
       this.bodyEl.hidden = !(this.items.length || this.ctxEl);
+      this.watchThumbs();
+    },
+
+    /* 【第四轮 · 图片内存】只给真正进入可见区的卡片图片取小图；收起/隐藏/回收卡片的图不发请求。 */
+    watchThumbs() {
+      if (!this.bodyEl) return;
+      const pending = Array.prototype.slice.call(this.bodyEl.querySelectorAll('img[data-kh-thumb="pending"]'));
+      if (!pending.length) {
+        if (this._thumbObs) this._thumbObs.disconnect();
+        return;
+      }
+      if (typeof IntersectionObserver !== 'function') { pending.forEach(imgThumbLoad); return; }
+      if (!this._thumbObs) {
+        this._thumbObs = new IntersectionObserver((entries, obs) => {
+          for (const en of entries) {
+            if (!en.isIntersecting) continue;
+            obs.unobserve(en.target);
+            imgThumbLoad(en.target);
+          }
+        }, { rootMargin: '120px' });
+      }
+      for (const im of pending) this._thumbObs.observe(im);
     },
 
     /* 2.0.22.11：置顶顺序拖动落盘。只改 importantNote.pinOrder，其余嵌套键原样合并。 */
@@ -7781,7 +7998,7 @@
         grip.className = 'khin-pin-grip';
         grip.textContent = '⋮⋮';
         grip.setAttribute('draggable', 'true');
-        grip.title = '拖动调整置顶顺序';
+    grip.title = '拖动调整顺序';
         const closeBtn = headEl.querySelector('.khin-item-close');
         if (closeBtn) headEl.insertBefore(grip, closeBtn); else headEl.appendChild(grip);
       }
@@ -7998,6 +8215,7 @@
       clipValueBoxes(clipRoot);
       scheduleFit(clipRoot);
       scheduleClip(clipRoot);
+      this.watchThumbs();
     },
 
     /** 【2.0.14 需求二】画分页条。只有一页时整条隐藏（一页页签没信息量还占一行高度）。 */
@@ -8162,6 +8380,8 @@
         last = m.index + m[0].length;
       }
       pushMd(src.slice(last));
+      const noteImgs = frag.querySelectorAll('img');
+      for (let i = 0; i < noteImgs.length; i++) prepareImgThumb(noteImgs[i]);
       return frag;
     },
 
@@ -8266,6 +8486,8 @@
       this.cardNotes = [];
       this.ctxEl = null;
       this.ctxSigCache = null;
+      if (this._thumbObs) { this._thumbObs.disconnect(); this._thumbObs = null; }
+      imgThumbs.clear();
     }
   };
 

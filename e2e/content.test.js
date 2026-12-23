@@ -430,7 +430,7 @@ module.exports = async function runContent(ctx) {
     await fresh('list.html');
   });
 
-  await test('★ 抓取表格只有「字段 label」格上色：首行不是表头，不许整行刷底色', async () => {
+  await test('★ 抓取表格底色统一：标题 label 格透明露出卡片面，所有内容格读日间内容纸面', async () => {
     const host = page.locator('#kh-important-note-host');
     const r = await host.evaluate((h) => {
       const tables = Array.from(h.shadowRoot.querySelectorAll('table.kh-table'));
@@ -450,19 +450,21 @@ module.exports = async function runContent(ctx) {
     truthy(r.found, '应找到「驳回原因」抓取表格，实际：' + JSON.stringify(r.all));
     truthy(r.isFetch, '抓取表格必须带 kh-table-fetch 标记类（否则会被"首行当表头"的规则整行刷底色）');
 
-    const isTinted = (c) => c.bg !== 'rgb(255, 255, 255)' && c.bg !== 'rgba(0, 0, 0, 0)';
-    const wrong = r.cells.filter(c => !c.label && isTinted(c));
-    eq(wrong.length, 0, '除「字段 label」格外任何格子都不许上色（首行是数据、不是表头），实际上色 = ' + JSON.stringify(wrong));
+    /* 【2026-12-23 第四轮】用户口径：标题单元格跟卡片同底（透明），内容单元格统一日间内容纸面；
+     * 抓取进表的子模块同属内容，也读同一张内容纸面。 */
+    const CONTENT_BG = 'rgb(251, 246, 236)';
+    const contentCells = r.cells.filter(c => !c.label);
+    truthy(contentCells.length > 0, '表格应有内容格');
+    const wrongContent = contentCells.filter(c => c.bg !== CONTENT_BG);
+    eq(wrongContent.length, 0, '所有内容格（含首行数据格）都必须读统一日间内容纸面 ' + CONTENT_BG + '，实际不符 = ' + JSON.stringify(wrongContent));
     const labels = r.cells.filter(c => c.label);
     truthy(labels.length >= 1, '应有「字段 label」格');
-    truthy(labels.every(isTinted), '「字段 label」格应作为列标题上色，实际 = ' + JSON.stringify(labels));
-    // 用户反馈的原话："每列第一个单元格都标了底色" —— 首行里非 label 的格子必须无色
+    truthy(labels.every(c => c.bg === 'rgba(0, 0, 0, 0)'), '「字段 label」格必须透明（露出所在卡片的底色），实际 = ' + JSON.stringify(labels));
     const firstRowOthers = r.cells.filter(c => c.row === 0 && !c.label);
-    truthy(firstRowOthers.length > 0, '首行应有非 label 的格子（二级标题 / 分组标题）');
-    truthy(firstRowOthers.every(c => !isTinted(c)), '首行非 label 的格子必须无色，实际 = ' + JSON.stringify(firstRowOthers));
-    console.log('        上色格 ' + labels.length + ' 个: ' + JSON.stringify(labels.map(c => c.t)) +
-      ' / 全表 ' + r.cells.length + ' 格');
-    await shot(page, '01b-fetch-label-only');
+    truthy(firstRowOthers.length > 0, '首行应有非 label 的内容格（二级标题 / 分组标题）');
+    truthy(firstRowOthers.every(c => c.bg === CONTENT_BG), '首行非 label 的内容格同样必须读统一日间内容纸面，实际 = ' + JSON.stringify(firstRowOthers));
+    console.log('        透明标题格 ' + labels.length + ' 个 / 内容格 ' + contentCells.length + ' 个，内容底统一 ' + CONTENT_BG);
+    await shot(page, '01b-fetch-unified-content-surface');
   });
 
   await test('★ 抓取字段标题可截断（省宽度）、抓取到的内容必须完整（用户 2026-10-11）', async () => {
@@ -3142,6 +3144,7 @@ module.exports = async function runContent(ctx) {
     if (!sr) return [];
     return Array.from(sr.querySelectorAll('img.khin-imghit')).map((el) => ({
       src: el.getAttribute('src') || '',
+      full: el.getAttribute('data-kh-full-src') || '',
       title: el.getAttribute('title') || ''
     }));
   };
@@ -3373,7 +3376,7 @@ module.exports = async function runContent(ctx) {
       const marked = await page.evaluate(OCR_MARKED);
       eq(marked.length, 1, '★ 只有「华为」那一张该套红框（未命中 / 没命中的图一张都不许套）；实际：'
         + JSON.stringify(marked.map((m) => m.title)));
-      eq(marked[0].src, srcs.hit, '★ 红框要挂在抓取字段取到的那张图上（不是随便一张）');
+      eq(marked[0].full, srcs.hit, '★ 红框要挂在抓取字段取到的那张图上（不是随便一张）；红框卡片显示缩略图，原始地址记在 data-kh-full-src');
       includes(marked[0].title, '华为', '红框的悬停说明要带出命中的词（文案走 KH.OcrCopy 真源）');
       eq(await page.evaluate(OCR_OLD_SECTION), 0,
         '★ 2.0.2.15 起「🖼 图片命中」独立分区整块删除（用户 m00168）：面板里不许再有这些结构');
@@ -3525,7 +3528,7 @@ module.exports = async function runContent(ctx) {
       truthy(await settle(1, 120000), '★ 抓取到的值「华为技术有限公司」就在图上 ⇒ 必须命中（面板该有一张红框）');
       const marked = await page.evaluate(OCR_MARKED);
       eq(marked.length, 1, '★ 只该有一张红框；实际 ' + JSON.stringify(marked.map((m) => m.title)));
-      eq(marked[0].src, dyn, '★ 红框要挂在那一行的图上');
+      eq(marked[0].full, dyn, '★ 红框要挂在那一行的图上；红框卡片显示缩略图，原始地址记在 data-kh-full-src');
       includes(marked[0].title, '华为技术有限公司',
         '★ 命中词就是**抓取字段的值本身**（这条规则没填「图片固定词」）；实际 ' + JSON.stringify(marked[0].title));
       /* 把值改成图上没有的 ⇒ 同一条规则、同一张图（走缓存文本重算）立刻不命中。
@@ -3716,12 +3719,14 @@ module.exports = async function runContent(ctx) {
         const label = sr.querySelector('.khin-item-ctx .kh-lbt');
         return {
           src: im.getAttribute('src'),
+          full: im.getAttribute('data-kh-full-src') || '',
           badge: badge ? (badge.textContent || '') : '',
           label: label ? (label.textContent || '') : ''
         };
       }, null, { timeout: 20000 }).then((h) => h.jsonValue()).catch(() => null);
       truthy(card, '★ 受理那一刻面板里就该出现那张「截图」卡（用户 m00168：右键完立刻就要看得见图）');
-      eq(card.src, src, '卡里的图就是刚右键的那张');
+      truthy(card.src.indexOf('data:image/') === 0, '★ 卡片里显示的是缩小后的占位小图（不长期持有整张原图），实际 ' + String(card.src).slice(0, 48));
+      eq(card.full, src, '★ 卡片必须保留刚右键那张图的原始地址，供点开大图或 OCR 按需读取');
       eq(card.label, '截图', '左格标题是「截图」（文案真源 KH.OcrCopy.VIEW.ctxShotLabel）');
       includes(card.badge, '识别中', '还没识别完 ⇒ 标题格里要写"识别中"，别让用户以为识别没跑');
 
@@ -4426,7 +4431,7 @@ module.exports = async function runContent(ctx) {
   /* ---------------------------------------------------------- 判定三态的非颜色标记 */
   group('判定三态：取消行内符号，三种底色与悬停详情（2.0.22.13）', { aspects: ['visual'] });
 
-  await test('★ 一致 / 不一致 / 无法判断只靠三种底色区分，不再画行内符号，悬停详情可读', async () => {
+  await test('★ 一致 / 不一致 / 无法判断只留行状态与悬停说明，不画行内符号也不铺三色底', async () => {
     /* 同法人校验 2.0.14.2 起默认关闭（用户 m11605）：这条用例验的是三态呈现，先把开关打开再加载页面。
      * 注意别在页内改 `panel.cfg` —— 面板会按存储刷新 cfg，中途会把它覆盖回真实配置（本轮实测到的坑）。 */
     await api.setConfig(Object.assign({}, CONFIG, {
@@ -4512,7 +4517,7 @@ module.exports = async function runContent(ctx) {
         + '    out.push({ box: boxes[b], label: window.KH.Compare.Sources.labelText(tds[i]),'
         + '      mark: m ? String(m.textContent) : "", hadMark: !!m,'
         + '      state: String(tds[i].parentNode.getAttribute("data-kh-verdict") || ""),'
-        + '      bg: String(vcell && vcell.style.background || ""), labelBg: String(tds[i].style.background || ""), tip: String(tds[i].title || ""),'
+        + '      bg: String(vcell && vcell.style.background || ""), computedBg: vcell ? getComputedStyle(vcell).backgroundColor : "", labelBg: String(tds[i].style.background || ""), labelComputedBg: getComputedStyle(tds[i]).backgroundColor, tip: String(tds[i].title || ""),'
         + '      ev: ev });'
         + '  }'
         + '}'
@@ -4532,22 +4537,35 @@ module.exports = async function runContent(ctx) {
       eq(warn.state, 'diff');
       eq(unknown.hadMark, false, '无法判断同样不挂行内符号');
       eq(unknown.mark, '', '无法判断行内没有符号文字');
-      truthy(same.bg && warn.bg && unknown.bg, '三种结论的内容列都必须有底色，实际 ' + JSON.stringify([same.bg, warn.bg, unknown.bg]));
+      /* 【2026-12-23 第四轮】用户改口径：三色结论底撤掉，内容格一律统一主题内容纸面；
+       * 结论仍可从 data-kh-verdict 与悬停说明读到，不能用颜色区分。 */
+      eq(same.bg + warn.bg + unknown.bg, '', '三种结论都不再写内联 background，实际 ' + JSON.stringify([same.bg, warn.bg, unknown.bg]));
       eq(same.labelBg, '', '一致态标题列不上底色');
       eq(warn.labelBg, '', '不一致态标题列不上底色');
       eq(unknown.labelBg, '', '无法判断态标题列不上底色');
-      truthy(same.bg !== warn.bg && same.bg !== unknown.bg && warn.bg !== unknown.bg, '三种结论的底色必须两两不同，实际 ' + JSON.stringify([same.bg, warn.bg, unknown.bg]));
-      truthy(String(unknown.tip).indexOf('无法核实') >= 0, '未查明的悬停说明必须非空且写明原因，实际 = ' + JSON.stringify(unknown.tip));
+      /* 这里的表是主世界合成表（不在悬窗 Shadow DOM 的 .khin-panel 内），读不到悬窗纸纹，
+       * 只验证三态与超时都没有任何差异化底色；真实卡片的内容纸面由后面的红底卡与日夜配色用例覆盖。 */
+      eq(warn.computedBg, same.computedBg, '不一致态与一致态的内容纸面必须相同，实际 ' + warn.computedBg);
+      eq(unknown.computedBg, same.computedBg, '无法判断态与一致态的内容纸面必须相同，实际 ' + unknown.computedBg);
+      /* 主世界合成表不带悬窗的 .khin-panel 皮肤，仍用旧浅蓝默认标题底；这里只锁定
+       * 三态与超时不在标题格上写出任何差异化底色。真实悬窗卡片的透明标题格
+       * 由红底卡与日夜配色回归直接读取计算样式验证。 */
+      eq(warn.labelComputedBg, same.labelComputedBg, '不一致态与一致态标题格底色必须相同');
+      eq(unknown.labelComputedBg, same.labelComputedBg, '无法判断态与一致态标题格底色必须相同');
+      truthy(String(unknown.tip).indexOf('暂时判不了') >= 0 && String(unknown.tip).indexOf('未查到') >= 0,
+        '未查明的悬停说明必须写明「暂时判不了」及原因，实际 = ' + JSON.stringify(unknown.tip));
       eq(unknown.label, '核准主体名称', '标记是后缀，字段名照旧认得出来');
-      /* 【台账 #8】超时归入无法判断的浅黄底色，但悬停仍要写「超时」，
+      /* 【台账 #8】超时归入无法判断，但悬停仍要写「超时」，
        * 与普通的未查明分开（一个该等会儿再看，一个就是查不到）。 */
       const timeout = pick('e2e-verdict-timeout', '核准主体');
       truthy(timeout, '超时那张表要画出来，实际 ' + JSON.stringify(rowsOut.map((x) => x.label)));
       eq(timeout.labelBg, '', '超时态标题列不上底色');
+      eq(timeout.labelComputedBg, same.labelComputedBg, '超时与一致态标题格底色必须相同');
       eq(timeout.hadMark, false, '查询超时同样不挂行内符号');
       eq(timeout.mark, '', '查询超时行内没有符号文字');
       eq(timeout.state, 'timeout');
-      eq(timeout.bg, unknown.bg, '查询超时与无法判断共用同一种浅黄底色');
+      eq(timeout.bg, '', '查询超时也不铺内联结论色，实际 ' + timeout.bg);
+      eq(timeout.computedBg, unknown.computedBg, '查询超时与无法判断共用同一内容纸面');
       truthy(String(timeout.tip).indexOf('超时') >= 0, '悬停要写明超时，实际 = ' + JSON.stringify(timeout.tip));
       /* 【2.0.11 · 用户 m00001】逐字段证据行（值 / 来源 / 读取时间 / 原页）已删。 */
       eq(same.ev, false, '判定行的值格里不许再出现证据行');
@@ -4734,9 +4752,9 @@ module.exports = async function runContent(ctx) {
   });
 
   /* ---------------------------------------------------------- 红底自定义卡片可读性（用户 m01223） */
-  /* 自定义红底会让卡片正文/标签切到白墨，但表格内容格固定白底黑字，标题和抬头文字/按钮也固定深色墨；
-   * 不随自定义底色把内容格改纸色，也不把标题、抬头切白。 */
-  group('红底卡片回归：内容格白底黑字 + 标题抬头黑字', { aspects: ['visual'] });
+  /* 【2026-12-23 第四轮】自定义红底卡：内容格/抓取子模块仍统一跟主题（日间暖纸底深字），
+   * 不随自定义底色改内容面；标题/抬头文字和按钮仍固定深色墨，不随红底切白。 */
+  group('红底卡片回归：内容面统一跟主题 + 标题抬头保持深墨', { aspects: ['visual'] });
 
   const mkKw = (bgColor, impNoteUseHlColor) => ({
     id: 'kRedBgCard', text: '范围检查', note: '', groupId: null, enabled: true,
@@ -4748,7 +4766,7 @@ module.exports = async function runContent(ctx) {
     imgOcr: false, imgOcrKeyword: '', imgOcrMax: '',
     createdAt: 1700000000000, updatedAt: 1700000000000
   });
-  await test('★ 红底卡里内容格白底黑字、标题/抬头保持黑字、链接保持原蓝且可读；未自定义底色对照不变', async () => {
+  await test('★ 红底卡里内容格与抓取子模块统一日间暖纸底深字，标题/抬头保持深墨、链接保持原蓝；未自定义底色对照一致', async () => {
     const readCard = () => page.evaluate(() => {
       const host = document.getElementById('kh-important-note-host');
       const sr = host && host.shadowRoot;
@@ -4774,7 +4792,7 @@ module.exports = async function runContent(ctx) {
         linkColor = getComputedStyle(a).color;
         a.remove();
       }
-      /* 抓取进表的子模块属于内容：红底卡片里也必须是白底深字；核验胶囊的文字要真正居中。 */
+      /* 抓取进表的子模块属于内容：红底卡片里也必须与内容格同纸面、深字；核验胶囊的文字要真正居中。 */
       let auto = null;
       if (value) {
         const probe = document.createElement('div');
@@ -4830,7 +4848,8 @@ module.exports = async function runContent(ctx) {
       return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
     };
     try {
-      /* 臂①：红底 #c0392b + 复用高亮底色 → 卡片正文墨色会切白，但内容格仍白底黑字、标题/抬头固定深色墨，链接保留原蓝色。 */
+      /* 臂①：红底 #c0392b + 复用高亮底色 → 内容格与子模块统一读日间内容纸面 #fbf6ec、深色墨；
+       * 标题格透明露出红底，标题/抬头固定深色墨，链接保留原蓝色。 */
       await api.setConfig(Object.assign({}, CONFIG, { keywords: [mkKw('#c0392b', true)] }));
       await fresh('fake-scope.html');
       await page.waitForTimeout(800);
@@ -4840,15 +4859,21 @@ module.exports = async function runContent(ctx) {
       includes(red.tableText, '资质材料不清晰', '卡片表格应抓到 fixture 的「驳回原因→资质材料不清晰」');
       truthy(red.theme !== 'dark', '前置：默认浅色宿主，实际 data-kh-theme=' + JSON.stringify(red.theme));
       truthy(red.cardBg === 'rgb(192, 57, 43)', '前置：卡片应真的是红底 #c0392b，实际 ' + JSON.stringify(red.cardBg));
-      truthy(red.valueBg === 'rgb(255, 255, 255)', '★ 红底卡内容格底色应保持白色（不随卡片纸色改变），实际 ' + JSON.stringify(red.valueBg));
+      const CONTENT_BG = 'rgb(251, 246, 236)';
+      truthy(red.valueBg === CONTENT_BG, '★ 红底卡内容格应读统一日间内容纸面 ' + CONTENT_BG + '（不随卡片自定义底色改变），实际 ' + JSON.stringify(red.valueBg));
       truthy(red.valueColor !== red.valueBg, '内容格文字色不能等于底色');
       const vc = parseRgb(red.valueColor);
       truthy(vc && vc[0] < 80 && vc[1] < 80 && vc[2] < 80, '★ 红底卡内容格文字应为黑色（深色墨），实际 ' + JSON.stringify(red.valueColor));
-      truthy(contrast(red.valueColor, red.valueBg) >= 7, '★ 红底卡内容格黑字白底对比度须 ≥ 7，实际 ' + contrast(red.valueColor, red.valueBg).toFixed(2) + '（' + red.valueColor + ' on ' + red.valueBg + '）');
-      truthy(contrast(red.labelColor, red.labelBg) >= 4.5, '红底卡标签列文字对比度须 ≥ 4.5，实际 ' + contrast(red.labelColor, red.labelBg).toFixed(2) + '（' + red.labelColor + ' on ' + red.labelBg + '）');
-      truthy(red.labelBg !== red.valueBg, '标签列底色与内容列应可区分，实际都 ' + red.labelBg);
+      truthy(contrast(red.valueColor, red.valueBg) >= 7, '★ 红底卡内容格深字与统一内容纸面底对比度须 ≥ 7，实际 ' + contrast(red.valueColor, red.valueBg).toFixed(2) + '（' + red.valueColor + ' on ' + red.valueBg + '）');
+      /* 2026-12-23 用户口径：标题格透明露出卡片底色，文字保持黑色。自定义红底 #c0392b 上深字对比度
+       * 天然只有约 2.86；这里锁定「透明底 + 深色墨」，不再错误地要求用户在红底上凑出 4.5。 */
+      const lcLabel = parseRgb(red.labelColor);
+      truthy(lcLabel && lcLabel[0] < 80 && lcLabel[1] < 80 && lcLabel[2] < 80, '★ 红底卡标签列文字应保持黑色（深色墨），实际 ' + JSON.stringify(red.labelColor));
+      truthy(red.labelBg === 'rgba(0, 0, 0, 0)', '标题格应透明露出卡片自定义底色，实际 ' + JSON.stringify(red.labelBg));
       truthy(red.linkColor === 'rgb(26, 115, 232)', '★ 红底卡表格链接应保持原来的固定蓝 #1a73e8，实际 ' + JSON.stringify(red.linkColor));
-      truthy(contrast(red.linkColor, red.valueBg) >= 4.5, '★ 红底卡表格链接对比度须 ≥ 4.5，实际 ' + contrast(red.linkColor, red.valueBg).toFixed(2) + '（' + red.linkColor + ' on ' + red.valueBg + '）');
+      /* 用户明确要求链接保持原品牌蓝 #1a73e8；它压在统一日间暖纸 #fbf6ec 上对比度约 4.18
+       * （压白底时 4.50）。保留原蓝优先于硬凑 4.5，这里只守住可读下限 4.0。 */
+      truthy(contrast(red.linkColor, red.valueBg) >= 4.0, '★ 红底卡表格链接对比度须 ≥ 4.0，实际 ' + contrast(red.linkColor, red.valueBg).toFixed(2) + '（' + red.linkColor + ' on ' + red.valueBg + '）');
       const tc = parseRgb(red.titleColor);
       truthy(tc && tc[0] < 80 && tc[1] < 80 && tc[2] < 80, '★ 红底卡标题文字应保持黑色（深色墨），实际 ' + JSON.stringify(red.titleColor));
       const ic = parseRgb(red.titleIconColor);
@@ -4860,29 +4885,130 @@ module.exports = async function runContent(ctx) {
       }
       truthy(red.auto, '必须能量到卡片内的抓取子模块探针');
       console.log('        红底卡抓取子模块: ' + JSON.stringify(red.auto));
-      truthy(red.auto.bg === 'rgb(255, 255, 255)', '★ 红底卡抓取进表的子模块应是白底（内容面），实际 ' + JSON.stringify(red.auto.bg));
+      truthy(red.auto.bg === CONTENT_BG, '★ 红底卡抓取进表的子模块应与内容格统一为日间内容纸面 ' + CONTENT_BG + '，实际 ' + JSON.stringify(red.auto.bg));
+      truthy(red.auto.bg === red.valueBg, '抓取子模块与内容格必须共用同一内容面，实际 ' + JSON.stringify({ auto: red.auto.bg, cell: red.valueBg }));
       const avc = parseRgb(red.auto.valueColor);
       truthy(avc && avc[0] < 80 && avc[1] < 80 && avc[2] < 80, '★ 红底卡抓取子模块内文字应为深色墨，实际 ' + JSON.stringify(red.auto.valueColor));
-      truthy(contrast(red.auto.valueColor, red.auto.bg) >= 7, '★ 红底卡抓取子模块深字白底对比度须 ≥ 7，实际 ' + contrast(red.auto.valueColor, red.auto.bg).toFixed(2));
+      truthy(contrast(red.auto.valueColor, red.auto.bg) >= 7, '★ 红底卡抓取子模块深字与内容纸面对比度须 ≥ 7，实际 ' + contrast(red.auto.valueColor, red.auto.bg).toFixed(2));
       truthy(red.auto.statusAlign === 'center' && red.auto.statusJustify === 'center', '核验胶囊内部必须水平/垂直居中，实际 ' + JSON.stringify({ display: red.auto.statusDisplay, align: red.auto.statusAlign, justify: red.auto.statusJustify }));
       truthy(red.auto.statusH === 18, '核验胶囊高度应收到 18px，实际 ' + red.auto.statusH);
       truthy(Math.abs(red.auto.textCenterDelta) <= 0.75, '★ 核验胶囊文字中心应落在胶囊中心（不再贴顶），实际偏差 ' + red.auto.textCenterDelta.toFixed(2) + 'px');
       await shot(page, '28-red-bg-card-table');
-      /* 臂②：同一张表，不配自定义底色 → 仍是白底深字（防把默认浅色卡片误改坏）。 */
+      /* 臂②：同一张表，不配自定义底色 → 内容格/子模块与红底卡使用同一张日间内容纸面。 */
       await api.setConfig(Object.assign({}, CONFIG, { keywords: [mkKw('', false)] }));
       await fresh('fake-scope.html');
       await page.waitForTimeout(800);
       const plain = await readCard();
       console.log('        默认卡: ' + JSON.stringify({ theme: plain.theme, valueBg: plain.valueBg, valueColor: plain.valueColor, cardBg: plain.cardBg, titleColor: plain.titleColor, headerBtns: plain.headerBtns.map((b) => b.color) }));
       truthy(plain.panel && plain.hasTable, '默认底色对照臂也应有抓取表格');
-      truthy(plain.valueBg === 'rgb(255, 255, 255)', '未自定义底色的浅色卡片内容格应保持白底，实际 ' + JSON.stringify(plain.valueBg));
-      truthy(contrast(plain.valueColor, plain.valueBg) >= 4.5, '默认白底内容格文字对比度须 ≥ 4.5，实际 ' + contrast(plain.valueColor, plain.valueBg).toFixed(2));
+      truthy(plain.valueBg === CONTENT_BG, '未自定义底色的浅色卡片内容格也应是统一日间内容纸面 ' + CONTENT_BG + '，实际 ' + JSON.stringify(plain.valueBg));
+      truthy(plain.valueBg === red.valueBg, '自定义红底卡与默认浅色卡的内容面必须统一，实际 ' + JSON.stringify({ red: red.valueBg, plain: plain.valueBg }));
+      truthy(contrast(plain.valueColor, plain.valueBg) >= 4.5, '默认内容纸面文字对比度须 ≥ 4.5，实际 ' + contrast(plain.valueColor, plain.valueBg).toFixed(2));
       const ptc = parseRgb(plain.titleColor);
       truthy(ptc && ptc[0] < 120 && ptc[1] < 120 && ptc[2] < 120, '默认浅色卡标题应保持原来的深色墨，实际 ' + JSON.stringify(plain.titleColor));
       truthy(plain.headerBtns.length >= 3 && plain.headerBtns.every((b) => { const c = parseRgb(b.color); return c && c[0] < 120 && c[1] < 120 && c[2] < 120; }), '默认浅色卡抬头按钮应保持原来的深色图标，实际 ' + JSON.stringify(plain.headerBtns));
-      truthy(plain.auto && plain.auto.bg === 'rgb(255, 255, 255)', '默认浅色卡的抓取子模块也应是白底内容面，实际 ' + JSON.stringify(plain.auto));
+      truthy(plain.auto && plain.auto.bg === CONTENT_BG, '默认浅色卡的抓取子模块也应是统一日间内容纸面，实际 ' + JSON.stringify(plain.auto));
       truthy(Math.abs(plain.auto.textCenterDelta) <= 0.75, '默认浅色卡核验胶囊文字中心也存在偏差：' + plain.auto.textCenterDelta.toFixed(2) + 'px');
     } finally {
+      await api.setConfig(CONFIG).catch(() => {});
+    }
+  });
+
+  /* ---------------------------------------------------------- 日夜统一配色（2026-12-23 第四轮） */
+  await test('★ 日夜统一配色：白天暖纸黑字，夜晚卡片/标题暖纸黑字、内容格与子模块深色纸纹白字', async () => {
+    const readPalette = () => page.evaluate(() => {
+      const host = document.getElementById('kh-important-note-host');
+      const sr = host && host.shadowRoot;
+      if (!sr) return { panel: false };
+      const card = Array.from(sr.querySelectorAll('.khin-item')).find((it) => it.querySelector('table.kh-table-fetch'));
+      if (!card) return { panel: true, card: false };
+      const styleOf = (el) => {
+        if (!el) return null;
+        const c = getComputedStyle(el);
+        return { bg: c.backgroundColor, img: c.backgroundImage, color: c.color };
+      };
+      const table = card.querySelector('table.kh-table-fetch');
+      const label = table.querySelector('td.kh-table-label');
+      const value = label && label.nextElementSibling;
+      let auto = null;
+      if (value) {
+        const probe = document.createElement('div');
+        probe.innerHTML = '<details class="kh-auto-kids" open><summary><span class="kh-auto-status is-ok" data-kh-reg-state="ok" role="button" tabindex="0">核验完成</span></summary><div class="kh-auto-list"><div class="kh-auto-kv"><span class="kh-auto-v"><span class="kh-auto-line is-name">样例主体名称</span><span class="kh-auto-short">样例简称</span></span></div></div></details>';
+        const details = probe.firstElementChild;
+        value.appendChild(details);
+        const dcs = getComputedStyle(details);
+        const vline = details.querySelector('.kh-auto-line');
+        const short = details.querySelector('.kh-auto-short');
+        auto = {
+          bg: dcs.backgroundColor, img: dcs.backgroundImage, color: getComputedStyle(vline).color,
+          shortColor: short ? getComputedStyle(short).color : ''
+        };
+        details.remove();
+      }
+      const btns = Array.from(card.querySelectorAll('.khin-item-head .khin-item-fold, .khin-item-head .khin-item-more, .khin-item-head .khin-item-close'));
+      return {
+        panel: true, card: true, theme: host.getAttribute('data-kh-theme') || '',
+        card: styleOf(card), title: styleOf(card.querySelector('.khin-item-kw')),
+        note: styleOf(card.querySelector('.khin-item-note')),
+        label: styleOf(label), value: styleOf(value), auto,
+        buttons: btns.map((b) => styleOf(b).color)
+      };
+    });
+    const parseRgb = (s) => {
+      const m = String(s || '').match(/rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/);
+      return m ? [+m[1], +m[2], +m[3]] : null;
+    };
+    const isDark = (s) => { const c = parseRgb(s); return !!c && c[0] < 80 && c[1] < 80 && c[2] < 80; };
+    const isLight = (s) => { const c = parseRgb(s); return !!c && c[0] > 220 && c[1] > 220 && c[2] > 220; };
+    try {
+      await page.emulateMedia({ colorScheme: 'light' });
+      await api.setConfig(Object.assign({}, CONFIG, { keywords: [mkKw('', false)] }));
+      await fresh('fake-scope.html');
+      await page.waitForTimeout(800);
+      const day = await readPalette();
+      console.log('        日间配色: ' + JSON.stringify(day));
+      truthy(day.panel && day.card, '日间应渲染出带抓取表的真实卡片');
+      truthy(day.theme !== 'dark', '前置：日间宿主不应是 dark，实际 ' + JSON.stringify(day.theme));
+      eq(day.card.bg, 'rgb(251, 246, 236)', '日间卡片纸面应为浅黄暖纸');
+      truthy(day.card.img !== 'none', '日间卡片应有纸纹，不再是一块纯白平面');
+      eq(day.label.bg, 'rgba(0, 0, 0, 0)', '日间标题单元格应透明露出卡片底色');
+      eq(day.label.img, 'none', '日间标题格不应再叠自己的纹理');
+      eq(day.value.bg, day.card.bg, '日间内容格底色应与卡片纸面统一');
+      eq(day.auto && day.auto.bg, day.value.bg, '日间抓取子模块底色应与内容格统一');
+      truthy(day.auto && day.value.img !== 'none' && day.value.img === day.auto.img, '日间内容格与抓取子模块必须同一套纸纹');
+      for (const [k, s] of [['标题', day.title], ['备注', day.note], ['标题格', day.label], ['内容格', day.value], ['抓取子模块', day.auto]]) {
+        truthy(s && isDark(s.color), '日间' + k + '文字应为黑色（深墨），实际 ' + JSON.stringify(s && s.color));
+      }
+      truthy(day.buttons.length >= 3 && day.buttons.every(isDark), '日间抬头按钮图标应保持深色，实际 ' + JSON.stringify(day.buttons));
+      truthy(day.auto && isDark(day.auto.shortColor), '日间抓取子模块的简称小字也应保持深色，实际 ' + JSON.stringify(day.auto && day.auto.shortColor));
+      await shot(page, '30-note-palette-day');
+
+      await page.emulateMedia({ colorScheme: 'dark' });
+      await fresh('fake-scope.html');
+      await page.waitForTimeout(800);
+      const night = await readPalette();
+      console.log('        夜间配色: ' + JSON.stringify(night));
+      truthy(night.panel && night.card, '夜间应渲染出带抓取表的真实卡片');
+      eq(night.theme, 'dark', '前置：页面切到深色后宿主应读到 data-kh-theme=dark，实际 ' + JSON.stringify(night.theme));
+      eq(night.card.bg, 'rgb(234, 223, 200)', '夜间卡片应保持暖纸底以托住黑色标题与黑字');
+      truthy(night.card.img !== 'none', '夜间卡片应有暖纸纹');
+      eq(night.label.bg, 'rgba(0, 0, 0, 0)', '夜间标题单元格应透明露出卡片暖纸底');
+      eq(night.label.img, 'none', '夜间标题格不应再叠深色内容纹');
+      for (const [k, s] of [['标题', night.title], ['备注', night.note], ['标题格', night.label]]) {
+        truthy(s && isDark(s.color), '夜间' + k + '文字应保持黑色（深墨），实际 ' + JSON.stringify(s && s.color));
+      }
+      truthy(night.buttons.length >= 3 && night.buttons.every(isDark), '夜间抬头按钮图标应保持深色，实际 ' + JSON.stringify(night.buttons));
+      eq(night.value.bg, 'rgb(17, 28, 35)', '夜间内容格底色应切到深色纸面');
+      truthy(night.value.img !== 'none', '夜间内容格应有暗色纸纹，与暖纸卡片区分开');
+      eq(night.auto && night.auto.bg, night.value.bg, '夜间抓取子模块底色应与内容格统一为深色纸面');
+      truthy(night.auto && night.auto.img !== 'none' && night.auto.img === night.value.img, '夜间内容格与抓取子模块必须共用同一套暗纹');
+      for (const [k, s] of [['内容格', night.value], ['抓取子模块', night.auto]]) {
+        truthy(s && isLight(s.color), '夜间' + k + '文字应改为白色/近白，实际 ' + JSON.stringify(s && s.color));
+      }
+      truthy(night.auto && isLight(night.auto.shortColor), '夜间抓取子模块的简称小字也应保持浅色，实际 ' + JSON.stringify(night.auto && night.auto.shortColor));
+      await shot(page, '30-note-palette-night');
+    } finally {
+      await page.emulateMedia({ colorScheme: 'light' }).catch(() => {});
       await api.setConfig(CONFIG).catch(() => {});
     }
   });
@@ -4964,6 +5090,90 @@ module.exports = async function runContent(ctx) {
     truthy(fold.vdFont === '9px' && fold.vdLine === '13px', '收起态核验胶囊应随抬头收到 9px/13px，实际 ' + fold.vdFont + '/' + fold.vdLine);
     truthy(fold.cardH <= 28, '收起态整卡高度应明显小于上一版 33px（预期约 26px），实际 ' + fold.cardH);
     await shot(page, '29-note-compact-folded');
+  });
+
+  /* ------------------------------------------ 7h. 图片资源：卡片小图 / 灯箱原图 / 关闭释放 */
+  group('7h. 图片小图懒加载与按需释放（2026-12-23 第四轮）', { aspects: ['interact'] });
+
+  await test('★ 卡片图走小图占位进可见区后再取，灯箱仍开原图；关闭灯箱后大图 src 立即释放且可再次打开', async () => {
+    await api.setConfig(CONFIG).catch(() => {});
+    await fresh('thumb-large.html');
+    const readThumbs = () => page.evaluate(() => {
+      const host = document.getElementById('kh-important-note-host');
+      const sr = host && host.shadowRoot;
+      if (!sr || !sr.querySelector('.khin-panel')) return [];
+      return Array.from(sr.querySelectorAll('.khin-item img[data-kh-full-src]')).map((im) => {
+        const r = im.getBoundingClientRect();
+        return {
+          src: im.getAttribute('src') || '',
+          full: im.getAttribute('data-kh-full-src') || '',
+          state: im.getAttribute('data-kh-thumb') || '',
+          complete: im.complete,
+          natW: im.naturalWidth, natH: im.naturalHeight,
+          w: Math.round(r.width), h: Math.round(r.height),
+          x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2)
+        };
+      });
+    });
+    let imgs = [];
+    for (let i = 0; i < 30; i++) {
+      await page.waitForTimeout(200);
+      imgs = await readThumbs();
+      if (imgs.length && imgs.every((it) => it.state === '1' && it.src.indexOf('data:image/') === 0)) break;
+    }
+    console.log('        卡片图: ' + JSON.stringify(imgs));
+    truthy(imgs.length >= 2, '卡片中应至少有 2 张图片，实际 ' + imgs.length);
+    truthy(imgs.every((it) => it.state === '1'), '卡片图片应已由后台小图接管（data-kh-thumb="1"），实际 ' + JSON.stringify(imgs.map((it) => it.state)));
+    truthy(imgs.every((it) => it.src.indexOf('data:image/') === 0), '卡片 img 的 src 应是缩小后的 data URL，实际 ' + imgs.map((it) => it.src.slice(0, 32)));
+    truthy(imgs.every((it) => /^https?:\/\//.test(it.full) && it.full.indexOf('audit-assets/shot-1.png') >= 0), '原图地址必须保存在 data-kh-full-src，供 OCR/灯箱按需读取：' + JSON.stringify(imgs.map((it) => it.full)));
+    truthy(imgs.every((it) => it.natW === 200 && it.natH > 0 && it.natH <= 60), '★ 1280×360 的原图必须真正缩成最长边 200px 的小图（预期 200×56），实际 ' + JSON.stringify(imgs.map((it) => [it.natW, it.natH])));
+    truthy(imgs.every((it) => it.w > 0 && it.h > 0), '卡片图片必须真实可见，实际 ' + JSON.stringify(imgs.map((it) => [it.w, it.h])));
+
+    const lbState = () => page.evaluate(() => {
+      const h = document.getElementById('kh-note-lightbox');
+      if (!h || !h.shadowRoot) return null;
+      const box = h.shadowRoot.querySelector('.kh-lb');
+      const im = h.shadowRoot.querySelector('.kh-lb-img');
+      const idx = h.shadowRoot.querySelector('.kh-lb-idx');
+      return { hidden: box.hidden, src: im ? (im.getAttribute('src') || '') : '', index: idx ? String(idx.textContent || '').trim() : '', natW: im ? im.naturalWidth : 0, natH: im ? im.naturalHeight : 0 };
+    });
+    const openIdx = async (idx) => {
+      await page.evaluate((i) => {
+        const sr = document.getElementById('kh-important-note-host').shadowRoot;
+        const im = sr.querySelectorAll('.khin-item img[data-kh-full-src]')[i];
+        im.scrollIntoView({ block: 'center' });
+      }, idx);
+      await page.waitForTimeout(150);
+      const pt = (await readThumbs())[idx];
+      await page.mouse.click(pt.x, pt.y);
+      for (let i = 0; i < 10; i++) {
+        await page.waitForTimeout(150);
+        const st = await lbState();
+        if (st && !st.hidden && st.src && st.natW > 0) return st;
+      }
+      return await lbState();
+    };
+
+    let lb = await openIdx(0);
+    console.log('        灯箱（首次点小图）: ' + JSON.stringify(lb));
+    truthy(lb && !lb.hidden, '点卡片小图应打开灯箱');
+    truthy(/^https?:\/\//.test(lb.src) && lb.src.indexOf('audit-assets/shot-1.png') >= 0, '★ 灯箱必须读取原图地址（http(s)），不能把卡片的小图 data URL 当大图：' + lb.src.slice(0, 80));
+    truthy(lb.natW === 1280 && lb.natH === 360, '★ 灯箱里的原图必须恢复为完整尺寸 1280×360，实际 ' + lb.natW + '×' + lb.natH);
+    truthy(lb.index === '1 / 2', '相册应包含同格的两张原图（索引 1 / 2），实际 ' + lb.index);
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(250);
+    let closed = await lbState();
+    console.log('        灯箱关闭后: ' + JSON.stringify(closed));
+    truthy(closed && closed.hidden, 'Esc 应关闭灯箱');
+    eq(closed.src, '', '★ 关闭灯箱必须立即移除大图 img 的 src（释放完整位图引用）');
+    const stillThumbs = await readThumbs();
+    truthy(stillThumbs.every((it) => it.state === '1' && it.src.indexOf('data:image/') === 0), '关闭灯箱后卡片小图应仍正常显示，不反向掉回占位');
+
+    lb = await openIdx(1);
+    truthy(lb && !lb.hidden && /^https?:\/\//.test(lb.src), '★ 关闭后再次点第二张小图应能重新打开灯箱并读取原图（复位后 _apply 仍可用）');
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(200);
+    await api.setConfig(CONFIG).catch(() => {});
   });
 
   await api.setConfig(CONFIG).catch(() => {});

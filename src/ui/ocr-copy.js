@@ -31,7 +31,7 @@
      * 右侧全文栏在窄视口下会挤占图片空间，用户要能临时收起；按钮的两个标签同样只认这张表
      * （灯箱/面板不许自己写这两句 —— 源码契约会红）。 */
     /* 2.0.16.8（用户 m21072）：大图容器去掉暗色遮罩后，必须有一个看得见的关闭出口。 */
-  lbClose: '关闭（Esc）',
+  lbClose: '关闭 · Esc',
   /* 2.0.16.8（用户 m21072）：PDF 当页打开时没有可渲染的页面，舞台只放占位牌；正文栏空着要说清原因。 */
   lbPdfNoText: '这份 PDF 还没识别出文字；原件可以点「在新标签页打开」',
   lbPdfReading: '正在读取这份 PDF 的文字…',
@@ -41,7 +41,7 @@
     lbPdfEncrypted: '这份 PDF 加密了，读不出文字；原件可以点「在新标签页打开」',
     /* 【2.0.19.26 · 用户 m13012】失败后不再只能干等 10 分钟，侧栏给一次立刻重读的机会 */
     lbRetry: '重试',
-    lbRetryTip: '立刻重新读取这份 PDF（会重新解析一次）',
+    lbRetryTip: '立即重读 PDF',
   /* 2.0.16.8（用户 m22343）：PDF 本体进容器 —— 取字节期间与取不到时各一句，别只给个空牌子。 */
   lbPdfLoading: '正在打开原件…',
   lbPdfFail: '原件打不开（可能是需要登录或地址过期）；可以先看右侧识别出的文字，或点「在新标签页打开」',
@@ -58,19 +58,19 @@
      *     Denied 专指"这个地址不允许扩展去读"（私网/本机地址被入口闸门拦下）。 */
     paneOcr: 'OCR 识别',
     paneOcrBusy: '识别中…',
-    paneOcrTip: '识别这张图里的文字（识别后在这里显示全文）',
+    paneOcrTip: '识别图中文字 · 结果显示在全文栏',
     paneOcrFail: '识别失败，点这里重试',
     paneOcrDenied: '这个地址不允许识别（仅限公网图片）',
     /* ---- 全文栏可拖动（2.0.2.1 需求 4）----
      * 默认停靠在大图右侧，但用户能把它拖到顺手的位置；这句话是标题栏的 title，
      * 也是「怎么把它弄回去」的唯一提示（双击标题栏复位），所以必须写在真源里。 */
-    paneDrag: '拖动这里移动全文栏（双击回到默认位置）',
+    paneDrag: '拖动移动全文栏 · 双击复位',
     /* 【2.0.16.9 · 用户 m22479】全文栏右下角抓手：宽高由用户自己拖。 */
-    paneResize: '拖动这里调整宽高',
+    paneResize: '拖动调整全文栏大小',
     /* ---- 2026-10-12 重要笔记卡的「多命中」面 ----
      * 一张卡命中多个时默认只展最短一条，右侧计数小标 + 点开的下拉（2.0.1.15 需求 1）。
      * 悬停说明 / 下拉头行同样不许在面板里写死。 */
-    moreHits: '点开看全部 {n} 个命中',
+    moreHits: '展开全部 {n} 个命中',
     hitsTotal: '共 {n} 条',
     /* ---- 面板四处标题文案的归真源（2.0.1.15 的 UI 修复批）----
      * 这四句原来写死在 important-note.js 里，改文案的人根本找不到它们；面板自订契约要求
@@ -84,8 +84,8 @@
      * 面板里一个中文都不许自己写：条数、收起、定位、复制、空态全在这里。 */
     /* 【台账 #2】只剩一种形态：收起 = 换回那颗圆形小按钮。 */
     collapseBtn: '收起',
-    collapseTip: '收起成小圆钮（在页面任意位置单独按一下 Shift 也能收起或展开）',
-    shortcutShiftTip: '单独按 Shift 收起或展开',
+    collapseTip: '收起面板 · 单独按 Shift 可收放',
+    shortcutShiftTip: '按 Shift 收起 / 展开面板',
     locate: '定位',
     locateTip: '在页面里定位第一个命中词',
     copyAll: '复制这几条',
@@ -94,16 +94,16 @@
     rowCount: '{n} 处',
     /* 【2.0.8.4 需求③】浮窗单卡收起/展开：逐卡折叠，只留标签行。
      * 箭头是装饰，真实语义挂在这两句悬停说明上（读屏靠 title / aria-expanded）。 */
-    cardCollapse: '收起这张卡片',
-    cardExpand: '展开这张卡片',
+    cardCollapse: '收起卡片',
+    cardExpand: '展开卡片',
     /* 【2026-12-16 · 用户需求②】悬窗卡片里直接改“默认收起/展开”，并回填关键词配置。
      * 按钮文案显示的是**当前默认态**；点击翻成另一态。 */
     cardDefaultExpanded: '默认展开',
     cardDefaultCollapsed: '默认收起',
-    cardDefaultTipToCollapse: '当前默认展开，点击改为默认收起并写回关键词配置',
-    cardDefaultTipToExpand: '当前默认收起，点击改为默认展开并写回关键词配置',
-    cardDefaultSavedCollapse: '已设为默认收起，并写回关键词配置',
-    cardDefaultSavedExpand: '已设为默认展开，并写回关键词配置',
+    cardDefaultTipToCollapse: '默认展开 · 点击改为默认收起',
+    cardDefaultTipToExpand: '默认收起 · 点击改为默认展开',
+    cardDefaultSavedCollapse: '默认已设为收起',
+    cardDefaultSavedExpand: '默认已设为展开',
     /* 【2.0.8.6 需求①】图文合并里「默认不展示」的那几行：卡片底部一个开关，{n} = 几条。 */
     mergeMore: '显示 {n} 条合并行',
     mergeLess: '收起合并行',
@@ -122,18 +122,18 @@
     tabNote: '笔记',
     tabAi: 'AI 助手',
     aiSend: '发送',
-    aiSendTip: '发送（Enter 发送，Shift+Enter 换行）',
+    aiSendTip: '发送 · Enter 发送，Shift+Enter 换行',
     aiPlaceholder: '问点什么…（纯自由对话，不会带上页面内容）',
     aiThinking: '正在回复…',
     /* 【2.0.16.4 · 用户 m19483】只剩太极AI：这里不再是「API 没配好」，而是助手被关掉了 / 通道没起来。 */
-    aiNeedKey: 'AI 助手现在不可用：去设置页「AI 助手」里打开「在面板里显示 AI 助手」，并确认已经登录太极AI。',
+    aiNeedKey: 'AI 助手不可用 · 到设置页「AI 助手」开启并登录太极AI',
     aiOpenOptions: '去设置',
     aiClear: '清空',
-    aiClearTip: '清空对话并开一个新会话（太极AI 那边也换一个对话窗；关掉本标签页同样换新）',
+    aiClearTip: '清空并新开会话 · 太极AI 同步换新',
     aiEmpty: '还没有对话',
     /* ----【2.0.16.4 · m19483】只剩太极AI 一条通路（网页对话 / API 两条已整条删除） ---- */
     aiModeTaiji: '太极AI 网页通路',
-    aiModeTaijiTip: '走太极AI 站点，后台直接请求，不开标签页；在设置页登录一次、可选模型',
+    aiModeTaijiTip: '后台直连太极AI · 不打开新标签页',
     /* 【2.0.16.7 · m20763】同法人校验的每条通道都可以单独关；结果要写清是哪条给的。 */
     entSrcSogou: '搜狗企业卡',
     entSrcAiqicha: '爱企查',
@@ -144,26 +144,26 @@
     aiAvMe: '我',
     aiCopy: '复制',
     /* 【2.0.18 · m24086/m24077/m24105】面板内换模型 / 联网搜索 / 发图 */
-    aiModelTip: '换个模型（不用去设置页）',
+    aiModelTip: '切换模型',
     aiModelLoading: '模型…',
     aiModelNone: '没有模型（到设置页刷新）',
     aiModelLabel: '模型',
     aiEmptyHead: '问一句，或者发张图',
-    aiEmptyHint: '联网默认已开；图片可直接粘贴或拖进来（查图标是否蹭知名应用）',
+    aiEmptyHint: '联网已开 · 可粘贴或拖入图片',
     aiWebSearch: '联网',
-    aiWebSearchTip: '让站点先联网搜索再回答（网页版同款）',
+    aiWebSearchTip: '回答前先联网搜索',
     aiWebOn: '已联网',
     aiAddImage: '+ 图片',
-    aiAddImageTip: '选图片或直接粘贴（最多 3 张，单张 ≤5MB）',
-    aiDropImage: '移除这张图',
+    aiAddImageTip: '添加图片 · 可粘贴，最多 3 张，单张 ≤ 5MB',
+    aiDropImage: '移除图片',
     aiImageAsk: '请看我发的这张图片：先描述它是什么；如果这是应用图标或 App 界面，判断它在模仿哪个知名应用或品牌，并指出是否有赌博、色情低俗、资金盘、诈骗、违规贷款等风险迹象。',
     aiModelNoImg: '当前模型不支持看图：换带「可看图」标记的模型再发图',
     /* 【2.0.18 · m24795】主标题/图标风险初筛：徽标 + 卡内一行 + 按需 AI 深查 */
     riskOk: '✓ 未发现',
     riskWarn: '? 待核',
     riskBad: '⚠ 风险',
-    riskTipPrefix: '主标题/图标风险初筛（本地词库）：',
-    riskTipIcon: '图标也抓到了，可点卡内「AI 深查」看是否仿冒知名应用',
+    riskTipPrefix: '风险初筛 · 本地词库',
+    riskTipIcon: '可点「AI 深查」核验图标是否仿冒知名应用',
     riskLocal: '本地词库',
     riskSens: '{tag}：「{w}」',
     riskBrand: '名称含品牌「{w}」',
@@ -172,9 +172,9 @@
     riskAppHit: '与违规应用「{w}」同名或高度相似',
     riskLike: '与「{ref}」高度相似',
   /* 【2.0.18.2 · 用户 m27947】内网 / 非 https 的图标不取也不外发，卡片要说明为什么没看图。 */
-  riskIconSkip: '图标未外发（内网或非 https 地址），本轮只按名称核验',
+  riskIconSkip: '图标未外发（内网或非 HTTPS）· 本轮只按名称核验',
   /* 【2.0.19.17 · 用户 m09873】取到图但没能送到平台，要明说，不能让用户以为模型看过图。 */
-  riskIconLost: '图标没能送到九问（上传端点不通，且不是公网地址），本轮只按名称核验',
+  riskIconLost: '图标上传失败 · 本轮只按名称核验',
   /* 【2.0.17.5 · 用户 m26340】深查结论块改成「徽标 + 结论短语 + 依据」，这些是结论短语。 */
   riskHdScan: '正在核验',
   riskHdBad: '发现风险',
@@ -198,7 +198,7 @@
     riskTipCount: '共 {n} 处待处理',
     riskTipClean: '本卡没发现要处理的问题',
     riskBrandShort: '蹭「{w}」',
-    riskScanning: '名称与图标是否仿冒知名应用，并查资金盘 / 博彩 / 诈骗等',
+    riskScanning: '排查仿冒知名应用及资金盘、博彩、诈骗风险',
     riskUnknownHead: 'AI 未查明',
     riskAiHead: 'AI 深查',
     riskQueued: '未发现命中词，AI 核验排队中',
@@ -229,10 +229,10 @@
   valCopy: '复制',
   valCopied: '已复制',
   valCopyFail: '复制失败，请手动选中复制',
-  valCopyTip: '复制完整内容（当前只展示一行）',
+    valCopyTip: '复制完整内容 · 当前仅显示一行',
   /* 登记号核验：徽标与悬停只陈述编号核验、官方登记字段及实际覆盖状态，不输出著作权人一致/不一致结论。 */
   regVerify: '核验',
-  regVerifyTip: '拿这个编号去版权监测站点查公开登记信息（会消耗一次查询配额）',
+  regVerifyTip: '按登记号查询公开信息 · 消耗一次查询额度',
   regVerifyWait: '核验中…',
   regVerifySearched: '登记号核验：已查到公开登记信息',
   regVerifyOk: '✓ 已核验',
@@ -242,20 +242,20 @@
   regVerifyExpired: '登录已过期，请重新登录后再试',
   regVerifyDown: '核验服务暂时不可用',
   regVerifyQuota: '综合查询次数已用完',
-  regVerifyNoOwner: '官方登记信息未返回著作权人，卡片值保持不变',
+  regVerifyNoOwner: '官方未返回著作权人 · 保留卡片原值',
   regVerifyOwners: '官方著作权人',
   regVerifyReplaced: '著作权人：已采用官方登记信息',
-  regVerifyOwnerStale: '著作权人：卡片中仍有未更新的值，请刷新或点核验重试',
-  regVerifyOff: '自动核验已关（点徽标可手动查）',
+  regVerifyOwnerStale: '著作权人未同步 · 请刷新或重新核验',
+  regVerifyOff: '自动核验已关 · 点击可手动核验',
   regVerifyRecheck: '重查',
   /* 【2.0.22.9 · P1-3】图片识别进度（面板顶部一行）：{done}/{total} 是"已识别/本页共几张"。 */
   ocrProgBusy: '图片识别 {done}/{total}',
   ocrProgFail: '有 {failed} 张识别失败（共 {total} 张）',
-  ocrProgTip: '本页图片识别进度；全部识别完这一行自动消失',
+  ocrProgTip: '本页图片识别进度 · 完成后自动隐藏',
   ocrProgStop: '全部取消',
-  ocrProgStopTip: '放弃还没识别完的图（已经识别出来的保留）',
+  ocrProgStopTip: '停止剩余图片 · 已识别的保留',
   qrClose: '关闭',
-  riskWhyTip: '展开判断细节与信源',
+  riskWhyTip: '展开依据与信源',
   riskWhyDetail: '细节',
   riskWhyPkg: '包名',
   riskPkgNone: '未关联违规网站',
@@ -263,7 +263,7 @@
   riskPkgRisky: '包名指向违规网站',
     /* 【2.0.19.20 · 用户 m11366】缓存命中默认不重跑，卡片上给一个显式的重查入口。 */
     riskRecheck: '重查',
-    riskRecheckTip: '重新核验这一张（会重新消耗额度）',
+    riskRecheckTip: '重新核验 · 将消耗一次额度',
     riskDevNone: '未发现异常',
     riskDevWatch: '有可疑迹象',
     riskDevRisky: '有风险迹象',
@@ -306,7 +306,7 @@
     /* 【2.0.16.6 · 用户 m19162 问题② / m19938】值本身看着像 OCR 噪声（中文里夹孤立字母）：
      * 不丢、不改、不改判定（m19385 选 A），只在值后面标一枚「⚠」并说明为什么要人工看一眼。 */
     imgSuspect: '识别可能有误',
-    imgSuspectTip: '这段值像被 OCR 抄花了（中文里夹着孤立的字母或空格），建议对着图人工核对一眼。表格里仍按识别到的原文展示。',
+    imgSuspectTip: '疑似 OCR 识别有误 · 中文里夹有孤立字母或空格，建议对照图片核对',
     /* ---- 【2.0.6.5 需求②】PDF 占位（用户口径：不展示源文件，只要占位；蓝框识别中 /
      * 绿框无命中 / 命中加红框；点击后展示全文与命中内容）。话术与图片三态一一对应，
      * 只是把"这张图"换成"这份 PDF"。与图片一样：面板里不许自己写中文。 ---- */
@@ -319,7 +319,7 @@
     pdfHitTip: '这份 PDF 里出现了「{matched}」',
     pdfFailTip: '这份 PDF 读不出文字',
   /* 【2.0.19.26 · 用户 m13012】失败原因已经能说出来之后，再补一句「能怎么办」 */
-  retryTip: '10 分钟内不会自动重试；点开 PDF 可以在侧栏点「重试」立刻再读一次',
+  retryTip: '10 分钟内不会自动重试 · 点开 PDF 后可在侧栏点「重试」',
     /* 【2.0.2.13 · 用户 m03971】右键识别的图折进「重要笔记」主模块，作为一张表格卡片：
      * 左格（表头）固定叫「截图」，所有右键识别的图都塞进它右边那一格。
      * 这句是**表头内容**，不是按钮文案 —— 面板不许自己写死（源码契约会红）。 */
@@ -343,13 +343,13 @@
     paneCopyFail: '复制失败，请手动选中文字',
     paneLines: '共 {n} 行',
     /* 灯箱工具条（P3 3.4）：原本整条 bar 的中文都写死在 important-note.js 里。 */
-    lbPrev: '上一张（←）',
-    lbNext: '下一张（→）',
-    lbOut: '缩小（-）',
-    lbIn: '放大（+）',
-    lbRot: '旋转 90°（R）',
+    lbPrev: '上一张 · ←',
+    lbNext: '下一张 · →',
+    lbOut: '缩小 · -',
+    lbIn: '放大 · +',
+    lbRot: '旋转 90° · R',
     lbReset: '复位',
-    lbResetTip: '复位（也可双击图片）',
+    lbResetTip: '复位 · 也可双击图片',
     lbOpen: '在新标签页打开',
     /* 数据去向的唯一一句话（P3 3.4）：设置页 / 欢迎页所有「只存本地」都取这一条，
      * 不许各写一份措辞（原来有 5 种说法）。 */
