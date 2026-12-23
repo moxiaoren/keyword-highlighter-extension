@@ -80,7 +80,7 @@ module.exports = async function run() {
     const mark = markOf(p.bodyEl);
     eq(mark, null, '★ 成功不再画可见 ✓（任一张对上 ⇒ 绿底就是结论）');
     eq(labelCell(p.bodyEl).parentNode.getAttribute('data-kh-verdict'), 'same', '同样判为一致，状态留在行上');
-    eq(tintsOf(p.bodyEl), '|,', '【2026-12-23】标题列与内容列都不铺内联结论色；一致结论保留在 data-kh-verdict 和悬停中');
+    eq(tintsOf(p.bodyEl), '|' + C.COLOR_OK + ',' + C.COLOR_OK, '标题列不涂；每个内容列都铺一致柔绿底');
     truthy(String(labelCell(p.bodyEl).title).indexOf('广东天宸') >= 0, '悬停说出对上的项');
   });
 
@@ -95,7 +95,7 @@ module.exports = async function run() {
     const mark = markOf(p.bodyEl);
     eq(mark, null, '缺一项也只靠底色，不画行内 !');
     eq(labelCell(p.bodyEl).parentNode.getAttribute('data-kh-verdict'), 'diff', '状态仍记在行上');
-    eq(tintsOf(p.bodyEl), '|', '【2026-12-23】不一致也不再铺内联底色，内容面统一走主题');
+    eq(tintsOf(p.bodyEl), '|' + C.COLOR_BAD, '标题列不涂；内容列铺不一致橙红底');
     const tip = String(labelCell(p.bodyEl).title);
     truthy(tip.indexOf('广东天宸') >= 0 && tip.indexOf('维沃') >= 0, '悬停既说有、也说缺：' + tip);
     truthy(tip.indexOf(KH.OcrCopy.VIEW.imgCmpRuleTip) >= 0, '悬停末尾给口径');
@@ -109,7 +109,7 @@ module.exports = async function run() {
     const mark = markOf(p.bodyEl);
     eq(mark, null, '一个都没对上也不画行内 !');
     eq(labelCell(p.bodyEl).parentNode.getAttribute('data-kh-verdict'), 'diff');
-    eq(tintsOf(p.bodyEl), '|', '【2026-12-23】不一致也不再铺内联底色，内容面统一走主题');
+    eq(tintsOf(p.bodyEl), '|' + C.COLOR_BAD, '标题列不涂；内容列铺不一致橙红底');
     truthy(String(labelCell(p.bodyEl).title).indexOf('维沃') >= 0, '悬停说出缺的项');
   });
 
@@ -123,7 +123,7 @@ module.exports = async function run() {
     truthy(tip.indexOf('没取到值') >= 0, '说成没取到值：' + tip);
     falsy(tip.indexOf(KH.OcrCopy.VIEW.imgCmpDiffTip.split('{')[0]) >= 0, '不该说「图上没有」：' + tip);
     eq(labelCell(p.bodyEl).parentNode.getAttribute('data-kh-verdict'), 'unknown', '没有比对基准值 = 无法判断，不再当成明确不一致');
-    eq(tintsOf(p.bodyEl), '|', '【2026-12-23】未查明也不铺内联底色，内容面统一走主题');
+    eq(tintsOf(p.bodyEl), '|' + C.COLOR_UNKNOWN, '标题列不涂；内容列无法判断用浅黄第三态底，不能借用一致绿/不一致橙红');
     eq(markOf(p.bodyEl), null, '第三态同样不画可见行内符号');
     truthy(C.COLOR_UNKNOWN !== C.COLOR_BAD && C.COLOR_UNKNOWN !== C.COLOR_OK, '与另外两态颜色不同');
   });
@@ -142,7 +142,7 @@ module.exports = async function run() {
     p.applyImgMarks();
     const cell = labelCell(p.bodyEl);
     eq(cell.parentNode.getAttribute('data-kh-verdict'), 'diff', '有明确对不上的项就仍是确定的不一致');
-    eq(cell.style.background + '|' + valueCell(p.bodyEl).style.background, '|', '【2026-12-23】明确不一致不铺内联底；结论仍保留为 diff');
+    eq(cell.style.background + '|' + valueCell(p.bodyEl).style.background, '|' + C.COLOR_BAD, '标题列不涂；不能把明确不一致降成无法判断');
     const tip = String(cell.title);
     truthy(tip.indexOf('维沃') >= 0 && tip.indexOf('没取到值') >= 0 && tip.indexOf('开发者') >= 0, '确定缺项与无法比较的原因分别说明：' + tip);
   });
@@ -157,7 +157,7 @@ module.exports = async function run() {
     p.applyImgMarks();
     eq(p.bodyEl.querySelectorAll('.kh-verdict').length, 0, '成功行不画可见徽标');
     eq(labelCell(p.bodyEl).parentNode.getAttribute('data-kh-verdict'), 'same', '成功行仍记着结论');
-    truthy(!labelCell(p.bodyEl).style.background && !valueCell(p.bodyEl).style.background, '【2026-12-23】两列都不铺内联结论色，内容面统一走主题');
+    truthy(!labelCell(p.bodyEl).style.background && valueCell(p.bodyEl).style.background === C.COLOR_OK, '标题列不涂；内容列铺一致柔绿底');
     eq(p.bodyEl.querySelectorAll('.kh-cmp-mark').length, 0, '旧的小符号不再出现');
 
     p.imgItems = [item('https://ex.com/a.png', null), item('https://ex.com/b.png', null)];

@@ -531,7 +531,6 @@ body.kh-options #batch-bar .kh-batch-info {
   font-weight: 500;
   white-space: nowrap;
 }
-body.kh-options #batch-bar.has-selection .kh-batch-info { color: var(--ws-accent-strong); font-weight: 700; }
 body.kh-options #batch-bar .kh-mini-btn {
   display: inline-flex;
   align-items: center;
@@ -790,19 +789,6 @@ body.kh-options .kh-cell-label > span:last-child {
   white-space: nowrap;
 }
 body.kh-options .kh-axis-arrow { flex: 0 0 auto; }
-body.kh-options .pin-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 24px;
-  padding: 0 7px;
-  border: 1px solid var(--ws-pin-line);
-  border-radius: 999px;
-  background: var(--ws-pin-bg);
-  color: var(--ws-pin-text);
-  font: 600 12px/1 var(--font-sans);
-  white-space: nowrap;
-}
 body.kh-options .kh-group-tag,
 body.kh-options .kh-chip {
   display: inline-flex;
@@ -854,9 +840,7 @@ body.kh-options .col-actions .kh-link-btn {
   white-space: nowrap;
 }
 body.kh-options .col-actions .kh-link-btn:hover { border-color: var(--ws-border); background: var(--ws-rowbtn-bg); color: var(--ws-accent-strong); }
-body.kh-options .col-actions .kh-link-btn.is-danger,
 body.kh-options .col-actions .kh-link-btn[data-act="delete"] { color: var(--ws-danger); }
-body.kh-options .col-actions .kh-link-btn.is-danger:hover { border-color: var(--ws-danger-line); background: var(--ws-danger-bg); color: var(--ws-danger-strong); }
 body.kh-options .col-actions .kh-row-ops { display: inline-flex; align-items: center; gap: 2px; white-space: nowrap; }
 
 /* 表格空态（筛空是表内一行；空库由 JS 把引导节点投进同一滚动区）。 */

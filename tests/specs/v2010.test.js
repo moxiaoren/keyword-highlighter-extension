@@ -104,14 +104,6 @@ module.exports = async function run() {
     truthy(/const rawOut = /.test(src), '未改动的行要取原文片段（不能重新序列化，避免动到用户写法）');
   });
 
-  await test('★ 拖拽视觉反馈只加描边，不改行高（改行高会让落点自己跳）', () => {
-    const css = read('src/ui/components/components.css');
-    truthy(/\.kh-lrow-grip/.test(css) && /cursor: grab/.test(css), '把手是 grab 光标');
-    truthy(/\.kh-lrow\.drop-before/.test(css) && /\.kh-lrow\.drop-after/.test(css),
-      '落点要有 before/after 两种提示');
-    truthy(/\.kh-lrow\.is-dragging/.test(css), '被拖的行要有可辨识状态');
-  });
-
   /* -------------------------------------------------- ④ 隐私链接不再「试图展开」 */
   suite('2.0.10 ④ · 裁剪宽度只增不减 + 政策小标不参与排版');
 

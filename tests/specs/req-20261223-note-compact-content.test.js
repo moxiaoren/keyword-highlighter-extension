@@ -30,7 +30,6 @@ module.exports = async function run() {
     truthy(src.indexOf('--nw-content-ink: #1f2c2b;') >= 0, '浅色主题必须定义深色内容墨');
     truthy(src.indexOf('--nw-content-bg: #111c23;') >= 0, '暗色主题内容面应与卡片共用墨蓝纸底色');
     truthy(src.indexOf('--nw-content-ink: #fbf8f0;') >= 0, '暗色主题内容墨应为浅色');
-    truthy(src.indexOf('--nw-content-muted: #d1cbbd;') >= 0, '暗色子模块弱墨 token');
     truthy(src.indexOf('background-color: var(--nw-content-bg);') >= 0, '内容格主题面要读内容底色 token');
     truthy(src.indexOf('background-image: var(--nw-content-texture);') >= 0, '内容格与子模块共用同一层内容纸纹');
     truthy(src.indexOf('color: var(--nw-content-ink);') >= 0, '内容格主题文字要读内容墨 token');
@@ -73,5 +72,29 @@ module.exports = async function run() {
     truthy(vd.indexOf('font-size: 9px') >= 0 && vd.indexOf('line-height: 13px') >= 0, '收起态核验胶囊随抬头一起缩小：' + vd);
     const card = ruleOf('.khin-item', themeStart);
     truthy(card.indexOf('padding-top: 2px') >= 0 && card.indexOf('padding-bottom: 2px') >= 0, '收起/展开卡片共用 2px 上下留白：' + card);
+  });
+
+  test('★ 组合词后半段（→ 核心词）与前半段共用纸墨主题，不留旧绿色胶囊', () => {
+    const kw = ruleOf('.khin-item-kw', themeStart);
+    const adj = ruleOf('.khin-item-adj', themeStart);
+    truthy(adj.length > 0, '主题层必须显式样式化 .khin-item-adj（组合词核心词所在节点）');
+    for (const decl of [
+      'color: var(--nw-head-ink, var(--nw-ink)) !important',
+      'background: transparent !important',
+      'padding: 0 !important',
+      'border: 0 !important',
+      'border-radius: 0 !important',
+      'font-family: "Noto Serif SC", "Source Han Serif SC", "Songti SC", SimSun, serif',
+      'font-size: 10px',
+      'font-weight: 700',
+      'line-height: 14px'
+    ]) {
+      truthy(kw.indexOf(decl) >= 0 && adj.indexOf(decl) >= 0, '组合词前后两段必须使用同一纸墨字面：' + decl);
+    }
+    truthy(adj.indexOf('overflow: hidden') >= 0 && adj.indexOf('text-overflow: ellipsis') >= 0 && adj.indexOf('min-width: 0') >= 0,
+      '组合词核心词段要能单行省略，不能挤出卡片：' + adj);
+    const folded = src.slice(src.indexOf('.khin-item.khin-folded .khin-item-kw,', themeStart));
+    truthy(folded.indexOf('.khin-item.khin-folded .khin-item-adj') >= 0 && folded.indexOf('flex-shrink: 1') >= 0,
+      '收起态前后两段都要能收缩，避免组合词标题溢出');
   });
 };

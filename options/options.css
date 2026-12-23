@@ -173,14 +173,12 @@ body {
   line-height: 1.75;
 }
 .kh-dim { color: var(--text-5); }
-.kh-empty { padding: 18px; border: 1px dashed var(--border-2); border-radius: var(--r-md); color: var(--text-4); text-align: center; }
 
 /* ---------------------------------------------------------------- 筛选 / 批量栏 */
 .kh-filter-bar { display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; }
 .kh-filter-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .kh-filter-search { flex: 1 1 240px; min-width: 180px; }
-.kh-filter-sel { flex: 0 0 auto; width: 148px; }
-.kh-filter-acts { justify-content: flex-end; }   /* 次要操作（添加 / 批量导入）靠右收口 */
+.kh-filter-sel { flex: 0 0 auto; width: 148px; }   /* 次要操作（添加 / 批量导入）靠右收口 */
 
 .kh-batch-bar {
   display: flex;
@@ -307,13 +305,6 @@ body {
 .kh-checks-col { flex-direction: column; gap: 6px; }
 .kh-checks-col.is-disabled { opacity: .5; }
 .kh-check { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); cursor: pointer; }
-
-/* ---------------------------------------------------------------- 预览 */
-.kh-preview-wrap { margin-top: 10px; padding: 10px 12px; border: 1px dashed var(--border-2); border-radius: var(--r-md); background: var(--card-2); }
-.kh-preview-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
-.kh-preview-head .kh-preview-label { margin-bottom: 0; }
-.kh-preview-label { margin-bottom: 6px; color: var(--text-4); font-size: var(--fs-xs); }
-.kh-preview-line { line-height: 1.9; }
 .kh-preview-mark { padding: 1px 3px; border-radius: var(--r-sm); }
 .kh-nc-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px 14px; }
 
@@ -558,10 +549,6 @@ body {
 .kh-sidebar-version { color: var(--text-4); }
 .kh-dim { color: var(--text-4); }
 .kh-sec-lead { line-height: var(--lh-loose); }
-/* 空态：原来只有一句 2.54 对比度灰字，改为「说明 + 下一步」两层 */
-.kh-empty { padding: 22px 18px; color: var(--text-3); line-height: var(--lh-loose); }
-.kh-empty strong { color: var(--text); }
-.kh-empty .kh-empty-next { display: block; margin-top: 6px; font-size: var(--fs-sm); color: var(--text-4); }
 
 /* 2.0.8.11：页脚分隔符原本用装饰色 --text-5 当正文（1.65:1），改为可读的 --text-4 */
 .kh-foot-sep { color: var(--text-4); }
@@ -622,16 +609,6 @@ body {
 }
 
 .kh-empty-guide-steps li { margin: 3px 0; }
-
-.kh-empty-guide-kbd {
-  padding: 1px 5px;
-  border: 1px solid var(--border-2);
-  border-radius: 4px;
-  background: var(--card-2);
-  color: var(--text-2);
-  font-family: var(--font-mono);
-  font-size: var(--fs-sm);
-}
 
 /* 长任务进度：浮在页面右下，可取消；不用 modal，避免打断继续浏览 */
 .kh-progress {
@@ -795,9 +772,6 @@ body {
 .kh-lex-del { border: none; background: none; color: var(--text-3); cursor: pointer; font-size: 12px; padding: 0 2px; line-height: 1; }
 .kh-lex-del:hover { color: var(--danger); }
 .kh-lex-tag { font-size: 10px; color: var(--text-3); }
-
-/* 分享码文本框（2.0.16.8 · m21072）：长 base64 必须能整段看见、可全选复制 */
-.kh-share-scope { min-width: 220px; max-width: 340px; }
 .kh-share-code {
   width: 100%; box-sizing: border-box; margin-top: 8px; min-height: 64px;
   padding: 8px 10px;

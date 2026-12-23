@@ -242,9 +242,7 @@
       .khin-chat-dot.is-busy { animation: none; }
       .khin-chat-caret { animation: none; }
     }
-    .khin-chat-btn.is-primary { background: #2f6fb5; border-color: #2f6fb5; color: #fff; }
     .khin-chat-btn:hover { border-color: #b9cff0; }
-    .khin-chat-btn.is-primary:hover { background: #2f6bb0; }
     .khin-panel {
       width: var(--khin-panel-w); min-width: 200px; max-width: calc(100vw - 32px);
       max-height: calc(100vh - 24px); background: #fff;
@@ -352,8 +350,6 @@
     :host([data-kh-theme="dark"]) .kh-table .kh-table-label { background: var(--khin-table-label-bg); color: var(--khin-text-2); }
     :host([data-kh-theme="dark"]) .kh-table .kh-val-box { color: var(--khin-text); }
     :host([data-kh-theme="dark"]) .kh-table .kh-val-link { color: var(--khin-brand-deep); }
-    :host([data-kh-theme="dark"]) .khin-empty,
-    :host([data-kh-theme="dark"]) .khin-hint { color: var(--khin-text-3); }
     /* ---- AI 分页：原来只覆盖了笔记区，切到「AI 助手」是一整块近白 ----
      * 这里按"面/字/边/状态"四层落值；不改浅色规则，避免两套漂移。 */
     :host([data-kh-theme="dark"]) .khin-ai { background: var(--khin-bg-2); }
@@ -418,10 +414,6 @@
     :host([data-kh-theme="dark"]) .khin-chat-send.is-stop { background: var(--khin-stop-bg); border-color: var(--khin-stop-bg); color: var(--khin-ink-on-solid); }
     :host([data-kh-theme="dark"]) .khin-chat-btn.is-armed { color: var(--khin-danger-ink); border-color: var(--khin-danger-border); background: var(--khin-danger-soft); }
     :host([data-kh-theme="dark"]) .khin-chat-btn:hover { border-color: var(--khin-brand); }
-    :host([data-kh-theme="dark"]) .khin-chat-btn.is-primary {
-      background: var(--khin-brand); border-color: var(--khin-brand); color: var(--khin-ink-on-solid);
-    }
-    :host([data-kh-theme="dark"]) .khin-chat-btn.is-primary:hover { background: var(--khin-brand-2); }
     .khin-wrap[hidden] { display: none !important; }
     @keyframes khin-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: translateY(0); } }
     .khin-header {
@@ -959,9 +951,8 @@
     .khin-item-note a { color: #1a73e8; text-decoration: none; }
     .khin-item-note a:hover { text-decoration: underline; }
     .khin-item-note b, .khin-item-note strong { font-weight: 600; color: #1f2937; }
-    /* 图片样式只服务 .khin-item-note（T29 / F1.1：那条并排的 .khin-item-body 选择器与
-     * .khin-item-body / .khin-empty 两条规则全仓零引用 —— 面板里没有任何元素带这些类，
-     * 留着只会让人以为"还有另一套正文容器"；同类死样式 .khin-imgempty 也已删） */
+    /* 图片样式只服务 .khin-item-note：旧的 .khin-item-body / .khin-empty 等正文与空态
+     * 规则都已无引用并被清理，面板里不要再引入另一套正文容器。 */
     .khin-item-note img {
       max-width: var(--kh-img-size, 70px); max-height: var(--kh-img-size, 70px);
       width: auto; height: auto;          /* 等比缩放，**不裁剪** */
@@ -1078,9 +1069,8 @@
     .kh-policy-flag.is-miss { background: #b45309; color: #fff; }
     /* 【2026-12-15 · 用户 m04077 ③ + m04451】行内判定标识全部取消（一致/不一致/待确认/未查明/超时/待配置）：
      * 结论仍在 tr[data-kh-verdict] 与单元格底色里，中文详情统一走悬停 title（setCheckTip）。
-     * 新渲染不创建 .kh-verdict，也不加 .kh-verdict-host 右侧留白；下面的 display:none 只兜旧节点，
-     * 防止面板重建之前残留上一轮的符号。 */
-    .kh-verdict { display: none !important; }
+     * 新渲染不创建 .kh-verdict，也不加 .kh-verdict-host 右侧留白；旧节点由 setVerdictMark 就地摘除，
+     * 不再保留任何给旧徽标用的样式。 */
     /* 字段标题格里的文本（= 设置「抓取字段」里填的那个名字）**不必整段展示**，省下的宽度留给内容。
      * 用户 2026-10-11 原话："抓取字段的标题内容可以不完整展示…实际抓取到的内容展示还是需要完整展示的，节省宽度"。
      * 做法：标题文本包一层 .kh-lbt（见下方 noteFragment 的补包裹），**宽度上限 + 单行裁切**，
@@ -1287,7 +1277,6 @@
          浅色恒为白底深字，不跟卡片自定义底色或纸面内嵌色走。 */
       --nw-content-bg: #fbf6ec;
       --nw-content-ink: #1f2c2b;
-      --nw-content-muted: #5b696d;
       --nw-content-accent: #946a30;
       --nw-content-line: #d7e4f4;
       --nw-label-ink: var(--nw-ink);
@@ -1303,6 +1292,36 @@
         linear-gradient(155deg, rgba(255,255,255,.15), transparent 40%);
       --nw-content-hover: rgba(16,24,32,.055);
       --nw-content-link: #1a73e8;
+      /* 【2026-12-23 · 书衣案头】悬窗外壳与页签沿用设置页/弹窗的「靛青书布 + 灯金 + 暖米纸」设计语言：
+         外壳只负责装帧与导航，卡片仍保留用户确认的暖纸底与三态结论色。 */
+      --nw-shell-top: #f8f4eb;
+      --nw-shell-base: #eee9df;
+      --nw-shell-bottom: #e6e5de;
+      --nw-shell-glow: rgba(177, 209, 211, .34);
+      --nw-shell-grain: rgba(44, 91, 112, .032);
+      --nw-shell-line: rgba(53, 88, 105, .26);
+      --nw-shell-shadow:
+        0 22px 46px rgba(44, 60, 68, .18), 0 4px 12px rgba(44, 60, 68, .08),
+        inset 0 1px 0 rgba(255, 255, 255, .85);
+      --nw-head-top: #2d4f61;
+      --nw-head-mid: #1e3647;
+      --nw-head-bottom: #162b39;
+      --nw-head-glow: rgba(229, 194, 132, .25);
+      --nw-head-grain: rgba(255, 255, 255, .035);
+      --nw-head-ink-on: #fbf4e4;
+      --nw-head-sub-on: #d4c3a4;
+      --nw-head-line: rgba(225, 189, 125, .46);
+      --nw-head-watermark: rgba(251, 244, 228, .06);
+      --nw-gold-tile-top: #f4dfb1;
+      --nw-gold-tile-bottom: #d4ac68;
+      --nw-gold-tile-ink: #203a4a;
+      --nw-gold-tile-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, .58), 0 4px 10px rgba(8, 25, 36, .30);
+      --nw-spine: #d3b075;
+      --nw-pill-bg: linear-gradient(135deg, #356579 0%, #20475a 100%);
+      --nw-pill-line: #1c3d4e;
+      --nw-pill-shadow:
+        0 3px 7px rgba(31, 64, 83, .24), inset 0 1px 0 rgba(255, 255, 255, .18);
     }
     :host([data-kh-theme="dark"]) .khin-wrap {
       /* 【2026-12-23 · 用户口径】夜晚默认卡＝灯下暖纸黑字；内容格/抓取子模块＝深色纸纹白字。 */
@@ -1350,11 +1369,33 @@
       --nw-active-ink: #fbf5e8;
       --nw-content-bg: #111c23;
       --nw-content-ink: #fbf8f0;
-      --nw-content-muted: #d1cbbd;
       --nw-content-accent: #e3bf7c;
       --nw-content-line: #35474f;
       --nw-content-hover: rgba(255,255,255,.085);
       --nw-content-link: #9bd6ef;
+      /* 夜晚：暖纸内容卡置于更深一档的暖米色书衣外壳上，靛青抬头与灯金徽章不变。 */
+      --nw-shell-top: #d9cab0;
+      --nw-shell-base: #cfbea4;
+      --nw-shell-bottom: #c7b596;
+      --nw-shell-glow: rgba(246, 225, 183, .28);
+      --nw-shell-grain: rgba(73, 54, 30, .048);
+      --nw-shell-line: rgba(74, 58, 36, .36);
+      --nw-shell-shadow:
+        0 24px 52px rgba(0, 0, 0, .46), 0 3px 9px rgba(0, 0, 0, .22),
+        inset 0 1px 0 rgba(255, 246, 224, .44);
+      --nw-head-top: #294a5c;
+      --nw-head-mid: #1a3344;
+      --nw-head-bottom: #122634;
+      --nw-head-glow: rgba(229, 194, 132, .22);
+      --nw-head-ink-on: #fbf4e4;
+      --nw-head-sub-on: #d4c3a4;
+      --nw-head-line: rgba(225, 189, 125, .42);
+      --nw-head-watermark: rgba(251, 244, 228, .055);
+      --nw-spine: #d5ad68;
+      --nw-pill-bg: linear-gradient(135deg, #356579 0%, #20475a 100%);
+      --nw-pill-line: #1c3d4e;
+      --nw-pill-shadow:
+        0 3px 7px rgba(31, 64, 83, .24), inset 0 1px 0 rgba(255, 255, 255, .18);
       --nw-label-ink: #0c1114;
       --nw-grain: rgba(92, 72, 38, .075);
       --nw-paper-grain: rgba(92, 72, 38, .075);
@@ -1405,66 +1446,100 @@
     .khin-panel {
       position: fixed;
       color: var(--nw-ink);
-      background-color: var(--nw-paper);
-      background-image: var(--nw-paper-texture);
-      border: 1px solid var(--nw-line);
-      border-radius: 16px;
-      box-shadow: var(--nw-shadow);
+      background-color: var(--nw-shell-base);
+      background-image:
+        repeating-linear-gradient(112deg, transparent 0 9px, var(--nw-shell-grain) 10px, transparent 11px 20px),
+        radial-gradient(125% 86% at 100% 0%, var(--nw-shell-glow), transparent 56%),
+        linear-gradient(165deg, var(--nw-shell-top) 0%, var(--nw-shell-base) 54%, var(--nw-shell-bottom) 100%);
+      border: 1px solid var(--nw-shell-line);
+      border-radius: 18px;
+      box-shadow: var(--nw-shell-shadow);
       overflow: hidden;
     }
     .khin-panel::before {
-      content: ''; position: absolute; left: 0; right: 0; top: 0; height: 2px; z-index: 3;
+      content: ''; position: absolute; left: 0; right: 0; top: 0; height: 3px; z-index: 3;
       pointer-events: none;
-      background: linear-gradient(90deg, var(--nw-indigo) 0 52%, var(--nw-brass) 52% 100%);
+      background: linear-gradient(90deg, #244b60 0 42%, #a9874f 42% 54%, #e6c98e 54% 100%);
     }
-    .khin-header { background: transparent; padding: 12px 12px 8px; gap: 8px; }
+    /* 抬头 = 靛青书布封面：斜织纹 + 灯金暖光 + 淡水印，标题/徽章沿用弹窗的金属与奶油字。 */
+    .khin-header {
+      position: relative; overflow: hidden;
+      background-color: var(--nw-head-mid);
+      background-image:
+        radial-gradient(120% 160% at 96% -20%, var(--nw-head-glow), transparent 46%),
+        repeating-linear-gradient(118deg, transparent 0 7px, var(--nw-head-grain) 8px, transparent 9px 16px),
+        linear-gradient(135deg, var(--nw-head-top) 0%, var(--nw-head-mid) 52%, var(--nw-head-bottom) 100%);
+      border-bottom: 1px solid var(--nw-head-line);
+      padding: 11px 12px 8px 13px; gap: 8px;
+    }
+    .khin-header::before {
+      content: '記'; position: absolute; right: 44px; top: -8px; z-index: 0;
+      color: var(--nw-head-watermark); pointer-events: none;
+      font-family: "Noto Serif SC", "Source Han Serif SC", "Songti SC", SimSun, serif;
+      font-size: 60px; font-weight: 700; line-height: 1; letter-spacing: 0;
+    }
+    .khin-header > * { position: relative; z-index: 1; }
     .khin-header-icon {
       width: 28px; height: 28px; flex: 0 0 28px; display: inline-grid; place-items: center;
-      border: 1px solid var(--nw-line); border-radius: 8px;
-      color: var(--nw-indigo); background: var(--nw-paper-2);
-      box-shadow: 0 1px 2px rgba(73,52,23,.08); font-size: 14px;
+      border: 1px solid rgba(255, 244, 220, .42); border-radius: 9px;
+      color: var(--nw-gold-tile-ink);
+      background: linear-gradient(145deg, var(--nw-gold-tile-top) 0%, var(--nw-gold-tile-bottom) 100%);
+      box-shadow: var(--nw-gold-tile-shadow); font-size: 15px;
+      transform: rotate(-2deg);
     }
     .khin-header-title {
-      color: var(--nw-ink); font-family: "Noto Serif SC", "Source Han Serif SC", "Songti SC", SimSun, serif;
-      font-size: 17px; font-weight: 700; letter-spacing: .5px;
+      color: var(--nw-head-ink-on); font-family: "Noto Serif SC", "Source Han Serif SC", "Songti SC", SimSun, serif;
+      font-size: 18px; font-weight: 700; letter-spacing: .09em;
+      text-shadow: 0 1px 1px rgba(7, 21, 31, .35);
     }
     .khin-header-count {
-      color: var(--nw-brass-ink); background: var(--nw-brass-bg); border: 1px solid var(--nw-brass-line);
-      border-radius: 999px; padding: 1px 7px; font-size: 12px; font-weight: 600; line-height: 17px;
+      color: var(--nw-head-ink-on); background: rgba(244, 223, 177, .13); border: 1px solid var(--nw-head-line);
+      border-radius: 999px; padding: 1px 8px; font-size: 11px; font-weight: 600; line-height: 17px;
+      letter-spacing: .02em; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .10);
     }
     .khin-header-btn {
-      color: var(--nw-muted); background: transparent; border-radius: 6px; font-size: 12px;
-      min-height: 24px; padding: 3px 6px;
+      color: var(--nw-head-sub-on); background: rgba(255, 255, 255, .055);
+      border: 1px solid rgba(244, 223, 177, .22); border-radius: 999px; font-size: 11px;
+      min-height: 23px; padding: 2px 8px; line-height: 17px;
+      transition: background-color .16s ease, color .16s ease, border-color .16s ease;
     }
-    .khin-header-btn:hover { color: var(--nw-ink); background: var(--nw-inset); }
+    .khin-header-btn:hover {
+      color: #fff4dc; background: rgba(244, 223, 177, .16); border-color: rgba(244, 223, 177, .42);
+    }
     .khin-tabs {
-      padding: 0 12px; gap: 18px; border-bottom: 1px solid var(--nw-line);
+      padding: 9px 12px 5px; gap: 6px; border-bottom: 0; align-items: center;
       background: transparent;
     }
     .khin-tab {
-      flex: 0 0 auto; min-height: 32px; padding: 6px 2px 8px; border: 0 !important; border-radius: 0;
+      flex: 0 0 auto; min-height: 26px; padding: 3px 12px; border: 1px solid transparent !important; border-radius: 999px;
       background: transparent !important; box-shadow: none !important;
-      color: var(--nw-muted); font-size: 13px; font-weight: 600; position: relative;
+      color: var(--nw-ink-2); font-size: 12px; font-weight: 600; line-height: 18px; letter-spacing: .02em; position: relative;
+      transition: background-color .16s ease, color .16s ease, box-shadow .16s ease;
     }
-    .khin-tab:hover { color: var(--nw-ink); }
+    .khin-tab:hover { color: var(--nw-ink); background: rgba(255, 255, 255, .52) !important; }
     .khin-tab.is-on, .khin-tab[aria-selected="true"] {
-      color: var(--nw-indigo); font-weight: 700; background: transparent !important;
-      box-shadow: inset 0 -2px 0 var(--nw-brass) !important;
+      color: #fbf6e9 !important; font-weight: 700;
+      background: var(--nw-pill-bg) !important;
+      border-color: var(--nw-pill-line) !important;
+      box-shadow: var(--nw-pill-shadow) !important;
     }
     .khin-body { background: transparent; }
     .khin-pane { color: var(--nw-ink); }
     .khin-ptabs { padding: 8px 12px 4px; gap: 6px; margin: 0; background: transparent; }
     .khin-ptab {
-      min-height: 24px; padding: 2px 9px; border-radius: 999px;
-      color: var(--nw-ink-2); background: transparent; border: 1px solid transparent; font-size: 12px;
+      min-height: 24px; padding: 2px 10px; border-radius: 999px;
+      color: #3c4a4f; background: rgba(255, 255, 255, .52); border: 1px solid rgba(53, 88, 105, .18); font-size: 12px;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, .6);
+      transition: background-color .16s ease, color .16s ease, border-color .16s ease, box-shadow .16s ease;
     }
-    .khin-ptab:hover { background: var(--nw-inset); }
+    .khin-ptab:hover { background: rgba(255, 255, 255, .82); border-color: rgba(53, 88, 105, .3); }
     .khin-ptab.is-on {
-      color: var(--nw-active-ink); background: var(--nw-active-bg); border-color: transparent; font-weight: 600;
+      color: #fbf6e9; background: var(--nw-pill-bg); border-color: var(--nw-pill-line); font-weight: 600;
+      box-shadow: var(--nw-pill-shadow);
     }
     .khin-ptab-n { color: inherit; opacity: .78; }
     .khin-ocrprog { background: var(--nw-inset); color: var(--nw-ink-2); border-top: 1px solid var(--nw-line-2); }
-    .khin-ocrprog::before, .khin-ocrprog-fill { background: var(--nw-indigo) !important; }
+    .khin-ocrprog::before { background: var(--nw-indigo) !important; }
     .khin-ocrprog-stop { color: var(--nw-warn); }
 
     /* 卡片：纸面轻浮起；首张（置顶在前）用黄铜细边提示位置，不再用蓝底英雄卡。 */
@@ -1472,14 +1547,25 @@
       background-color: var(--nw-paper-2);
       background-image: var(--nw-paper-texture);
       border: 1px solid var(--nw-line-2);
-      border-radius: 12px;
-      box-shadow: var(--nw-card-shadow);
+      border-radius: 13px;
+      /* 左侧一线书脊（灯金；首张用靛青）+ 原有纸面轻浮起，既像纸页又和外壳书布成一套。 */
+      box-shadow:
+        inset 3px 0 0 var(--nw-spine),
+        0 4px 11px rgba(44, 60, 68, .075), 0 1px 2px rgba(44, 60, 68, .06),
+        inset 0 1px 0 rgba(255, 255, 255, .72);
       overflow: hidden;
       /* 【2026-12-23】展开与收起共用同一份卡片上下留白，避免展开态抬头凭空变高。 */
       padding-top: 2px;
       padding-bottom: 2px;
     }
-    .khin-item:first-of-type { border-color: var(--nw-brass-line); }
+    .khin-item:first-of-type {
+      border-color: var(--nw-brass-line);
+      --nw-spine: var(--nw-indigo);
+      box-shadow:
+        inset 3px 0 0 var(--nw-spine),
+        0 5px 13px rgba(44, 60, 68, .09), 0 1px 2px rgba(44, 60, 68, .06),
+        inset 0 1px 0 rgba(255, 255, 255, .76);
+    }
     .khin-item-head {
       background: transparent;
       border-bottom: 1px solid var(--nw-line-2);
@@ -1488,19 +1574,28 @@
       padding: 2px 5px 1px 8px;
       margin: 0 -4px 0;
       gap: 1px;
+      border-radius: 11px 11px 0 0;
+      transition: background-color .16s ease;
     }
-    .khin-item-head:hover { background: var(--nw-inset); }
+    .khin-item-head:hover { background: linear-gradient(90deg, rgba(221, 201, 160, .28), rgba(255, 252, 243, .2)); }
     .khin-item-tags { gap: 2px; align-items: center; min-width: 0; }
     .khin-item-kw {
       color: var(--nw-head-ink, var(--nw-ink)) !important; background: transparent !important;
       padding: 0 !important; border: 0 !important; border-radius: 0 !important;
       font-family: "Noto Serif SC", "Source Han Serif SC", "Songti SC", SimSun, serif;
       font-size: 10px; font-weight: 700; line-height: 14px; gap: 3px;
+      letter-spacing: .025em; text-shadow: 0 1px 0 rgba(255, 255, 255, .5);
     }
-    .khin-item-kw .kh-ico, .khin-item-kw svg { color: var(--nw-head-icon, var(--nw-brass)); opacity: .95; width: 10px; height: 10px; vertical-align: -1px; }
-    .khin-item-tag-more, .khin-tag-more {
-      color: var(--nw-brass-ink); background: var(--nw-brass-bg); border-color: var(--nw-brass-line);
+    /* 组合词抬头的后半段（→ 核心词）与前半段（标题词）共用同一套纸墨字面，不再留旧的绿色胶囊。 */
+    .khin-item-adj {
+      color: var(--nw-head-ink, var(--nw-ink)) !important; background: transparent !important;
+      padding: 0 !important; border: 0 !important; border-radius: 0 !important;
+      font-family: "Noto Serif SC", "Source Han Serif SC", "Songti SC", SimSun, serif;
+      font-size: 10px; font-weight: 700; line-height: 14px; gap: 3px;
+      letter-spacing: .025em; text-shadow: 0 1px 0 rgba(255, 255, 255, .5);
+      max-width: 100%; min-width: 0; flex-shrink: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     }
+    .khin-item-kw .kh-ico, .khin-item-kw svg { color: var(--nw-head-icon, var(--nw-brass)); opacity: .98; width: 11px; height: 11px; vertical-align: -1.5px; }
     .khin-item-fold, .khin-item-more, .khin-item-close {
       color: var(--nw-head-btn, var(--nw-muted)); background: transparent; border: 0; border-radius: 6px;
       width: 16px; height: 16px; padding: 0; display: inline-grid; place-items: center; border-radius: 5px;
@@ -1508,7 +1603,7 @@
     .khin-item-fold { font-size: 8px; }
     .khin-item-more { font-size: 11px; letter-spacing: .5px; }
     .khin-item-close { font-size: 10px; }
-    .khin-item-fold:hover, .khin-item-more:hover { color: var(--nw-head-btn-hover, var(--nw-ink)); background: var(--nw-inset); }
+    .khin-item-fold:hover, .khin-item-more:hover { color: var(--nw-head-btn-hover, var(--nw-ink)); background: rgba(181, 138, 74, .16); }
     .khin-item-close:hover { color: var(--nw-bad); background: var(--nw-bad-bg); }
     .khin-pin-grip { color: var(--nw-head-btn, #8a94a6); width: 16px; height: 16px; margin: 0 0 0 2px; border-radius: 4px; font-size: 10px; }
     .khin-risk-flag, .khin-reg-flag, .khin-reg-summary { font-size: 9px; line-height: 13px; padding: 0 4px; border-radius: 7px; }
@@ -1543,8 +1638,8 @@
     .khin-item.khin-folded .khin-vd { font-size: 9px; line-height: 13px; padding: 0 4px; gap: 2px; }
     .khin-item.khin-folded .khin-vd b { font-size: 9px; }
     .khin-item.khin-folded .khin-item-tags { flex-wrap: nowrap; overflow: hidden; }
-    .khin-item.khin-folded .khin-item-kw { max-width: 100%; min-width: 0; flex-shrink: 1; }
-    .khin-empty { color: var(--nw-muted); }
+    .khin-item.khin-folded .khin-item-kw,
+    .khin-item.khin-folded .khin-item-adj { max-width: 100%; min-width: 0; flex-shrink: 1; }
     .khin-default-menu {
       background: var(--nw-paper-2); border-color: var(--nw-line); color: var(--nw-ink);
       box-shadow: var(--nw-shadow); border-radius: 10px;
@@ -1631,13 +1726,6 @@
     .kh-owner-opt:hover { background: var(--nw-inset); color: var(--nw-ink); }
     .kh-owner-opt.is-on { color: var(--nw-ink); background: var(--nw-brass-bg); font-weight: 600; }
 
-    /* 核验子模块状态与浮动详情卡。 */
-    .kh-verdict, .kh-risk-flags .kh-verdict { color: var(--nw-muted); background: var(--nw-idle-bg); border-color: var(--nw-idle-line); }
-    .kh-verdict.is-ok, .kh-verdict.is-same, .kh-verdict.is-yes { color: var(--nw-ok); background: var(--nw-ok-bg); border-color: var(--nw-ok-line); }
-    .kh-verdict.is-warn, .kh-verdict.is-diff { color: var(--nw-warn); background: var(--nw-warn-bg); border-color: var(--nw-warn-line); }
-    .kh-verdict.is-bad, .kh-verdict.is-error { color: var(--nw-bad); background: var(--nw-bad-bg); border-color: var(--nw-bad-line); }
-    .kh-verdict.is-unknown { color: var(--nw-unknown); background: var(--nw-unknown-bg); border-color: var(--nw-unknown-line); }
-    .kh-verdict.is-wait, .kh-verdict.is-busy { color: var(--nw-wait); background: var(--nw-wait-bg); border-color: var(--nw-wait-line); }
     .khin-panel .khin-ai, .khin-panel .khin-ai-main { --khin-bg: var(--nw-paper); }
     .khin-panel .khin-ai { border-color: var(--nw-line); background: var(--nw-paper); color: var(--nw-ink); }
     .khin-panel .khin-ai-hd { color: var(--nw-ink); border-bottom-color: var(--nw-line-2); }
@@ -1647,8 +1735,50 @@
     }
     /* 夜晚暖纸皮肤要压过的旧深色规则：它们的选择器带 :host([dark])，比基础纸墨规则权重高。 */
     :host([data-kh-theme="dark"]) .khin-wrap .khin-panel {
-      color: var(--nw-ink); background-color: var(--nw-paper); background-image: var(--nw-paper-texture);
-      border-color: var(--nw-line); box-shadow: var(--nw-shadow);
+      color: var(--nw-ink); background-color: var(--nw-shell-base);
+      background-image:
+        repeating-linear-gradient(112deg, transparent 0 9px, var(--nw-shell-grain) 10px, transparent 11px 20px),
+        radial-gradient(125% 86% at 100% 0%, var(--nw-shell-glow), transparent 56%),
+        linear-gradient(165deg, var(--nw-shell-top) 0%, var(--nw-shell-base) 54%, var(--nw-shell-bottom) 100%);
+      border-color: var(--nw-shell-line); box-shadow: var(--nw-shell-shadow);
+    }
+    :host([data-kh-theme="dark"]) .khin-wrap .khin-panel .khin-header {
+      background-color: var(--nw-head-mid);
+      background-image:
+        radial-gradient(120% 160% at 96% -20%, var(--nw-head-glow), transparent 46%),
+        repeating-linear-gradient(118deg, transparent 0 7px, var(--nw-head-grain) 8px, transparent 9px 16px),
+        linear-gradient(135deg, var(--nw-head-top) 0%, var(--nw-head-mid) 52%, var(--nw-head-bottom) 100%);
+      border-bottom-color: var(--nw-head-line);
+    }
+    :host([data-kh-theme="dark"]) .khin-wrap .khin-panel .khin-header-icon {
+      color: var(--nw-gold-tile-ink);
+      background: linear-gradient(145deg, var(--nw-gold-tile-top) 0%, var(--nw-gold-tile-bottom) 100%);
+      border-color: rgba(255, 244, 220, .42); box-shadow: var(--nw-gold-tile-shadow);
+    }
+    :host([data-kh-theme="dark"]) .khin-wrap .khin-panel .khin-header-title { color: var(--nw-head-ink-on); }
+    :host([data-kh-theme="dark"]) .khin-wrap .khin-panel .khin-header-count {
+      color: var(--nw-head-ink-on); background: rgba(244, 223, 177, .13); border-color: var(--nw-head-line);
+    }
+    :host([data-kh-theme="dark"]) .khin-wrap .khin-panel .khin-header-btn {
+      color: var(--nw-head-sub-on); background: rgba(255, 255, 255, .055); border-color: rgba(244, 223, 177, .22);
+    }
+    :host([data-kh-theme="dark"]) .khin-wrap .khin-panel .khin-header-btn:hover {
+      color: #fff4dc; background: rgba(244, 223, 177, .16); border-color: rgba(244, 223, 177, .42);
+    }
+    :host([data-kh-theme="dark"]) .khin-wrap .khin-panel .khin-tabs {
+      border-bottom-color: transparent; background: transparent;
+    }
+    :host([data-kh-theme="dark"]) .khin-wrap .khin-panel .khin-tab {
+      background: transparent !important; border-color: transparent !important; color: #3a3329;
+      box-shadow: none !important;
+    }
+    :host([data-kh-theme="dark"]) .khin-wrap .khin-panel .khin-tab:hover {
+      color: #211d17; background: rgba(255, 247, 230, .42) !important;
+    }
+    :host([data-kh-theme="dark"]) .khin-wrap .khin-panel .khin-tab.is-on,
+    :host([data-kh-theme="dark"]) .khin-wrap .khin-panel .khin-tab[aria-selected="true"] {
+      color: #fbf6e9 !important; background: var(--nw-pill-bg) !important;
+      border-color: var(--nw-pill-line) !important; box-shadow: var(--nw-pill-shadow) !important;
     }
     :host([data-kh-theme="dark"]) .khin-wrap .khin-panel .khin-item {
       background-color: var(--nw-paper-2); background-image: var(--nw-paper-texture);
@@ -1668,16 +1798,16 @@
     :host([data-kh-theme="dark"]) .khin-wrap .khin-panel .kh-table td .kh-val-box { color: var(--nw-content-ink); }
     :host([data-kh-theme="dark"]) .khin-wrap .khin-panel .kh-table td .kh-val-link { color: var(--nw-content-link); }
     :host([data-kh-theme="dark"]) .khin-wrap .khin-panel .khin-ptab {
-      background: transparent; border-color: transparent; color: var(--nw-ink-2);
+      background: rgba(255, 255, 255, .46); border-color: rgba(53, 88, 105, .16); color: #3c4a4f;
     }
     :host([data-kh-theme="dark"]) .khin-wrap .khin-panel .khin-ptab.is-on {
-      background: var(--nw-active-bg); border-color: transparent; color: var(--nw-active-ink); font-weight: 600;
+      background: var(--nw-pill-bg); border-color: var(--nw-pill-line); color: #fbf6e9; font-weight: 600;
+      box-shadow: var(--nw-pill-shadow);
     }
     :host([data-kh-theme="dark"]) .khin-wrap .khin-panel .khin-ocrprog {
       background: var(--nw-inset); color: var(--nw-ink-2); border-top-color: var(--nw-line-2);
     }
     :host([data-kh-theme="dark"]) .khin-wrap .khin-panel .khin-ocrprog-stop { color: var(--nw-bad); }
-    :host([data-kh-theme="dark"]) .khin-wrap .khin-panel .khin-tab.is-on { color: var(--nw-indigo); }
     :host([data-kh-theme="dark"]) .khin-wrap .khin-panel .khin-ai {
       background: var(--nw-paper); color: var(--nw-ink); border-color: var(--nw-line);
     }
@@ -4200,16 +4330,27 @@
     }
   }
 
-  /** 【2026-12-23】三态结论不再给内容格/子模块铺内联底色：整张内容面统一走主题纸纹，
-   * 一致/不一致/无法判断交给核验胶囊与悬停说明表达。这里保留函数只负责清掉旧内联色，兼容所有调用点。 */
+  /** 结果底色只涂内容列：标题列保持纸面/表头底色；传空串就还原成日夜常态内容面。 */
   function tintRow(row, color) {
     if (!row || !row.querySelectorAll) return;
-    if (row.style) { row.style.background = ''; if (row.style) row.style.color = ''; }
     const tds = row.querySelectorAll('td');
+    if (!tds.length) {
+      /* 嵌套自动行不是 tr：整项铺状态底色，保留原有左侧引线与内边距。 */
+      if (row.style) row.style.background = color || '';
+      if (row.style) row.style.color = color ? '#1f2c2b' : '';
+      return;
+    }
     for (let i = 0; i < tds.length; i++) {
       const td = tds[i];
-      td.style.background = '';
-      td.style.color = '';
+      /* 【2026-12-23】结论色只属于内容列；标题单元格无论一致/不一致/未查明都保持原底色。 */
+      if (td.classList && td.classList.contains('kh-table-label')) {
+        td.style.background = '';
+        td.style.color = '';
+        continue;
+      }
+      td.style.background = color || '';
+      td.style.color = color ? '#1f2c2b' : '';
+      if (color) td.title = td.title || '';
     }
   }
 

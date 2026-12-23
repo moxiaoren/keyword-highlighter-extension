@@ -12,9 +12,9 @@ const F = require('./policy-fixtures');
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const BASE = 'http://' + F.HOST;
-/* 【2026-12-23】三色结论底已撤掉：隐私政策校验结论仍落在行属性与悬停里，
- * 内容格统一读主题内容纸面（日间 #fbf6ec），标题格透明露出卡片。 */
-const CONTENT_BG = 'rgb(251, 246, 236)';
+/* 【2026-12-23】结论色只涂内容列、且优先于日夜常态内容面：一致柔绿、不一致橙红、无法判断浅黄；
+ * 标题格始终透明露出卡片，行属性与悬停仍保留结论详情。 */
+const RGB = { ok: 'rgb(198, 232, 207)', bad: 'rgb(248, 201, 179)', unknown: 'rgb(251, 240, 189)' };
 const RULE_BASE = {
   note: '', groupId: null, enabled: true, caseSensitive: false, wholeWord: false, useRegex: false,
   bgColor: '', textColor: '', impNoteUseHlColor: false, imgSize: '',
@@ -103,10 +103,10 @@ module.exports = async function runPrivacyPolicy(ctx) {
   const { origin, stats } = ctx;
   await group('T-04 隐私政策真实浏览器回归：解码 / 渲染等待 / 弱正文 / 继续访问 / 真实 PDF', { aspects: ['fetch', 'interact'] });
 
-  await test('★ T-04 静态隐私政策：真实抓回正文，标题/开发者/链接命中并判一致（内容底统一主题面）', async () => {
+  await test('★ T-04 静态隐私政策：真实抓回正文，标题/开发者/链接命中并判一致（内容列铺柔绿底）', async () => {
     const p = await runCase(ctx, 'static', { ok: (r) => r.verdict === 'ok' }, 30000);
     eq(p.verdict, 'ok');
-    eq(p.bg, CONTENT_BG, '内容格应是统一日间内容纸面，不再铺三色结论底；实际 ' + p.bg);
+    eq(p.bg, RGB.ok, '一致结论应给内容格铺回柔绿底；实际 ' + p.bg);
     eq(p.labelBg, 'rgba(0, 0, 0, 0)', '标题格必须透明露出卡片纸面；实际 ' + p.labelBg);
     truthy(p.tip.startsWith('隐私政策校验：一致'), '悬停应明确为一致：' + p.tip.slice(0, 160));
     includes(p.tip, '正文来源：隐私政策链接抓回的正文', '正文来自真实抓回的链接而非卡片摘要');
@@ -121,7 +121,7 @@ module.exports = async function runPrivacyPolicy(ctx) {
       ok: (r) => r.verdict === 'ok' || (r.verdict === 'diff' && !r.tip.includes('正在抓取')),
     }, 30000);
     eq(p.verdict, 'ok', '重定向到 GBK 正文应判一致：' + p.tip.slice(0, 240));
-    eq(p.bg, CONTENT_BG, '重定向页判一致后内容格仍应是统一日间内容纸面；实际 ' + p.bg);
+    eq(p.bg, RGB.ok, '重定向页判一致后内容格应铺柔绿底；实际 ' + p.bg);
     truthy((stats.redirect || 0) >= 1 && (stats.gbkFinal || 0) >= 1, '应真实经过重定向与 GBK 页；计数 ' + JSON.stringify(stats));
     includes(p.tip, '广西北部湾样例应用', '中文标题命中');
     includes(p.tip, '广西北部湾样例科技有限公司', '中文开发者命中');
@@ -133,7 +133,7 @@ module.exports = async function runPrivacyPolicy(ctx) {
       ok: (r) => r.verdict === 'ok' && /后台标签页读到的正文|链接抓回的正文/.test(r.tip),
     }, 30000);
     eq(p.verdict, 'ok', '异步渲染完后应为一致：' + p.tip.slice(0, 240));
-    eq(p.bg, CONTENT_BG, '异步渲染页判一致后内容格仍应是统一日间内容纸面；实际 ' + p.bg);
+    eq(p.bg, RGB.ok, '异步渲染页判一致后内容格应铺柔绿底；实际 ' + p.bg);
     includes(p.tip, '正文来源：', '需说明正文来源');
     includes(p.tip, '后台标签页读到的正文', '是后台打开页面等异步脚本渲染后读到，不是静态壳页');
     truthy((stats.slowData || 0) > before, '渲染脚本的数据请求必须真实发生；计数 ' + JSON.stringify(stats));
@@ -145,7 +145,8 @@ module.exports = async function runPrivacyPolicy(ctx) {
       wait: () => (r) => r.verdict === 'unknown' && r.tip.includes('正文来源：隐私政策链接抓回的正文') && r.tip.includes('正文只有')
     }, 35000);
     eq(p.verdict, 'unknown', '短摘要不能判成不一致或一致');
-    eq(p.bg, CONTENT_BG, '暂时判不了不再铺浅黄内联底，内容格仍是统一日间内容纸面；实际 ' + p.bg);
+    eq(p.bg, RGB.unknown, '暂时判不了（无法判断）内容格应铺浅黄底；实际 ' + p.bg);
+    eq(p.labelBg, 'rgba(0, 0, 0, 0)', '标题格仍应透明露出卡片纸面；实际 ' + p.labelBg);
     truthy(p.tip.startsWith('隐私政策校验：暂时判不了'), '悬停结论：' + p.tip.slice(0, 120));
     includes(p.tip, '正文只有');
     truthy(p.tip.includes('不据此判不一致') || p.tip.includes('没抓全时不下「不一致」'), '需解释未下不一致的原因');
@@ -188,7 +189,7 @@ module.exports = async function runPrivacyPolicy(ctx) {
       wait: (s) => (r) => r.verdict === 'ok' || (r.verdict === 'diff' && !r.tip.includes('正在抓取')),
     }, 30000);
     eq(p.verdict, 'ok', '真实 PDF 正文应判一致：' + p.tip.slice(0, 260));
-    eq(p.bg, CONTENT_BG, 'PDF 判一致后内容格仍应是统一日间内容纸面；实际 ' + p.bg);
+    eq(p.bg, RGB.ok, 'PDF 判一致后内容格应铺柔绿底；实际 ' + p.bg);
     truthy((stats.pdf || 0) >= 1 || before > 0, 'PDF 地址必须被真实请求；计数 ' + JSON.stringify(stats));
     includes(p.tip, '正文来源：隐私政策链接抓回的正文');
     includes(p.tip, F.CASES.pdf.title, '抽出的 PDF 正文参与比对');

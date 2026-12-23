@@ -254,7 +254,6 @@ input[type="radio"]:focus-visible {
   font-size: var(--fs-xs);
   line-height: 16px;
 }
-.mr-chip-title { border-color: var(--purple); background: var(--purple-soft); color: var(--purple); }
 .mr-chip-rare { border-color: var(--warning); background: var(--warning-soft); color: var(--warning); }
 .mr-default { font-size: var(--fs-xs); color: var(--text-4); }
 
@@ -855,31 +854,9 @@ input[type="radio"]:focus-visible {
 .kh-fld-labelrow .kh-list-btn::before { content: ''; position: absolute; inset: -4px -2px; }
 .kh-list-box { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .kh-list-toolbar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
-.kh-list-filter { flex: 1 1 160px; min-width: 0; }
 .kh-list-addbar { display: flex; align-items: center; gap: 6px; }
 .kh-list-addbar .kh-list-add { flex: 1 1 auto; min-width: 0; }
 .kh-list-addbtn { flex: 0 0 auto; }
-.kh-list-ops { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-/* 【2.0.22.2 · 用户 m04343】批量条吸顶：左列 `.kh-wb-list` 自己滚（实测 517 可视 / 2808 内容），
- * 词一多滚到底时整条批量条会跑到 top:-2094 完全不见。吸住后不论滚到哪都够得着。 */
-.kh-list-ops {
-  position: sticky; top: -6px; z-index: 4;
-  padding: 6px 0; margin-top: -6px;
-  background: var(--card);
-}
-/* ============================================================================
- * 【2026-11-14 批1】列表弹窗只改呈现（存储串、解析顺序、回写口径一律不动）：
- *   ① 头两行（快加框 + 筛选）整块吸顶，列表再长也不滚丢；
- *   ② 三类行型（词条 / 抓取字段 / 图片词）各有一条色条 + 类型名，同一个弹窗不同行型不再长得一样；
- *   ③ 批量条分区：左边「批量改」，右边「危险区」（删除带条数）；
- *   ④ 有勾选被筛选隐藏时单独一条警告（以前会静默一起删）。
- * ========================================================================= */
-.kh-list-head {
-  position: sticky; top: -1px; z-index: 3;
-  display: flex; flex-direction: column; gap: 6px; min-width: 0;
-  padding: 6px 0; margin-top: -6px;
-  background: var(--card);
-}
 .kh-list-kicker { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; min-width: 0; }
 .kh-list-type {
   flex: 0 0 auto; padding: 0 6px; border-radius: 999px;
@@ -889,17 +866,6 @@ input[type="radio"]:focus-visible {
 .kh-list-type[data-rowtype="tok"] { background: var(--warning-soft); color: var(--warn-ink); }
 .kh-list-type[data-rowtype="kv"] { background: var(--success-soft); color: var(--success-ink); }
 .kh-list-kicker-t { flex: 1 1 auto; min-width: 0; font-size: 12px; line-height: 16px; color: var(--text-3); }
-.kh-list-ops-grp { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
-.kh-list-ops-grp.is-danger { margin-left: auto; padding-left: 8px; border-left: 1px solid var(--border); }
-.kh-list-warn {
-  padding: 4px 8px; border-radius: var(--r-sm);
-  background: var(--warning-soft); color: var(--warn-ink);
-  font-size: 12px; line-height: 1.5; word-break: break-word;
-}
-.kh-list-warn[hidden] { display: none; }
-.kh-list-box[data-rowtype="tok"] .kh-lrow { border-left: 3px solid var(--warn-ink); }
-.kh-list-box[data-rowtype="kv"] .kh-lrow { border-left: 3px solid var(--success-strong); }
-.kh-list-box[data-rowtype="plain"] .kh-lrow { border-left: 3px solid var(--brand); }
 /* 图例一项一行：查一个记号不用在 151 字长句里扫。 */
 .kh-legend-body { display: flex; flex-direction: column; gap: 1px; }
 .kh-legend-row { display: flex; gap: 8px; min-width: 0; }
@@ -908,244 +874,27 @@ input[type="radio"]:focus-visible {
   color: var(--brand-deep); font-weight: 600; font-family: ui-monospace, Menlo, Consolas, monospace;
 }
 .kh-legend-val { flex: 1 1 auto; min-width: 0; color: var(--text-2); }
-/* 【#116】指向诊断条：写在「修改」弹窗列表上方，写错的 `@字段名` 在这里当场可见 */
-.kh-issue-list {
-  display: flex; flex-direction: column; gap: 4px; min-width: 0;
-  padding: 6px 8px; border-radius: var(--r-sm);
-  background: var(--warning-soft); color: var(--warn-ink);
-  font-size: 12px; line-height: 1.55; word-break: break-word;
-}
-.kh-issue-row { min-width: 0; }
 .kh-list-rows {
   display: flex; flex-direction: column; gap: 6px; min-width: 0;
   max-height: 46vh; overflow: auto; padding: 2px;
 }
-/* 一行＝一张小卡：名字占满，操作按钮收在右侧；指向/后缀展开后是行内下一行 */
-.kh-lrow {
-  display: flex; flex-direction: column; gap: 6px; min-width: 0;
-  padding: 6px; border: 1px solid var(--border); border-radius: var(--r-sm);
-  background: var(--card-2);
-}
-/* 【2.0.8.7 修复·搜索框看着无效】`applyFilter()` 一直在给行设 `hidden`，但上面这条
- * `display:flex` 是**作者样式**，会压过浏览器默认的 `[hidden]{display:none}`
- * ⇒ 行根本没被藏起来，搜索看着一点作用都没有。这里补一条兜底。 */
-.kh-lrow[hidden] { display: none; }
-/* 【2.0.19.4 · 用户 m03704】一行 = 一个字段，**永不换行**：
- * 不管名字、取值说明、指向、和谁比有多长，都只在同一行里省略，行高恒定（30px 内容 + 内边距）。
- * 用户原话「不管每个模块有多长，都不影响一个词一行」。
- * 做法：main 强制 nowrap，可压缩的只有名字输入框，其余部件 flex:0 0 auto 由 CSS 省略号收口。 */
-.kh-lrow-main { display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: nowrap; overflow: hidden; }
-/* 指向 / 进表 / 比对 / 和谁比 并进同一行（2.0.19.4 起不再单独占第二行） */
-.kh-lrow-sub { display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: nowrap; flex: 1 1 auto; overflow: hidden; padding-left: 0; margin-top: 0; }
-.kh-lrow-sub:empty { display: none; }
 .kh-list-cb { flex: 0 0 auto; margin: 0; }
-/* 【2.0.10 需求②】拖动排序：把手只在左边缘（整行可拖会抢输入框的选字），
- * 拖动中整行半透明，落点用内阴影在行的上/下边画一条线。 */
-.kh-lrow-grip {
-  flex: 0 0 auto; width: 14px; text-align: center;
-  color: var(--text-3); font-size: 13px; line-height: 1;
-  cursor: grab; user-select: none;
-}
-.kh-lrow-grip:active { cursor: grabbing; }
-.kh-lrow.is-dragging { opacity: .5; }
-.kh-lrow.drop-before { box-shadow: inset 0 2px 0 0 var(--brand); }
-.kh-lrow.drop-after { box-shadow: inset 0 -2px 0 0 var(--brand); }
-/* 【2.0.19.4 · m03704】名字给**固定宽**：各行的「取值…」左边缘才会对齐，看着才规整。
- * 名字超出宽度就框内横向滚动（点进去能看全），不再靠挤压其它部件。 */
-.kh-lrow-main .kh-list-val { flex: 0 0 12em; min-width: 0; }
-/* 指向按钮不再写死 180px：上限跟着字号走（em），且最多吃掉行宽的 44% ——
- * 固定像素在窄弹窗里占比过大，正是「词被压没」的直接原因。 */
-.kh-lrow-scope {
-  flex: 0 1 auto; min-width: 0; max-width: min(10em, 44%);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.kh-lrow-scope:hover { color: var(--brand-deep); }
-/* 【2.0.8.7 需求②】「进表」勾选列：勾没勾要一眼看得出来（框面胶囊不显示进表状态，
- * 所以这里必须自己把状态画清楚：空心=不进表，实心绿=进表）。 */
-.kh-lrow-mark {
-  display: inline-flex; align-items: center; gap: 4px; flex: 0 0 auto;
-  font-size: 12px; line-height: 16px; padding: 2px 7px 2px 5px;
-  border: 1px solid var(--border); border-radius: 999px;
-  background: var(--card-2); color: var(--text-3); cursor: pointer;
-  user-select: none;
-}
-.kh-lrow-mark:hover { border-color: var(--brand); color: var(--brand-deep); }
-.kh-lrow-mark-cb { width: 12px; height: 12px; margin: 0; cursor: pointer; }
-.kh-lrow-mark.is-on { color: var(--success-ink); background: var(--success-soft); border-color: var(--success-strong); }
-.kh-lrow-mark.is-on .kh-lrow-mark-t { font-weight: 600; }
-.kh-lrow-suffix {
-  flex: 0 1 auto; max-width: 15em; overflow: hidden;
-  text-overflow: ellipsis; white-space: nowrap;
-}
-.kh-lrow-suffix.is-open { color: var(--brand-deep); background: var(--brand-soft); }
-/* 【2026-11-16】抓取字段的「和谁比」：勾上「比对」才出现。
- * 没选对象时标黄——但文案本身就写着「和谁比…」，不靠颜色也读得出来。 */
-.kh-lrow-cmp-sel {
-  flex: 0 1 auto; min-width: 6em; max-width: 9em; height: 24px; padding: 0 4px;
-  font-size: 12px; line-height: 22px;
-}
-.kh-lrow-cmp-sel.is-warn { border-color: var(--warning); color: var(--warn-ink); background: var(--warning-soft); }
 .kh-list-del { flex: 0 0 auto; }
-.kh-lrow-detail {
-  display: flex; flex-direction: column; gap: 8px; min-width: 0;
-  padding: 8px; border-radius: var(--r-sm); background: var(--overlay-ink-4);
-}
-.kh-lrow-detail[hidden] { display: none; }
-
-/* 后缀编辑器：四组「标签 + 控件」，窄屏自动两列/一列 */
-.kh-sfx-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; }
-.kh-sfx-group { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.kh-sfx-label { font-size: 12px; color: var(--text-3); }
-.kh-sfx-group .kh-input { width: 100%; min-width: 0; }
-.kh-sfx-num { max-width: 96px; }
-.kh-sfx-check { display: flex; align-items: center; gap: 6px; font-size: var(--fs-sm); color: var(--text-2); }
-.kh-sfx-preview { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.kh-sfx-preview .kh-sfx-sample { flex: 1 1 220px; min-width: 0; }
-.kh-sfx-out { flex: 0 1 auto; font-size: var(--fs-sm); color: var(--text-2); overflow-wrap: anywhere; }
-.kh-sfx-out.is-empty { color: var(--text-4); }
-/* 【2.0.11 批2】位置组的说明句：讲清「留空 = 右邻这一格」，不占一个表单项 */
-.kh-sfx-hint { font-size: 12px; line-height: 1.5; color: var(--text-3); }
-/* 【2.0.19.25】锚点三个控件横排：方向下拉定宽，两个锚点输入平分剩余宽度（容器窄时自动落成两行）。 */
-.kh-sfx-anchorline { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
-.kh-sfx-anchorline .kh-sfx-anchormode { flex: 0 0 96px; }
-.kh-sfx-anchorline .kh-sfx-anchor, .kh-sfx-anchorline .kh-sfx-anchor2 { flex: 1 1 120px; min-width: 0; }
-/* 批量设取值：跟在后缀面板最后，与上面的表单项拉开一档 */
-.kh-sfx-applybar { display: flex; justify-content: flex-end; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
-
-/* 【2.0.20 · 用户 m04287 方案 A】抓取字段的「修改」弹窗改成**双栏工作台**：
- * 左边只有一列行（勾选 + 名字 + 取值摘要，恒定一行），右边是这一行的取值表单，
- * 底部是批量条 —— 取值设置不再在行内展开把列表撑高，也不用逐行点开找按钮。
- * 只有抓取字段（isTok）走这套；普通词/键值表仍是原来的单栏。 */
-.kh-list-wb { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-/* 【2.0.19.12 · UI 体检 A 档】高度改成**随内容**：原来是 `height: min(64vh, 600px)`，
- * 内容只有一行时也把弹窗撑到 768（实测「字段 · 修改」右侧 500×600 全空）。
- * 现在短内容按 34vh 起、长内容到 64vh 封顶后才出滚动。 */
-.kh-wb-body {
-  display: flex; align-items: stretch; gap: 12px;
-  height: auto;
-  min-height: min(34vh, 320px);
-  max-height: min(64vh, 600px);
-}
-.kh-wb-list {
-  flex: 1 1 44%; min-width: 0; min-height: 0;
-  display: flex; flex-direction: column; gap: 8px;
-  overflow: auto; padding-right: 4px;
-}
-/* 左列的滚动交给整列（筛选框、批量条跟着一起滚），行容器自己不再限制高度 */
-.kh-wb-list .kh-list-rows { max-height: none; overflow: visible; padding: 0 2px 2px 0; }
-.kh-wb-list .kh-lrow { padding: 4px 6px; }
-/* 左列窄，名字不再固定 12em（那会把「取值…」挤出去），改为吃掉剩余宽度 */
-.kh-wb-list .kh-lrow-main .kh-list-val { flex: 1 1 8em; }
-.kh-wb-list .kh-lrow-suffix { max-width: 7em; }
-/* 当前在右边编辑的那一行：底色 + 左侧品牌色条，和「悬停」区分开 */
-.kh-lrow.is-active { background: var(--brand-softer); border-color: var(--brand); box-shadow: inset 3px 0 0 var(--brand); }
-.kh-wb-detail {
-  flex: 1 1 56%; min-width: 0; min-height: 0;
-  display: flex; flex-direction: column; gap: 8px;
-  padding-left: 12px; border-left: 1px solid var(--border);
-}
-.kh-wb-detail-body {
-  flex: 1 1 auto; min-height: 0; overflow: auto;
-  display: flex; flex-direction: column; gap: 8px; padding-right: 4px;
-}
-.kh-wb-detail-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; min-width: 0; }
-.kh-wb-detail-name { font-size: var(--fs-sm); font-weight: 600; overflow-wrap: anywhere; }
-.kh-wb-detail-hint { flex: 1 1 auto; font-size: 12px; line-height: 1.5; color: var(--text-4); }
-.kh-wb-empty { padding: 28px 8px; text-align: center; font-size: 12px; color: var(--text-4); }
-/* 右侧表单：原来行内展开那块的样式（浅底 + 圆角），现在固定成面板里的一个块 */
-.kh-wb-form {
-  display: flex; flex-direction: column; gap: 8px; min-width: 0;
-  padding: 8px; border-radius: var(--r-sm); background: var(--overlay-ink-4);
-}
-/* 右栏有 500px+ 的宽度，四组设置排成稳定的两列（原来 auto-fit 会随宽度在 1/2/3 列之间跳） */
-.kh-wb-form .kh-sfx-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.kh-wb-list .kh-lrow-fx { flex: 0 1 auto; max-width: 11em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.kh-wb-form .kh-wb-scope { width: 100%; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.kh-wb-form .kh-wb-cmpsel { width: 100%; }
-/* 【2.0.19.13 · 用户 m08114】右栏默认收起：弹窗打开时只有列表，点某一行才在右侧展开详情。
- * 展开态由 `.kh-wb-body.is-open` 控制（JS 在选中行 / 批量面板时加）。 */
-.kh-wb-detail { display: none; }
-.kh-wb-body.is-open .kh-wb-list { flex: 1 1 52%; }
-.kh-wb-body.is-open .kh-wb-detail { display: flex; flex: 1 1 48%; }
-.kh-wb-batchbar {
-  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
-  padding-top: 8px; border-top: 1px solid var(--border);
-}
-.kh-wb-batchcount { font-size: var(--fs-sm); color: var(--text-2); }
-.kh-wb-batchtip { flex: 1 1 auto; font-size: 12px; color: var(--text-4); }
-.kh-wb-batch { display: flex; flex-direction: column; gap: 8px; }
-.kh-wb-bhead { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
-.kh-wb-bhint { font-size: 12px; line-height: 1.5; color: var(--text-4); }
-.kh-wb-bgroup { padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--card-2); }
-.kh-wb-bextra { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-/* 【2.0.22.2 · 用户 m04343】批量设置里「指向 → 只指向勾选的字段」展开的字段清单 */
-.kh-wb-bchips { display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; margin-top: 4px; }
-.kh-wb-bchips[hidden] { display: none; }
-.kh-wb-bextra > [hidden] { display: none; }
-.kh-wb-bfoot { display: flex; justify-content: flex-end; gap: 8px; }
 /* 窄屏（弹窗被压到 <900px）退回上下两段，避免两列都挤成一条缝 */
 @media (max-width: 900px) {
-  .kh-wb-body { flex-direction: column; height: auto; }
-  .kh-wb-list { flex: 1 1 auto; max-height: 40vh; }
-  .kh-wb-detail { flex: 1 1 auto; padding-left: 0; border-left: 0; border-top: 1px solid var(--border); padding-top: 8px; }
-  .kh-wb-form .kh-sfx-grid { grid-template-columns: 1fr; }
-  .kh-wb-body.is-open .kh-wb-detail { flex: 1 1 auto; }
 }
-.kh-sfx-apply { font-size: 12px; }
 /* 关闭确认：只有一句人话，不需要列表区的边距 */
 .kh-confirm-body { font-size: var(--fs-sm); line-height: 1.7; color: var(--text-2); }
-
-/* 指向面板：搜索框 + 「全部字段」 + 字段多选，单行与批量共用 */
-.kh-scope-panel {
-  display: flex; flex-direction: column; gap: 8px; min-width: 0;
-  padding: 8px; border: 1px solid var(--border); border-radius: var(--r-sm);
-  background: var(--card-2);
-}
-.kh-scope-panel[hidden] { display: none; }
-.kh-scope-head { display: flex; align-items: center; gap: 8px; }
-.kh-scope-title {
-  flex: 1 1 auto; min-width: 0; font-size: var(--fs-sm); color: var(--text-2);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.kh-scope-close { flex: 0 0 auto; }
-.kh-scope-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.kh-scope-search { flex: 1 1 180px; min-width: 0; }
-.kh-scope-all { flex: 0 0 auto; }
-.kh-scope-list {
-  display: flex; align-items: center; gap: 4px 12px; flex-wrap: wrap;
-  max-height: 22vh; overflow: auto;
-}
-.kh-scope-opt { display: flex; align-items: center; gap: 4px; font-size: var(--fs-sm); color: var(--text-2); min-width: 0; max-width: 100%; }
-/* 指向面板里的字段名可能很长（用户现场有十几个字），让它在这行里能折行，别把面板顶宽。 */
-.kh-scope-opt > span { min-width: 0; overflow-wrap: anywhere; }
-.kh-scope-opt[hidden] { display: none; }
-.kh-scope-foot { display: flex; align-items: center; gap: 8px; }
-.kh-scope-hint { flex: 1 1 auto; font-size: 12px; color: var(--text-4); }
-.kh-scope-op[hidden] { display: none; }
 
 .kh-list-count { flex: 0 0 auto; color: var(--text-3); font-size: var(--fs-sm); }
 .kh-list-empty { padding: 10px 2px; color: var(--text-4); font-size: 12px; }
 .kh-list-foot { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--text-3); }
-.kh-list-tip { flex: 1 1 auto; }
-
-/* 【2.0.13 批3】搜索命中：命中的行给左侧强调条；命中落在名字以外（@指向 / 取值后缀 / 进表）时
- * 补一行「筛中：…」并把命中的字标出来 —— 名称在输入框里没法逐字标亮，标亮就落在这一行上。
- * 零结果给一个能点的收尾（清空筛选），别让用户对着空列表猜。 */
-.kh-list-box .kh-lrow.is-hit { background: var(--brand-softer); box-shadow: inset 3px 0 0 var(--brand); }
-.kh-list-why {
-  margin: 2px 0 0 26px; font-size: 12px; line-height: 1.5;
-  color: var(--brand-on-soft); word-break: break-word;
-}
-.kh-list-why[hidden] { display: none; }
-.kh-list-why-t { color: var(--text-3); }
-.kh-list-hit { background: var(--brand-soft); color: var(--brand-on-soft); border-radius: 3px; padding: 0 2px; font-weight: 600; }
 .kh-list-nores {
   display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
   margin: 6px 0 2px; padding: 8px 10px; border-radius: var(--r-sm);
   background: var(--bg-2); color: var(--text-3); font-size: var(--fs-sm);
 }
 .kh-list-nores[hidden] { display: none; }
-.kh-list-nores-t { flex: 1 1 auto; }
 
 /* ============================================================================
  * 2.0.20 · 尊重「减少动态效果」（全库此前 0 命中，而 --tr 是全局 .18s 过渡）
@@ -1162,49 +911,12 @@ input[type="radio"]:focus-visible {
     scroll-behavior: auto !important;
   }
 }
-
-/* ============================================================================
- * 【2026-12-17 需求③⑤】列表弹窗：本批新增设置（界面配置、仅本次生效）+ 抓取字段插入位置 / 批量移动 / 快捷排序
- * ========================================================================= */
-.kh-list-addbar.has-cfg, .kh-list-addbar.has-pos { flex-wrap: wrap; }
-.kh-add-pos { flex: 0 1 7.2em; min-width: 5.5em; max-width: 9em; }
-.kh-add-cfgbtn { flex: 0 0 auto; }
-.kh-add-cfgbtn.is-active { border-color: var(--brand); color: var(--brand); }
-.kh-addcfg {
-  display: flex; flex-direction: column; gap: 8px; min-width: 0;
-  max-height: 44vh; overflow: auto;
-  padding: 10px; border: 1px solid var(--border); border-radius: var(--r-sm);
-  background: var(--overlay-ink-4);
-}
-.kh-addcfg[hidden] { display: none; }
-.kh-addcfg-headrow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
-.kh-addcfg-title { flex: 0 0 auto; font-size: var(--fs-sm); font-weight: 600; }
-.kh-addcfg-sum { flex: 1 1 12em; min-width: 0; font-size: 12px; color: var(--text-3); word-break: break-word; }
-.kh-addcfg-reset { flex: 0 0 auto; margin-left: auto; }
-.kh-addcfg-hint { font-size: 12px; line-height: 1.5; color: var(--text-3); word-break: break-word; }
-.kh-addcfg-body { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.kh-addcfg-sec { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.kh-addcfg-sectitle { font-size: 12px; font-weight: 600; color: var(--text-2); }
-.kh-addcfg-scope { min-width: 0; }
-.kh-addcfg-foot { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
-.kh-addcfg-tip { flex: 1 1 auto; min-width: 0; font-size: 12px; color: var(--text-4); text-align: right; }
-.kh-addcfg-done { flex: 0 0 auto; }
 .kh-move-panel {
   display: flex; flex-direction: column; gap: 6px; min-width: 0;
   padding: 8px; border: 1px solid var(--brand); border-radius: var(--r-sm);
   background: var(--brand-softer);
 }
-.kh-move-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
-.kh-move-label { flex: 0 0 auto; font-size: var(--fs-sm); font-weight: 600; }
-.kh-move-mode { flex: 0 0 auto; }
-.kh-move-anchor { flex: 1 1 10em; min-width: 0; }
-.kh-move-index { flex: 0 0 6em; width: 6em; min-width: 0; }
-.kh-move-foot { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.kh-move-tip { flex: 1 1 auto; font-size: 12px; color: var(--text-4); text-align: right; }
-.kh-wb-posbar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
-.kh-wb-postip { font-size: 12px; color: var(--text-4); }
-.kh-wb-posbtn.is-off { opacity: .45; }
-.kh-move-panel[hidden], .kh-move-anchor[hidden], .kh-move-index[hidden] { display: none; }
+.kh-move-panel[hidden] { display: none; }
 
 /* ============================================================
    单列字段工作台 + 唯一配置弹窗（仅在工作台 / 配置弹窗作用域内）
@@ -1302,20 +1014,30 @@ input[type="radio"]:focus-visible {
   padding: 7px 9px; border: 1px solid var(--danger); border-radius: var(--r-sm);
   background: var(--danger-soft); color: var(--danger-ink); font-size: var(--fs-sm);
 }
-.kh-cfg-error[hidden], .kh-cfg-group[hidden], .kh-cfg-field[hidden], .kh-cfg-row[hidden],
-.kh-cfg-inline[hidden], .kh-cfg-target[hidden], .kh-cfg-point[hidden], .kh-cfg-suffix-editor[hidden],
-.kh-cfg-preview[hidden], .kh-cfg-cap[hidden], .kh-cfg-fg[hidden], .kh-cfg-gt[hidden] { display: none; }
+.kh-cfg-error[hidden],
+ .kh-cfg-group[hidden],
+ .kh-cfg-field[hidden],
+ .kh-cfg-row[hidden],
+ .kh-cfg-inline[hidden],
+ .kh-cfg-target[hidden],
+ .kh-cfg-point[hidden],
+ .kh-cfg-suffix-editor[hidden],
+ .kh-cfg-preview[hidden],
+ .kh-cfg-fg[hidden],
+ .kh-cfg-gt[hidden] { display: none; }
 .kh-cfg-group {
   display: flex; flex-direction: column; gap: 8px; min-width: 0;
   padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--r-md);
   background: var(--card-2);
 }
-.kh-cfg-group-compare { border-color: var(--brand); background: var(--brand-softer); }
 .kh-cfg-gt { font-size: var(--fs-sm); font-weight: 700; color: var(--text-2); }
 .kh-cfg-subgt { font-size: var(--fs-xs); color: var(--text-4); }
 .kh-cfg-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .kh-cfg-fg { font-size: var(--fs-sm); color: var(--text-3); }
-.kh-cfg-row, .kh-cfg-inline, .kh-cfg-caps, .kh-cfg-caps > *, .kh-cfg-check, .kh-cfg-nearimg {
+.kh-cfg-row,
+ .kh-cfg-inline,
+ .kh-cfg-check,
+ .kh-cfg-nearimg {
   display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0;
 }
 .kh-cfg-check { font-size: var(--fs-sm); color: var(--text-2); cursor: pointer; }
@@ -1328,7 +1050,7 @@ input[type="radio"]:focus-visible {
 .kh-cfg-num { flex: 0 0 4.5em; width: 4.5em; text-align: right; }
 .kh-cfg-text { flex: 1 1 200px; }
 .kh-cfg-search { flex: 1 1 100%; }
-.kh-cfg-cap, .kh-cfg-pill {
+.kh-cfg-pill {
   display: inline-flex; align-items: center; justify-content: center; gap: 4px;
   min-height: 26px; padding: 2px 10px; border: 1px solid var(--border-2);
   border-radius: var(--r-pill); background: var(--card); color: var(--text-2);
@@ -1336,9 +1058,8 @@ input[type="radio"]:focus-visible {
   font: inherit; font-size: var(--fs-xs); cursor: pointer;
   transition: background var(--tr), border-color var(--tr), color var(--tr);
 }
-.kh-cfg-cap.is-on, .kh-cfg-pill.is-on { background: var(--brand-soft); border-color: var(--brand); color: var(--brand-deep); font-weight: 600; }
-.kh-cfg-cap-default.is-on { border-style: dashed; }
-.kh-cfg-cap[hidden], .kh-cfg-pill[hidden] { display: none; }
+.kh-cfg-pill.is-on { background: var(--brand-soft); border-color: var(--brand); color: var(--brand-deep); font-weight: 600; }
+.kh-cfg-pill[hidden] { display: none; }
 .kh-cfg-search[hidden] { display: none; }
 .kh-cfg-target.is-invalid { padding: 8px; border: 1px solid var(--danger); border-radius: var(--r-sm); background: var(--danger-soft); }
 .kh-cfg-pointinfo { font-size: var(--fs-xs); color: var(--text-3); }
@@ -1785,9 +1506,7 @@ input[type="radio"]:focus-visible {
 .kh-lr-modal .kh-lr-footnote { margin-right: auto; color: var(--kh-ui13-01); font-size: 11.5px; font-weight: 500; }
 .kh-lr-modal .kh-modal-foot .kh-btn { height: 33px; padding: 0 15px; border-radius: 8px; font-size: 12.5px; font-weight: 650; }
 .kh-lr-modal .kh-modal-foot .kh-btn-primary { background: var(--kh-ui13-58); border-color: var(--kh-ui13-58); color: var(--kh-ui13-54); box-shadow: 0 5px 12px var(--kh-ui13-74); }
-.kh-lr-modal .kh-list-legend { display: none; }
-.kh-lr-modal .kh-lbl-legend,
-.kh-lr-modal .kh-list-legend { display: none !important; }
+.kh-lr-modal .kh-lbl-legend { display: none !important; }
 .kh-cfg-dialog .kh-cfg-targetblock[hidden] { display: none !important; }
 .kh-lr-modal .kh-list-rows::-webkit-scrollbar { width: 8px; }
 .kh-lr-modal .kh-list-rows::-webkit-scrollbar-thumb { background: var(--kh-ui13-25); border-radius: 99px; }
@@ -2041,34 +1760,6 @@ input[type="radio"]:focus-visible {
   box-sizing: border-box;
 }
 .kh-cfg-dialog .kh-cfg-search:focus { border-color: var(--kh-ui13-62); box-shadow: 0 0 0 2px var(--kh-ui13-70); }
-.kh-cfg-dialog .kh-cfg-caps { display: flex; flex-wrap: wrap; gap: 6px; max-height: 118px; overflow-y: auto; align-content: flex-start; }
-.kh-cfg-dialog .kh-cfg-cap {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  height: 28px;
-  padding: 0 11px;
-  border: 1px solid var(--kh-ui13-23);
-  border-radius: 999px;
-  background: var(--kh-ui13-54);
-  color: var(--kh-ui13-61);
-  font-size: 11.5px;
-  font-weight: 650;
-  cursor: pointer;
-  white-space: nowrap;
-  box-shadow: 0 .5px 1.5px var(--kh-ui13-64);
-  box-sizing: border-box;
-}
-.kh-cfg-dialog .kh-cfg-cap::before { content: '○'; font-size: 11px; color: var(--kh-ui13-04); line-height: 1; }
-.kh-cfg-dialog .kh-cfg-cap:hover { border-color: var(--kh-ui13-03); color: var(--kh-ui13-55); background: var(--kh-ui13-40); }
-.kh-cfg-dialog .kh-cfg-cap.is-on { background: var(--kh-ui13-58); border-color: var(--kh-ui13-58); color: var(--kh-ui13-54); box-shadow: 0 3px 8px var(--kh-ui13-75); }
-.kh-cfg-dialog .kh-cfg-cap.is-on::before { content: '✓'; color: var(--kh-ui13-54); font-weight: 800; }
-.kh-cfg-dialog .kh-cfg-cap-default { border-style: dashed; border-color: var(--kh-ui13-08); background: var(--kh-ui13-34); color: var(--kh-ui13-05); }
-.kh-cfg-dialog .kh-cfg-cap-default::before { content: '◉'; color: var(--kh-ui13-05); }
-.kh-cfg-dialog .kh-cfg-cap-default.is-on { background: var(--kh-ui13-05); border-color: var(--kh-ui13-05); border-style: solid; color: var(--kh-ui13-54); box-shadow: 0 3px 8px var(--kh-ui13-63); }
-.kh-cfg-dialog .kh-cfg-cap-default.is-on::before { content: '✓'; color: var(--kh-ui13-54); }
-.kh-cfg-dialog .kh-cfg-cap.is-invalid { border-color: var(--kh-ui13-43); background: var(--kh-ui13-49); color: var(--kh-ui13-15); }
-.kh-cfg-dialog .kh-cfg-cap.is-invalid.is-static { cursor: default; }
 .kh-cfg-dialog .kh-cfg-target {
   display: flex;
   flex-direction: column;
@@ -2079,7 +1770,6 @@ input[type="radio"]:focus-visible {
   background: linear-gradient(180deg, var(--kh-ui13-40), var(--kh-ui13-36));
 }
 .kh-cfg-dialog .kh-cfg-target > .kh-cfg-targethelp { display: block; font-size: 11.5px; color: var(--kh-ui13-61); }
-.kh-cfg-dialog .kh-cfg-target .kh-cfg-caps { max-height: 126px; }
 .kh-cfg-dialog .kh-cfg-target.is-invalid { border-color: var(--kh-ui13-43); background: var(--kh-ui13-51); }
 .kh-cfg-dialog .kh-cfg-error {
   padding: 7px 10px;

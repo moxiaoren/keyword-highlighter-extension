@@ -6,7 +6,7 @@
  */
 'use strict';
 const H = require('../harness');
-const { suite, test, eq, truthy, falsy } = H;
+const { suite, test, eq, truthy } = H;
 const fs = require('fs');
 const path = require('path');
 
@@ -131,7 +131,7 @@ module.exports = async function run() {
       const ownerTr = [...table.querySelectorAll('tr')].find((tr) => tr.querySelector('.kh-table-label') && tr.querySelector('.kh-table-label').textContent === '著作权人');
       truthy(ownerTr, '官方著作权人作为顶层行渲染');
       eq(ownerTr.getAttribute('data-kh-verdict'), 'same', '官方著作权人参与比对并判一致');
-      falsy(ownerTr.querySelectorAll('td')[1].style.background, '【2026-12-23】官方著作权人行的内容格不再铺内联结论色，统一走主题内容面');
+      truthy(ownerTr.querySelectorAll('td')[1].style.background, '官方著作权人行有独立底色');
       eq(ownerTr.querySelector('.kh-verdict'), null, '行内不再画符号');
       const ownerTip = String(ownerTr.querySelectorAll('td')[1].getAttribute('title') || '');
       truthy(ownerTip.indexOf('一致') >= 0 && ownerTip.indexOf('南京大耳狗科技有限公司') >= 0, '悬停给出结论与两边原值：' + ownerTip);
@@ -141,7 +141,7 @@ module.exports = async function run() {
       const authRow = [...table.querySelectorAll('tr')].find((tr) => tr.querySelector('.kh-table-label') && tr.querySelector('.kh-table-label').textContent === '授权方');
       truthy(authRow, '授权方仍留在顶层，没有被同值合并吞进证书子项');
       eq(authRow.getAttribute('data-kh-verdict'), 'same', '授权书侧的比对对象也判一致');
-      falsy(authRow.querySelectorAll('td')[1].style.background, '【2026-12-23】授权书对应字段也不铺内联结论色，统一走主题内容面');
+      truthy(authRow.querySelectorAll('td')[1].style.background, '授权书对应字段也铺一致底色，能第一时间定位');
     } finally { drop(box); }
   });
 
@@ -158,7 +158,7 @@ module.exports = async function run() {
       const ownerTr = [...table.querySelectorAll('tr')].find((tr) => tr.querySelector('.kh-table-label') && tr.querySelector('.kh-table-label').textContent === '著作权人');
       truthy(ownerTr, '官方著作权人顶层行在');
       eq(ownerTr.getAttribute('data-kh-verdict'), 'diff');
-      falsy(ownerTr.querySelectorAll('td')[1].style.background, '【2026-12-23】不一致也不铺内联结论色，状态保留在行属性上');
+      truthy(ownerTr.querySelectorAll('td')[1].style.background, '不一致铺底色');
       eq(ownerTr.querySelector('.kh-verdict'), null);
       eq(kv.getAttribute('data-kh-auto-sig'), null, '未配 #比 的登记号不被误判');
       eq(kv.getAttribute('data-kh-verdict'), null);

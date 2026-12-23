@@ -617,11 +617,22 @@ module.exports = async function runContent(ctx) {
 
   await test('组合词标签形态：图标 + 标题 → 关键词', async () => {
     const host = page.locator('#kh-important-note-host');
+    const combo = await host.evaluate((h) => {
+      const tag = Array.from(h.shadowRoot.querySelectorAll('.khin-item-tags')).find((x) => x.querySelector('.khin-item-adj'));
+      if (!tag) return null;
+      const cs = (el) => { const s = getComputedStyle(el); return { color: s.color, background: s.backgroundColor, padding: s.padding, border: s.borderTopWidth, radius: s.borderTopLeftRadius, font: s.fontFamily, size: s.fontSize, weight: s.fontWeight, line: s.lineHeight }; };
+      return { kw: cs(tag.querySelector('.khin-item-kw')), adj: cs(tag.querySelector('.khin-item-adj')) };
+    });
     const tags = await host.evaluate((h) => Array.from(h.shadowRoot.querySelectorAll('.khin-item-tags')).map(x => ({ text: x.textContent, icon: !!x.querySelector('.khin-item-kw svg') })));
     console.log('        标签: ' + JSON.stringify(tags));
+    console.log('        组合词两段字面: ' + JSON.stringify(combo));
     truthy(tags.some(t => t.icon), '标签前应有统一 SVG 图标（2.0.21.3 起不再用 🔖 emoji）');
     truthy(tags.some(t => /资质类型/.test(t.text) && /→/.test(t.text) && /资质A1/.test(t.text)),
       '组合词标签应为「🔖 资质类型 → 资质A1」形态，实际 ' + JSON.stringify(tags));
+    truthy(combo, '应能找到同时带 .khin-item-kw 与 .khin-item-adj 的组合词标签');
+    eq(JSON.stringify(combo.kw), JSON.stringify(combo.adj), '组合词两段应共用同一套纸墨字面（颜色/底/内边距/边框/圆角/字体/字号/字重/行高），实际 ' + JSON.stringify(combo));
+    eq(combo.adj.background, 'rgba(0, 0, 0, 0)', '组合词核心词不应再铺旧绿色胶囊底');
+    eq(combo.adj.padding, '0px', '组合词核心词应去掉旧胶囊内边距');
   });
 
   await test('★ 一格多图：一行缩略图必须留在**同一行**（不得变成一列多行）；图文混排保序', async () => {
@@ -4431,7 +4442,7 @@ module.exports = async function runContent(ctx) {
   /* ---------------------------------------------------------- 判定三态的非颜色标记 */
   group('判定三态：取消行内符号，三种底色与悬停详情（2.0.22.13）', { aspects: ['visual'] });
 
-  await test('★ 一致 / 不一致 / 无法判断只留行状态与悬停说明，不画行内符号也不铺三色底', async () => {
+  await test('★ 一致 / 不一致 / 无法判断只靠三种底色区分，不再画行内符号，悬停详情可读', async () => {
     /* 同法人校验 2.0.14.2 起默认关闭（用户 m11605）：这条用例验的是三态呈现，先把开关打开再加载页面。
      * 注意别在页内改 `panel.cfg` —— 面板会按存储刷新 cfg，中途会把它覆盖回真实配置（本轮实测到的坑）。 */
     await api.setConfig(Object.assign({}, CONFIG, {
@@ -4537,19 +4548,19 @@ module.exports = async function runContent(ctx) {
       eq(warn.state, 'diff');
       eq(unknown.hadMark, false, '无法判断同样不挂行内符号');
       eq(unknown.mark, '', '无法判断行内没有符号文字');
-      /* 【2026-12-23 第四轮】用户改口径：三色结论底撤掉，内容格一律统一主题内容纸面；
-       * 结论仍可从 data-kh-verdict 与悬停说明读到，不能用颜色区分。 */
-      eq(same.bg + warn.bg + unknown.bg, '', '三种结论都不再写内联 background，实际 ' + JSON.stringify([same.bg, warn.bg, unknown.bg]));
+      /* 【2026-12-23 第五轮】三色结论底恢复：结论色只涂内容列，且优先于日夜常态内容面。
+       * 一致柔绿、不一致橙红、无法判断浅黄；标题列始终不铺结论色。 */
+      truthy(same.bg && warn.bg && unknown.bg, '三种结论的内容列都必须铺回结论底色，实际 ' + JSON.stringify([same.bg, warn.bg, unknown.bg]));
+      truthy(same.bg !== warn.bg && same.bg !== unknown.bg && warn.bg !== unknown.bg, '三种结论的底色必须两两不同');
       eq(same.labelBg, '', '一致态标题列不上底色');
       eq(warn.labelBg, '', '不一致态标题列不上底色');
       eq(unknown.labelBg, '', '无法判断态标题列不上底色');
-      /* 这里的表是主世界合成表（不在悬窗 Shadow DOM 的 .khin-panel 内），读不到悬窗纸纹，
-       * 只验证三态与超时都没有任何差异化底色；真实卡片的内容纸面由后面的红底卡与日夜配色用例覆盖。 */
-      eq(warn.computedBg, same.computedBg, '不一致态与一致态的内容纸面必须相同，实际 ' + warn.computedBg);
-      eq(unknown.computedBg, same.computedBg, '无法判断态与一致态的内容纸面必须相同，实际 ' + unknown.computedBg);
-      /* 主世界合成表不带悬窗的 .khin-panel 皮肤，仍用旧浅蓝默认标题底；这里只锁定
-       * 三态与超时不在标题格上写出任何差异化底色。真实悬窗卡片的透明标题格
-       * 由红底卡与日夜配色回归直接读取计算样式验证。 */
+      eq(same.computedBg, 'rgb(198, 232, 207)', '一致态的计算底色应是柔绿');
+      eq(warn.computedBg, 'rgb(248, 201, 179)', '不一致态的计算底色应是橙红');
+      eq(unknown.computedBg, 'rgb(251, 240, 189)', '无法判断态的计算底色应是浅黄');
+      /* 主世界合成表不在悬窗 Shadow DOM 的 .khin-panel 内；这里只锁定
+       * 三态与超时不在标题格上写出任何差异化底色。真实悬窗卡片在日夜两种主题下
+       * 结论色优先于常态纸纹、撤销后恢复纸纹，由紧随其后的专项回归直接读取计算样式验证。 */
       eq(warn.labelComputedBg, same.labelComputedBg, '不一致态与一致态标题格底色必须相同');
       eq(unknown.labelComputedBg, same.labelComputedBg, '无法判断态与一致态标题格底色必须相同');
       truthy(String(unknown.tip).indexOf('暂时判不了') >= 0 && String(unknown.tip).indexOf('未查到') >= 0,
@@ -4564,7 +4575,7 @@ module.exports = async function runContent(ctx) {
       eq(timeout.hadMark, false, '查询超时同样不挂行内符号');
       eq(timeout.mark, '', '查询超时行内没有符号文字');
       eq(timeout.state, 'timeout');
-      eq(timeout.bg, '', '查询超时也不铺内联结论色，实际 ' + timeout.bg);
+      eq(timeout.bg, unknown.bg, '查询超时与无法判断共用同一种浅黄底色');
       eq(timeout.computedBg, unknown.computedBg, '查询超时与无法判断共用同一内容纸面');
       truthy(String(timeout.tip).indexOf('超时') >= 0, '悬停要写明超时，实际 = ' + JSON.stringify(timeout.tip));
       /* 【2.0.11 · 用户 m00001】逐字段证据行（值 / 来源 / 读取时间 / 原页）已删。 */
@@ -5007,6 +5018,156 @@ module.exports = async function runContent(ctx) {
       }
       truthy(night.auto && isLight(night.auto.shortColor), '夜间抓取子模块的简称小字也应保持浅色，实际 ' + JSON.stringify(night.auto && night.auto.shortColor));
       await shot(page, '30-note-palette-night');
+    } finally {
+      await page.emulateMedia({ colorScheme: 'light' }).catch(() => {});
+      await api.setConfig(CONFIG).catch(() => {});
+    }
+  });
+
+  /* ---------------------------------------------------------- 结论色优先于常态（2026-12-23 第五轮） */
+  await test('★ 结论底色优先于日夜常态：三态只染内容列、标题保持透明纸面，撤销后恢复纸纹', async () => {
+    const readRows = () => page.evaluate(() => {
+      const host = document.getElementById('kh-important-note-host');
+      const sr = host && host.shadowRoot;
+      if (!sr) return { panel: false };
+      const card = Array.from(sr.querySelectorAll('.khin-item')).find((it) => it.querySelector('table.kh-table-fetch'));
+      if (!card) return { panel: true, card: false };
+      const table = card.querySelector('table.kh-table-fetch');
+      const rows = {};
+      Array.from(table.querySelectorAll('tr')).forEach((tr) => {
+        const label = tr.querySelector(':scope > td.kh-table-label');
+        if (!label) return;
+        const tds = Array.from(tr.children).filter((x) => x.tagName === 'TD');
+        const value = tds.find((td) => td !== label);
+        if (!value) return;
+        const vc = getComputedStyle(value);
+        const lc = getComputedStyle(label);
+        rows[String(label.textContent || '').replace(/\s+/g, '').trim()] = {
+          verdict: tr.getAttribute('data-kh-verdict') || '',
+          bg: vc.backgroundColor, img: vc.backgroundImage, color: vc.color,
+          labelBg: lc.backgroundColor, labelImg: lc.backgroundImage, labelColor: lc.color
+        };
+      });
+      return { panel: true, card: true, theme: host.getAttribute('data-kh-theme') || '', rows };
+    });
+    const parseRgb = (s) => {
+      const m = String(s || '').match(/rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/);
+      return m ? [+m[1], +m[2], +m[3]] : null;
+    };
+    const isDark = (s) => { const c = parseRgb(s); return !!c && c[0] < 80 && c[1] < 80 && c[2] < 80; };
+    const isLight = (s) => { const c = parseRgb(s); return !!c && c[0] > 220 && c[1] > 220 && c[2] > 220; };
+    /* 扩展隔离世界里改抓取表、调用真正的 decorateChecks；每次导航后上下文 id 会重新分配。 */
+    const applyMode = async (mode) => {
+      const cdp = await api.context.newCDPSession(page);
+      try {
+        let extCtx = 0;
+        cdp.on('Runtime.executionContextCreated', (e) => {
+          const c = e.context;
+          if (c.origin && String(c.origin).indexOf('chrome-extension://') === 0) extCtx = c.id;
+        });
+        await cdp.send('Runtime.enable');
+        for (let i = 0; i < 80 && !extCtx; i++) await page.waitForTimeout(100);
+        truthy(extCtx > 0, '必须找到内容脚本所在的扩展隔离世界');
+        const expression = [
+          '(async function () {',
+          '  var host = document.getElementById("kh-important-note-host");',
+          '  var sr = host && host.shadowRoot;',
+          '  if (!sr) return { ok: false, why: "no panel" };',
+          '  var card = Array.from(sr.querySelectorAll(".khin-item")).find(function (it) { return it.querySelector("table.kh-table-fetch"); });',
+          '  if (!card) return { ok: false, why: "no fetch card" };',
+          '  var table = card.querySelector("table.kh-table-fetch");',
+          '  var trs = Array.from(table.querySelectorAll("tr"));',
+          '  function valCell(tr) {',
+          '    var tds = Array.from(tr.querySelectorAll("td"));',
+          '    var lab = tds.find(function (td) { return td.classList.contains("kh-table-label"); });',
+          '    return tds.find(function (td) { return td !== lab; }) || null;',
+          '  }',
+          '  var r1 = trs.find(function (tr) { var l = tr.querySelector(":scope > td.kh-table-label"); return l && /驳回原因/.test(l.textContent || ""); });',
+          '  var r2 = trs.find(function (tr) { var l = tr.querySelector(":scope > td.kh-table-label"); return l && /运营备注/.test(l.textContent || ""); });',
+          '  if (!r1) return { ok: false, why: "first row missing" };',
+          '  if (!r2) {',
+          '    r2 = document.createElement("tr");',
+          '    r2.innerHTML = \'<td class="kh-table-label">运营备注</td><td>高价值</td>\';',
+          '    (table.querySelector("tbody") || table).appendChild(r2);',
+          '  }',
+          '  var v1 = valCell(r1), v2 = valCell(r2);',
+          '  if (!v1 || !v2) return { ok: false, why: "value cells missing" };',
+          '  var mode = ' + JSON.stringify(mode) + ';',
+          '  var sameText = String(v1.textContent || "").trim();',
+          '  v2.textContent = mode === "same" ? sameText : (mode === "diff" ? "完全不同的另一主体" : (mode === "unknown" ? "" : "高价值"));',
+          '  var pairs = mode === "none" ? [] : window.KH.Compare.Rules.pairsOfLabels("驳回原因#比=运营备注");',
+          '  window.KH.ImportantNote.panel.decorateChecks(card, { pairs: pairs });',
+          '  await new Promise(function (r) { setTimeout(r, 150); });',
+          '  return { ok: true, pairs: pairs.length };',
+          '})()'
+        ].join('\n');
+        const r = await cdp.send('Runtime.evaluate', { expression: expression, contextId: extCtx, returnByValue: true, awaitPromise: true });
+        if (r.exceptionDetails) {
+          throw new Error('扩展世界抛错：' + ((r.exceptionDetails.exception && r.exceptionDetails.exception.description) || r.exceptionDetails.text));
+        }
+        await page.waitForTimeout(120);
+        return r.result.value;
+      } finally {
+        await cdp.detach().catch(() => {});
+      }
+    };
+    const VERDICT_BG = { same: 'rgb(198, 232, 207)', diff: 'rgb(248, 201, 179)', unknown: 'rgb(251, 240, 189)' };
+    const exercise = async (eye, normalBg, normalLight, themeTag) => {
+      /* 先经扩展隔离世界补齐并装饰第二行（真实抓取只入了驳回原因），再量常态。 */
+      const init = await applyMode('none');
+      truthy(init && init.ok, eye + ' 初始化抓取表失败：' + JSON.stringify(init));
+      const normal = await readRows();
+      eq(normal.theme, themeTag, eye + '前置：主题标记应为 ' + JSON.stringify(themeTag));
+      const a0 = normal.rows && normal.rows['驳回原因'];
+      const b0 = normal.rows && normal.rows['运营备注'];
+      truthy(a0 && b0, eye + '应量到真实抓取表的驳回原因与运营备注两行，实际 ' + JSON.stringify(normal.rows));
+      eq(a0.bg, normalBg, eye + '常态驳回原因内容格应为该主题内容纸面');
+      eq(b0.bg, normalBg, eye + '常态运营备注内容格应为该主题内容纸面');
+      truthy(a0.img !== 'none' && a0.img === b0.img, eye + '常态两行内容格应共享纸纹');
+      truthy(normalLight ? isLight(a0.color) : isDark(a0.color), eye + '常态内容格文字应跟随主题，实际 ' + JSON.stringify(a0.color));
+      for (const mode of ['same', 'diff', 'unknown']) {
+        const applied = await applyMode(mode);
+        truthy(applied && applied.ok, eye + ' ' + mode + ' 调用前置失败：' + JSON.stringify(applied));
+        eq(applied.pairs, 1, eye + ' 比对对子应解析出 1 条');
+        const st = await readRows();
+        const a = st.rows && st.rows['驳回原因'];
+        const b = st.rows && st.rows['运营备注'];
+        truthy(a && b, eye + ' ' + mode + ' 后两行都应在：' + JSON.stringify(st.rows));
+        eq(a.bg, VERDICT_BG[mode], eye + ' ' + mode + ' 驳回原因内容格必须显示结论色 ' + VERDICT_BG[mode]);
+        eq(b.bg, VERDICT_BG[mode], eye + ' ' + mode + ' 运营备注内容格必须显示结论色 ' + VERDICT_BG[mode]);
+        eq(a.verdict, mode, eye + ' ' + mode + ' 驳回原因行应留下结论状态');
+        eq(b.verdict, mode, eye + ' ' + mode + ' 运营备注行应留下结论状态');
+        truthy(isDark(a.color) && isDark(b.color), eye + ' ' + mode + ' 结论底色上两行文字都应保持深色，实际 ' + JSON.stringify([a.color, b.color]));
+        eq(a.img, 'none', eye + ' ' + mode + ' 结论底色必须压掉常态纸纹');
+        eq(b.img, 'none', eye + ' ' + mode + ' 结论底色必须压掉常态纸纹');
+        eq(a.labelBg, 'rgba(0, 0, 0, 0)', eye + ' ' + mode + ' 驳回原因标题格必须透明露卡片，不被结论色染色');
+        eq(b.labelBg, 'rgba(0, 0, 0, 0)', eye + ' ' + mode + ' 运营备注标题格必须透明露卡片，不被结论色染色');
+        eq(a.labelImg, 'none', eye + ' ' + mode + ' 驳回原因标题格不叠纸纹');
+        eq(b.labelImg, 'none', eye + ' ' + mode + ' 运营备注标题格不叠纸纹');
+        truthy(isDark(a.labelColor) && isDark(b.labelColor), eye + ' ' + mode + ' 两行标题格文字都应保持深色，实际 ' + JSON.stringify([a.labelColor, b.labelColor]));
+      }
+      const cleared = await applyMode('none');
+      truthy(cleared && cleared.ok, eye + ' 撤销比对失败：' + JSON.stringify(cleared));
+      const back = await readRows();
+      const a1 = back.rows['驳回原因'], b1 = back.rows['运营备注'];
+      eq(a1.bg, normalBg, eye + ' 撤销比对后驳回原因内容格应恢复该主题常态底色');
+      eq(b1.bg, normalBg, eye + ' 撤销比对后运营备注内容格应恢复该主题常态底色');
+      truthy(a1.img !== 'none' && a1.img === a0.img, eye + ' 撤销比对后驳回原因内容格应恢复原纸纹');
+      truthy(b1.img !== 'none' && b1.img === b0.img, eye + ' 撤销比对后运营备注内容格应恢复原纸纹');
+      eq(a1.verdict, '', eye + ' 撤销比对后驳回原因行不得残留结论状态');
+      eq(b1.verdict, '', eye + ' 撤销比对后运营备注行不得残留结论状态');
+      truthy(normalLight ? isLight(a1.color) : isDark(a1.color), eye + ' 撤销比对后驳回原因内容格文字应恢复该主题常态颜色，实际 ' + JSON.stringify(a1.color));
+    };
+    try {
+      await page.emulateMedia({ colorScheme: 'light' });
+      await api.setConfig(Object.assign({}, CONFIG, { keywords: [mkKw('', false)] }));
+      await fresh('fake-scope.html');
+      await page.waitForTimeout(800);
+      await exercise('日间', 'rgb(251, 246, 236)', false, '');
+      await page.emulateMedia({ colorScheme: 'dark' });
+      await fresh('fake-scope.html');
+      await page.waitForTimeout(800);
+      await exercise('夜间', 'rgb(17, 28, 35)', true, 'dark');
     } finally {
       await page.emulateMedia({ colorScheme: 'light' }).catch(() => {});
       await api.setConfig(CONFIG).catch(() => {});

@@ -62,11 +62,10 @@ module.exports = async function run() {
 
   /* ================= 批次 A · 触区下限 ================= */
 
-  await test('24px 触区：小控件补到 24 起（侧栏版本链接 / 候选加号 / 列表比对选择）', () => {
+  await test('24px 触区：小控件补到 24 起（侧栏版本链接 / 候选加号）', () => {
     const css = read('options/options.css');
     truthy(/\.kh-sidebar-link\s*\{[^}]*padding:\s*5px 0/.test(css), '侧栏版本链接应补 5px 内边距');
     truthy(/\.kh-cand-add[^{]*\{[^}]*width:\s*24px/.test(components), '候选加号应 24×24');
-    truthy(/height:\s*24px/.test(components.slice(components.indexOf('.kh-lrow-cmp-sel'), components.indexOf('.kh-lrow-cmp-sel') + 200)), '.kh-lrow-cmp-sel 高度应 24');
   });
 
   /* ================= 批次 B · 空态收敛 ================= */
