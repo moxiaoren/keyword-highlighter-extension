@@ -16,10 +16,11 @@ module.exports = async function run() {
   const tableOf = (d) => d.querySelectorAll('table')[0];
 
   suite('比对来源 · 字段识别与取值（R2）');
-    test('fieldKey：五个基础字段 + APP备案主办单位别名', () => {
+    test('fieldKey：五个基础字段 + 核准主体信息/旧名兼容 + APP备案主办单位别名', () => {
       eq(S.fieldKey('主标题'), 'title');
       eq(S.fieldKey('应用名称'), 'title');
       eq(S.fieldKey('开发者'), 'dev');
+      eq(S.fieldKey('核准主体信息'), 'entity', '真实环境改版后的新行名必须认成 entity');
       eq(S.fieldKey('核准主体名称'), 'entity');
       eq(S.fieldKey('APP备案主办单位'), 'entity');
       eq(S.fieldKey('隐私政策链接'), 'link');
@@ -62,6 +63,22 @@ module.exports = async function run() {
       eq(S.readFields(t).dev, '北京甲科技有限公司');
       eq(S.readFields(t).entity, '北京甲科技有限公司');
       eq(S.field(t, '开发者').value, '北京甲科技有限公司');
+    });
+
+    test('合并行：新行名「核准主体信息」与开发者同值时，两边都能取到', () => {
+      const d = H.el('div', {}, []);
+      d.innerHTML = KH.Fetch.rowsToTableHtml([
+        { label: '开发者', rows: [[{ t: '北京甲科技有限公司' }]], opt: null },
+        { label: '核准主体信息', rows: [[{ t: '北京甲科技有限公司' }]], opt: null }
+      ]);
+      const t = tableOf(d);
+      const trs = t.querySelectorAll('tr');
+      eq(trs.length, 1, '新行名也要参与同值合并');
+      const labels = S.labelsOf(trs[0].querySelectorAll('td')[0]);
+      truthy(labels.indexOf('开发者') >= 0 && labels.indexOf('核准主体信息') >= 0, labels.join('/'));
+      eq(S.readFields(t).dev, '北京甲科技有限公司');
+      eq(S.readFields(t).entity, '北京甲科技有限公司');
+      eq(S.field(t, '核准主体信息').value, '北京甲科技有限公司');
     });
 
     test('★ 2.0.19.8 集成：真按 ~N 渲染过的政策格，readFields 仍拿到完整 URL', () => {

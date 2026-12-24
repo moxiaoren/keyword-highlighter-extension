@@ -4829,6 +4829,9 @@ module.exports = async function runContent(ctx) {
       }
       const kw = card.querySelector('.khin-item-kw');
       const kwIcon = kw ? kw.querySelector('.kh-ico, svg') : null;
+      const titleEl = card.querySelector('.khin-item-title');
+      const titleCs = titleEl ? getComputedStyle(titleEl) : null;
+      const kwCs = kw ? getComputedStyle(kw) : null;
       const headBtns = Array.from(card.querySelectorAll('.khin-item-head .khin-item-fold, .khin-item-head .khin-item-more, .khin-item-head .khin-item-close'));
       const colorOf = (el) => (el ? getComputedStyle(el).color : '');
       const cardCs = getComputedStyle(card);
@@ -4840,6 +4843,13 @@ module.exports = async function runContent(ctx) {
         valueBg: vcs ? vcs.backgroundColor : '', valueColor: vcs ? vcs.color : '',
         linkColor, cardBg: cardCs.backgroundColor,
         titleColor: colorOf(kw), titleIconColor: colorOf(kwIcon),
+        titleBox: titleCs ? {
+          font: titleCs.fontFamily, color: titleCs.color, height: titleCs.height,
+          bg: titleCs.backgroundImage !== 'none' ? titleCs.backgroundImage : titleCs.backgroundColor,
+          border: titleCs.borderTopColor, spine: titleCs.borderLeftColor,
+          radius: titleCs.borderRadius, shadow: titleCs.boxShadow,
+          kwFont: kwCs ? kwCs.fontFamily : '', kwBg: kwCs ? kwCs.backgroundColor : ''
+        } : null,
         headerBtns: headBtns.map((b) => ({ cls: String(b.className), color: colorOf(b) })),
         rows, auto
       };
@@ -4876,8 +4886,8 @@ module.exports = async function runContent(ctx) {
       const vc = parseRgb(red.valueColor);
       truthy(vc && vc[0] < 80 && vc[1] < 80 && vc[2] < 80, '★ 红底卡内容格文字应为黑色（深色墨），实际 ' + JSON.stringify(red.valueColor));
       truthy(contrast(red.valueColor, red.valueBg) >= 7, '★ 红底卡内容格深字与统一内容纸面底对比度须 ≥ 7，实际 ' + contrast(red.valueColor, red.valueBg).toFixed(2) + '（' + red.valueColor + ' on ' + red.valueBg + '）');
-      /* 2026-12-23 用户口径：标题格透明露出卡片底色，文字保持黑色。自定义红底 #c0392b 上深字对比度
-       * 天然只有约 2.86；这里锁定「透明底 + 深色墨」，不再错误地要求用户在红底上凑出 4.5。 */
+      /* 2026-12-23 用户口径：表格标签列透明露出卡片底色，文字保持黑色。这里不再约束卡片抬头标题：
+       * 2026-12-24 起卡片标题签有自己固定的晨光浅底，已经不会被红底吃掉。 */
       const lcLabel = parseRgb(red.labelColor);
       truthy(lcLabel && lcLabel[0] < 80 && lcLabel[1] < 80 && lcLabel[2] < 80, '★ 红底卡标签列文字应保持黑色（深色墨），实际 ' + JSON.stringify(red.labelColor));
       truthy(red.labelBg === 'rgba(0, 0, 0, 0)', '标题格应透明露出卡片自定义底色，实际 ' + JSON.stringify(red.labelBg));
@@ -4885,10 +4895,20 @@ module.exports = async function runContent(ctx) {
       /* 用户明确要求链接保持原品牌蓝 #1a73e8；它压在统一日间暖纸 #fbf6ec 上对比度约 4.18
        * （压白底时 4.50）。保留原蓝优先于硬凑 4.5，这里只守住可读下限 4.0。 */
       truthy(contrast(red.linkColor, red.valueBg) >= 4.0, '★ 红底卡表格链接对比度须 ≥ 4.0，实际 ' + contrast(red.linkColor, red.valueBg).toFixed(2) + '（' + red.linkColor + ' on ' + red.valueBg + '）');
-      const tc = parseRgb(red.titleColor);
-      truthy(tc && tc[0] < 80 && tc[1] < 80 && tc[2] < 80, '★ 红底卡标题文字应保持黑色（深色墨），实际 ' + JSON.stringify(red.titleColor));
-      const ic = parseRgb(red.titleIconColor);
-      truthy(ic && ic[0] < 80 && ic[1] < 80 && ic[2] < 80, '红底卡标题图标应保持深色，实际 ' + JSON.stringify(red.titleIconColor));
+      /* 【2026-12-24 · 用户选 A｜晨光书签】红底卡沿用白天的固定暖象牙签底+深墨字，微软雅黑；
+       * 只有标题这一块固定底色，抬头按钮等其它东西仍走卡片原配色。 */
+      truthy(red.titleBox, '红底卡应有 .khin-item-title 标题签');
+      truthy(/Microsoft YaHei|微软雅黑/i.test(red.titleBox.font), '★ 卡片抬头标题字体必须是微软雅黑，实际 ' + JSON.stringify(red.titleBox.font));
+      eq(red.titleBox.height, '16px', '★ 晨光书签标题自身保持 16px 高，不增高抬头');
+      truthy(red.titleBox.bg.indexOf('rgb(255, 249, 233)') >= 0 && red.titleBox.bg.indexOf('rgb(244, 228, 196)') >= 0, '★ 红底卡标题签固定晨光暖象牙底渐变，实际 ' + JSON.stringify(red.titleBox.bg));
+      eq(red.titleBox.color, 'rgb(36, 27, 18)', '★ 红底卡标题签文字固定深墨黑字');
+      eq(red.titleColor, 'rgb(36, 27, 18)', '★ 红底卡标题内文字继承签墨色（不是白色）');
+      eq(red.titleIconColor, 'rgb(153, 106, 49)', '红底卡标题图标用晨光书签固定深黄铜色');
+      eq(red.titleBox.border, 'rgb(202, 170, 116)', '标题签边框为固定黄铜色');
+      eq(red.titleBox.spine, 'rgb(182, 136, 74)', '标题签左书脊线为固定黄铜色');
+      eq(red.titleBox.kwBg, 'rgba(0, 0, 0, 0)', '标题内文字段背景透明，底色只由外层标题签承载');
+      eq(red.titleBox.kwFont, red.titleBox.font, '标题内文字段与签面共用微软雅黑');
+      truthy(red.titleBox.shadow !== 'none', '标题签应有内高光+轻投影，实际 ' + JSON.stringify(red.titleBox.shadow));
       truthy(red.headerBtns.length >= 3, '红底卡抬头应有展开/更多/关闭三个按钮，实际 ' + JSON.stringify(red.headerBtns));
       for (const b of red.headerBtns) {
         const bc = parseRgb(b.color);
@@ -4917,6 +4937,9 @@ module.exports = async function runContent(ctx) {
       truthy(contrast(plain.valueColor, plain.valueBg) >= 4.5, '默认内容纸面文字对比度须 ≥ 4.5，实际 ' + contrast(plain.valueColor, plain.valueBg).toFixed(2));
       const ptc = parseRgb(plain.titleColor);
       truthy(ptc && ptc[0] < 120 && ptc[1] < 120 && ptc[2] < 120, '默认浅色卡标题应保持原来的深色墨，实际 ' + JSON.stringify(plain.titleColor));
+      eq(plain.titleColor, red.titleColor, '默认浅色卡与红底卡的标题墨色一致（同用晨光浅签深字）');
+      eq(plain.titleBox.bg, red.titleBox.bg, '默认浅色卡与红底卡的标题签底色一致，不被卡片底色改写');
+      truthy(/Microsoft YaHei|微软雅黑/i.test(plain.titleBox.font), '默认浅色卡标题也使用微软雅黑');
       truthy(plain.headerBtns.length >= 3 && plain.headerBtns.every((b) => { const c = parseRgb(b.color); return c && c[0] < 120 && c[1] < 120 && c[2] < 120; }), '默认浅色卡抬头按钮应保持原来的深色图标，实际 ' + JSON.stringify(plain.headerBtns));
       truthy(plain.auto && plain.auto.bg === CONTENT_BG, '默认浅色卡的抓取子模块也应是统一日间内容纸面，实际 ' + JSON.stringify(plain.auto));
       truthy(Math.abs(plain.auto.textCenterDelta) <= 0.75, '默认浅色卡核验胶囊文字中心也存在偏差：' + plain.auto.textCenterDelta.toFixed(2) + 'px');
@@ -4957,9 +4980,17 @@ module.exports = async function runContent(ctx) {
         details.remove();
       }
       const btns = Array.from(card.querySelectorAll('.khin-item-head .khin-item-fold, .khin-item-head .khin-item-more, .khin-item-head .khin-item-close'));
+      const titleEl = card.querySelector('.khin-item-title');
+      const tcs = titleEl ? getComputedStyle(titleEl) : null;
+      const kwEl = card.querySelector('.khin-item-kw');
       return {
         panel: true, card: true, theme: host.getAttribute('data-kh-theme') || '',
         card: styleOf(card), title: styleOf(card.querySelector('.khin-item-kw')),
+        titleBox: tcs ? {
+          font: tcs.fontFamily, color: tcs.color, bg: tcs.backgroundImage, height: tcs.height,
+          border: tcs.borderTopColor, spine: tcs.borderLeftColor,
+          kwColor: kwEl ? getComputedStyle(kwEl).color : ''
+        } : null,
         note: styleOf(card.querySelector('.khin-item-note')),
         label: styleOf(label), value: styleOf(value), auto,
         buttons: btns.map((b) => styleOf(b).color)
@@ -4980,6 +5011,13 @@ module.exports = async function runContent(ctx) {
       console.log('        日间配色: ' + JSON.stringify(day));
       truthy(day.panel && day.card, '日间应渲染出带抓取表的真实卡片');
       truthy(day.theme !== 'dark', '前置：日间宿主不应是 dark，实际 ' + JSON.stringify(day.theme));
+      truthy(day.titleBox && /Microsoft YaHei|微软雅黑/i.test(day.titleBox.font), '★ 日间卡片抬头标题字体为微软雅黑');
+      eq(day.titleBox.height, '16px', '★ 晨光书签标题高 16px');
+      truthy(day.titleBox.bg.indexOf('rgb(255, 249, 233)') >= 0 && day.titleBox.bg.indexOf('rgb(244, 228, 196)') >= 0, '★ 日间标题固定晨光暖象牙底渐变，实际 ' + JSON.stringify(day.titleBox.bg));
+      eq(day.titleBox.color, 'rgb(36, 27, 18)', '★ 日间标题签固定深墨黑字');
+      eq(day.titleBox.kwColor, 'rgb(36, 27, 18)', '★ 日间标题内文字继承签墨色');
+      eq(day.titleBox.border, 'rgb(202, 170, 116)', '日间标题签黄铜边框');
+      eq(day.titleBox.spine, 'rgb(182, 136, 74)', '日间标题签黄铜书脊线');
       eq(day.card.bg, 'rgb(251, 246, 236)', '日间卡片纸面应为浅黄暖纸');
       truthy(day.card.img !== 'none', '日间卡片应有纸纹，不再是一块纯白平面');
       eq(day.label.bg, 'rgba(0, 0, 0, 0)', '日间标题单元格应透明露出卡片底色');
@@ -4987,9 +5025,10 @@ module.exports = async function runContent(ctx) {
       eq(day.value.bg, day.card.bg, '日间内容格底色应与卡片纸面统一');
       eq(day.auto && day.auto.bg, day.value.bg, '日间抓取子模块底色应与内容格统一');
       truthy(day.auto && day.value.img !== 'none' && day.value.img === day.auto.img, '日间内容格与抓取子模块必须同一套纸纹');
-      for (const [k, s] of [['标题', day.title], ['备注', day.note], ['标题格', day.label], ['内容格', day.value], ['抓取子模块', day.auto]]) {
+      for (const [k, s] of [['备注', day.note], ['标题格', day.label], ['内容格', day.value], ['抓取子模块', day.auto]]) {
         truthy(s && isDark(s.color), '日间' + k + '文字应为黑色（深墨），实际 ' + JSON.stringify(s && s.color));
       }
+      truthy(day.title && isDark(day.title.color), '日间标题文字应为黑色（深墨），实际 ' + JSON.stringify(day.title && day.title.color));
       truthy(day.buttons.length >= 3 && day.buttons.every(isDark), '日间抬头按钮图标应保持深色，实际 ' + JSON.stringify(day.buttons));
       truthy(day.auto && isDark(day.auto.shortColor), '日间抓取子模块的简称小字也应保持深色，实际 ' + JSON.stringify(day.auto && day.auto.shortColor));
       await shot(page, '30-note-palette-day');
@@ -5005,7 +5044,15 @@ module.exports = async function runContent(ctx) {
       truthy(night.card.img !== 'none', '夜间卡片应有暖纸纹');
       eq(night.label.bg, 'rgba(0, 0, 0, 0)', '夜间标题单元格应透明露出卡片暖纸底');
       eq(night.label.img, 'none', '夜间标题格不应再叠深色内容纹');
-      for (const [k, s] of [['标题', night.title], ['备注', night.note], ['标题格', night.label]]) {
+      truthy(night.titleBox && /Microsoft YaHei|微软雅黑/i.test(night.titleBox.font), '★ 夜间卡片抬头标题字体仍为微软雅黑');
+      eq(night.titleBox.height, '16px', '★ 夜间晨光书签标题仍为 16px 高');
+      truthy(night.titleBox.bg.indexOf('rgb(46, 70, 85)') >= 0 && night.titleBox.bg.indexOf('rgb(30, 52, 66)') >= 0, '★ 夜间标题才切靛青墨底渐变，实际 ' + JSON.stringify(night.titleBox.bg));
+      eq(night.titleBox.color, 'rgb(255, 244, 223)', '★ 夜间标题签换米白字');
+      eq(night.titleBox.kwColor, 'rgb(255, 244, 223)', '★ 夜间标题内文字继承米白字');
+      eq(night.titleBox.border, 'rgb(142, 123, 88)', '夜间标题签暗黄铜边框');
+      eq(night.titleBox.spine, 'rgb(213, 176, 107)', '夜间标题签亮黄铜书脊线');
+      truthy(night.title && isLight(night.title.color), '★ 夜间标题文字应改为米白（只在夜晚换浅字），实际 ' + JSON.stringify(night.title && night.title.color));
+      for (const [k, s] of [['备注', night.note], ['标题格', night.label]]) {
         truthy(s && isDark(s.color), '夜间' + k + '文字应保持黑色（深墨），实际 ' + JSON.stringify(s && s.color));
       }
       truthy(night.buttons.length >= 3 && night.buttons.every(isDark), '夜间抬头按钮图标应保持深色，实际 ' + JSON.stringify(night.buttons));

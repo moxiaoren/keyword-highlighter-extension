@@ -1259,6 +1259,21 @@
       --nw-head-icon: var(--nw-brass);
       --nw-head-btn: var(--nw-muted);
       --nw-head-btn-hover: var(--nw-ink);
+      /* 【2026-12-24 · 晨光书签 A】只给卡片抬头标题这一枚小书签用的固定色板：
+       * 白天与红底自定义卡都是暖象牙底+深墨黑字；夜晚在下面的暗色块里换成靛青墨底+米白字。
+       * 这些变量不被 applyCardBg 的卡片色板覆盖，抬头其它区域与卡片内文仍走原来的 --nw-*。 */
+      --nw-title-ink: #241b12;
+      --nw-title-bg: linear-gradient(180deg, #fff9e9 0%, #f4e4c4 100%);
+      --nw-title-bg-hover: linear-gradient(180deg, #fffdf4 0%, #f7eacb 100%);
+      --nw-title-border: #caaa74;
+      --nw-title-spine: #b6884a;
+      --nw-title-border-hover: #b48544;
+      --nw-title-spine-hover: #9f6d31;
+      --nw-title-shadow: inset 0 1px 0 rgba(255, 255, 255, .78), 0 1px 2px rgba(84, 56, 21, .18);
+      --nw-title-shadow-hover: inset 0 1px 0 #fff, 0 2px 5px rgba(107, 70, 25, .24);
+      --nw-title-icon: #996a31;
+      --nw-title-sup: #9a5d26;
+      --nw-title-underline: #b48544;
       --nw-line: #d9cdb6;
       --nw-line-2: #e9dfce;
       --nw-indigo: #234b59;
@@ -1353,6 +1368,19 @@
       --nw-head-icon: #6c5122;
       --nw-head-btn: #30393c;
       --nw-head-btn-hover: #090d10;
+      /* 【2026-12-24 · 晨光书签 A】夜晚才换成靛青墨底+米白字；红底卡在白天主题下仍用浅色签底深墨字。 */
+      --nw-title-ink: #fff4df;
+      --nw-title-bg: linear-gradient(180deg, #2e4655 0%, #1e3442 100%);
+      --nw-title-bg-hover: linear-gradient(180deg, #365160 0%, #243e4d 100%);
+      --nw-title-border: #8e7b58;
+      --nw-title-spine: #d5b06b;
+      --nw-title-border-hover: #c2a573;
+      --nw-title-spine-hover: #e1c17f;
+      --nw-title-shadow: inset 0 1px 0 rgba(255, 255, 255, .11), 0 1px 3px rgba(17, 12, 7, .34);
+      --nw-title-shadow-hover: inset 0 1px 0 rgba(255, 255, 255, .14), 0 2px 5px rgba(17, 12, 7, .4);
+      --nw-title-icon: #e2bd78;
+      --nw-title-sup: #e6c789;
+      --nw-title-underline: #e1c17f;
       --nw-line: #b9a98b;
       --nw-line-2: #cfc0a5;
       --nw-indigo: #1a4350;
@@ -1595,27 +1623,48 @@
       border-radius: 11px 11px 0 0;
       transition: background-color .16s ease;
     }
-    .khin-item-head:hover { background: linear-gradient(90deg, rgba(221, 201, 160, .28), rgba(255, 252, 243, .2)); }
     .khin-item-tags { gap: 2px; align-items: center; min-width: 0; }
-    .khin-item-kw {
-      color: var(--nw-head-ink, var(--nw-ink)) !important; background: transparent !important;
-      padding: 0 !important; border: 0 !important; border-radius: 0 !important;
-      font-family: "Noto Serif SC", "Source Han Serif SC", "Songti SC", SimSun, serif;
-      font-size: 10px; font-weight: 700; line-height: 14px; gap: 3px;
-      letter-spacing: .025em; text-shadow: 0 1px 0 rgba(255, 255, 255, .5);
+    .khin-item-head:hover { background: linear-gradient(90deg, rgba(221, 201, 160, .28), rgba(255, 252, 243, .2)); }
+    /* 【2026-12-24 · 用户选 A｜晨光书签】只有标题这一块固定底色：白天/红底卡是暖象牙签+深墨字，
+     * 夜晚才是靛青墨签+米白字；字体换成微软雅黑。抬头其它区域和卡片内文仍用原配色，不改。 */
+    .khin-item-title {
+      align-items: center; box-sizing: border-box; height: 16px;
+      padding: 0 7px 0 5px;
+      color: var(--nw-title-ink, #241b12);
+      background: var(--nw-title-bg, linear-gradient(180deg, #fff9e9 0%, #f4e4c4 100%));
+      border: 1px solid var(--nw-title-border, #caaa74);
+      border-left: 2px solid var(--nw-title-spine, #b6884a);
+      border-radius: 4px 6px 6px 4px;
+      box-shadow: var(--nw-title-shadow, inset 0 1px 0 rgba(255, 255, 255, .78), 0 1px 2px rgba(84, 56, 21, .18));
+      font-family: "Microsoft YaHei", "微软雅黑", "PingFang SC", "Noto Sans SC", sans-serif;
+      transition: border-color .16s ease, box-shadow .16s ease;
     }
-    /* 组合词抬头的后半段（→ 核心词）与前半段（标题词）共用同一套纸墨字面，不再留旧的绿色胶囊。 */
-    .khin-item-adj {
-      color: var(--nw-head-ink, var(--nw-ink)) !important; background: transparent !important;
-      padding: 0 !important; border: 0 !important; border-radius: 0 !important;
-      font-family: "Noto Serif SC", "Source Han Serif SC", "Songti SC", SimSun, serif;
-      font-size: 10px; font-weight: 700; line-height: 14px; gap: 3px;
-      letter-spacing: .025em; text-shadow: 0 1px 0 rgba(255, 255, 255, .5);
-      max-width: 100%; min-width: 0; flex-shrink: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    .khin-item-title:hover {
+      background: var(--nw-title-bg-hover, linear-gradient(180deg, #fffdf4 0%, #f7eacb 100%));
+      border-color: var(--nw-title-border-hover, #b48544);
+      border-left-color: var(--nw-title-spine-hover, #9f6d31);
+      box-shadow: var(--nw-title-shadow-hover, inset 0 1px 0 #fff, 0 2px 5px rgba(107, 70, 25, .24));
     }
-    .khin-item-kw .kh-ico, .khin-item-kw svg { color: var(--nw-head-icon, var(--nw-brass)); opacity: .98; width: 11px; height: 11px; vertical-align: -1.5px; }
+    /* 组合词前后两段都吃标题签自己的墨色；外层固定底色不随红底等卡片自定义色板变化。 */
+    .khin-item-title .khin-item-adj { max-width: 100%; min-width: 0; flex-shrink: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .khin-item-title .khin-item-kw, .khin-item-title .khin-item-adj {
+      color: inherit !important; background: transparent !important;
+      padding: 0 !important; border: 0 !important; border-radius: 0 !important;
+      font-family: inherit; font-size: 10px; font-weight: 700; line-height: 14px; gap: 3px;
+      letter-spacing: .025em; text-shadow: none;
+    }
+    /* 标题多了左右内边距、描边与上标（合计约 21px）：长标题的单段上限相应收窄，留给按钮与省略号。 */
+    .khin-item-title > .khin-item-kw { min-width: 0; max-width: calc(var(--khin-panel-w) - 128px); }
+    .khin-item-title .khin-item-kw .kh-ico, .khin-item-title .khin-item-kw svg { color: var(--nw-title-icon, #996a31); opacity: .98; width: 11px; height: 11px; vertical-align: -1.5px; }
     /* 纸面/夜灯皮肤下，命中上标跟随黄铜强调色（颜色规则见 .khin-tag-sup）。 */
     .khin-tag-sup, .kh-table-sup { color: var(--nw-brass-ink, var(--nw-brass, #8a6a2f)); }
+    /* 弹窗/表格里仍用黄铜强调色；只有卡片抬头这一枚上标跟标题签配色。 */
+    .khin-item-title .khin-tag-sup {
+      color: var(--nw-title-sup, #9a5d26); align-self: flex-start; position: relative; top: 1px;
+      margin-left: 1px; font-size: 9px; line-height: 1; vertical-align: initial;
+    }
+    .khin-item-title.is-multi:hover .khin-item-kw,
+    .khin-item-title.is-multi:hover .khin-item-adj { text-decoration-color: var(--nw-title-underline, #b48544); }
     .khin-item-fold, .khin-item-more, .khin-item-close {
       color: var(--nw-head-btn, var(--nw-muted)); background: transparent; border: 0; border-radius: 6px;
       width: 16px; height: 16px; padding: 0; display: inline-grid; place-items: center; border-radius: 5px;
@@ -2992,8 +3041,8 @@
 
   /** 点内容直接复制（2026-12-14 用户口径，取代绝对定位的 .kh-val-copy 按钮以免遮挡）。
    *  - 只认真正的值区域：按钮（含登记号核验徽标）、折叠 summary、表单控件都放行原行为；
-   *  - 配了单行展示（~）又配了链接（*）的字段：普通左键仍复制全文；Ctrl/⌘ + 点击按链接打开，
-   *    中键也保留浏览器的新标签行为。只对单行值盒里的 <a> 这样处理，不影响其他链接字段；
+   *  - 配了单行展示（~）又配了链接（*）的字段：普通左键点链接时「既复制全文，也照常跳转」，
+   *    不再用 preventDefault 把 <a> 的默认导航吞掉；Ctrl/⌘ + 点击只交给浏览器打开，中键同理；
    *  - 键盘 Tab 到值上按 Enter / 空格也能复制；右键与带修饰键的点击不抢；
    *  - 用户已经拖选了文字时不自动复制，保留手动选中复制的习惯。 */
   function ensureDirectCopy(el, getText) {
@@ -3018,12 +3067,12 @@
       if (!ev) return;
       if (ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey) return;
       const target = ev.target && ev.target.nodeType === 1 ? ev.target : null;
-      let insideLink = false;
       if (target && target !== el) {
         for (let x = target; x && x !== el; x = x.parentElement || x.host) {
           if (x.nodeType === 1 && typeof x.matches === 'function' && x.matches(interactive)) {
-            /* ~* 同时配置：单行盒内的链接在普通左键下让位给复制；带修饰键的点击在上面已放行。 */
-            if (x.tagName === 'A') { insideLink = true; break; }
+            /* ~* 同时配置：链接是唯一例外——普通左键继续冒泡到复制逻辑，但不阻止导航；
+             * 带修饰键的点击在上面已放行。其他交互控件仍只走它们自己的行为。 */
+            if (x.tagName === 'A') break;
             return;
           }
         }
@@ -3034,7 +3083,6 @@
       }
       const txt = String(getText() == null ? '' : getText()).trim();
       if (!txt) return;
-      if (ev.type === 'click' && insideLink && ev.preventDefault) ev.preventDefault();
       if (ev.stopPropagation) ev.stopPropagation();
       copyToClipboard(txt, el).then((ok) => { flashCopyDone(el, ok); });
     };

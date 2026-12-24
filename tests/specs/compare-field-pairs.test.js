@@ -90,6 +90,8 @@ module.exports = async function run() {
   suite('2.0.11 抓取字段比对：只让「开发者 ↔ 主体名」给法人链路');
 
     await test('★ 开发者 ↔ 核准主体名称（含同类主体名）算主体对', () => {
+      eq(R.isEntityPair('开发者', '核准主体信息'), true, '真实环境新行名仍走法人链路');
+      eq(R.isEntityPair('核准主体信息', '开发者'), true);
       eq(R.isEntityPair('开发者', '核准主体名称'), true);
       eq(R.isEntityPair('核准主体名称', '开发者'), true);
       eq(R.isEntityPair('开发者', '主办单位'), true);
@@ -149,15 +151,17 @@ module.exports = async function run() {
     });
 
     await test('★ 开发者 ↔ 核准主体名称 让给法人链路：autoVerdict 不判', () => {
-      const pairs = R.pairsOfLabels('核准主体名称#比=开发者');
-      const v = R.autoVerdict({
-        labels: ['核准主体名称'],
-        value: '华为技术有限公司',
-        cfg: { imgCompare: { on: true, rows: [] } },
-        pairs: pairs,
-        get: getOf({ 开发者: '北京知行灵动科技有限公司' })
-      });
-      eq(v, null);
+      for (const label of ['核准主体名称', '核准主体信息']) {
+        const pairs = R.pairsOfLabels(label + '#比=开发者');
+        const v = R.autoVerdict({
+          labels: [label],
+          value: '华为技术有限公司',
+          cfg: { imgCompare: { on: true, rows: [] } },
+          pairs: pairs,
+          get: getOf({ 开发者: '北京知行灵动科技有限公司' })
+        });
+        eq(v, null, label + ' 是主体名：让给 paintEntity 的法人链路，不再被普通比对重复判一次');
+      }
     });
 
     await test('★ 设置页那张全局比对表已退场：只认关键词内对子（cfg 里的 rows 不再生效）', () => {

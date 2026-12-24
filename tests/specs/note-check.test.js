@@ -76,6 +76,7 @@ module.exports = async function run() {
     eq(NC.fieldKey('隐私权政策'), 'policy');
     eq(NC.fieldKey('开发者'), 'dev');
     eq(NC.fieldKey('开发商'), 'dev');
+    eq(NC.fieldKey('核准主体信息'), 'entity', '真实环境新行名 → entity');
     eq(NC.fieldKey('核准主体名称'), 'entity');
     eq(NC.fieldKey('隐私政策链接'), 'link');
     eq(NC.fieldKey('主标题'), 'title');

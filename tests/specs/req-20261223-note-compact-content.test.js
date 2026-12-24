@@ -64,8 +64,10 @@ module.exports = async function run() {
     const head = ruleOf('.khin-item-head', themeStart);
     truthy(head.indexOf('padding: 2px 5px 1px 8px;') >= 0, '抬头上下可用高度应为 2+1+1px 下边线 + 16px 按钮 = 20px：' + head);
     truthy(head.indexOf('padding-top: 3px') < 0, '抬头不应再留旧的 3px 上内边距');
-    const kw = ruleOf('.khin-item-kw', themeStart);
+    const kw = ruleOf('.khin-item-title .khin-item-kw, .khin-item-title .khin-item-adj', themeStart);
     truthy(kw.indexOf('font-size: 10px') >= 0 && kw.indexOf('line-height: 14px') >= 0, '标题字号/行高收到 10px/14px：' + kw);
+    const title = ruleOf('.khin-item-title', themeStart);
+    truthy(title.indexOf('height: 16px') >= 0 && title.indexOf('align-items: center') >= 0, '晨光书签标题自身保持 16px 高并垂直居中：' + title);
     const btns = ruleOf('.khin-item-fold, .khin-item-more, .khin-item-close', themeStart);
     truthy(btns.indexOf('width: 16px; height: 16px;') >= 0, '三个抬头按钮收到 16px 热区：' + btns);
     const vd = ruleOf('.khin-item.khin-folded .khin-vd', themeStart);
@@ -74,27 +76,56 @@ module.exports = async function run() {
     truthy(card.indexOf('padding-top: 2px') >= 0 && card.indexOf('padding-bottom: 2px') >= 0, '收起/展开卡片共用 2px 上下留白：' + card);
   });
 
-  test('★ 组合词后半段（→ 核心词）与前半段共用纸墨主题，不留旧绿色胶囊', () => {
-    const kw = ruleOf('.khin-item-kw', themeStart);
-    const adj = ruleOf('.khin-item-adj', themeStart);
+  test('★ 2026-12-24 晨光书签：组合词前后两段共用微软雅黑与标题签墨色，不留旧绿色胶囊', () => {
+    const kw = ruleOf('.khin-item-title .khin-item-kw, .khin-item-title .khin-item-adj', themeStart);
+    const adj = ruleOf('.khin-item-title .khin-item-adj', themeStart);
+    truthy(kw.length > 0, '主题层必须显式样式化标题里的 .khin-item-kw 与 .khin-item-adj');
     truthy(adj.length > 0, '主题层必须显式样式化 .khin-item-adj（组合词核心词所在节点）');
+    const title = ruleOf('.khin-item-title', themeStart);
+    truthy(title.indexOf('font-family: "Microsoft YaHei", "微软雅黑"') >= 0, '卡片抬头标题字体必须换成微软雅黑：' + title);
     for (const decl of [
-      'color: var(--nw-head-ink, var(--nw-ink)) !important',
+      'color: inherit !important',
       'background: transparent !important',
       'padding: 0 !important',
       'border: 0 !important',
       'border-radius: 0 !important',
-      'font-family: "Noto Serif SC", "Source Han Serif SC", "Songti SC", SimSun, serif',
+      'font-family: inherit',
       'font-size: 10px',
       'font-weight: 700',
       'line-height: 14px'
     ]) {
-      truthy(kw.indexOf(decl) >= 0 && adj.indexOf(decl) >= 0, '组合词前后两段必须使用同一纸墨字面：' + decl);
+      truthy(kw.indexOf(decl) >= 0, '组合词前后两段必须使用同一标题签字面：' + decl);
     }
     truthy(adj.indexOf('overflow: hidden') >= 0 && adj.indexOf('text-overflow: ellipsis') >= 0 && adj.indexOf('min-width: 0') >= 0,
       '组合词核心词段要能单行省略，不能挤出卡片：' + adj);
     const folded = src.slice(src.indexOf('.khin-item.khin-folded .khin-item-kw,', themeStart));
     truthy(folded.indexOf('.khin-item.khin-folded .khin-item-adj') >= 0 && folded.indexOf('flex-shrink: 1') >= 0,
       '收起态前后两段都要能收缩，避免组合词标题溢出');
+  });
+
+  test('★ 晨光书签 A：固定标题签底色与墨色，只有夜晚换深靛青底米白字，红底卡色板不覆盖标题变量', () => {
+    const paper = src.slice(themeStart);
+    const light = paper.slice(paper.indexOf('.khin-wrap {'), paper.indexOf(':host([data-kh-theme="dark"]) .khin-wrap {'));
+    const dark = paper.slice(paper.indexOf(':host([data-kh-theme="dark"]) .khin-wrap {'));
+    for (const decl of [
+      '--nw-title-ink: #241b12;',
+      '--nw-title-bg: linear-gradient(180deg, #fff9e9 0%, #f4e4c4 100%);',
+      '--nw-title-border: #caaa74;',
+      '--nw-title-spine: #b6884a;',
+      '--nw-title-icon: #996a31;',
+      '--nw-title-sup: #9a5d26;'
+    ]) truthy(light.indexOf(decl) >= 0, '浅色（含红底白天）标题固定暖象牙签深墨字，缺：' + decl);
+    for (const decl of [
+      '--nw-title-ink: #fff4df;',
+      '--nw-title-bg: linear-gradient(180deg, #2e4655 0%, #1e3442 100%);',
+      '--nw-title-border: #8e7b58;',
+      '--nw-title-spine: #d5b06b;',
+      '--nw-title-icon: #e2bd78;',
+      '--nw-title-sup: #e6c789;'
+    ]) truthy(dark.indexOf(decl) >= 0, '夜晚标题换深靛青墨签米白字，缺：' + decl);
+    const title = ruleOf('.khin-item-title', themeStart);
+    truthy(title.indexOf('background: var(--nw-title-bg,') >= 0 && title.indexOf('color: var(--nw-title-ink,') >= 0, '标题读固定签色板，不读会被红底改写的 --nw-head-ink/--nw-brass');
+    const palette = paper.slice(paper.indexOf('const cardBgPalette'), paper.indexOf('const applyCardBg'));
+    falsy(/--nw-title-/.test(palette), '红底/自定义底色的卡片级色板不得覆盖标题签变量');
   });
 };

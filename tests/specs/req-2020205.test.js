@@ -130,7 +130,7 @@ module.exports = async function run() {
     } finally { if (wrap.parentNode) wrap.parentNode.removeChild(wrap); }
   });
 
-  await test('单行 + 链接（~*）：普通左键仍复制全文，Ctrl+点击 留给打开链接', async () => {
+  await test('单行 + 链接（~*）：普通左键既复制全文也照常打开链接，Ctrl+点击 只交给浏览器', async () => {
     const doc = global.document;
     const N = KH.ImportantNote;
     const url = 'https://example.com/privacy?app=1#policy';
@@ -152,8 +152,10 @@ module.exports = async function run() {
         const plain = { type: 'click', target: a, ctrlKey: false, defaultPrevented: false, stopPropagation() {}, preventDefault() { this.defaultPrevented = true; } };
         box.dispatchEvent(plain);
         await new Promise((r) => setTimeout(r, 0));
-        eq(c.copied.join('|'), url, '普通左键复制完整链接，不被 a 抢走');
-        truthy(plain.defaultPrevented, '普通左键不再导航');
+        eq(c.copied.join('|'), url, '普通左键点超链接仍然复制完整链接');
+        eq(plain.defaultPrevented, false, '复制逻辑不再阻止 a 的默认跳转：跳转并且复制');
+        eq(a.getAttribute('href'), url, '链接地址原样保留，默认动作才能真的打开它');
+        eq(a.getAttribute('target'), '_blank', '外部隐私政策链接仍在新标签打开');
 
         c.copied.length = 0;
         const mod = { type: 'click', target: a, ctrlKey: true, defaultPrevented: false, stopPropagation() {}, preventDefault() { this.defaultPrevented = true; } };

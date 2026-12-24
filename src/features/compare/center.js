@@ -89,7 +89,7 @@
     const list = pairsInfo(cfg);
     if (!list.length) {
       return { key: 'pairs', title: '谁和谁比', changed: false,
-        text: '没标：抓取字段之间不做判等（开发者 ↔ 核准主体名称 是单独一条链路，不受这里影响）',
+        text: '没标：抓取字段之间不做判等（开发者 ↔ 核准主体信息 是单独一条链路，不受这里影响）',
         hint: '想比两个字段，在关键词编辑弹窗 › 抓取后续字段里勾「比对」并选对象' };
     }
     return { key: 'pairs', title: '谁和谁比', changed: true, text: '已标：' + list.join('；'),
