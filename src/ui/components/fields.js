@@ -1310,6 +1310,7 @@
     let undo = null;
     let move = null;
     let listModal = null;
+    let addPos = 'end';
     let batchCfg = { suffix: null, point: null, inTable: null, compare: null, cmpTarget: '' };
     const flashIds = new Set();
 
@@ -1501,6 +1502,16 @@
       'aria-label': '添加条目'
     });
     const addBtn = h('button', { class: 'kh-btn kh-btn-primary kh-list-addbtn', type: 'button', text: '添加' });
+    const addPosSel = h('select', {
+      class: 'kh-list-addpos', 'aria-label': '添加位置',
+      title: '新条目添加到哪个位置；选「选中行之前/之后」时先勾选一行（多选按整块位置计算）'
+    }, [
+      h('option', { value: 'end', text: '添加到：末尾', selected: true }),
+      h('option', { value: 'start', text: '添加到：最前' }),
+      h('option', { value: 'before', text: '添加到：选中行之前' }),
+      h('option', { value: 'after', text: '添加到：选中行之后' })
+    ]);
+    addPosSel.addEventListener('change', () => { addPos = addPosSel.value || 'end'; });
     const futureBtn = h('button', {
       class: 'kh-mini-btn kh-list-futurebtn', type: 'button', text: '新加时套用 · 0项',
       title: '为本次弹窗里接下来新加的条目设置默认值；不落盘、不改已有条目'
@@ -1526,7 +1537,7 @@
           : '每行一条；指向只列只要图片的抓取字段；进表/比对按能力分型显示。') })
     ]);
     const topBar = h('div', { class: 'kh-list-addbar' }, caps.suffix || caps.point
-      ? [addInp, futureBtn, addBtn] : [addInp, addBtn]);
+      ? [addInp, addPosSel, futureBtn, addBtn] : [addInp, addPosSel, addBtn]);
     const toolbar = h('div', { class: 'kh-list-toolbar' }, [filterInp, pickAllBtn, pickInvBtn, clearPickBtn, countEl]);
     const issueEl = h('div', { class: 'kh-list-issues', role: 'status', hidden: true });
     const root = h('div', { class: 'kh-list-box kh-list-workbench', 'data-rowtype': rowType }, [
@@ -2047,7 +2058,19 @@
         String(rawIn).split(/[|\n｜]/).map((s) => s.trim()).filter(Boolean).forEach((name) => push({ name }));
       }
       if (!fresh.length) { D().toast('没有新增条目（名称为空或已存在）'); return; }
-      fresh.forEach((r) => rows.push(r));
+      let insertAt = rows.length;
+      if (addPos === 'start') insertAt = 0;
+      else if (addPos === 'before' || addPos === 'after') {
+        const picked = rows.filter((r) => selected.has(r.id));
+        if (!picked.length) {
+          D().toast('添加位置选了「' + (addPos === 'before' ? '选中行之前' : '选中行之后') + '」，请先勾选作为位置的条目，或把添加位置改为末尾', 'error');
+          return;
+        }
+        insertAt = addPos === 'before'
+          ? rows.indexOf(picked[0])
+          : rows.indexOf(picked[picked.length - 1]) + 1;
+      }
+      rows.splice.apply(rows, [insertAt, 0].concat(fresh));
       addInp.value = '';
       if (filterText) { filterText = ''; filterInp.value = ''; }
       dirty = true; undo = null;

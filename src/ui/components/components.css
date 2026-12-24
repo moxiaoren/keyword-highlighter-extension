@@ -857,6 +857,12 @@ input[type="radio"]:focus-visible {
 .kh-list-addbar { display: flex; align-items: center; gap: 6px; }
 .kh-list-addbar .kh-list-add { flex: 1 1 auto; min-width: 0; }
 .kh-list-addbtn { flex: 0 0 auto; }
+.kh-list-addpos {
+  flex: 0 1 auto; max-width: 165px; height: 32px; padding: 0 6px;
+  border: 1px solid var(--border-2); border-radius: var(--r-sm);
+  background: var(--card); color: var(--text-2); font: inherit; font-size: 12px;
+}
+.kh-list-addpos:focus { outline: none; border-color: var(--brand); box-shadow: var(--sh-brand-inset); }
 .kh-list-kicker { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; min-width: 0; }
 .kh-list-type {
   flex: 0 0 auto; padding: 0 6px; border-radius: 999px;
@@ -1231,7 +1237,7 @@ input[type="radio"]:focus-visible {
 }
 .kh-lr-modal .kh-list-addinp:focus { border-color: var(--kh-ui13-62); box-shadow: 0 0 0 3px var(--kh-ui13-72); }
 .kh-lr-modal .kh-list-addbtn {
-  order: 2;
+  order: 4;
   flex: none;
   height: 33px;
   padding: 0 15px;
@@ -1244,6 +1250,20 @@ input[type="radio"]:focus-visible {
   box-shadow: 0 5px 12px var(--kh-ui13-74);
 }
 .kh-lr-modal .kh-list-addbtn:hover { background: var(--kh-ui13-55); }
+.kh-lr-modal .kh-list-addpos {
+  order: 2;
+  flex: none;
+  max-width: 165px;
+  height: 33px;
+  padding: 0 7px;
+  border: 1px solid var(--kh-ui13-17);
+  border-radius: 8px;
+  background: var(--kh-ui13-40);
+  color: var(--kh-ui13-55);
+  font-size: 12px;
+  box-sizing: border-box;
+}
+.kh-lr-modal .kh-list-addpos:focus { outline: none; border-color: var(--kh-ui13-62); box-shadow: 0 0 0 3px var(--kh-ui13-72); }
 .kh-lr-modal .kh-list-futurebtn {
   order: 3;
   flex: none;

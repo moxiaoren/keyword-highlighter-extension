@@ -31,10 +31,10 @@ module.exports = async function run() {
     KH.ImgOcr.items = items;
   });
 
-  await test('★ 有该字段的 OCR 条目且动态值全在 ⇒ hit=true', () => {
+  await test('★ 有该字段的 OCR 条目且动态值在 OCR 命中 ⇒ hit=true', () => {
     const items = KH.ImgOcr.items;
     KH.ImgOcr.items = () => ([
-      { ruleId: 'kw1', label: '登记号', state: 'done', text: '登记号 2024SR001', need: ['登记号'], needMissingValues: [], matched: [] }
+      { ruleId: 'kw1', label: '登记号', state: 'done', text: '登记号 2024SR001', need: ['登记号'], needMissingValues: [], matched: [{ text: '2024SR001' }] }
     ]);
     eq(N.ocrFieldHit({ pinId: 'kw1', imgOcrNeed: '登记号' }, '登记号'), true);
     KH.ImgOcr.items = items;
@@ -51,12 +51,12 @@ module.exports = async function run() {
     KH.ImgOcr.items = items;
   });
 
-  await test('★ 动态值缺一个 ⇒ 不算命中（与 judgeInfo 的且关系一致）', () => {
+  await test('★ 动态值任一已在 OCR 命中 ⇒ 字段算命中（与 judgeInfo 的任一命中口径一致）', () => {
     const items = KH.ImgOcr.items;
     KH.ImgOcr.items = () => ([
-      { ruleId: 'kw1', label: '登记号', state: 'done', text: 'x', need: ['登记号'], needMissingValues: ['2024SR001'], matched: [] }
+      { ruleId: 'kw1', label: '登记号', state: 'done', text: '登记号 2024SR001', need: ['登记号', '著作权人'], needMissingValues: ['某某公司'], matched: [{ text: '2024SR001' }] }
     ]);
-    eq(N.ocrFieldHit({ pinId: 'kw1' }, '登记号'), false);
+    eq(N.ocrFieldHit({ pinId: 'kw1' }, '登记号'), true);
     KH.ImgOcr.items = items;
   });
 

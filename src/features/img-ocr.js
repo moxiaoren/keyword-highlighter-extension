@@ -2668,23 +2668,15 @@
     return out;
   }
 
-  /** 还没拿到基准值的比对项（只有这类会因为「新证书进表」改变结论） */
-  function cmpUnsettled(it) {
-    const cmp = it && it.cmp;
-    if (!cmp || !Array.isArray(cmp.items)) return false;
-    for (const x of cmp.items) if (x && x.kind === 'need' && !x.values) return true;
-    return false;
-  }
-
   /** 【用户 m07238】一张图的结果会影响别的图的比对（证书进表 → 授权书比对）。
    * 【2.0.16.10 · 用户 m22896】跨规则也要看：证书图与授权书常常分属两条抓取字段规则。
-   * 【2.0.16.11 · 用户 m23287】不再「每笔结果都重算全部 done 条目」：证书已排到队首，
-   * 授权书自己的结果到达时基准基本就绪；兜底只补两种 —— 刚出来的这一条，以及还没通过的
-   * （`cmp.items` 里有 need 且 values === 0）。已通过的条目不再重新抽行解析文本，省掉重复开销。 */
+   * 【2.0.23.x】不再只重算「刚到的」与「values===0」的条目：旧做法里，一条已得出 diff 的
+   * 比对（values>0 但不匹配）在别的图晚到、补齐了新的候选值后永远不会重算，于是原文里
+   * 明明已有正确值、候选也高亮了，结论却一直停在「不一致」。比对是纯计算、条数很少，
+   * 每笔结果到达后重算全部 done 条目；输入没变时结论不变，不会引入新副作用。 */
   function refreshCmp(afterIt) {
     for (const it of allItems()) {
       if (!it || it.state !== 'done' || !it.text) continue;
-      if (it !== afterIt && !cmpUnsettled(it)) continue;
       const r = it.rule || (afterIt && afterIt.rule);
       if (!r) continue;
       try {

@@ -793,9 +793,11 @@ module.exports = async function run() {
     /* 【2.0.16.10 · 用户 m22896】证书图与授权书分属两条规则时，重算与基准都要跨规则：
      * 只认本规则 ⇒ 授权书永远「没取到值」。 */
     const ocrSrc = read('src/features/img-ocr.js');
-    /* 【2.0.16.11 · 用户 m23287】定点补算取代全量重算；队列按证书优先 */
-    truthy(ocrSrc.indexOf('function refreshCmp(afterIt)') >= 0, '★ 结果到达后只做定点补算（不再全量重算）');
-    truthy(ocrSrc.indexOf('cmpUnsettled(it)') >= 0, '★ 只重算还没拿到基准的条目');
+    /* 【2.0.23.x】比对结果必须随晚到候选值刷新：不再跳过已通过/已有值的条目，否则旧 diff 永不更新；队列仍按证书优先 */
+    truthy(ocrSrc.indexOf('function refreshCmp(afterIt)') >= 0, '★ 结果到达后刷新 done 条目的比对结论');
+    truthy(ocrSrc.indexOf('cmpUnsettled(it)') < 0, '★ 不再只重算还没拿到基准的条目（晚到候选值也要能纠正旧 diff）');
+    truthy(/function refreshCmp\(afterIt\) \{[\s\S]*?if \(!it \|\| it\.state !== 'done' \|\| !it\.text\) continue;[\s\S]*?it\.cmp = cmpJudge/.test(ocrSrc),
+      '★ 每笔结果到达后，所有 done 条目都重算比对');
     truthy(ocrSrc.indexOf('function recordCmpForRule') < 0, '★ 全量重算入口应当已经删除');
     truthy(ocrSrc.indexOf('orderedForOcr()') >= 0, '★ 提交队列走优先级顺序');
     truthy(ocrSrc.indexOf('alt.length === 1') >= 0, '★ 跨规则找基准只接受唯一值（两个不同值不猜）');
@@ -1814,6 +1816,61 @@ module.exports = async function run() {
     const src = read('src/features/important-note.js');
     truthy(/\.khin-item-note \.khin-imghit \{/.test(src), '★ 三态框选择器不能再限定 img.');
     falsy(/\.khin-item-note img\.khin-imghit/.test(src), '★ 旧写法（img.khin-imghit）已撤');
+  });
+
+  await test('★ 2.0.23.31 PDF 比对不一致也标红框，不被命中词/空文案吞掉', () => {
+    const pdf = H.el('span', { class: 'khin-pdf', 'data-khpdf': 'https://cdn.test/cert.pdf' });
+    const tr = H.el('tr', {}, [H.el('td', { class: 'kh-table-label' }, [H.txt('著作权人')]), H.el('td', {}, [pdf])]);
+    const body = H.el('div', {}, [H.el('table', {}, [H.el('tbody', {}, [tr])])]);
+    const it = {
+      kind: 'pdf', src: 'https://cdn.test/cert.pdf', state: 'done', text: '著作权人：另一家公司', matched: [],
+      cmp: { state: 'diff', items: [{ name: '著作权人', kind: 'need', ok: false, values: 1, tried: ['成都香城智慧城市科技有限责任公司'] }] }
+    };
+    KH.ImportantNote.applyImgMarksTo(body, [it]);
+    truthy(String(pdf.className).indexOf('khin-pdfhit') >= 0, '★ PDF 比对不一致要红框');
+    truthy(/比对不一致/.test(String(pdf.getAttribute('title') || '')), '★ 悬停要说出不一致的缺项');
+    eq(tr.getAttribute('data-kh-imgcmp-sig'), 'diff||著作权人', '★ 这一行的比对签名也应为 diff');
+  });
+
+  await test('★ 2.0.23.31 同一张图多条记录时，diff 记录不被先到的普通 done 遮住', () => {
+    const im = H.el('img', { src: 'https://cdn.test/dup.png' });
+    const ph = H.el('span', { class: 'khin-imgph', 'data-khimg': 'https://cdn.test/dup.png' });
+    const tr = H.el('tr', {}, [H.el('td', {}, [H.txt('著作权人')]), H.el('td', {}, [im, ph])]);
+    const body = H.el('div', {}, [H.el('table', {}, [H.el('tbody', {}, [tr])])]);
+    const plain = { src: 'https://cdn.test/dup.png', state: 'done', text: '没有命中', matched: [], cmp: { state: 'same', items: [{ name: '著作权人', kind: 'need', ok: true, values: 1 }] } };
+    const diff = { src: 'https://cdn.test/dup.png', state: 'done', text: '著作权人：另一家', matched: [], cmp: { state: 'diff', items: [{ name: '著作权人', kind: 'need', ok: false, values: 1, tried: ['A公司'] }] } };
+    KH.ImportantNote.applyImgMarksTo(body, [plain, diff]);
+    truthy(String(im.className).indexOf('khin-imghit') >= 0, '★ 普通 done 不能把同一张图的 diff 红框顶掉');
+    truthy(String(ph.className).indexOf('khin-imghit') >= 0, '★ 占位图同样取优先级更高的 diff 条目');
+    eq(tr.getAttribute('data-kh-imgcmp-sig'), 'diff||著作权人', '★ 行结论必须取 diff 那条记录');
+    /* 反过来先传 diff 再传 plain，结果也不变。 */
+    KH.ImportantNote.applyImgMarksTo(body, [diff, plain]);
+    truthy(String(im.className).indexOf('khin-imghit') >= 0, '★ 先 diff 后 plain 仍是红框');
+  });
+
+  await test('★ 2.0.23.31 自动子项只给著作权人那一行上底色，不刷整块 .kh-auto-kv', () => {
+    const ownerLine = H.el('summary', { class: 'kh-auto-v kh-auto-line is-owner' }, [H.txt('成都香城智慧城市科技有限责任公司')]);
+    const nameLine = H.el('span', { class: 'kh-auto-line is-name' }, [H.txt('应用名称')]);
+    const kv = H.el('div', { class: 'kh-auto-kv kh-auto-owner' }, [
+      H.el('details', { class: 'kh-owner-pick' }, [ownerLine]),
+      H.el('div', {}, [nameLine])
+    ]);
+    KH.ImportantNote.tintRow(kv, '#fde8e8');
+    eq(kv.style.background || '', '', '★ 容器不能整块铺底色');
+    eq(ownerLine.style.background, '#fde8e8', '★ 著作权人那一行要有底色');
+    eq(nameLine.style.background || '', '', '★ 其他行不许被染');
+    KH.ImportantNote.tintRow(kv, '');
+    eq(ownerLine.style.background || '', '', '★ 撤销时要清掉著作权人行底色');
+    eq(kv.style.background || '', '', '★ 撤销时不残留容器底色');
+  });
+
+  await test('★ 2.0.23.31 核验结果悬窗与自动子项放开文字选择，头部/按钮保持不可选', () => {
+    const src = read('src/features/important-note.js');
+    truthy(/\.kh-verify-card \{[^}]*user-select: text; -webkit-user-select: text;/.test(src), '★ 核验结果悬窗要能选中复制');
+    truthy(/\.kh-auto-kids, \.kh-auto-kids \.kh-auto-list, \.kh-auto-kids \.kh-auto-line, \.kh-auto-kids \.kh-auto-v,/.test(src), '★ 自动子项要放开选择');
+    truthy(/\.kh-verify-card ::selection \{/.test(src), '★ 悬窗选中高亮与正文一致');
+    truthy(/\.kh-verify-card button, \.kh-verify-card \.kh-vc-head, \.kh-vc-head \* \{ user-select: none;/.test(src), '★ 按钮与拖动手柄保持不可选');
+    truthy(/\.khin-item-head, \.khin-item-head \* \{ user-select: none;/.test(src), '★ 卡片抬头仍不可选，防连点扩选');
   });
 
   await test('★ 2.0.19.28 大图手势：单击不翻页、双击不复位，空格=下一张，两侧热区已删', async () => {

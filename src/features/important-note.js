@@ -780,6 +780,7 @@
       border-radius: 13px; border: 1px solid #d5e1ef; box-sizing: border-box;
       box-shadow: 0 24px 64px rgba(15,23,42,.26), 0 3px 10px rgba(15,23,42,.10); overflow: hidden;
       font-size: 12px; color: #1f2937; text-align: left; line-height: normal; font-family: inherit;
+      user-select: text; -webkit-user-select: text;
     }
     .kh-verify-card.is-dragging { box-shadow: 0 30px 72px rgba(15,23,42,.34); }
     .kh-vc-head {
@@ -931,16 +932,20 @@
      * 全继承外壳的 user-select:none，用户框选不到文字。这里与笔记正文同一口径放开文本选择；
      * 只有徽标（.khin-ai-badge）与折叠按钮保持不可选，免得拖选时点到它们。 */
     .khin-item-note, .khin-item-tags, .khin-item-kw, .khin-item-adj, .kh-table,
+    .kh-auto-kids, .kh-auto-kids .kh-auto-list, .kh-auto-kids .kh-auto-line, .kh-auto-kids .kh-auto-v,
+    .kh-verify-card, .kh-verify-card .kh-vc-body,
     .khin-tag-list-h, .khin-tag-item,
     .khin-ai, .khin-ai-main, .khin-ai-hd, .khin-ai-hdt, .khin-ai-txt, .khin-ai-why2,
     .khin-ai-tag, .khin-ai-line {
       user-select: text; -webkit-user-select: text;
     }
     .khin-ai-badge, .khin-ai-more { user-select: none; -webkit-user-select: none; }
+    .kh-verify-card button, .kh-verify-card .kh-vc-head, .kh-vc-head * { user-select: none; -webkit-user-select: none; }
     /* 卡片抬头只负责展开/收起：命中词块、标签、空白处一律不可选中文字，
      * 快速连点（双击/三击）也不会触发浏览器扩选到卡片正文。 */
     .khin-item-head, .khin-item-head * { user-select: none; -webkit-user-select: none; }
     .khin-item-note ::selection, .kh-table ::selection, .khin-ai ::selection { background: #a6d3ff; color: inherit; }
+    .kh-verify-card ::selection { background: #a6d3ff; color: inherit; }
     /* 重要笔记正文：**必须保留换行**（旧版 v1.8.3 教训；Markdown 渲染会在行间产生 \\n 文本节点）
      * 字号走 CSS 变量（2026-10-09 用户裁决：默认比上一版再小一号，并在设置页可配）。
      * 变量由 panel.render() 从 config.importantNote.fontSize 写到 host 上（同 --kh-img-size 手法）。 */
@@ -1921,7 +1926,10 @@
   function rankOf(it) {
     const st = String((it && it.state) || '');
     const hit = hitWords(it).length ? 100 : 0;
-    return hit + (st === 'done' ? 10 : st === 'fail' ? 5 : st === 'pending' ? 2 : 1);
+    /* 【2.0.23.31】比对不一致与命中词一样是「必须标红」的结论，且优先级更高：
+     * 同一张图在多个规则/字段下各有一条记录时，不能让一条 done 无结论的记录把红框顶掉。 */
+    const diff = (st === 'done' && it && it.cmp && it.cmp.state === 'diff') ? 1000 : 0;
+    return diff + hit + (st === 'done' ? 10 : st === 'fail' ? 5 : st === 'pending' ? 2 : 1);
   }
 
   /** 【2.0.11 · 比对】这张图的比对结论：只有配了「比对」项才有话说，没配返回空串（不占位）。
@@ -2022,6 +2030,10 @@
     if (!it) return null;
     const st = String(it.state || '');
     const words = hitWords(it);
+    /* 【2.0.23.31】PDF 与图片同一口径：比对不一致恒红框（缺项本身要用户处理），命中词只是附加信息。 */
+    if (st === 'done' && it.cmp && it.cmp.state === 'diff') {
+      return { cls: 'khin-pdfhit', tip: cmpTipOf(it) || (V.pdfMissTip || '') };
+    }
     if (st === 'done' && words.length) {
       return { cls: 'khin-pdfhit', tip: KH.OcrCopy.render(V.pdfHitTip, { matched: words.join('、') }) };
     }
@@ -2222,25 +2234,35 @@
     if (!bodyEl || typeof bodyEl.querySelectorAll !== 'function') return;
     const at = new Map();
     const atPdf = new Map();
+    /* 同一地址可能有多条 OCR 记录（同图出现在多个规则/锚点/字段）：按键聚合，不能只留第一条。
+     * rankOf 已把「比对不一致」排在「命中」之前，二者都高于普通 done。 */
+    const put = (box, key, it) => {
+      const list = box.get(key);
+      if (list) list.push(it); else box.set(key, [it]);
+    };
+    const pick = (list) => {
+      let best = null;
+      for (const it of (list || [])) if (!best || rankOf(it) > rankOf(best)) best = it;
+      return best;
+    };
     for (const it of (imgItems || [])) {
       const s = absSrc(it && it.src);
       if (!s) continue;
       /* PDF 条目与图片条目同居一张表（`ImgOcr.items()`），但落点不同：图挂 `<img>`、
        * PDF 挂占位 `<span data-khpdf>` —— 分开建索引，免得同址时互相顶掉。 */
       const box = (String(it.kind) === 'pdf') ? atPdf : at;
-      const prev = box.get(s);
-      if (!prev || rankOf(it) > rankOf(prev)) box.set(s, it);
+      put(box, s, it);
     }
     for (const im of bodyEl.querySelectorAll('img')) {
       const s = absSrc(imgIdentity(im) || im.currentSrc || im.src);
-      markOneImg(im, s ? (at.get(s) || null) : null);
+      markOneImg(im, s ? pick(at.get(s)) : null);
     }
     /* 【2.0.19.10 · 用户 m06263】勾了 `#占` 的字段里图是 `<span class="khin-imgph" data-khimg>`，
      * 原来这里只扫 `<img>` ⇒ 占位图既没有红/绿框、也没有悬停结论，看起来就是「命中/比对不生效」。
      * 占位与缩略图是同一个落点，只有取地址的方式不同（一个 src、一个 data-khimg）。 */
     for (const ph of bodyEl.querySelectorAll('span.khin-imgph[data-khimg]')) {
       const s = absSrc(ph.getAttribute('data-khimg'));
-      markOneImg(ph, s ? (at.get(s) || null) : null);
+      markOneImg(ph, s ? pick(at.get(s)) : null);
     }
     if (atPdf.size) {
       for (const el of bodyEl.querySelectorAll('[data-khpdf]')) {
@@ -2248,7 +2270,7 @@
         /* 【2.0.14.6 · 用户 m13311】还在等地址的牌（`data-khpdf=""`）不动它：
          * 它自己带着「正在抓取」的说明，地址回来后整张卡片重画就换成真牌了。 */
         if (!s) continue;
-        markOnePdf(el, atPdf.get(s) || null);
+        markOnePdf(el, pick(atPdf.get(s)));
       }
     }
     syncCmpRowMarks(bodyEl, imgItems);
@@ -2272,7 +2294,8 @@
     const C = (typeof KH !== 'undefined' && KH && KH.Compare) || null;
     const colorOf = (C && typeof C.colorOf === 'function') ? C.colorOf : () => '';
     const sigOf = (tr) => String((tr && tr.getAttribute && tr.getAttribute('data-kh-imgcmp-sig')) || '');
-    /* 这张图 / 这份 PDF 用哪条条目判定（与 markOneImg 同一套取舍：rankOf 高的优先）。 */
+    /* 同一地址在多个规则/锚点下可能有多条条目：rankOf 已让「diff / 命中」压过普通 done，
+     * 同一张图只取结论最强的一条，避免先到的无结论记录把不一致结论遮住。 */
     const best = new Map();
     const put = (src, it) => {
       const s = absSrc(src);
@@ -2395,11 +2418,19 @@
     const out = hitWords(it);
     const seen = Object.create(null);
     for (const w of out) seen[w] = 1;
-    const low = String((it && it.text) || '').toLowerCase();
+    const rawText = String((it && it.text) || '');
+    /* 与 judgeInfo / cmpJudge 共用同一套 TextNorm 口径（大小写、全半角、OCR 插入的空白/零宽、
+     * 标点折叠），不再用原始小写 indexOf 另判一遍，避免「判定命中但不高亮」或「高亮却不判命中」。 */
+    const TN = KH.TextNorm;
     const need = (w) => {
       const s = String(w == null ? '' : w).trim();
       if (s.length < 2 || s.length > 40 || seen[s]) return;
-      if (low.indexOf(s.toLowerCase()) < 0) return;
+      let ok = false;
+      try {
+        ok = TN ? !!TN.findInText(rawText, s, { boundary: false, allowWeak: true })
+          : rawText.toLowerCase().indexOf(s.toLowerCase()) >= 0;
+      } catch (e) { ok = rawText.toLowerCase().indexOf(s.toLowerCase()) >= 0; }
+      if (!ok) return;
       seen[s] = 1;
       out.push(s);
     };
@@ -2466,27 +2497,53 @@
     const list = (words || []).map((w) => String(w == null ? '' : w)).filter((w) => w)
       .sort((a, b) => b.length - a.length);
     if (!list.length) { el.appendChild(doc.createTextNode(full)); return; }
-    /* 【2026-12-17 需求⑥】比对一致后原文里要高亮，但大小写可能不同（判一致时不区分大小写）。
-     * 旧实现用区分大小写的 indexOf，`AppName` 匹配不上原文里的 `appname` ⇒ 判定通过却没有高亮。
-     * 改用不区分大小写的正则：字面量转义后按原词长优先排列（同位置取最长），正则直接返回
-     * **原文下标**，所以大小写扩展（如 İ）也不会把下标错位；高亮文本仍取原文那一段，不改内容。 */
-    const escRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    let re = null;
-    try { re = new RegExp(list.map(escRe).join('|'), 'gi'); } catch (e) { re = null; }
-    if (!re) { el.appendChild(doc.createTextNode(full)); return; }
+    /* 高亮区间与判定共用 TextNorm：大小写、全半角、OCR 字距/换行、零宽字符都能落到原文上。
+     * 旧实现用不区分大小写的正则，遇到全角/插空白的同一词能判命中却画不出来。 */
+    const TN = KH.TextNorm;
+    const ranges = [];
+    if (TN && typeof TN.findInText === 'function') {
+      for (const w of list) {
+        let off = 0;
+        for (;;) {
+          let h = null;
+          try { h = TN.findInText(full.slice(off), w, { boundary: false, allowWeak: true }); } catch (e) { h = null; }
+          if (!h || h.end <= h.start) break;
+          ranges.push({ start: off + h.start, end: off + h.end });
+          off += h.end;
+          if (off >= full.length) break;
+        }
+      }
+    } else {
+      /* 单元测试垫片若未挂 TextNorm，退回旧正则（生产环境 core 必先于本模块加载）。 */
+      const escRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      let re = null;
+      try { re = new RegExp(list.map(escRe).join('|'), 'gi'); } catch (e) { re = null; }
+      if (re) {
+        let m;
+        while ((m = re.exec(full))) {
+          if (!m[0].length) { re.lastIndex++; continue; }
+          ranges.push({ start: m.index, end: m.index + m[0].length });
+        }
+      }
+    }
+    if (!ranges.length) { el.appendChild(doc.createTextNode(full)); return; }
+    ranges.sort((a, b) => a.start - b.start || b.end - a.end);
+    const picked = [];
+    let lastEnd = 0;
+    for (const r of ranges) {
+      if (r.start < lastEnd) continue;
+      picked.push(r);
+      lastEnd = r.end;
+    }
     let at = 0;
-    let m;
-    while ((m = re.exec(full))) {
-      const hit = m[0];
-      if (!hit.length) { re.lastIndex++; continue; }
-      const best = m.index;
-      if (best > at) el.appendChild(doc.createTextNode(full.slice(at, best)));
+    for (const r of picked) {
+      if (r.start > at) el.appendChild(doc.createTextNode(full.slice(at, r.start)));
       const mk = doc.createElement('mark');
       mk.className = 'kh-lb-hit';
-      mk.textContent = hit;
+      mk.textContent = full.slice(r.start, r.end);
       mk.title = KH.OcrCopy.VIEW.copySentence;
       el.appendChild(mk);
-      at = best + hit.length;
+      at = r.end;
     }
     if (at < full.length) el.appendChild(doc.createTextNode(full.slice(at)));
   }
@@ -3986,15 +4043,9 @@
       const labelKey = TN ? TN.keyOf(it.label) : String(it.label == null ? '' : it.label).replace(/\s+/g, '').toLowerCase();
       if (labelKey !== want) continue;
       if (it.state !== 'done' || !it.text) continue;
-      const dyn = (it.need || []).filter(Boolean);
-      /* 【2.0.8.18 需求①】弱判据（`12`/`abc`）不算"动态要求"：它们在 `judgeInfo` 里已经被挡在
-       * `needMissingValues` 之外，若这里仍按"全齐"读，就会出现「面板也没说缺、却永远不命中」。
-       * 全是弱判据 ⇒ 退回静态命中，与"没配动态词"等价。 */
-      const weak = (it.needWeakValues || []).filter(Boolean);
-      if (dyn.length && dyn.length > weak.length) {
-        if (!(it.needMissingValues || []).length) return true;
-        continue;
-      }
+      /* 命中口径只有一份：judgeInfo 已把静态词与动态值（任一出现）统一写进 `it.matched`。
+       * 旧实现在这里另做 AND（要求动态值全齐），与 judgeInfo 的任一命中相反：
+       * OCR 原文里明明已有词并高亮，合并表却提示「未命中」。 */
       if ((it.matched || []).length) return true;
     }
     return false;
@@ -4376,9 +4427,20 @@
     if (!row || !row.querySelectorAll) return;
     const tds = row.querySelectorAll('td');
     if (!tds.length) {
-      /* 嵌套自动行不是 tr：整项铺状态底色，保留原有左侧引线与内边距。 */
-      if (row.style) row.style.background = color || '';
-      if (row.style) row.style.color = color ? '#1f2c2b' : '';
+      /* 【2.0.23.31】嵌套自动子项不是 tr：底色只落在值行（著作权人取 is-owner 那一行），
+       * 不再铺满整个 .kh-auto-kv 容器。撤销时同时清掉容器与值行的旧内联样式。 */
+      if (row.style) { row.style.background = ''; row.style.color = ''; }
+      const lines = row.querySelectorAll('.kh-auto-line, .kh-auto-v');
+      for (let i = 0; i < lines.length; i++) {
+        if (lines[i].style) { lines[i].style.background = ''; lines[i].style.color = ''; }
+      }
+      if (color) {
+        const line = row.querySelector('.kh-auto-line.is-owner') || row.querySelector('.kh-auto-line') || row.querySelector('.kh-auto-v');
+        if (line && line.style) {
+          line.style.background = color;
+          line.style.color = '#1f2c2b';
+        }
+      }
       return;
     }
     for (let i = 0; i < tds.length; i++) {
@@ -9350,7 +9412,16 @@
         it && it.ruleId, it && it.key, it && it.state,
         String((it && it.text) || '').length,
         ((it && it.matched) || []).map((m) => String((m && m.text) || '')).join('|'),
-        ((it && it.needMissingValues) || []).join('|')
+        ((it && it.needMissingValues) || []).join('|'),
+        /* 【2.0.23.31】比对结论变化（基准晚到、缺项/命中变化）也要触发笔记表重建，
+         * 否则只有图片标框和行色更新，字段表内的核对结论仍停在上一帧。 */
+        (it && it.cmp) ? [
+          String(it.cmp.state || ''),
+          ((it.cmp.items || []).map((x) => [
+            String((x && x.name) || ''), (x && x.ok) ? '1' : '0',
+            Number((x && x.values) || 0)
+          ].join(','))).join('|')
+        ].join('/') : ''
       ].join(':')).join(';');
     } catch (e) { return ''; }
   }
@@ -9478,7 +9549,7 @@
    * 相册/停靠都在里面），而这个函数是纯 DOM 构造，喂文本就能验。
    * `markPdf` 同理由：三态判据（蓝/绿/红）就是这条需求的验收点，不该为了测它去搭整块面板。 */
   KH.ImportantNote = {
-    panel, head, collectEffective, refresh: function () { panel.refresh(); }, IMG_PROTOCOL_OK, paintHits, ocrHits, ocrExtraRows, applyImgMarksTo, markPdf: markOnePdf,
+    panel, head, collectEffective, refresh: function () { panel.refresh(); }, IMG_PROTOCOL_OK, paintHits, ocrHits, ocrExtraRows, applyImgMarksTo, markPdf: markOnePdf, tintRow,
     /* 【2.0.8.7】合并闸门是「图这次真的 OCR 命中才出行」的判据所在 —— 纯函数 + 只读
      * `KH.ImgOcr.items()`，导出给单测，免得为了验一条判定去搭整块面板。 */
     mergeRowsFor, ocrFieldHit, rowBgOf, catOf,

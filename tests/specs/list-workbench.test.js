@@ -334,4 +334,60 @@ await test('排序与批量移动：单项快捷连续按最新顺序；移动�
     truthy(modal.querySelectorAll('.kh-list-row')[0].querySelector('.kh-list-cb').checked, '清空过滤后原勾选保留');
     KH.ui.Modal.closeAll();
   });
+
+  await test('新增条目：三类列表恢复「添加到哪个位置」（末尾/最前/选中行之前/之后）', async () => {
+    const addRow = (modal, text) => {
+      const inp = modal.querySelector('.kh-list-add');
+      inp.value = text;
+      inp.dispatchEvent({ type: 'keydown', key: 'Enter' });
+    };
+
+    const ctrl = mk('fetchLabels', 'A|B');
+    const modal = open(ctrl);
+    const pos = modal.querySelector('.kh-list-addpos');
+    truthy(pos, '抓取字段列表有添加位置控件');
+    eq(selVal(pos), 'end', '默认添加到末尾');
+    addRow(modal, 'C');
+    eq(names(modal).join('|'), 'A|B|C', '默认末尾');
+    change(pos, 'start');
+    addRow(modal, 'D');
+    eq(names(modal).join('|'), 'D|A|B|C', '最前');
+    change(pos, 'before');
+    addRow(modal, 'X');
+    eq(names(modal).join('|'), 'D|A|B|C', '选了选中行之前但未勾选时不插入');
+    check(modal.querySelectorAll('.kh-list-cb')[2], true); /* B */
+    addRow(modal, 'E|F');
+    eq(names(modal).join('|'), 'D|A|E|F|B|C', '多项保序插到选中行之前');
+    change(pos, 'after');
+    addRow(modal, 'G');
+    eq(names(modal).join('|'), 'D|A|E|F|B|G|C', '插到选中行之后');
+    eq(await saveList(ctrl), 'D|A|E|F|B|G|C', '按新顺序写回抓取字段');
+    KH.ui.Modal.closeAll();
+
+    const plainCtrl = mk('text', '甲|乙');
+    const plain = open(plainCtrl);
+    const plainPos = plain.querySelector('.kh-list-addpos');
+    truthy(plainPos, '普通关键词列表有添加位置控件');
+    change(plainPos, 'start');
+    addRow(plain, '丙');
+    eq(names(plain).join('|'), '丙|甲|乙', '关键词可添加到最前');
+    check(plain.querySelectorAll('.kh-list-cb')[1], true); /* 甲 */
+    change(plainPos, 'after');
+    addRow(plain, '丁');
+    eq(names(plain).join('|'), '丙|甲|丁|乙', '关键词可添加到选中行之后');
+    eq(await saveList(plainCtrl), '丙|甲|丁|乙', '写回关键词顺序');
+    KH.ui.Modal.closeAll();
+
+    const kvCtrl = mk('imgOcrKeyword', '一对一@开发者#表|二对二@开发者');
+    const kv = open(kvCtrl);
+    const kvPos = kv.querySelector('.kh-list-addpos');
+    truthy(kvPos, '图片词列表有添加位置控件');
+    addRow(kv, '三对三');
+    eq(names(kv).join('|'), '一对一|二对二|三对三', '图片词默认末尾');
+    check(kv.querySelectorAll('.kh-list-cb')[0], true);
+    change(kvPos, 'before');
+    addRow(kv, '零对零');
+    eq(names(kv).join('|'), '零对零|一对一|二对二|三对三', '图片词可添加到选中行之前');
+    KH.ui.Modal.closeAll();
+  });
 };

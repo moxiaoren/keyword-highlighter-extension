@@ -216,6 +216,20 @@ module.exports = async function run() {
     eq(b.querySelector('mark.kh-lb-hit').textContent, 'ACME 科技有限公司');
   });
 
+  await test('★ 高亮与 TextNorm 同口径：全角/OCR 插空白/零宽的同一词也标回原文区间', () => {
+    const a = H.el('div');
+    paint(a, '开发者为 甲 方 科 技 有 限 公 司（盖章）', ['甲方科技有限公司']);
+    eq(a.querySelectorAll('mark.kh-lb-hit').length, 1, 'OCR 字距插空白仍能标出来');
+    eq(a.querySelector('mark.kh-lb-hit').textContent, '甲 方 科 技 有 限 公 司');
+    eq(a.textContent, '开发者为 甲 方 科 技 有 限 公 司（盖章）', '原文一个字不改');
+    const b = H.el('div');
+    paint(b, '登记号：ＡＢＣ１２３４', ['abc1234']);
+    eq(b.querySelector('mark.kh-lb-hit').textContent, 'ＡＢＣ１２３４', '全角也能命中且保留原文');
+    const c = H.el('div');
+    paint(c, '名称：ab\u200Bc1234', ['abc1234']);
+    eq(c.querySelectorAll('mark.kh-lb-hit').length, 1, '零宽字符不挡高亮');
+  });
+
   await test('★ OCR 原文里的尖括号只是文本（不拼 HTML）；没有命中就整段原文', () => {
     const a = H.el('div');
     paint(a, '<b>x</b> 交友', ['交友']);
