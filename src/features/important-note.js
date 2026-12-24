@@ -1925,29 +1925,39 @@
   const LIGHTBOX_SRC_OK = /^(https?:\/\/|data:image\/)/i;
 
   /**
-   * 【2.0.6.1 需求③⑧】「已识别但没命中」要用**人话**说清卡在哪一步：旧实现只把它当"没命中"，
-   * 用户看不出是「动态判据的值图上没有」还是「点名的字段根本没取到值」还是「图里压根没字」。
+   * 【2.0.23.34 · 用户 m01719】图片未命中的悬停只说「未命中」，不再罗列缺的字段 / 图上没找到的动态值 /
+   * 没命中的词（图片固定词与图片动态词常常很多，逐个摊开又长又无助于判断）。
+   * 唯一保留的补充只有「没识别出文字」：这不是词表罗列，而是说明为什么无从判断。
    * @param {object} it OCR 条目（`ImgOcr.items()` 的一项）
-   * @returns {string} 空串 = 命中或无需解释
+   * @returns {string} 空串 = 有文字但未命中，无需解释；否则为「没识别出文字」
    */
-  function missReason(it) {
+  function missNote(it) {
     const V = (KH.OcrCopy && KH.OcrCopy.VIEW) || {};
-    const R = (tpl, vars) => (tpl ? KH.OcrCopy.render(tpl, vars || {}) : '');
-    const miss = (it && Array.isArray(it.needMissing)) ? it.needMissing : [];
-    const gone = (it && Array.isArray(it.needMissingValues)) ? it.needMissingValues : [];
-    if (miss.length) return (V.imgMissField || '') + '：' + miss.join('、');
-    if (gone.length) {
-      /* 【2.0.16.10 · 用户 m22896】只报**值本身**，不再挂「（「开发者」抓到的内容）」：
-       * 用户要核的是图上有没有这段字，来源字段是排查信息、不是判据，摆在提示里反而像要求。 */
-      return (V.imgMissValue || '') + '：' + gone.join('、');
+    if (String((it && it.text) || '').trim()) return '';
+    return V.imgMissEmpty || '';
+  }
+
+  /**
+   * 【2.0.23.34】未命中的短来源：用「来源字段 → 图片所属字段」说明这张图核对过什么，
+   * 例如 `已核对：开发者 → 承诺函`。只在动态值确实参与过判定（it.need 非空）时显示；
+   * 纯图片固定词没有来源，不占位；不列任何未命中的词、字段列表或值。
+   */
+  function missSourceNote(it) {
+    if (!it || !Array.isArray(it.need) || !it.need.length) return '';
+    const V = (KH.OcrCopy && KH.OcrCopy.VIEW) || {};
+    if (!V.imgMissChecked) return '';
+    const srcs = [];
+    for (const raw of (Array.isArray(it.needWant) ? it.needWant : [])) {
+      const nm = String(raw || '').trim();
+      if (nm && srcs.indexOf(nm) < 0) srcs.push(nm);
     }
-    if (!String((it && it.text) || '').trim()) return V.imgMissEmpty || '';
-    /* 【2.0.16.1 · 用户 m18157】字认出来了、也没配动态判据，那唯一能解释「未命中」的就是
-     * 「这条规则的命中词不在图上的文字里」。把词和字数摊开说，别让用户以为是 OCR 坏了。 */
-    /* 【2.0.16.9 · 用户 m22485】回显命中词要**裸词**：`keyword` 带着 `#表`/`@字段` 等后缀，用户会以为词就那么写。 */
-    const kw = String((it && (it.keywordBare || it.keyword)) || '').trim();
-    if (kw) return R(V.imgMissNoWord, { words: kw, n: String(it.text).length });
-    return '';
+    if (!srcs.length) return '';
+    const target = String(it.label || '').trim();
+    const MAX = 3;
+    let from = srcs.slice(0, MAX).join('、');
+    if (srcs.length > MAX) from += ' 等' + srcs.length + '个字段';
+    if (target && !(srcs.length === 1 && srcs[0] === target)) from += ' → ' + target;
+    return KH.OcrCopy.render(V.imgMissChecked, { from: from });
   }
 
   /* 【2.0.6.1 需求⑧】图片 OCR 边框三态（蓝=识别中 / 红=命中 / 绿=无命中）。
@@ -2075,10 +2085,14 @@
         else why = V.pdfEmptyTip || '';
       }
       const empty = why ? '（' + why + '）' : '';
-      hitLine = (V.pdfMissTip || '') + empty + ((bare && it.warnings && it.warnings.length) ? '\n' + String(it.warnings[0]) : '');
+      const srcHint = bare ? '' : missSourceNote(it);
+      const checked = srcHint ? '（' + srcHint + '）' : '';
+      hitLine = (V.pdfMissTip || '') + empty + checked + ((bare && it.warnings && it.warnings.length) ? '\n' + String(it.warnings[0]) : '');
     } else {
-      const why = missReason(it);
-      hitLine = (V.imgMissTip || '') + (why ? '（' + why + '）' : '');
+      /* 【2.0.23.34 · 用户 m01719】未命中不列举词/字段/值，只保留「没识别出文字」这一非词表诊断。 */
+      const why = missNote(it);
+      const srcHint = why ? '' : missSourceNote(it);
+      hitLine = (V.imgMissTip || '') + (why ? '（' + why + '）' : srcHint ? '（' + srcHint + '）' : '');
     }
     const lines = [];
     if (cmpLine) lines.push(cmpLine);

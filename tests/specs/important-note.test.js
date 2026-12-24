@@ -798,8 +798,11 @@ module.exports = async function run() {
      * 还没读到基准时说「还没读到…值」而不是「页面上没有内容」；命中词回显**裸词**。 */
     truthy(src.indexOf('V.imgMissValueFrom') < 0 && src.indexOf('V.imgCmpDiffFrom') < 0,
       '★ 不许再挂「（某字段抓到的内容）」这一类字段说明');
-    truthy(src.indexOf("return (V.imgMissValue || '') + '：' + gone.join('、')") >= 0,
-      '★ 缺值只报值本身');
+    /* 【2.0.23.34 · 用户 m01719】未命中的悬停不再罗列缺的字段 / 动态值 / 命中词，只保留「没识别出文字」。 */
+    truthy(src.indexOf('V.imgMissValue') < 0 && src.indexOf('V.imgMissField') < 0 && src.indexOf('V.imgMissNoWord') < 0,
+      '★ 2.0.23.34 未命中的悬停不再罗列缺的字段/动态值/命中词');
+    truthy(/function missNote\(it\) \{[\s\S]*?return V\.imgMissEmpty \|\| '';/.test(src),
+      '★ 图片未命中只剩「没识别出文字」这条非词表诊断');
     truthy(src.indexOf('x.tried') >= 0, '★ 比对缺项要读试过的值');
     truthy(src.indexOf('V.imgCmpNoValue') >= 0, '★ 基准没到时要说明「还没读到值」');
     /* 【2.0.23.33】悬停说明改由 `frameVerdictOf` 一次拼好（比对行在前、命中行在后），
@@ -814,7 +817,7 @@ module.exports = async function run() {
     truthy(src.indexOf('V.riskHdScan') >= 0, '结论短语走文案单源');
     truthy(src.indexOf('RA.auditCard(table, this.cfg)') >= 0, '本地初筛要吃用户自定义词库');
     truthy(src.indexOf('okVals') >= 0, '★ 比对一致时也要展示内容本身（值），不是只给字段名');
-    truthy(src.indexOf('it.keywordBare || it.keyword') >= 0, '★ 命中词回显裸词，不带 #表 等后缀');
+    truthy(src.indexOf('missReason(') < 0, '★ 2.0.23.34 旧的未命中词表解释入口已删除（不再拼长串括号说明）');
     /* 【2.0.16.10 · 用户 m22896】PDF 文字栏也要标命中词（旧实现 hits 恒空 ⇒ 一片纯文本）。 */
     truthy(src.indexOf('hits: pHits') >= 0, '★ PDF 条目要带命中词进灯箱');
     truthy(src.indexOf('ocrHits(one)') >= 0, '★ PDF 命中词与图片共用同一份 ocrHits');
@@ -822,6 +825,8 @@ module.exports = async function run() {
     truthy(copy.indexOf('imgMissValueFrom:') < 0 && copy.indexOf('imgCmpDiffFrom:') < 0,
       '文案单源里也要删掉字段说明模板');
     truthy(copy.indexOf('imgCmpNoValue:') >= 0, '文案单源要有 imgCmpNoValue');
+    truthy(copy.indexOf('imgMissNoWord:') < 0 && copy.indexOf('imgMissValue:') < 0 && copy.indexOf('imgMissField:') < 0,
+      '★ 2.0.23.34 未命中词表/缺值/字段名的文案模板一并删除，不留死文案');
     truthy(copy.indexOf('paneResize:') >= 0, '文案单源要有 paneResize');
     /* 「在新标签页打开」原先只读 img.src，PDF 条目上点了没反应。 */
     truthy(/const cur0 = \(host\._gallery \|\| \[\]\)\[host\._idx \|\| 0\];/.test(src),

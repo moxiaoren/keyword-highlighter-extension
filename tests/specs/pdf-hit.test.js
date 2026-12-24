@@ -515,6 +515,17 @@ module.exports = async function run() {
     truthy(String(empty.getAttribute('title') || '').indexOf('扫描件') >= 0, '要把"可能是扫描件"说出来，用户才知道为什么');
   });
 
+  await test('★ 2.0.23.34 PDF 动态词未命中同样只补简短核对来源，不列未命中的值', () => {
+    const el = span();
+    N.markPdf(el, { kind: 'pdf', src: 'https://x.test/d.pdf', state: 'done', text: '承诺函正文', matched: [],
+      label: '承诺函', need: ['某科技有限公司', '另一家公司'], needWant: ['开发者'], needMissingValues: ['某科技有限公司', '另一家公司'] });
+    eq(String(el.getAttribute('title') || ''), '已读完，未命中（已核对：开发者 → 承诺函）', 'PDF 与图片同一份短来源，不罗列未命中的动态值');
+    const noValue = span();
+    N.markPdf(noValue, { kind: 'pdf', src: 'https://x.test/e.pdf', state: 'done', text: '承诺函正文', matched: [],
+      label: '承诺函', need: [], needWant: ['开发者'], needMissing: ['开发者'] });
+    eq(String(noValue.getAttribute('title') || ''), '已读完，未命中', '值没取到时没有真正核对过，不写已核对，也不罗列缺失字段');
+  });
+
   await test('★ 排队/在读 ⇒ 蓝框；失败 ⇒ 灰虚线框（不借绿框）+ 失败原因', () => {
     const busy = span();
     N.markPdf(busy, { kind: 'pdf', src: 'https://x.test/p.pdf', state: 'pending' });

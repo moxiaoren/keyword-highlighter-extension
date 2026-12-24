@@ -101,10 +101,9 @@ module.exports = async function run() {
     eq(ims[0].classList.contains('khin-imgmiss'), false, '⇒ 不能留着/换成绿框');
   });
 
-  /* 【2.0.16.1 · 用户 m18157】现场：「图片命中词指向配了全部字段（不限定），为什么 OCR 结果有，却显示未命中」。
-   * 判定层实测是好的（同配置喂证书文本 ⇒ matched 两条），所以真相只可能是「认出了字，但这条规则的命中词不在里面」。
-   * 旧提示只有「已识别，未命中」四个字，用户只能猜；这里锁住：必须把**在找哪个词**和**识别到多少字**说出来。 */
-  await test('★ 有字但没命中词：悬停必须说出「在找哪个词」和「识别到多少字」', () => {
+  /* 【2.0.23.34 · 用户 m01719】悬停描述优化：未命中不再逐条列举哪些词/字段/动态值没命中
+   * （图片固定词、图片动态词往往很多，全摆出来又长又无意义），只说「已识别，未命中」。 */
+  await test('★ 2.0.23.34 有字但未命中：悬停只说「已识别，未命中」，不罗列命中词/字数', () => {
     const p = shadowPanel();
     p.bodyEl = bodyWithImgs(['https://ex.com/cert.png']);
     const text = '计算机软件著作权登记证书\n著作权人：南京石诚星桥科技有限公司\n登记号：2024SR0242674';
@@ -115,8 +114,9 @@ module.exports = async function run() {
     eq(im.classList.contains('khin-imgneutral'), true, '没配比对又没命中 = 中性灰（不判安全）');
     const tip = String(im.title);
     truthy(tip.indexOf('未命中') >= 0, '先说要「未命中」：' + tip);
-    truthy(tip.indexOf('登记号#表|著作权人#表') >= 0, '★ 必须说出这条规则的命中词（用户配了什么就说什么）：' + tip);
-    truthy(tip.indexOf('识别到 ' + text.length + ' 字') >= 0, '★ 必须说出识别到多少字：' + tip);
+    eq(tip, '已识别，未命中', '未命中悬停只保留结论，不再附命中词/字数：' + tip);
+    truthy(tip.indexOf('登记号') < 0 && tip.indexOf('著作权人') < 0, '不许把配置的命中词或字段名摊进悬停：' + tip);
+    truthy(tip.indexOf('识别到') < 0, '不许附识别字数：' + tip);
     truthy(tip.indexOf('没识别出文字') < 0, '有字就不许说「没识别出文字」');
   });
 
@@ -149,21 +149,63 @@ module.exports = async function run() {
     eq(ims[2].classList.contains('khin-imgmiss'), false);
   });
 
-  await test('★ 没命中的解释要说到点上：动态值没找到 / 点名字段没取到值 / 没字', () => {
+  await test('★ 2.0.23.34 未命中不向悬停倾倒动态值/字段名；只有没识别出文字才补一句非词表诊断', () => {
     const p = shadowPanel();
     p.bodyEl = bodyWithImgs(['https://ex.com/1.png', 'https://ex.com/2.png', 'https://ex.com/3.png']);
     p.imgItems = [
       { key: 'r|1', src: 'https://ex.com/1.png', state: 'done', text: '整个公司名被折成两行',
-        matched: [], needMissingValues: ['徐州启明星教育科技有限公司'] },
+        matched: [], needMissingValues: ['徐州启明星教育科技有限公司', '第二个没找到的值', '第三个没找到的值'] },
       { key: 'r|2', src: 'https://ex.com/2.png', state: 'done', text: 't',
-        matched: [], needMissing: ['著作权人'] },
+        matched: [], needMissing: ['著作权人', '登记号', '开发完成日期'] },
       { key: 'r|3', src: 'https://ex.com/3.png', state: 'done', text: '   ', matched: [] }
     ];
     p.applyImgMarks();
     const t = p.bodyEl.querySelectorAll('img').map((im) => String(im.title || ''));
-    truthy(t[0].indexOf('徐州启明星教育科技有限公司') >= 0, '★ 图上有字、只是动态值没对上 ⇒ 说出是哪个值：' + t[0]);
-    truthy(t[1].indexOf('著作权人') >= 0, '★ 点名字段没取到值 ⇒ 说出是哪个字段：' + t[1]);
-    truthy(t[2].indexOf('没识别出文字') >= 0, '★ 图里没字 ⇒ 直说：' + t[2]);
+    eq(t[0], '已识别，未命中', '★ 动态值没找到也不罗列值（哪怕很多个）：' + t[0]);
+    eq(t[1], '已识别，未命中', '★ 点名字段没取到值也不罗列字段名：' + t[1]);
+    eq(t[2], '已识别，未命中（没识别出文字）', '★ 图里没字才短补一句诊断：' + t[2]);
+  });
+
+  /* 【2.0.23.34 · 用户 m01719】「比对不用修改，不管是否比对成功都描述」：
+   * 收短只作用于未命中后的词表解释，比对结论行（一致/不一致）保持原样并仍排在命中结论之前。 */
+  await test('★ 2.0.23.34 比对一致/不一致都照常描述，未命中只跟在后面说「已识别，未命中」', () => {
+    const p = shadowPanel();
+    p.bodyEl = bodyWithImgs(['https://ex.com/same.png', 'https://ex.com/diff.png']);
+    p.imgItems = [
+      { key: 'r|s', src: 'https://ex.com/same.png', state: 'done', text: '整个公司名被折成两行', matched: [],
+        needMissingValues: ['很长的动态值一', '很长的动态值二'],
+        cmp: { state: 'same', items: [{ name: '著作权人', kind: 'need', ok: true, values: 1, tried: ['A公司'] }], missing: [] } },
+      { key: 'r|d', src: 'https://ex.com/diff.png', state: 'done', text: 't', matched: [],
+        needMissingValues: ['很长的动态值一', '很长的动态值二'],
+        cmp: { state: 'diff', missing: ['登记号'], items: [{ name: '登记号', kind: 'need', ok: false, values: 1, tried: ['2026SR0000001'] }] } }
+    ];
+    p.applyImgMarks();
+    const t = p.bodyEl.querySelectorAll('img').map((im) => String(im.title || ''));
+    eq(t[0], '比对一致：「A公司」都在图上\n已识别，未命中', '比对成功照常描述，未命中不附长词表：' + t[0]);
+    eq(t[1], '比对不一致：图上没有「2026SR0000001」\n已识别，未命中', '比对失败照常描述，未命中不附长词表：' + t[1]);
+  });
+
+  await test('★ 2.0.23.34 动态词未命中只给简短核对来源，不列未命中的值；纯固定词仍不占位', () => {
+    const p = shadowPanel();
+    p.bodyEl = bodyWithImgs(['https://ex.com/d1.png', 'https://ex.com/d2.png', 'https://ex.com/d3.png', 'https://ex.com/d4.png']);
+    p.imgItems = [
+      { key: 'r|d1', src: 'https://ex.com/d1.png', state: 'done', text: '承诺函正文', matched: [],
+        label: '承诺函', need: ['某科技有限公司', '另一家公司'], needWant: ['开发者'], needMissingValues: ['某科技有限公司', '另一家公司'] },
+      { key: 'r|d2', src: 'https://ex.com/d2.png', state: 'done', text: '承诺函正文', matched: [],
+        label: '承诺函', need: ['某科技有限公司'], needWant: ['开发者'],
+        cmp: { state: 'same', items: [{ name: '著作权人', kind: 'need', ok: true, values: 1, tried: ['A公司'] }], missing: [] } },
+      { key: 'r|d3', src: 'https://ex.com/d3.png', state: 'done', text: '', matched: [],
+        label: '承诺函', need: ['某科技有限公司'], needWant: ['开发者'], needMissingValues: ['某科技有限公司'] },
+      { key: 'r|d4', src: 'https://ex.com/d4.png', state: 'done', text: '承诺函正文', matched: [],
+        label: '承诺函', need: ['某科技有限公司'], needWant: ['开发者', '著作权人', '软件名称', '版本号'] }
+    ];
+    p.applyImgMarks();
+    const t = p.bodyEl.querySelectorAll('img').map((im) => String(im.title || ''));
+    eq(t[0], '已识别，未命中（已核对：开发者 → 承诺函）', '★ 动态词未命中要保留短来源，且不罗列多个未命中的值：' + t[0]);
+    truthy(t[0].indexOf('某科技有限公司') < 0 && t[0].indexOf('另一家公司') < 0, '不许回显未命中的动态值：' + t[0]);
+    eq(t[1], '比对一致：「A公司」都在图上\n已识别，未命中（已核对：开发者 → 承诺函）', '比对行保持原样，短来源只跟在未命中后面：' + t[1]);
+    eq(t[2], '已识别，未命中（没识别出文字）', '没识别出文字时先保留非词表诊断，不声称已核对：' + t[2]);
+    eq(t[3], '已识别，未命中（已核对：开发者、著作权人、软件名称 等4个字段 → 承诺函）', '来源字段很多时只截前三个并报个数：' + t[3]);
   });
 
   await test('★ 同一张图多条条目（不同关键词）⇒ 取有命中的那条', () => {
