@@ -152,7 +152,7 @@
 ## 自检与开发
 
 ```bash
-node tests/run.js                 # 单元测试（共 2026 项：2026 通过 + 0 跳过，始终全跑；每份 spec 独立子进程隔离）
+node tests/run.js                 # 单元测试（共 2032 项：2032 通过 + 0 跳过，始终全跑；每份 spec 独立子进程隔离）
                                   #   已知红 1 项：R-06 供应链基线（不属于 T-04 隐私政策回归范围，整改卡中单列）
                                   #   KH_SHUFFLE=1 随机顺序复跑；KH_TEST_TIMEOUT_MS 调整单例超时（默认 10000ms）
                                   #   注：`_tools/`、`_MIGRATION_CHECKLIST.md`、`_e2e/` 属**工作区仓**；

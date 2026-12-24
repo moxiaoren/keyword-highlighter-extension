@@ -2295,7 +2295,10 @@
           for (const el of nodes) {
             if (got >= perMax) break;
             if (isExtUi(el)) continue;
-            const src = (typeof F.autoPdfOf === 'function') ? F.autoPdfOf(el) : '';
+            /* 【2.0.23.39 · 方案一】控件自带地址（如 span.content-pdf[data-pdf]）直接可建 OCR 条目；
+             * 旧抓取缓存只作兜底，避免正文出了占位牌、识别面板却缺条目。 */
+            const src = (typeof F.pdfRefOf === 'function' ? F.pdfRefOf(el) : '')
+              || ((typeof F.autoPdfOf === 'function') ? F.autoPdfOf(el) : '');
             const sk2 = label + '\u0001' + src;
             if (!src || seen.has(sk2)) continue;
             seen.add(sk2);

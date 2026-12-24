@@ -123,6 +123,9 @@
      * iframe/embed/object/frame。内容脚本把查看器里的地址报给后台验证：
      * payload { requestId, url }；只认发起抓取的那个标签页、且只活在抓取窗口里。 */
     PDF_GRAB_CANDIDATE: 'kh:pdf:candidate',
+    /* 【2.0.23.39 · 方案一】不点击、不弹查看器：内容脚本从控件属性直接读到的候选地址，
+     * 交给后台用 headIsPdf（HEAD / 同源 Range GET 看 %PDF-）只读核验；payload { urls } → { url }。 */
+    PDF_DIRECT_PROBE: 'kh:pdf:directProbe',
     /** 【2.0.14.7 · B 档】同标签页跳转拿到的地址要跨过一次页面重载：内容脚本重新注入后按控件令牌认领。 */
     PDF_STASH_QUERY: 'kh:pdf:stashQuery',
     /* 【2026-11-18 用户口径①】点 PDF 小标要打开**正文**：内容脚本开新标签不稳（站点可能拦），

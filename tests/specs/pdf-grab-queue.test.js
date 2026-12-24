@@ -31,9 +31,12 @@ module.exports = async function run() {
   await test('★ 抓 PDF 走队列：kick 只入队，真正点开由泵一次一个', () => {
     const src = readSrc('src/features/fetch.js');
     const kick = (src.match(/function kickAutoPdf\(el\) \{[\s\S]*?\n  \}/) || [''])[0];
+    const enqueue = (src.match(/function enqueueAutoPdfGrab\(host\) \{[\s\S]*?\n  \}/) || [''])[0];
     truthy(!!kick, '要能读到 kickAutoPdf 的函数体');
-    truthy(/autoPdfQueue\.push/.test(kick), '★ 只入队');
-    truthy(!/openGrabWindow\(host, true\)/.test(kick), '★ 不许在 kick 里直接点开（那就是一次点一堆的根）');
+    truthy(!!enqueue, '要能读到入队函数的函数体');
+    truthy(/enqueueAutoPdfGrab\(host\)/.test(kick), '★ kick 只交给入队函数');
+    truthy(/autoPdfQueue\.push/.test(enqueue), '★ 只入队');
+    truthy(!/openGrabWindow\(host, true\)/.test(kick) && !/openGrabWindow\(host, true\)/.test(enqueue), '★ 不许在 kick/入队里直接点开（那就是一次点一堆的根）');
     truthy(/function autoPdfQueuePump\(\)/.test(src), '要有队列泵');
     truthy(/openGrabWindow\(job\.host, true, done\)/.test(src), '泵一次只处理一份');
     truthy(/if \(autoPdfRunning\) return;/.test(src), '跑着的时候不许再开第二个');

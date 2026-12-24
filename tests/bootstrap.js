@@ -16,7 +16,7 @@ const CONTENT_OUTBOUND_TYPES = new Set([
   'kh:ocr:image', 'kh:ocr:pdf', 'kh:ocr:cancel', 'kh:ocr:warm',
   'kh:qr:bytes', 'kh:img:thumb', 'kh:ai:taijiModels', 'kh:ai:openOptions', 'kh:ai:riskScan',
   'kh:reg:verify', 'kh:policy:text', 'kh:entity:lookup', 'kh:entity:relation',
-  'kh:pdf:grab', 'kh:pdf:grabDone', 'kh:pdf:synth', 'kh:pdf:stashQuery', 'kh:pdf:bytes'
+  'kh:pdf:grab', 'kh:pdf:grabDone', 'kh:pdf:synth', 'kh:pdf:stashQuery', 'kh:pdf:bytes', 'kh:pdf:directProbe'
 ]);
 
 /** 内存版 chrome.storage.local（spec 可直接读写 global.__MEM__ 造/查数据） */

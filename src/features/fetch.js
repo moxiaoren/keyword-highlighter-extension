@@ -53,7 +53,7 @@
   /* 「地址像下载/预览入口」：用来兜住 `href="/doc/view?id=3"` + 文字写 PDF 的控件 */
   const PDF_ENTRY_RE = /pdf|download|file|attach|view|preview|doc/i;
   /* 真地址可能藏在哪些属性里（`download` 只当"这是 PDF"的证据，不当地址：它多是文件名） */
-  const PDF_URL_ATTRS = ['data-url', 'data-href', 'data-src', 'data-file', 'data-download', 'data-path', 'onclick'];
+  const PDF_URL_ATTRS = ['data-url', 'data-href', 'data-src', 'data-file', 'data-download', 'data-pdf', 'data-pdf-url', 'data-path', 'onclick'];
 
   /** 属性值 → 绝对化地址（过协议闸门；`onclick="open('/a/x.pdf')"` 这种从字符串里摘一个地址） */
   function absPdfUrl(raw) {
@@ -69,6 +69,87 @@
     try { abs = new URL(u, location.href).href; } catch (err) { return ''; }
     if (!/^https?:/i.test(abs)) return '';
     return abs;
+  }
+
+  /* 【2.0.23.39 · 方案一】不改页面状态、不触发点击，先从 PDF 控件自己的属性里找地址。
+   * 地址可能挂在非 <a> 的 `<span class="content-pdf" data-pdf="...">` / data-url / onClick 上；
+   * 只对页面已明确标成 PDF 的自动控件放宽属性来源，普通元素的判据保持原样。 */
+  const PDF_DIRECT_ATTR_RE = /^(?:href|src|data|onclick|formaction|data-(?:[a-z0-9_-]*(?:pdf|url|href|src|file|download|path|link|view|preview|doc|document|attach|resource|original|real|source|endpoint|action)[a-z0-9_-]*))$/i;
+  const PDF_DIRECT_SKIP_ATTRS = /^(?:class|style|id|title|alt|role|width|height|tabindex|aria-|data-v-|data-kh)/i;
+  function pdfRawUrlLike(raw) {
+    const s = String(raw == null ? '' : raw).trim();
+    if (!s || s.length > 2048 || /[\u0000-\u001f\s]/.test(s)) return false;
+    if (/^(?:https?:)?\/\//i.test(s) || /^\.{0,2}\//.test(s)) return true;
+    if (/^[a-z][a-z0-9+.-]*:/i.test(s)) return /^https?:/i.test(s);
+    return /^[^?#\s]+\.(?:pdf|ashx|aspx|jsp|php|do|action)(?:[?#]|$)/i.test(s)
+      || /^[^?#\s]+\?[^#\s]+/.test(s) || /^[^?#\s]+\/[^#\s]+/.test(s) || /\.pdf(?:[?#]|$)/i.test(s);
+  }
+  function absHttpUrl(raw) {
+    const s = String(raw == null ? '' : raw).trim();
+    if (!pdfRawUrlLike(s)) return '';
+    try {
+      const u = new URL(s, location.href).href;
+      return /^https?:/i.test(u) ? u : '';
+    } catch (e) { return ''; }
+  }
+  function pdfQuotedArgs(raw) {
+    const out = [];
+    const s = String(raw == null ? '' : raw);
+    const re = /(['"])([^'"]{1,2048})\1/g;
+    let m;
+    while ((m = re.exec(s))) out.push(m[2]);
+    return out;
+  }
+  function pdfAttrValuesOf(raw, inline) {
+    const text = String(raw == null ? '' : raw);
+    if (!text) return [];
+    const vals = [];
+    if (inline) vals.push.apply(vals, pdfQuotedArgs(text));
+    else {
+      vals.push(text);
+      if (/^\s*(?:javascript:|return\b|[a-z_$][\w$]*\s*\()/i.test(text) || /['"]/.test(text)) vals.push.apply(vals, pdfQuotedArgs(text));
+    }
+    const out = [];
+    for (let i = 0; i < vals.length; i++) {
+      const s = String(vals[i] || '').trim();
+      if (!s || /^(?:javascript:|#|mailto:|tel:)/i.test(s)) continue;
+      if (s.indexOf(' ') >= 0 && !/^['"]/.test(s)) continue;
+      const abs = absHttpUrl(s);
+      if (abs && out.indexOf(abs) < 0) out.push(abs);
+    }
+    return out;
+  }
+  function isAutoPdfMarked(el) {
+    try { return !!(el && el.matches && el.matches(AUTO_PDF_SEL)); } catch (e) { return false; }
+  }
+  /** 控件自己声明/携带的所有 http(s) 候选地址（不验证是否真的是 PDF；失败由后台核验） */
+  function directPdfCandidatesOf(el) {
+    if (!el || !el.getAttribute || !isAutoPdfMarked(el)) return [];
+    const out = [];
+    const add = (u) => { if (u && out.indexOf(u) < 0) out.push(u); };
+    const push = (vals) => { for (let i = 0; i < vals.length; i++) add(vals[i]); };
+    const tag = String(el.tagName || '').toUpperCase();
+    if (tag === 'A') add(absHttpUrl(el.getAttribute('href')));
+    else if (tag === 'OBJECT') add(absHttpUrl(el.getAttribute('data')));
+    else if (tag === 'IFRAME' || tag === 'EMBED' || tag === 'FRAME') add(absHttpUrl(el.getAttribute('src')));
+    const attrs = el.attributes || [];
+    const list = [];
+    if (typeof attrs.length === 'number') {
+      for (let i = 0; i < attrs.length; i++) if (attrs[i]) list.push([attrs[i].name, attrs[i].value]);
+    } else {
+      /* 单测的轻量 DOM 把 attributes 存成普通对象；真 DOM 走上面的 NamedNodeMap 分支 */
+      const names = Object.keys(attrs);
+      for (let i = 0; i < names.length; i++) list.push([names[i], attrs[names[i]]]);
+    }
+    for (let i = 0; i < list.length; i++) {
+      const name = String(list[i][0] || '').toLowerCase();
+      const val = list[i][1];
+      if (!name || PDF_DIRECT_SKIP_ATTRS.test(name)) continue;
+      if (name === 'onclick') { push(pdfAttrValuesOf(val, true)); continue; }
+      if (!PDF_DIRECT_ATTR_RE.test(name)) continue;
+      push(pdfAttrValuesOf(val, false));
+    }
+    return out;
   }
 
   /* 【2.0.23.38 · 同页查看器】页面内 PDF 可能是 blob:/data: —— 地址只在页面源里有效。
@@ -321,16 +402,25 @@
     if (!el || !el.getAttribute) return '';
     const attr = (n) => String((el.getAttribute && el.getAttribute(n)) || '');
     const tag = String(el.tagName || '').toUpperCase();
+    const marked = isAutoPdfMarked(el);
     let primary = '';
     if (tag === 'A') primary = attr('href');
     else if (tag === 'OBJECT') primary = attr('data');
     else if (tag === 'IFRAME' || tag === 'EMBED') primary = attr('src');
-    else return '';
+    else if (!marked) return '';
     const type = (attr('type') + ' ' + attr('data-type')).toLowerCase();
     const declared = /application\/(?:x-)?pdf/.test(type);
     /* 1) 主地址自己就是 PDF（`#` 后是锚点/分页，不算地址的一部分） */
     const abs = absPdfUrl(primary);
     if (abs && (PDF_URL_RE.test(abs.split('#')[0]) || declared)) return abs;
+    /* 1.1) 【2.0.23.39 · 方案一】非链接的自动 PDF 控件（span/div/button/i 等）：
+     * 页面已明确标成 PDF，直接读它自己携带的 data-pdf / data-* / onclick 地址，不需要点开。 */
+    if (marked) {
+      const direct = directPdfCandidatesOf(el);
+      for (let i = 0; i < direct.length; i++) {
+        if (PDF_URL_RE.test(direct[i].split('#')[0])) return direct[i];
+      }
+    }
     /* 2) 点击跳转控件：真地址在提示属性里（`href` 只是跳板页/脚本） */
     for (const name of PDF_URL_ATTRS) {
       const u = absPdfUrl(attr(name));
@@ -355,6 +445,7 @@
   const autoPdfByKey = (typeof Map === 'function') ? new Map() : null;
   const autoPdfTried = typeof WeakSet === 'function' ? new WeakSet() : null;
   const autoPdfClicking = typeof WeakSet === 'function' ? new WeakSet() : null;
+  const autoPdfProbing = typeof WeakSet === 'function' ? new WeakSet() : null;
   let autoPdfDirty = false;
   let autoPdfRefreshTimer = 0;
   let autoPdfClickBound = false;
@@ -663,7 +754,7 @@
       try { if (t.closest('[data-pdf-arm]')) return; } catch (e) {}
       let host = null;
       try { host = t.closest(AUTO_PDF_SEL); } catch (e) { host = null; }
-      if (!host || autoPdfOf(host)) return;
+      if (!host || pdfRefOf(host) || autoPdfOf(host)) return;
       if (autoPdfClicking && autoPdfClicking.has(host)) return;
       if (autoPdfClicking) autoPdfClicking.add(host);
       openGrabWindow(host, false);
@@ -698,7 +789,7 @@
         let got = 0;
         for (const el of document.querySelectorAll(AUTO_PDF_SEL)) {
           const ctl = autoPdfControlOf(el);
-          if (!ctl || autoPdfOf(ctl)) continue;
+          if (!ctl || pdfRefOf(ctl) || autoPdfOf(ctl)) continue;
           const u = want[autoPdfTokenKey(ctl)];
           if (!u) continue;
           rememberAutoPdf(ctl, u);
@@ -710,6 +801,44 @@
   }
   function kickAutoPdf(el) {
     const host = autoPdfHostOf(el);
+    if (!host || autoPdfOf(host) || (autoPdfTried && autoPdfTried.has(host))) return;
+    /* 【2.0.23.39 · 方案一】能从控件自身直接读出地址（如 span[data-pdf]）就绝不点击。 */
+    if (pdfRefOf(host)) return;
+    if (autoPdfProbing && autoPdfProbing.has(host)) return;
+    const cands = directPdfCandidatesOf(host);
+    if (cands.length) {
+      if (startDirectPdfProbe(host, cands)) return;
+    }
+    enqueueAutoPdfGrab(host);
+  }
+  /* 直读候选里没有 `.pdf` 后缀的入口（如 /api/file?id=1）不凭猜就展示；
+   * 交给后台用同一套只读 headIsPdf 核验（HEAD + 同源凭据 Range GET 看 %PDF-），通过才记地址。
+   * 核验失败/超时再走原来的自动点击抓取，保持旧页面可用。 */
+  function startDirectPdfProbe(host, cands) {
+    const MSG = KH.MSG || {};
+    const rt = (typeof chrome !== 'undefined' && chrome.runtime) ? chrome.runtime : null;
+    if (!rt || !rt.sendMessage || !MSG.PDF_DIRECT_PROBE || !autoPdfProbing) return false;
+    autoPdfProbing.add(host);
+    let settled = false;
+    let timer = 0;
+    const finish = (url) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      autoPdfProbing.delete(host);
+      if (url && /^https?:/i.test(url)) { rememberAutoPdf(host, url); return; }
+      enqueueAutoPdfGrab(host);
+    };
+    timer = setTimeout(() => finish(''), 3500);
+    try {
+      rt.sendMessage({ type: MSG.PDF_DIRECT_PROBE, urls: cands.slice(0, 6) }, (res) => {
+        if (rt.lastError || !res || !res.url) { finish(''); return; }
+        finish(String(res.url));
+      });
+    } catch (e) { finish(''); }
+    return true;
+  }
+  function enqueueAutoPdfGrab(host) {
     if (!host || autoPdfOf(host) || (autoPdfTried && autoPdfTried.has(host))) return;
     if (autoPdfQueued && autoPdfQueued.has(host)) return;
     if (autoPdfClicking && autoPdfClicking.has(host)) return;
@@ -1025,7 +1154,8 @@
        * 去重；别的字段的控件各有各的地址，不会被这次去重吃掉（用户口径：抓取字段与占位一一对应）。 */
       const ctl = autoPdfControlOf(node);
       if (ctl) {
-        const src = autoPdfOf(ctl);
+        /* 【2.0.23.39】先看控件自身声明的地址：有地址就不 kick、更不自动点击。 */
+        const src = pdfRefOf(ctl) || autoPdfOf(ctl);
         if (!src) {
           /* 【2.0.14.6 · m13311】没地址也先占位：按「控件」去重（临时牌各是各的），
            * 不能按空的 src 去重 —— 那样一格三份 PDF 只会剩一张牌。 */
@@ -1041,7 +1171,7 @@
           const autoPdf = pdfPlaceholder(ctl);
           if (autoPdf) { segs.push(autoPdf); return; }
         }
-      } else if (autoPdfOf(node)) {
+      } else if (pdfRefOf(node) || autoPdfOf(node)) {
         const autoPdf = pdfPlaceholder(node);
         if (autoPdf) { segs.push(autoPdf); return; }
       }
@@ -1161,7 +1291,7 @@
           }
           const ctl = autoPdfControlOf(n);
           if (ctl) {
-            const src = autoPdfOf(ctl);
+            const src = pdfRefOf(ctl) || autoPdfOf(ctl);
             if (!src) {
               /* 同 `cellText`：等待中的牌按控件去重，一格几份就出几张 */
               kickAutoPdf(ctl);
@@ -3179,7 +3309,7 @@
     cellText, cellVisualText, isInteractive, imgPlaceholder, restoreImgs,
     /* PDF 引用识别（2.0.6.5 需求②）：占位符与 DOM 两条路必须用**同一判据**，否则条目与占位
      * 标记对不上号（一个按页面元素建条目、一个按渲染出来的 `data-khpdf` 挂状态）。 */
-    pdfRefOf, pdfPlaceholder,
+    pdfRefOf, pdfPlaceholder, directPdfCandidatesOf,
     /* 【2026-11-18 用户口径】没有地址的 PDF 控件：只读判据 + 单测注入口（点一次→抓新标签地址） */
     AUTO_PDF_SEL, autoPdfHostOf, autoPdfControlOf, autoPdfOf, autoPdfKeyOf, autoPdfTokenKey, rememberAutoPdf, absPdfUrl, applyPdfStash,
     /* 【2.0.23.38】同页查看器的页面内 PDF：内容侧取字节，供 OCR 任务与灯箱原件共用 */

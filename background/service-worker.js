@@ -1017,6 +1017,33 @@ function pdfGrabCandidate(msg, sender) {
   st.consider(raw);
   return { ok: true };
 }
+/* 【2.0.23.39 · 方案一】不点击、不弹查看器：内容脚本从控件的 data-pdf / data-* / onclick
+ * 直接读到的候选地址。只用只读 headIsPdf 验证（不下载整份、不落盘、不点击页面）；
+ * 同一来源最多验 3 个候选，跨源候选拒绝本机/内网地址，避免页面借扩展探测内网。 */
+async function pdfDirectProbe(msg, sender) {
+  const tab = sender && sender.tab;
+  if (!tab || tab.id == null) return { ok: false, url: '' };
+  const pageUrl = String(tab.url || '');
+  let pageOrigin = '';
+  try { pageOrigin = new URL(pageUrl).origin; } catch (e) { pageOrigin = ''; }
+  const list = Array.isArray(msg && msg.urls) ? msg.urls.slice(0, 3) : [];
+  const seen = {};
+  const started = Date.now();
+  for (let i = 0; i < list.length; i++) {
+    if (Date.now() - started > 4500) break;
+    const raw = String(list[i] == null ? '' : list[i]).trim().slice(0, 2048);
+    if (!/^https?:/i.test(raw) || seen[raw]) continue;
+    seen[raw] = 1;
+    let target = null;
+    try { target = new URL(raw); } catch (e) { continue; }
+    if (!/^https?:$/.test(target.protocol)) continue;
+    if (target.origin !== pageOrigin && (!KH.HostNet || KH.HostNet.isPrivateHost(target.hostname))) continue;
+    try {
+      if (await headIsPdf(target.href, pageUrl)) return { ok: true, url: target.href };
+    } catch (e) { /* 验不了就看下一个候选 */ }
+  }
+  return { ok: false, url: '' };
+}
 function pdfGrabDone(msg) {
   const requestId = String((msg && msg.requestId) || '');
   const st = PDF_GRABS.get(requestId);
@@ -1625,6 +1652,7 @@ const HANDLERS = {
   [MSG.PDF_GRAB_DONE]: (msg) => pdfGrabDone(msg),
   [MSG.PDF_GRAB_SYNTH]: (msg) => pdfGrabSynth(msg),
   [MSG.PDF_GRAB_CANDIDATE]: (msg, sender) => pdfGrabCandidate(msg, sender),
+  [MSG.PDF_DIRECT_PROBE]: (msg, sender) => pdfDirectProbe(msg, sender),
   [MSG.PDF_STASH_QUERY]: (msg) => pdfStashQuery(msg),
   [MSG.PDF_OPEN]: (msg) => pdfOpen(msg),
 
