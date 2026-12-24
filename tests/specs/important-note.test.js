@@ -1968,7 +1968,8 @@ module.exports = async function run() {
     /* ③ 重查（用户 m11366）：缓存命中默认不重跑，卡片给显式入口。 */
     truthy(src.indexOf('class="khin-ai-recheck"') >= 0, '卡片要有重查按钮');
     truthy(src.indexOf('riskRecheck(key, title, icon, dev, pkg) {') >= 0, '要有强制重查方法');
-    truthy(src.indexOf('if (this._riskPending && this._riskPending[key]) return;   /* 已经在跑：不重复发 */') >= 0, '重查不许并发出两份请求');
+    truthy(src.indexOf('this.riskEnqueue(key, title, icon, dev, pkg, true, true);') >= 0, '用户点重查要强制另发一趟');
+    truthy(src.indexOf('const manual = arguments[6] === true;') >= 0 && src.indexOf('if (!manual && this._riskPending && this._riskPending[key]) return;') >= 0, '自动入队仍去重，手动重查可作废旧请求');
     truthy(copy.indexOf("riskRecheck: '重查'") >= 0, '文案键 riskRecheck 要存在');
   });
 

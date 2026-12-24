@@ -472,6 +472,34 @@
     }
     cap.textContent = text;
     cap.title = text;
+    paintFocusTempButton();
+  }
+
+  /** 【2.0.23.36】专注区里独立的临时启用按钮：不依赖内容脚本是否可达，其他标签页也能直接点到。 */
+  function paintFocusTempButton() {
+    const btn = $('btn-focus-temp');
+    if (!btn) return;
+    const show = !!hostname && !curTabDisabled && curFocusMode && (curFocusRole === 'other' || curFocusRole === 'temp');
+    btn.hidden = !show;
+    btn.disabled = !show;
+    btn.textContent = curFocusRole === 'temp' ? '取消临时启用' : '临时启用本标签页';
+    btn.title = curFocusRole === 'temp'
+      ? '本标签页已在专注模式下临时启用；点此取消（仅本次会话生效）'
+      : '专注模式已开启：本标签页默认不执行。点此只为这个标签页临时启用（仅本次会话生效）';
+  }
+
+  async function toggleFocusTemp() {
+    const tab = await activeTab();
+    if (!tab || tab.id == null) { toast('拿不到当前标签页，无法临时启用', 'error'); return; }
+    const want = curFocusRole !== 'temp';
+    const res = await askBackground({ type: MSG.FOCUS_TEMP_SET, tabId: tab.id, on: want });
+    if (!res || res.ok === false || res.timedOut) {
+      toast('保存失败：' + ((res && res.error) || '后台未响应，本次改动未生效'), 'error');
+      return;
+    }
+    toast(want ? '已临时启用本标签页（仅本次会话生效）' : '已取消临时启用', 'ok');
+    await new Promise((r) => setTimeout(r, 120));
+    try { await render(); } catch (e) { /* 重画失败不影响后台已生效的改动 */ }
   }
 
   /* ---------------- 渲染：关键词数（配置项计数，与命中统计无关） ---------------- */
@@ -611,6 +639,8 @@
       curFocusMode = !!(cfg && cfg.focusMode === true);
       curFocusRole = curFocusMode ? 'other' : 'off';
     }
+    /* 当前标签页自身禁用时，不再露出临时启用按钮（它管不了站点级禁用）。 */
+    curTabDisabled = !!(eff && eff.tabDisabled);
     renderFocus();
     await renderSite(eff, globalOn);
     renderKeywordCount();
@@ -654,15 +684,7 @@
     if (!tab || tab.id == null) { toast('拿不到当前标签页，无法禁用', 'error'); return; }
     /* 【2.0.23.32 需求⑦】专注模式下，专注外的标签页这里点的是「临时启用 / 取消临时启用」（会话级） */
     if (curFocusMode && (curFocusRole === 'other' || curFocusRole === 'temp') && !curTabDisabled) {
-      const want = curFocusRole !== 'temp';
-      const res = await askBackground({ type: MSG.FOCUS_TEMP_SET, tabId: tab.id, on: want });
-      if (!res || res.ok === false || res.timedOut) {
-        toast('保存失败：' + ((res && res.error) || '后台未响应，本次改动未生效'), 'error');
-        return;
-      }
-      toast(want ? '已临时启用本标签页（仅本次会话生效）' : '已取消临时启用', 'ok');
-      await new Promise((r) => setTimeout(r, 120));
-      try { await render(); } catch (e) { /* 重画失败不影响后台已生效的改动 */ }
+      await toggleFocusTemp();
       return;
     }
     const next = !curTabDisabled;
@@ -685,6 +707,12 @@
     /* 页面里的高亮由后台推 `TAB_DISABLED_CHANGED` 触发热生效（content 收到就重评上线/下线），
      * 所以这里不额外再发一条 —— 推送发不出去时（该页没有内容脚本）也没有需要它做的事。 */
     toast(curTabDisabled ? '已禁用本标签页的高亮' : '已恢复本标签页的高亮', 'ok');
+  });
+
+  /* 【2.0.23.36】专注区里的专属按钮：不随站点卡内容脚本不可达而隐藏。 */
+  $('btn-focus-temp').addEventListener('click', async () => {
+    if (!curFocusMode || (curFocusRole !== 'other' && curFocusRole !== 'temp') || curTabDisabled) return;
+    await toggleFocusTemp();
   });
 
   /* 【2.0.23.32 需求⑦】专注模式开关：写 local focusMode 并重置会话状态（专注页 = 当前标签页） */

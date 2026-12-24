@@ -1242,22 +1242,22 @@
     return out.join(' · ');
   }
 
-  /* `^` 对**单段文本**做「锚点之前」截取。
-   *  锚点找不到（或本身为空）→ **保留全文**（`@`/`%` 同款容错：绝不报错、绝不变空值）。
-   *  锚点在开头 → 结果是空串（前面确实什么都没有，这是真实结果，不是容错分支）。 */
+  /* `^` 对**单段文本**做锚点截取。
+   *  配置了锚点但文本里找不到 → 返回空串（没取到内容，由 rowsForItem 丢掉空行）；
+   *  锚点为空 = 没配置锚点 → 保留原文；锚点在开头 → 前面确实什么都没有。 */
   function applyAnchor(t, anchor, mode, anchorTo) {
     if (anchor == null || anchor === '') return t;
     const s = String(t);
     const i = s.indexOf(anchor);
-    if (i < 0) return t;
-    /* 【2.0.19.2 需求②】方向：默认/'' = 之前（老行为，逐字节不变）；
-     * `after` = 锚点之后到本格末尾；`between` = 甲之后到**甲后面第一个**乙之前。
-     * 乙找不到 / 乙在甲之前 ⇒ 保留全文（与"锚点找不到"同一条容错，绝不返回空串）。 */
+    if (i < 0) return '';
+      /* 方向：默认/'' = 之前；`after` = 锚点之后到本格末尾；
+       * `between` = 甲之后到**甲后面第一个**乙之前。右锚为空（未配置）保留原文；
+       * 右锚缺失则没取到内容 → 空串，不把整段内容当结果。 */
     if (mode === 'after') return s.slice(i + anchor.length).trim();
     if (mode === 'between') {
       if (anchorTo == null || anchorTo === '') return t;
       const j = s.indexOf(anchorTo, i + anchor.length);
-      if (j < 0) return t;
+      if (j < 0) return '';
       return s.slice(i + anchor.length, j).trim();
     }
     return s.slice(0, i).trim();
@@ -2104,7 +2104,12 @@
       }
     }
     /* `!` 去空白 / `^` 锚点截取 / `%` 字符截取：无论来自 @偏移、#1 简单模式还是整块，统一在取值出口做修饰 */
-    if (rows && (item.stripSpace || item.anchor || item.sliceSpec)) rows = transformRows(rows, item);
+    if (rows && (item.stripSpace || item.anchor || item.sliceSpec)) {
+      rows = transformRows(rows, item);
+      /* 只有配置了锚点才可能因为「锚点不存在/截出来是空白」而没抓到值：此时整格不展示，
+       * 不再回退为全量抓取内容。图片占位是 khin-imgph 的 data-khimg 文本，不会被当成空白。 */
+      if (item.anchor) rows = rows.filter((line) => (line || []).some((c) => c && typeof c.t === 'string' && c.t.replace(/[\s\u3000]+/g, '') !== ''));
+    }
     return rows;
   }
 

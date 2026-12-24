@@ -1025,7 +1025,7 @@ module.exports = async function run() {
   });
 
   /* 【2.0.19.2 需求②】锚点方向在 `rowsForItem` → `transformRows` 里生效，所以这里走真表格端到端。 */
-  await test('★ 2.0.19.2 锚点三方向取值：之前 / 之后 / 两者之间（找不到锚点保留全文）', () => {
+  await test('★ 2.0.19.2/2.0.23.36 锚点三方向取值：之前 / 之后 / 两者之间（锚点缺失不展示）', () => {
     const t = table([
       ['关键词', 'x'],
       ['著作权人', '标签：值甲值乙值丙']
@@ -1038,8 +1038,8 @@ module.exports = async function run() {
     eq(flat('>：').indexOf('标签：'), -1, '之后的部分里不该有标签');
     truthy(flat('^：>值乙').indexOf('值甲') >= 0, '^甲>乙 = 取两者之间：' + flat('^：>值乙'));
     eq(flat('^：>值乙').indexOf('值乙'), -1, '之间不含右锚点本身');
-    truthy(flat('>不存在的锚点').indexOf('标签：值甲值乙值丙') >= 0, '锚点找不到 ⇒ 保留全文（绝不返回空值）');
-    truthy(flat('^甲>不存在的乙').indexOf('标签：值甲值乙值丙') >= 0, '右锚点找不到 ⇒ 保留全文');
+    eq(flat('>不存在的锚点'), '[]', '锚点找不到 ⇒ 没取到内容，不展示整段原文');
+    eq(flat('^甲>不存在的乙'), '[]', '右锚点找不到 ⇒ 没取到内容，不展示整段原文');
   });
 
   await test('blockFor：抓到内容返回表格 HTML，抓不到返回 null', () => {
@@ -1517,16 +1517,16 @@ module.exports = async function run() {
     const t = table([['关键词', 'x'], ['名称', 'abc [复制]高价值 [图标]']]);
     const tn = t.rows[0].children[0].childNodes[0];
     eq(F.extractFor(tn, '名称^[复制]')[0].rows[0][0].t, 'abc');
-    // 锚点紧贴开头 ⇒ 前面是空串（不是"保留全文"）
+    // 锚点紧贴开头 ⇒ 前面是空串，整格没取到内容，不展示
     const t2 = table([['关键词', 'x'], ['名称', '[复制]高价值']]);
     const n2 = t2.rows[0].children[0].childNodes[0];
-    eq(F.extractFor(n2, '名称^[复制]')[0].rows[0][0].t, '');
+    eq(F.extractFor(n2, '名称^[复制]').length, 0);
   });
 
-  await test('★ `^锚文本`：锚点不存在 ⇒ 保留原文（同 `@`/`%` 的容错哲学，绝不报错变空）', () => {
+  await test('★ `^锚文本`：锚点不存在 ⇒ 没取到内容，不展示原文', () => {
     const t = table([['关键词', 'x'], ['名称', 'abc [复制]高价值']]);
     const tn = t.rows[0].children[0].childNodes[0];
-    eq(F.extractFor(tn, '名称^[不存在]')[0].rows[0][0].t, 'abc [复制]高价值');
+    eq(F.extractFor(tn, '名称^[不存在]').length, 0);
   });
 
   await test('`^` 从标签末尾剥掉、`anchor` 可读；末尾没有锚文本的 `^` 是标签自己的字符', () => {
@@ -1546,11 +1546,11 @@ module.exports = async function run() {
     eq(F.extractFor(tn, '名称^[复制]%9')[0].rows[0][0].t, 'ab cd', '切完只剩 5 字，%9 越界保留');
   });
 
-  await test('★ `^` 可与 `#`/`@` 混写；锚点未命中时 `%` 仍作用在全文上', () => {
+  await test('★ `^` 可与 `#`/`@` 混写；锚点未命中时即使带 `%` 也不展示全文', () => {
     const t = table([['关键词', 'x'], ['名称', 'abc [复制]高价值'], ['截图', { html: [] }]]);
     const tn = t.rows[0].children[0].childNodes[0];
     eq(F.extractFor(tn, '名称^[复制]#1')[0].rows[0][0].t, 'abc');
-    eq(F.extractFor(tn, '名称^[无]%3')[0].rows[0][0].t, 'abc', '锚点没中 ⇒ 全文，%3 照切');
+    eq(F.extractFor(tn, '名称^[无]%3').length, 0, '锚点没中 ⇒ 没抓到内容，不再拿全文去截');
     // `@`偏移与锚点顺序无关：值格 = 右边第 2 格
     const t3 = table([['关键词', 'x'], ['名称', '忽略我', 'abc [复制]高价值']]);
     const n3 = t3.rows[0].children[0].childNodes[0];

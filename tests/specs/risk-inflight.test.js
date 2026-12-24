@@ -41,8 +41,15 @@ module.exports = async function run() {
   });
 
   await test('★ 页面侧：发出前先落占位，且占位没过期就不发', () => {
-    const enq = note.slice(note.indexOf('riskEnqueue(key, title, icon, dev, pkg, front)'), note.indexOf('riskEnqueue(key, title, icon, dev, pkg, front)') + 1600);
-    truthy(enq, '必须有 riskEnqueue');
+    const sig = 'riskEnqueue(key, title, icon, dev, pkg, front) {';
+    const enqStart = note.indexOf(sig);
+    truthy(enqStart > 0, '必须有 riskEnqueue');
+    let ei = note.indexOf('{', enqStart), ed = 0, enqEnd = -1;
+    for (; ei < note.length; ei++) {
+      if (note[ei] === '{') ed++;
+      else if (note[ei] === '}') { ed--; if (ed === 0) { enqEnd = ei + 1; break; } }
+    }
+    const enq = note.slice(note.indexOf('{', enqStart), enqEnd);
     truthy(/RA\.pendingFresh\(this\._riskMap\[key\]\)/.test(enq), '入队前先看在飞占位是否新鲜');
     truthy(/this\._riskMap\[key\] = \{ at: Date\.now\(\), pending: true \}/.test(enq), '发出前写 pending 占位');
     truthy(/job\.prev = prev/.test(enq), '重查时旧结论要留在 prev，失败能退回');

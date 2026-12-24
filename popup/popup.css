@@ -332,6 +332,22 @@ button:focus-visible { outline: 2px solid var(--pui-focus); outline-offset: 2px;
   color: var(--pui-muted);
 }
 .kh-pop-focus.is-on .kh-pop-focus-state { color: var(--pui-status); }
+.kh-pop-focus-temp {
+  flex: 0 0 auto;
+  min-height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--pui-channel-line);
+  border-radius: var(--pui-r-key);
+  background: var(--pui-channel-bg);
+  color: var(--pui-status);
+  font: inherit;
+  font-size: var(--pui-fs-sm);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.kh-pop-focus-temp:hover:not(:disabled) { filter: brightness(.97); }
+.kh-pop-focus-temp:disabled { opacity: .55; cursor: default; }
+.kh-pop-focus-temp[hidden] { display: none; }
 
 /* ---------------------------------------------------------------- 关键词库 */
 .kh-pop-library {

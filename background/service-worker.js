@@ -1076,6 +1076,8 @@ async function imgThumb(msg, sender) {
  *   · 算完把结论自己写回 khRiskAuditV1 —— 页面被刷新掉、面板被关掉，重开直接读缓存。
  * 第一道闸是页面侧的 pending 占位（important-note.js riskEnqueue），管「还没发出去」。 */
 const RISK_INFLIGHT = new Map();
+/* 【2.0.23.36】每次强制重查递增；旧代次的在途回执不得再写回缓存覆盖新结论。 */
+const RISK_EPOCH = new Map();
 const RISK_CACHE_KEY = 'khRiskAuditV1';
 
 function persistRiskResult(key, res) {
@@ -1084,6 +1086,8 @@ function persistRiskResult(key, res) {
     chrome.storage.local.get(RISK_CACHE_KEY, (v) => {
       try {
         const cur = (v && v[RISK_CACHE_KEY] && typeof v[RISK_CACHE_KEY] === 'object') ? v[RISK_CACHE_KEY] : {};
+        const resultSeq = (res && res.__riskSeq != null) ? res.__riskSeq : null;
+        if (resultSeq != null && (RISK_EPOCH.get(key) || 0) !== resultSeq) return;
         const entry = Object.assign({ at: Date.now(), text: String((res && res.text) || '').slice(0, 400) }, res.data);
         const old = cur[key];
         /* 已有更新的结论就不覆盖（另一处先写成功了）。 */
@@ -1100,14 +1104,24 @@ function persistRiskResult(key, res) {
 /** 深查入口：按 key 去重 + 完成后落盘。key 为空（老页面）时退化成直接透传。 */
 function riskScan(msg, sender) {
   const key = String((msg && msg.key) || '');
+  const force = !!(msg && msg.force);
+  if (force && key) {
+    RISK_EPOCH.set(key, (RISK_EPOCH.get(key) || 0) + 1);
+    RISK_INFLIGHT.delete(key);
+  }
   if (key && RISK_INFLIGHT.has(key)) return RISK_INFLIGHT.get(key);
+  const seq = key ? (RISK_EPOCH.get(key) || 0) : null;
   const p = self.KhAi.riskCheck({
     title: (msg && msg.title) || '', icon: (msg && msg.icon) || '',
     dev: (msg && msg.dev) || '', pkg: (msg && msg.pkg) || '',
     chatId: riskChatOf(sender)
   });
   if (!key) return p;
-  const job = Promise.resolve(p).then((res) => { persistRiskResult(key, res); return res; });
+  const job = Promise.resolve(p).then((res) => {
+    const tagged = (res && typeof res === 'object') ? Object.assign({}, res, { __riskSeq: seq }) : res;
+    persistRiskResult(key, tagged);
+    return res;
+  });
   RISK_INFLIGHT.set(key, job);
   const clear = () => { if (RISK_INFLIGHT.get(key) === job) RISK_INFLIGHT.delete(key); };
   job.then(clear, clear);

@@ -314,6 +314,10 @@
     if (ch === 'jiuwen') {
       if (!self.KhJiuwen) return { ok: false, error: '九问通道没加载（扩展需要更新）' };
       r = await self.KhJiuwen.ask({ cfg: ai.jiuwen || {}, text: dataQueryText, messages: [{ role: 'user', content: dataQueryText }], files: files });
+      /* 【2.0.23.36】九问偶发连接成功但整条流没有正文（EMPTY）：同一请求自动重试一次，避免一次抖动就落成「未查明」。 */
+      if (r && !r.ok && r.code === 'EMPTY') {
+        r = await self.KhJiuwen.ask({ cfg: ai.jiuwen || {}, text: dataQueryText, messages: [{ role: 'user', content: dataQueryText }], files: files });
+      }
     } else if (ch === 'taiji') {
       if (!self.KhTaiji) return { ok: false, error: '太极AI 通道没加载（扩展需要更新）' };
       /* 【2.0.18.3 · m28516】深查收进一个固定对话窗（后台给的 tab<id>#risk）。 */

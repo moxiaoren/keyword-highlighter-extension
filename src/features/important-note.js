@@ -5890,30 +5890,41 @@
        * 每个用到它的方法各自取一次，别再依赖外层的 RA。 */
       const RA = (typeof KH !== 'undefined' && KH && KH.RiskAudit) || null;
       if (!key) return;
-      if (this._riskPending && this._riskPending[key]) return;
+      /* 【2.0.23.36】手动重查（第七个实参 true）可以抢占旧请求；自动入队仍不重复发。 */
+      const manual = arguments[6] === true;
+      if (!manual && this._riskPending && this._riskPending[key]) return;
       if (!this._riskMap) this._riskMap = {};
       /* 别的帧 / 刷新前的自己已经发过，且占位还没过期：不再发。 */
-      if (RA && typeof RA.pendingFresh === 'function' && RA.pendingFresh(this._riskMap[key])) return;
+      if (!manual && RA && typeof RA.pendingFresh === 'function' && RA.pendingFresh(this._riskMap[key])) return;
       if (!this._riskQueue) this._riskQueue = [];
       if (!this._riskPending) this._riskPending = {};
+      if (!this._riskJobs) this._riskJobs = {};
       this._riskPending[key] = true;
       /* 旧结论留在 prev 里：重查失败时还能退回上一次的判断（不缩水原来的承诺）。 */
       const prev = this._riskMap[key];
-      const job = { key: key, title: String(title || ''), icon: String(icon || ''), dev: String(dev || ''), pkg: String(pkg || '') };
+      this._riskSeq = (this._riskSeq || 0) + 1;
+      const job = { key: key, title: String(title || ''), icon: String(icon || ''), dev: String(dev || ''), pkg: String(pkg || ''), seq: this._riskSeq, force: manual };
+      /* 同一张卡旧请求作废：即使它之后回执，也不得再写状态（切走再返回/晚到回执不能覆盖新结论）。 */
+      this._riskJobs[key] = job;
+      if (manual && this._riskQueue.length) this._riskQueue = this._riskQueue.filter((q) => !q || q.key !== key);
       if (prev && !prev.pending) job.prev = prev;
       else if (prev && prev.prev) job.prev = prev.prev;
       this._riskMap[key] = { at: Date.now(), pending: true };
       if (job.prev) this._riskMap[key].prev = job.prev;
       this.saveRiskCache();
       if (front) this._riskQueue.unshift(job); else this._riskQueue.push(job);
-      this.riskPump();
+      if (manual) {
+        /* 手动重查不排在旧慢请求后面：立刻另发一趟，后台按 force 开新代次。 */
+        this._riskQueue = this._riskQueue.filter((q) => q !== job);
+        this.riskRun(job);
+      } else this.riskPump();
     },
 
     /** 【2.0.19.20 · 用户 m11366】强制重查一张卡：绕过「缓存没过期就不发请求」，排队逻辑不变。 */
     riskRecheck(key, title, icon, dev, pkg) {
       if (!key) return;
-      if (this._riskPending && this._riskPending[key]) return;   /* 已经在跑：不重复发 */
-      this.riskEnqueue(key, title, icon, dev, pkg, true);         /* 插队：用户要现在看结果 */
+      /* 【2.0.23.36】用户明确点重查：不被旧的在途/缓存占位挡住，作废旧代次并立刻重新请求。 */
+      this.riskEnqueue(key, title, icon, dev, pkg, true, true);   /* 插队 + 强制 */
       this.paintVerdictsAll();                                   /* 立刻切成「正在核验」 */
     },
 
@@ -5927,19 +5938,26 @@
           const ncNow = this.cfg && this.cfg.importantNote;
           if (ncNow && ncNow.riskAuto === false) { this._riskQueue = []; break; }
           const job = this._riskQueue.shift();
-          this._riskNow = job.key;
-          let res = null;
-          try {
-            /* 晚到的回执（90s 超时之后才回）也交给 riskSettle 落盘，别再白算一次。 */
-            res = await this.riskAsk(job, (late) => this.riskSettle(job, late, true));
-          } catch (e) { res = { ok: false, error: String((e && e.message) || e) }; }
-          this._riskNow = '';
-          this.riskSettle(job, res, false);
+          if (this._riskJobs && this._riskJobs[job.key] && this._riskJobs[job.key] !== job) continue;
+          await this.riskRun(job);
         }
       } finally {
         this._riskNow = '';
         this._riskRunning = false;
       }
+    },
+
+    /** 跑一趟深查并落账。手动重查可并发调用；旧 job 的 settle 会按 seq 自动作废。 */
+    async riskRun(job) {
+      this._riskNow = job.key;
+      let res = null;
+      try {
+        /* 晚到的回执（90s 超时之后才回）也交给 riskSettle；代次已变的旧回执会被忽略。 */
+        res = await this.riskAsk(job, (late) => this.riskSettle(job, late, true));
+      } catch (e) { res = { ok: false, error: String((e && e.message) || e) }; }
+      const cur = this._riskJobs && this._riskJobs[job.key];
+      if (!cur || cur === job) this._riskNow = '';
+      this.riskSettle(job, res, false);
     },
 
     /**
@@ -5957,7 +5975,7 @@
           let done = false;
           const finish = (v) => { if (done) return; done = true; clearTimeout(timer); resolve(v); };
           const timer = setTimeout(() => finish({ ok: false, timeout: true, error: '后台还没回执（可能仍在算），结果到了会自动补上' }), RISK_ASK_MS);
-          api.sendMessage({ type: type, key: job.key || '', title: job.title, icon: job.icon, dev: job.dev || '', pkg: job.pkg || '' }, (res) => {
+          api.sendMessage({ type: type, key: job.key || '', title: job.title, icon: job.icon, dev: job.dev || '', pkg: job.pkg || '', force: !!job.force, seq: job.seq || 0 }, (res) => {
             void (chrome.runtime && chrome.runtime.lastError);
             const v = res || { ok: false, error: '后台没有回执' };
             if (done) {
@@ -5978,6 +5996,9 @@
     riskSettle(job, res, late) {
       const key = job && job.key;
       if (!key) return;
+      /* 【2.0.23.36】切走/返回/手动重查可能已开了新代次：旧请求的成功、超时或失败一律丢弃。 */
+      const curJob = this._riskJobs && this._riskJobs[key];
+      if (job.seq && curJob && curJob !== job && curJob.seq !== job.seq) return;
       if (!this._riskMap) this._riskMap = {};
       const prev = (this._riskMap[key] && this._riskMap[key].prev) || job.prev || null;
       if (res && res.ok && res.data) {
