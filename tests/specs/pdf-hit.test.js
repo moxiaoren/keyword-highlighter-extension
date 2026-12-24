@@ -17,6 +17,8 @@
  */
 const H = require('../harness');
 const { suite, test, eq, truthy, falsy } = H;
+const fs = require('fs');
+const path = require('path');
 
 /** 一行两格的表：[报告 | 若干元素]，并补上垫片缺的表格访问器 */
 function pdfRow(elems, metaExtra) {
@@ -478,7 +480,7 @@ module.exports = async function run() {
       '★ 登记号要能从这条 PDF 的文本里取到（结构化抽行认不出文档类型时的兜底）');
   });
 
-  suite('2.0.6.5 需求②：PDF 占位三态（蓝=读中 / 绿=没命中 / 红=命中）');
+  suite('2.0.6.5 需求② + 2.0.23.33：PDF 占位框色与图片同一套判决');
 
   const span = () => H.el('span', { 'class': 'khin-pdf', 'data-khpdf': 'https://x.test/p.pdf' }, [H.txt('PDF')]);
   const has = (el, cls) => el.classList.contains(cls);
@@ -491,14 +493,25 @@ module.exports = async function run() {
     truthy(String(el.getAttribute('title') || '').indexOf('登记号') >= 0, '悬停要说出命中的是哪个词');
   });
 
-  await test('★ 读完没命中 ⇒ 绿框；抽不出字要说"可能是扫描件"', () => {
+  await test('★ 读完没命中：无比对⇒中性灰；比对一致⇒绿框；抽不出字要说"可能是扫描件"', () => {
     const el = span();
     N.markPdf(el, { kind: 'pdf', src: 'https://x.test/p.pdf', state: 'done', text: '别的字', matched: [] });
-    truthy(has(el, 'khin-pdfmiss'), '没命中挂绿框');
+    truthy(has(el, 'khin-pdfneutral'), '没配比对又没命中 ⇒ 中性灰实线（不判安全）');
+    falsy(has(el, 'khin-pdfmiss'), '无比对时未命中不许挂绿框');
     truthy(String(el.getAttribute('title') || '').indexOf('未命中') >= 0);
+    /* 2.0.23.33：PDF 与图片一致 —— 比对成功且未命中才是绿框，悬停两维都说出来（旧版 PDF 这里只说未命中）。 */
+    const same = span();
+    N.markPdf(same, { kind: 'pdf', src: 'https://x.test/same.pdf', state: 'done', text: '别的字', matched: [],
+      cmp: { state: 'same', items: [{ name: '著作权人', kind: 'need', ok: true, tried: ['A公司'], values: 1 }], missing: [] } });
+    truthy(has(same, 'khin-pdfmiss'), '比对成功且未命中 ⇒ 绿框');
+    falsy(has(same, 'khin-pdfneutral') || has(same, 'khin-pdfhit'), '绿框互斥');
+    const st = String(same.getAttribute('title') || '');
+    truthy(st.indexOf('比对一致') >= 0, '★ 悬停要说出比对一致：' + st);
+    truthy(st.indexOf('未命中') >= 0, '★ 悬停同时说出命中判定未命中：' + st);
     const empty = span();
     N.markPdf(empty, { kind: 'pdf', src: 'https://x.test/q.pdf', state: 'done', text: '', matched: [] });
-    truthy(has(empty, 'khin-pdfmiss'), '一个字没抽到也归绿框（不是蓝框 —— 它已经跑完了）');
+    truthy(has(empty, 'khin-pdfneutral'), '一个字没抽到也是读完的中性灰实线（不是蓝框，也不是绿框）');
+    falsy(has(empty, 'khin-pdfmiss') || has(empty, 'khin-pdfbusy') || has(empty, 'khin-pdffail'), '中性灰与忙碌/失败互斥');
     truthy(String(empty.getAttribute('title') || '').indexOf('扫描件') >= 0, '要把"可能是扫描件"说出来，用户才知道为什么');
   });
 
@@ -509,10 +522,84 @@ module.exports = async function run() {
     const bad = span();
     N.markPdf(bad, { kind: 'pdf', src: 'https://x.test/p.pdf', state: 'fail', error: '取不回来' });
     truthy(has(bad, 'khin-pdffail'), '失败挂灰虚线（2.0.16.2：绿框=读完了没命中，不能被失败借用）');
-    falsy(has(bad, 'khin-pdfmiss') || has(bad, 'khin-pdfbusy') || has(bad, 'khin-pdfhit'), '失败不许挂其他三态');
+    falsy(has(bad, 'khin-pdfmiss') || has(bad, 'khin-pdfbusy') || has(bad, 'khin-pdfhit') || has(bad, 'khin-pdfneutral'), '失败不许挂其他状态');
     truthy(String(bad.getAttribute('title') || '').indexOf('取不回来') >= 0, '失败原因要如实说出来');
     N.markPdf(busy, null);
     falsy(has(busy, 'khin-pdfbusy'), '`it` 为空 ⇒ 三个状态框全清（换帧/无条目时不许留残影）');
+  });
+
+  /* 【2.0.23.33 · 用户口径】图片与 PDF 共用一张真值表：
+   *   比对成功 + 未命中 ⇒ 绿；比对失败 + 未命中 ⇒ 红；比对成功 + 命中 ⇒ 红；
+   *   比对失败 + 命中 ⇒ 红；未配置比对 + 未命中 ⇒ 中性灰实线；未配置比对 + 命中 ⇒ 红。
+   * 悬停保留两项判定（比对在前、命中在后），不再一维吞掉另一维。 */
+  await test('★ 2.0.23.33 框色真值表：图片与 PDF 逐行同口径，悬停同时给出两项判定', () => {
+    const needOk = { name: '登记号', kind: 'need', ok: true, values: 1 };
+    const needBad = { name: '登记号', kind: 'need', ok: false, values: 1, tried: ['2026SR0000001'] };
+    const rows = [
+      { name: '比对成功+未命中', cmp: { state: 'same', items: [needOk], missing: [] }, matched: [], cls: 'miss',
+        want: ['比对一致', '未命中'], deny: ['比对不一致', '出现了'] },
+      { name: '比对失败+未命中', cmp: { state: 'diff', items: [needBad], missing: ['登记号'] }, matched: [], cls: 'hit',
+        want: ['比对不一致', '未命中'], deny: ['比对一致'] },
+      { name: '比对成功+命中', cmp: { state: 'same', items: [needOk], missing: [] }, matched: [{ text: '交友' }], cls: 'hit',
+        want: ['比对一致', '出现了', '交友'], deny: ['未命中'] },
+      { name: '比对失败+命中', cmp: { state: 'diff', items: [needBad], missing: ['登记号'] }, matched: [{ text: '交友' }], cls: 'hit',
+        want: ['比对不一致', '出现了', '交友'], deny: ['比对一致', '未命中'] },
+      { name: '未配置比对+未命中', matched: [], cls: 'neutral',
+        want: ['未命中'], deny: ['比对一致', '比对不一致', '出现了'] },
+      { name: '未配置比对+命中', matched: [{ text: '交友' }], cls: 'hit',
+        want: ['出现了', '交友'], deny: ['比对一致', '比对不一致', '未命中'] }
+    ];
+    /* 图片：走面板真实落类路径 applyImgMarks，并校验 title。 */
+    const p = Object.create(N.panel);
+    const body = H.el('div');
+    for (let i = 0; i < rows.length; i++) {
+      const im = H.el('img');
+      im.setAttribute('src', 'https://ex.com/truth-' + i + '.png');
+      const td = H.el('td');
+      td.appendChild(im);
+      body.appendChild(td);
+    }
+    p.bodyEl = body;
+    p.imgItems = rows.map((r, i) => Object.assign({ key: 'r|t' + i, src: 'https://ex.com/truth-' + i + '.png', state: 'done', text: 't' }, r.cmp ? { cmp: r.cmp } : {}, { matched: r.matched }));
+    p.applyImgMarks();
+    const ims = p.bodyEl.querySelectorAll('img');
+    rows.forEach((r, i) => {
+      const cl = ims[i].classList;
+      eq(cl.contains('khin-img' + r.cls), true, '图片「' + r.name + '」应挂 khin-img' + r.cls);
+      ['hit', 'miss', 'neutral', 'fail', 'busy'].filter((k) => k !== r.cls).forEach((k) => {
+        eq(cl.contains('khin-img' + k), false, '图片「' + r.name + '」不许同时挂 khin-img' + k);
+      });
+      const tip = String(ims[i].title || '');
+      r.want.forEach((w) => truthy(tip.indexOf(w) >= 0, '图片「' + r.name + '」悬停要有「' + w + '」：' + tip));
+      r.deny.forEach((w) => truthy(tip.indexOf(w) < 0, '图片「' + r.name + '」悬停不许出现「' + w + '」：' + tip));
+    });
+    /* 悬停顺序：比对结论在前、命中结论在后。 */
+    const both = String(ims[2].title || '');
+    truthy(both.indexOf('比对一致') < both.indexOf('交友'), '悬停先比对后命中：' + both);
+    /* PDF：同一张表逐个 markPdf，类名换前缀，断言完全一致。 */
+    rows.forEach((r, i) => {
+      const el = span();
+      N.markPdf(el, Object.assign({ kind: 'pdf', src: 'https://x.test/truth-' + i + '.pdf', state: 'done', text: 't' }, r.cmp ? { cmp: r.cmp } : {}, { matched: r.matched }));
+      eq(has(el, 'khin-pdf' + r.cls), true, 'PDF「' + r.name + '」应挂 khin-pdf' + r.cls);
+      ['hit', 'miss', 'neutral', 'fail', 'busy'].filter((k) => k !== r.cls).forEach((k) => {
+        eq(has(el, 'khin-pdf' + k), false, 'PDF「' + r.name + '」不许同时挂 khin-pdf' + k);
+      });
+      const tip = String(el.getAttribute('title') || '');
+      r.want.forEach((w) => truthy(tip.indexOf(w) >= 0, 'PDF「' + r.name + '」悬停要有「' + w + '」：' + tip));
+      r.deny.forEach((w) => truthy(tip.indexOf(w) < 0, 'PDF「' + r.name + '」悬停不许出现「' + w + '」：' + tip));
+    });
+    /* 同一元素跨轮重标必须清掉旧结论色与旧说明（先红后中性灰）。 */
+    const reuse = span();
+    N.markPdf(reuse, { kind: 'pdf', src: 'https://x.test/r.pdf', state: 'done', text: 't', matched: [{ text: '旧命中词' }] });
+    truthy(has(reuse, 'khin-pdfhit'), '前提：先标成红框');
+    N.markPdf(reuse, { kind: 'pdf', src: 'https://x.test/r.pdf', state: 'done', text: 't', matched: [] });
+    truthy(has(reuse, 'khin-pdfneutral'), '重标成中性灰');
+    falsy(has(reuse, 'khin-pdfhit'), '红框要摘掉');
+    falsy(String(reuse.getAttribute('title') || '').indexOf('旧命中词') >= 0, '旧命中词不许留在 title');
+    /* CSS 侧：中性灰实线对图片/PDF 都必须有描边规则（不能只改类名不改样式）。 */
+    const src = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'features', 'important-note.js'), 'utf8');
+    truthy(/\.khin-item-note \.khin-imgneutral \{[^}]*outline: 2px solid #[0-9a-f]{6}/i.test(src), '★ 图片中性灰要有实线描边');
+    truthy(/\.khin-pdf\.khin-pdfneutral \{[^}]*box-shadow: inset 0 0 0 2px #[0-9a-f]{6}/i.test(src), '★ PDF 中性灰要有实线内框');
   });
 
   await test('★ 抓到的相对地址要绝对化：页面把 assets/x.pdf 交给 window.open 是常态', () => {

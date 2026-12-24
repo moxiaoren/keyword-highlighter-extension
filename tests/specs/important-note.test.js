@@ -802,7 +802,12 @@ module.exports = async function run() {
       '★ 缺值只报值本身');
     truthy(src.indexOf('x.tried') >= 0, '★ 比对缺项要读试过的值');
     truthy(src.indexOf('V.imgCmpNoValue') >= 0, '★ 基准没到时要说明「还没读到值」');
-    truthy(src.indexOf('if (cmpLine && tip !== cmpLine)') >= 0, '★ 2.0.17.5 比对提示只拼一次，悬停不重复');
+    /* 【2.0.23.33】悬停说明改由 `frameVerdictOf` 一次拼好（比对行在前、命中行在后），
+     * `markOneImg` 只消费结果、不再二次前置拼接 ⇒ 任何一维都不会重复或吞掉另一维。 */
+    truthy(src.indexOf('if (cmpLine && tip !== cmpLine)') < 0, '★ 2.0.17.5/2.0.23.33 比对提示只拼一次，悬停不重复');
+    truthy(/const lines = \[\];\s*if \(cmpLine\) lines\.push\(cmpLine\);\s*if \(hitLine\) lines\.push\(hitLine\);/.test(src),
+      '★ 2.0.23.33 悬停两维一次拼好（比对在前、命中在后）');
+    truthy(src.indexOf('const tip = got ? got.tip : null;') >= 0, '★ markOneImg 只消费判决结果，不再二次拼接');
     /* 【2.0.17.5 · 用户 m26340】深查结论块要看得清：徽标 + 结论短语 + 依据三层，不再是一行灰字。 */
     truthy(src.indexOf('khin-ai-badge') >= 0, '深查块要有状态徽标（形状可辨，不只靠颜色）');
     truthy(src.indexOf('khin-ai-hdt') >= 0, '深查块要有结论短语层');

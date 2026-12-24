@@ -990,6 +990,9 @@
     /* 【2.0.19.10 · 用户 m06263】三态框的落点不止 img：勾了「#占」时图是
      * span.khin-imgph[data-khimg]，同一个落点必须一样有框（选择器不再限定 img）。 */
     .khin-item-note .khin-imghit { outline: 2px solid #ef4444; outline-offset: 1px; }
+    /* 【2.0.23.33 · 用户口径】未配置比对且未命中的「中性灰实线」：没有风险信号，但不能判为安全；
+       与识别失败的灰虚线（读不出字、无法判定）区分。 */
+    .khin-item-note .khin-imgneutral { outline: 2px solid #94a3b8; outline-offset: 1px; }
     /* 【2.0.6.1 需求⑧】图片 OCR 边框三态（用户原话：识别中蓝、命中红、没命中绿）。
      * 仍是 outline（不参与布局、不挤动图）：蓝=排队/识别中，绿=已识别但没命中（含识别失败，
      * 失败原因走 title，不另占一态）。 */
@@ -1037,6 +1040,7 @@
     .khin-pdf.khin-pdf-pending { box-shadow: inset 0 0 0 2px #94a3b8; color: #64748b; }
     .khin-pdf.khin-pdfbusy { box-shadow: inset 0 0 0 2px #3b82f6; color: #1d4ed8; }
     .khin-pdf.khin-pdfmiss { box-shadow: inset 0 0 0 2px #22c55e; color: #15803d; }
+    .khin-pdf.khin-pdfneutral { box-shadow: inset 0 0 0 2px #94a3b8; color: #475569; }
     .khin-pdf.khin-pdfhit { box-shadow: inset 0 0 0 2px #ef4444; color: #b91c1c; }
     /* 【2.0.16.2 · 用户 m18606】PDF 的「读失败」同样不许借用绿框，单列灰虚线一态。 */
     .khin-pdf.khin-pdffail { box-shadow: inset 0 0 0 2px #9ca3af; color: #4b5563; border: 1px dashed #9ca3af; }
@@ -2024,48 +2028,43 @@
     return (fo && fo.error) ? String(fo.error) : raw;
   }
 
-  function stateOfImg(it, V) {
+  /* 【2.0.23.33 · 用户口径】图片与 PDF 共用一份判决，杜绝「图对了、PDF 忘了」：
+   *   · 两个独立维度：命中判定（命中词/动态词，不含 #比 比对项）与比对判定（仅配了比对项才有）。
+   *   · 框色只由两维合成：
+   *       比对成功 + 未命中            ⇒ 绿框（唯一可以判「安全」的组合）
+   *       比对失败 + 未命中            ⇒ 红框
+   *       比对成功 + 命中              ⇒ 红框（命中是风险信号，优先于比对一致）
+   *       比对失败 + 命中              ⇒ 红框（两项都指向风险）
+   *       未配置比对 + 未命中          ⇒ 中性灰实线（无风险信号，但不判安全）
+   *       未配置比对 + 命中            ⇒ 红框
+   *   · 识别中=蓝框；识别失败/blocked=灰虚线（读不出字，无法判定）；与中性灰实线区分。
+   *   · 悬停说明（title）在识别完成后同时给出两项判定：比对结论在前，命中结论在后；
+   *     任何一维都不再被另一维吞掉（旧版 diff/命中时只显示其中一句，PDF 比对一致时甚至只说未命中）。 */
+  function frameVerdictOf(it, V, kind) {
     if (!it) return null;
+    const isPdf = kind === 'pdf';
     const st = String(it.state || '');
-    const words = hitWords(it);    /* 【2.0.15 · 问题③】用户口径：比对「一致」只表示**这一项**不用管，不是整张图不用管 ——
-     * 图同时还命中别的词（图片命中/动态词）时该红框照样红；「不一致」恒红框（缺项本身要用户处理）。 */
-    const cmp = it && it.cmp;
-    const cmpSame = st === 'done' && cmp && cmp.state === 'same';
-    if (st === 'done' && cmp && cmp.state === 'diff') {
-      return { cls: 'khin-imghit', tip: cmpTipOf(it) || (V.imgMissTip || '') };
-    }
-    if (st === 'done' && words.length) {
-      /* 走 `VIEW.imgHitTip` 的字面引用（不写成 `V.imgHitTip`）：`tests/specs/ocr-copy.test.js`
-       * 的「不变量 10」就按 `VIEW.xxx` 这个名字做源码契约检查，免得哪天有人又在这儿写死中文。 */
-      return { cls: 'khin-imghit', tip: KH.OcrCopy.render(KH.OcrCopy.VIEW.imgHitTip, { matched: words.join('、') }) };
-    }
-    /* 【2.0.16.2 · 用户 m18606】失败与「已识别未命中」必须分开：绿框只表示「读到了字、词不在图上」。 */
-    if (st === 'fail') {
+    const K = isPdf
+      ? { hit: 'khin-pdfhit', miss: 'khin-pdfmiss', neutral: 'khin-pdfneutral', fail: 'khin-pdffail', busy: 'khin-pdfbusy' }
+      : { hit: 'khin-imghit', miss: 'khin-imgmiss', neutral: 'khin-imgneutral', fail: 'khin-imgfail', busy: 'khin-imgbusy' };
+    const rt = (String(it.why || '') === 'retry-later' && V.retryTip) ? '\n' + String(V.retryTip) : '';
+    /* 读失败（PDF 多认一个 blocked：取不到文件时连字节都没拿到）：灰虚线，不许借用任何结论色。 */
+    if (st === 'fail' || (isPdf && st === 'blocked')) {
       const why = failWhyOf(it);
-      const rt = (String(it.why || '') === 'retry-later' && V.retryTip) ? '\n' + String(V.retryTip) : '';
-      return { cls: 'khin-imgfail', tip: (V.imgFailTip || '') + (why ? '（' + why + '）' : '') + rt };
+      const warn = (isPdf && it.warnings && it.warnings.length) ? '\n' + String(it.warnings[0]) : '';
+      return { cls: K.fail, tip: (isPdf ? (V.pdfFailTip || '') : (V.imgFailTip || '')) + (why ? '（' + why + '）' : '') + warn + rt };
     }
-    if (st === 'done') {
-      if (cmpSame) return { cls: 'khin-imgmiss', tip: cmpTipOf(it) || (V.imgMissTip || '') };
-      const why = missReason(it);
-      return { cls: 'khin-imgmiss', tip: (V.imgMissTip || '') + (why ? '（' + why + '）' : '') };
-    }
-    return { cls: 'khin-imgbusy', tip: V.imgBusyTip || '' };
-  }
-
-  /** PDF 占位：同上（多认一个 `blocked`：取不到文件时 `ImgOcr` 用它表示"连字节都没拿到"） */
-  function stateOfPdf(it, V) {
-    if (!it) return null;
-    const st = String(it.state || '');
+    if (st !== 'done') return { cls: K.busy, tip: isPdf ? (V.pdfBusyTip || '') : (V.imgBusyTip || '') };
     const words = hitWords(it);
-    /* 【2.0.23.31】PDF 与图片同一口径：比对不一致恒红框（缺项本身要用户处理），命中词只是附加信息。 */
-    if (st === 'done' && it.cmp && it.cmp.state === 'diff') {
-      return { cls: 'khin-pdfhit', tip: cmpTipOf(it) || (V.pdfMissTip || '') };
-    }
-    if (st === 'done' && words.length) {
-      return { cls: 'khin-pdfhit', tip: KH.OcrCopy.render(V.pdfHitTip, { matched: words.join('、') }) };
-    }
-    if (st === 'done') {
+    const cmp = it.cmp;
+    const cmpSame = !!(cmp && cmp.state === 'same');
+    const cmpDiff = !!(cmp && cmp.state === 'diff');
+    const cmpLine = cmpTipOf(it);
+    let hitLine = '';
+    if (words.length) {
+      /* 走 `VIEW.xxx` 字面引用，避免在面板里写死中文。 */
+      hitLine = KH.OcrCopy.render(isPdf ? KH.OcrCopy.VIEW.pdfHitTip : KH.OcrCopy.VIEW.imgHitTip, { matched: words.join('、') });
+    } else if (isPdf) {
       const bare = !String(it.text || '').trim();
       const reason = String(it.emptyReason || '');
       let why = '';
@@ -2076,21 +2075,30 @@
         else why = V.pdfEmptyTip || '';
       }
       const empty = why ? '（' + why + '）' : '';
-      return { cls: 'khin-pdfmiss', tip: (V.pdfMissTip || '') + empty + ((bare && it.warnings && it.warnings.length) ? '\n' + String(it.warnings[0]) : '') };
+      hitLine = (V.pdfMissTip || '') + empty + ((bare && it.warnings && it.warnings.length) ? '\n' + String(it.warnings[0]) : '');
+    } else {
+      const why = missReason(it);
+      hitLine = (V.imgMissTip || '') + (why ? '（' + why + '）' : '');
     }
-    /* 【2.0.16.2 · 用户 m18606】PDF 读失败/取不到字节也不许借用绿框（绿框=读完了没命中）。 */
-    if (st === 'fail' || st === 'blocked') {
-      const why = failWhyOf(it);
-      const rt = (String(it.why || '') === 'retry-later' && V.retryTip) ? '\n' + String(V.retryTip) : '';
-      return { cls: 'khin-pdffail', tip: (V.pdfFailTip || '') + (why ? '（' + why + '）' : '') + ((it.warnings && it.warnings.length) ? '\n' + String(it.warnings[0]) : '') + rt };
-    }
-    return { cls: 'khin-pdfbusy', tip: V.pdfBusyTip || '' };
+    const lines = [];
+    if (cmpLine) lines.push(cmpLine);
+    if (hitLine) lines.push(hitLine);
+    let cls = K.neutral;
+    if (cmpDiff || words.length) cls = K.hit;
+    else if (cmpSame) cls = K.miss;
+    return { cls: cls, tip: lines.join('\n') };
   }
+
+  /** 图片：框色 + 悬停说明（与 PDF 同一份判决） */
+  function stateOfImg(it, V) { return frameVerdictOf(it, V, 'img'); }
+
+  /** PDF 占位：框色 + 悬停说明（与图片同一份判决） */
+  function stateOfPdf(it, V) { return frameVerdictOf(it, V, 'pdf'); }
 
   /* 落点 → 三态类名表。加新落点（比如将来的音频/表格截图）只需要在这里补一行 + 一个 `stateOf`。 */
   const MARK_KINDS = {
-    img: { cls: ['khin-imghit', 'khin-imgbusy', 'khin-imgmiss', 'khin-imgfail'], of: stateOfImg },
-    pdf: { cls: ['khin-pdfhit', 'khin-pdfbusy', 'khin-pdfmiss', 'khin-pdffail'], of: stateOfPdf }
+    img: { cls: ['khin-imghit', 'khin-imgbusy', 'khin-imgmiss', 'khin-imgfail', 'khin-imgneutral'], of: stateOfImg },
+    pdf: { cls: ['khin-pdfhit', 'khin-pdfbusy', 'khin-pdfmiss', 'khin-pdffail', 'khin-pdfneutral'], of: stateOfPdf }
   };
 
   /**
@@ -2104,14 +2112,9 @@
     if (!im || !im.classList) return;
     const got = k.of(it, (KH.OcrCopy && KH.OcrCopy.VIEW) || {});
     const want = got ? got.cls : '';
-    /* 【2.0.11 · 比对】同一枚图既要说出「命中了什么词」，也要说出「比对项齐没齐」。
-     * 比对结论排在前面：它是用户新配的那件事（致方/承诺方是否就是那两家），命中词只是细节。 */
-    const cmpLine = cmpTipOf(it);
-    let tip = got ? got.tip : null;
-    /* 【2.0.17.5 · 用户 m26374】同一句话只写一次：`stateOfImg/stateOfPdf` 在「比对不一致 / 一致」
-     * 两态下已经把 `cmpTipOf` 当 tip 返回，这里再拼一次，悬停就出现两遍
-     * （用户报的「命中、比对描述为什么显示两次」）。 */
-    if (cmpLine && tip !== cmpLine) tip = tip ? cmpLine + '\n' + tip : cmpLine;
+    /* 【2.0.23.33】悬停说明由 `frameVerdictOf` 一次拼好（比对在前、命中在后），
+     * 这里不再二次拼接，避免同一句话出现两次。 */
+    const tip = got ? got.tip : null;
     /* 【2.0.6.2 需求④】只写**真正变了的**属性：旧写法每次都 `remove` 三态再 `add` 一遍，
      * 即使状态没变也会让 `class` 属性连跳两次；而调度器的 MutationObserver 恰好盯着 `class`
      * （`attributeFilter:['class']`）⇒ 自己触发自己，页面越静它越扫，用户看到的就是"没操作也在闪/在重建"。 */

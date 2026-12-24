@@ -72,7 +72,7 @@ module.exports = async function run() {
     eq(ims[2].classList.contains('khin-imghit'), true, '★ 比对不一致 ⇒ 恒红框');
   });
 
-  await test('★ 命中的图铺红框并说出命中了哪个词；没命中的铺绿框且说清为什么没中', () => {
+  await test('★ 命中的图铺红框并说出命中了哪个词；无比对又没命中的铺中性灰且说清为什么没中', () => {
     const p = shadowPanel();
     p.bodyEl = bodyWithImgs(['https://ex.com/a.png', 'https://ex.com/b.png']);
     p.imgItems = [
@@ -87,15 +87,18 @@ module.exports = async function run() {
     truthy(String(ims[0].title).indexOf('交友') >= 0 && String(ims[0].title).indexOf('供应商') >= 0,
       'title 把命中的词说全');
     eq(ims[1].classList.contains('khin-imghit'), false, '没命中的图不铺红框');
-    /* 【2.0.6.1 需求⑧】没命中不再"什么都不说"：绿框 + 说清已识别未命中 */
-    eq(ims[1].classList.contains('khin-imgmiss'), true, '没命中的图铺绿框（用户口径：没命中给绿色）');
+    /* 【2.0.23.33 · 用户口径】绿只留给「比对成功且未命中」；这张图没配 #比 比对，
+     * 未命中只是没有风险信号，不许判安全 ⇒ 中性灰实线（与识别失败的灰虚线不同）。 */
+    eq(ims[1].classList.contains('khin-imgneutral'), true, '没配比对且没命中的图铺中性灰实线');
+    eq(ims[1].classList.contains('khin-imgmiss'), false, '无比对时未命中不许借绿框（绿框=比对成功且未命中）');
     truthy(String(ims[1].title).indexOf('未命中') >= 0, 'title 要说出「已识别，未命中」：' + ims[1].title);
 
     /* 标记是每轮重建的，不是叠上去的：这一轮没命中了，红框要摘掉 */
     p.imgItems = [{ key: 'r|a', src: 'https://ex.com/a.png', state: 'done', text: 't', matched: [] }];
     p.applyImgMarks();
     eq(ims[0].classList.contains('khin-imghit'), false, '这一轮没命中 ⇒ 红框摘掉');
-    eq(ims[0].classList.contains('khin-imgmiss'), true, '⇒ 换成绿框');
+    eq(ims[0].classList.contains('khin-imgneutral'), true, '⇒ 换成中性灰');
+    eq(ims[0].classList.contains('khin-imgmiss'), false, '⇒ 不能留着/换成绿框');
   });
 
   /* 【2.0.16.1 · 用户 m18157】现场：「图片命中词指向配了全部字段（不限定），为什么 OCR 结果有，却显示未命中」。
@@ -109,7 +112,7 @@ module.exports = async function run() {
       keyword: '登记号#表|著作权人#表' }];
     p.applyImgMarks();
     const im = p.bodyEl.querySelectorAll('img')[0];
-    eq(im.classList.contains('khin-imgmiss'), true, '没命中仍是绿框');
+    eq(im.classList.contains('khin-imgneutral'), true, '没配比对又没命中 = 中性灰（不判安全）');
     const tip = String(im.title);
     truthy(tip.indexOf('未命中') >= 0, '先说要「未命中」：' + tip);
     truthy(tip.indexOf('登记号#表|著作权人#表') >= 0, '★ 必须说出这条规则的命中词（用户配了什么就说什么）：' + tip);
@@ -117,8 +120,8 @@ module.exports = async function run() {
     truthy(tip.indexOf('没识别出文字') < 0, '有字就不许说「没识别出文字」');
   });
 
-  /* 【2.0.6.1 需求⑧】蓝=识别中、红=命中、绿=无命中；【2.0.16.2 · m18606】失败单列灰虚线 */
-  await test('★ 边框四态：识别中蓝、命中红、无命中绿、识别失败灰虚线（不借绿框）', () => {
+  /* 【2.0.23.33】蓝=识别中、红=命中、绿=比对成功且未命中、中性灰实线=未配比对且未命中、灰虚线=识别失败 */
+  await test('★ 边框状态：识别中蓝、命中红、无比对未命中中性灰、识别失败灰虚线（不借绿框）', () => {
     const p = shadowPanel();
     p.bodyEl = bodyWithImgs(['https://ex.com/p.png', 'https://ex.com/f.png', 'https://ex.com/h.png']);
     p.imgItems = [
@@ -142,7 +145,8 @@ module.exports = async function run() {
     ];
     p.applyImgMarks();
     eq(ims[2].classList.contains('khin-imgbusy'), false, 'done 压过 pending（结果回来就别再显示识别中）');
-    eq(ims[2].classList.contains('khin-imgmiss'), true);
+    eq(ims[2].classList.contains('khin-imgneutral'), true);
+    eq(ims[2].classList.contains('khin-imgmiss'), false);
   });
 
   await test('★ 没命中的解释要说到点上：动态值没找到 / 点名字段没取到值 / 没字', () => {
