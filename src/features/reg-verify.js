@@ -220,31 +220,75 @@
     return out;
   }
 
-  /* 多著作权人菜单：仍在原 <details> 里，展开时 fixed 浮在摘要整行的正下方，不参与卡片排版。
-   * 宽度始终取摘要整行（不是文字宽度），右/下边越界时夹回视口；点外面、Esc、滚动重排都由这里收口。 */
+  /* 【2026-12-24 · 需求⑤】多著作权人菜单：<details> 只当开关；展开时把 .kh-owner-menu 移到
+   * 卡片所在 ShadowRoot / 文档的顶层成为 .kh-owner-portal 浮层，fixed 定位在摘要行正下方。
+   * 旧实现把 fixed 菜单留在卡片 <details> 内部，会被卡片的 overflow/动画包含块裁成一个小点。
+   * 宽度取摘要整行（不小于 140px），右/下越界夹回视口；关闭时把菜单放回 <details> 并隐藏。 */
   let activeOwnerPick = null;
   let activeOwnerDoc = null;
+  const OWNER_MENU_SEL = ':scope > .kh-owner-menu';
+  const OWNER_TOKEN_NAMES = ['--nw-line-2', '--nw-paper-2', '--nw-shadow', '--nw-ink', '--nw-ink-2', '--nw-inset', '--nw-brass-bg'];
+  function ownerPortalRoot(det) {
+    try {
+      const rn = det && det.getRootNode ? det.getRootNode() : null;
+      if (rn && typeof rn.appendChild === 'function') return rn;
+    } catch (e) { /* 回退到文档 */ }
+    return (det && det.ownerDocument) || document;
+  }
+  function ownerMenuOf(det) {
+    if (!det) return null;
+    let menu = det.__khOwnerMenu || null;
+    if (!menu) {
+      try { menu = det.querySelector(OWNER_MENU_SEL); } catch (e) { menu = null; }
+      if (menu) det.__khOwnerMenu = menu;
+    }
+    return menu;
+  }
   function placeOwnerFloat(det) {
     if (!det || !det.open) return;
     const sum = det.querySelector(':scope > summary');
-    const menu = det.querySelector(':scope > .kh-owner-menu');
+    const menu = ownerMenuOf(det);
     if (!sum || !menu) return;
+    const root = ownerPortalRoot(det);
+    menu.__khOwnerDet = det;
+    menu.hidden = false;
+    menu.classList.add('kh-owner-portal');
+    if (menu.parentNode !== root) root.appendChild(menu);
+    /* 清掉上一张卡重绘后遗留的孤儿浮层 */
+    const stale = root.querySelectorAll ? root.querySelectorAll('.kh-owner-portal') : [];
+    for (let s = 0; s < stale.length; s += 1) {
+      if (stale[s] !== menu && !(stale[s].__khOwnerDet && stale[s].__khOwnerDet.isConnected) && stale[s].parentNode) {
+        stale[s].parentNode.removeChild(stale[s]);
+      }
+    }
     const r = sum.getBoundingClientRect();
     const win = det.ownerDocument && det.ownerDocument.defaultView ? det.ownerDocument.defaultView : window;
     const vw = win.document.documentElement.clientWidth || win.innerWidth;
     const vh = win.document.documentElement.clientHeight || win.innerHeight;
+    const cs = win.getComputedStyle ? win.getComputedStyle(det) : null;
+    if (cs) {
+      for (let t = 0; t < OWNER_TOKEN_NAMES.length; t += 1) {
+        const v = String(cs.getPropertyValue(OWNER_TOKEN_NAMES[t]) || '').trim();
+        if (v) menu.style.setProperty(OWNER_TOKEN_NAMES[t], v);
+      }
+    }
     const margin = 8, gap = 4;
-    const width = Math.max(0, Math.min(Math.round(r.width), vw - margin * 2));
+    const width = Math.max(Math.min(140, vw - margin * 2), Math.min(Math.round(r.width), vw - margin * 2));
     menu.style.position = 'fixed';
     menu.style.width = width + 'px';
     menu.style.left = Math.max(margin, Math.min(Math.round(r.left), vw - margin - width)) + 'px';
-    menu.style.top = (Math.round(r.bottom) + gap) + 'px';
+    menu.style.top = '0px';
+    menu.style.maxHeight = Math.max(80, vh - margin * 2) + 'px';
     menu.style.right = 'auto';
     menu.style.bottom = 'auto';
-    const h = menu.getBoundingClientRect().height || (menu.children.length * 34 + 8);
-    if (Math.round(r.bottom) + gap + h > vh - margin && Math.round(r.top) - gap - h > margin) {
-      menu.style.top = (Math.round(r.top) - gap - h) + 'px';
+    menu.style.zIndex = '2147483646';
+    const h = Math.min(menu.getBoundingClientRect().height || (menu.children.length * 34 + 10), vh - margin * 2);
+    let top = Math.round(r.bottom) + gap;
+    if (top + h > vh - margin) {
+      const above = Math.round(r.top) - gap - h;
+      top = above >= margin ? above : Math.max(margin, vh - margin - h);
     }
+    menu.style.top = top + 'px';
   }
   function onOwnerToggle(ev) {
     const det = ev.currentTarget;
@@ -275,12 +319,23 @@
       doc.removeEventListener('scroll', onOwnerViewport, true);
     }
     window.removeEventListener('resize', onOwnerViewport);
-    if (det && det.open) det.open = false;
+    if (det) {
+      const menu = det.__khOwnerMenu || null;
+      if (menu) {
+        menu.hidden = true;
+        if (menu.classList) menu.classList.remove('kh-owner-portal');
+        ['position', 'width', 'left', 'top', 'right', 'bottom', 'maxHeight', 'zIndex'].forEach(function (k) { menu.style[k] = ''; });
+        if (menu.parentNode !== det && det.appendChild) det.appendChild(menu);
+      }
+      if (det.open) det.open = false;
+    }
   }
   function onOwnerDocDown(ev) {
     if (!activeOwnerPick) return;
     const path = ev && ev.composedPath ? ev.composedPath() : [];
-    if (path.indexOf(activeOwnerPick) < 0) {
+    const menu = activeOwnerPick.__khOwnerMenu || null;
+    /* 菜单已 portal 到顶层：点在菜单（或其选项）上算「里面」，不能当成点外面关掉。 */
+    if (path.indexOf(activeOwnerPick) < 0 && (!menu || path.indexOf(menu) < 0)) {
       const det = activeOwnerPick;
       closeOwnerFloat();
       det.open = false;
@@ -296,13 +351,15 @@
   }
   function onOwnerViewport() {
     if (!activeOwnerPick) return;
-    if (!activeOwnerPick.isConnected || !activeOwnerPick.open) { closeOwnerFloat(); return; }
+    const menu = activeOwnerPick.__khOwnerMenu || null;
+    if (!activeOwnerPick.isConnected || !activeOwnerPick.open || !menu || !menu.isConnected) { closeOwnerFloat(); return; }
     placeOwnerFloat(activeOwnerPick);
   }
 
   /* 只给自动子项的官方著作权人行着色（不改文字、不改复制值）；悬停说明写清比了谁、为何是这个结论。 */
   function applyOwnerCompare(card, entry) {
     if (!card || !card.querySelectorAll) return;
+    if (activeOwnerPick && !activeOwnerPick.isConnected) closeOwnerFloat();
     const rows = card.querySelectorAll('.kh-auto-kids .kh-auto-kv[data-kh-kind="owner"]');
     if (!rows.length) return;
     let dev = '';
@@ -339,13 +396,31 @@
     else if (res.state === 'same') tip = '著作权人：一致\n「' + res.matched + '」';
     else if (res.state === 'diff') tip = '著作权人：不一致\n开发者「' + dev + '」≠ 官方「' + owners.join('、') + '」';
     else tip = '著作权人：无法核实\n名称过短，无法判等';
+    const CC = (KH.Compare && KH.Compare.colorOf) || (KH.Compare && KH.Compare.Core && KH.Compare.Core.colorOf) || null;
+    const tone = res.color || (CC ? CC(res.state) : (res.state === 'same' ? '#c6e8cf' : (res.state === 'diff' ? '#f8c9b3' : '#fbf0bd')));
     for (let i = 0; i < rows.length; i += 1) {
       const row = rows[i];
       row.setAttribute('data-kh-owner-compare', res.state);
-      /* 【2026-12-23】著作权人行仍用 data-kh-owner-compare 与悬停说明表达三态；
-       * 抓取子模块属于内容面，底色统一交给主题纸纹，不再铺行内结论底色。 */
+      /* 【2026-12-24 · 需求④】底色与悬停说明都只落在子模块里「著作权人」这一行（.kh-auto-v 值行）：
+       * - 外层 .kh-auto-kv 容器、证书右侧父内容单元格一律不染色、不挂比对说明；
+       * - 值行用内联 !important 着色并写入 title，悬停只能看到这一行的比对结论。 */
       row.style.background = '';
-      row.title = tip;
+      row.removeAttribute('title');
+      if (row.style) row.style.background = '';
+      const line = row.querySelector('.kh-auto-line.is-owner') || row.querySelector('.kh-auto-v');
+      if (line && line.style) {
+        if (!res.state || res.state === 'unknown') {
+          line.style.removeProperty('background-color');
+          line.style.removeProperty('background');
+          line.style.removeProperty('color');
+        } else {
+          line.style.setProperty('background-color', tone, 'important');
+          line.style.setProperty('color', '#1f2c2b', 'important');
+        }
+        if (line.getAttribute('data-kh-base-title') === null) line.setAttribute('data-kh-base-title', line.getAttribute('title') || '');
+        const base = line.getAttribute('data-kh-base-title') || '';
+        line.title = tip ? (base && base !== tip ? base + '\n\n' + tip : tip) : base;
+      }
       /* 【2026-12-17 需求②】多条官方著作权人收成一条后：默认展示与开发者一致的那个（都不一致就第一个）；
        * 用户手动切换后记住选择，直到卡片重绘。点当前内容展开完整名单（<details>），点某一项即切换并收起。 */
       if (!row.classList || !row.classList.contains('kh-auto-owner')) continue;
@@ -365,11 +440,15 @@
       const curEl = row.querySelector('.kh-owner-cur');
       const sumEl = row.querySelector('.kh-owner-pick > summary');
       const pickEl = row.querySelector('details.kh-owner-pick');
-      if (pickEl && pickEl.addEventListener) pickEl.addEventListener('toggle', onOwnerToggle);
+      if (pickEl && pickEl.addEventListener && !pickEl.__khOwnerBound) {
+        pickEl.__khOwnerBound = true;
+        pickEl.addEventListener('toggle', onOwnerToggle);
+      }
       const choose = function (idx) {
         const name = names[idx] || '';
         if (curEl) curEl.textContent = name;
-        if (sumEl) sumEl.title = name;
+        /* 摘要行同时承载「当前著作权人全名 + 比对结论」，切换选项时不能把比对说明冲掉。 */
+        if (sumEl) sumEl.title = name + (tip ? '\n\n' + tip : '');
         row.setAttribute('data-kh-owner-selected', String(idx));
         for (let k = 0; k < opts.length; k += 1) {
           const on = k === idx;

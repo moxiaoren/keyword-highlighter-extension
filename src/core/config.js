@@ -426,6 +426,9 @@
     /** 默认值 —— 唯一真源（方案 §7.1 定稿形态） */
     defaults: {
       globalEnabled: true,
+      /** 【2.0.23.32 需求⑦】专注模式：开启后默认只在专注页（当前标签页）执行高亮与重要笔记悬窗，
+       *  其他标签页不执行（可在弹窗里手动临时启用本标签页）。本机偏好，不进导出备份。 */
+      focusMode: false,
 
       keywords: [],
       groups: [],
@@ -681,6 +684,12 @@
     normalize(raw) {
       const cfg = this.merge(raw);
       const changed = { deprecated: [], invalid: [] };
+
+      /* 【2.0.23.32 需求⑦】专注模式开关只认真布尔：存量 / 手改配置里出现非布尔值按关闭处理并记账 */
+      if (typeof cfg.focusMode !== 'boolean') {
+        if (raw && raw.focusMode !== undefined && cfg.focusMode !== false) changed.invalid.push('focusMode');
+        cfg.focusMode = false;
+      }
 
       // ① 废弃键
       for (const key of DEPRECATED_KEYS) {

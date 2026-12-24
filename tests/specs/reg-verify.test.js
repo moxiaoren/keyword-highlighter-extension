@@ -281,6 +281,19 @@ module.exports = async function run() {
     R.applyOwnerCompare(card, entry);
     eq(kvs[1].querySelector('.kh-owner-cur').textContent, '南京大耳狗传媒有限公司', '默认展示与开发者一致的那个著作权人');
     eq(kvs[1].getAttribute('data-kh-owner-selected'), '1');
+    /* 【2.0.23.32 · 需求④】底色与悬停说明只落在子模块里的著作权人行（.kh-auto-v），父单元格不染色。 */
+    {
+      const ownerLine = kvs[1].querySelector('.kh-auto-line');
+      truthy(ownerLine && ownerLine.classList.contains('is-owner') && ownerLine.classList.contains('kh-auto-v'), '著作权人值是子模块内的值行');
+      eq(String(ownerLine.style.backgroundColor || '').toLowerCase(), String(KH.Compare.colorOf('same')).toLowerCase(), '一致时值行铺成功色底');
+      truthy(/copyright|重要/.test('重要') && /#c6e8cf/i.test(String(ownerLine.style.backgroundColor || '')), '成功色取 Compare 真源 #c6e8cf');
+      truthy(/著作权人：一致/.test(ownerLine.title) && /南京大耳狗传媒有限公司/.test(ownerLine.title), '值行悬停给出比对结论');
+      truthy(!kvs[1].getAttribute('title'), '外层容器不再挂比对说明，避免和父单元格混在一起');
+      eq(kvs[1].style.background || '', '', '外层容器不着色');
+      const srcTd = kvs[1].closest('td');
+      truthy(srcTd && !srcTd.style.backgroundColor, '证书来源的父内容单元格不被著作权人比对着色');
+      eq(kvs[1].getAttribute('data-kh-owner-compare'), 'same');
+    }
     eq(kvs[1].querySelectorAll('.kh-owner-opt')[1].getAttribute('aria-selected'), 'true');
     const det = kvs[1].querySelector('details.kh-owner-pick');
     det.open = true;

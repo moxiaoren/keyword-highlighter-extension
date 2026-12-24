@@ -48,7 +48,19 @@ class ShimElement {
     this.attributes = Object.assign({}, attrs || {});
     this.style = {
       _p: {},
-      setProperty(k, v) { this._p[k] = v; },
+      setProperty(k, v) {
+        this._p[k] = v;
+        /* 与真实 CSSStyleDeclaration 对齐：连字符属性名同步到驼峰字段，测试可断言 style.backgroundColor。 */
+        const camel = String(k).replace(/-([a-z])/g, (m, c) => c.toUpperCase());
+        this[camel] = v;
+      },
+      removeProperty(k) {
+        const prev = this._p[k] || '';
+        delete this._p[k];
+        const camel = String(k).replace(/-([a-z])/g, (m, c) => c.toUpperCase());
+        if (this[camel] !== undefined) this[camel] = '';
+        return prev;
+      },
       getPropertyValue(k) { return this._p[k] || ''; }
     };
     this._class = (attrs && attrs.class) || '';

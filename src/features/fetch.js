@@ -2558,12 +2558,13 @@
       if (parts.length < 2) return escHtml(label);
       let best = parts[0];
       for (const p of parts) if (p.length < best.length) best = p;
-      /* 整格标题（最短名 + 数量胶囊）都是 summary 的一部分：点标题任意位置展开，再点整行标题收起；
-       * 数量胶囊 flex:none + nowrap，标题过长由 .kh-lbt 自己省略，不许把数字挤换行。 */
-      return '<details class="kh-table-more"><summary title="' + escHtml(parts.join('/')) + '">'
-        + '<span class="kh-lbt">' + escHtml(best) + '</span>'
-        + '<span class="kh-table-count">' + parts.length + '</span>'
-        + '</summary><div class="kh-table-all">' + parts.map(escHtml).join('<br>') + '</div></details>';
+      /* 【2026-12-24 · 需求⑥】不再用数字胶囊：最短名后面跟上标数量（内容²），
+       * 标题本身就是下拉触发器；展开由卡片渲染层挂到 ShadowRoot 顶层的 portal 负责
+       * （见 important-note.js bindMergeTitles / openMergePortal）。
+       * .kh-table-all 仍在格内但隐藏，作为全部字段名的数据源（Sources.labelsOf 也读它）。 */
+      return '<span class="kh-lbt kh-merge-title" data-kh-merge-more="1">'
+        + escHtml(best) + '<sup class="kh-table-sup">' + parts.length + '</sup></span>'
+        + '<span class="kh-table-all">' + parts.map(escHtml).join('<br>') + '</span>';
     };
     const labelHtml = (it, attrs) => '<td class="kh-table-label"' + (attrs || '') + '>' + labelCellHtml(it.label) + '</td>';
 

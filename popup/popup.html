@@ -53,6 +53,18 @@
       </button>
     </section>
 
+    <!-- ③b 【2.0.23.32 需求⑦】专注模式：开启后默认只在当前标签页执行；其他标签页不执行，可在各自弹窗里临时启用 -->
+    <section class="kh-pop-focus" id="pop-focus" aria-label="专注模式">
+      <div class="kh-pop-focus-text">
+        <span class="kh-pop-focus-cap">专注模式</span>
+        <span class="kh-pop-focus-state" id="focus-state" title="专注模式：只让专注标签页执行高亮与重要笔记悬窗；其他标签页默认不执行，可在弹窗里临时启用本标签页">读取中…</span>
+      </div>
+      <label class="kh-switch" id="lbl-focus" title="专注模式：开启后只在当前标签页生效，其他标签页不执行（可在它们的弹窗里手动临时启用）" aria-busy="true">
+        <input type="checkbox" id="chk-focus" aria-label="专注模式" disabled>
+        <span class="kh-slider"></span>
+      </label>
+    </section>
+
     <!-- ④ 关键词库：唯一配置入口「管理关键词」；计数含已停用条目，与命中统计无关 -->
     <section class="kh-pop-library" aria-label="关键词库">
       <span class="kh-pop-libicon" aria-hidden="true" data-kh-icon="layers" data-kh-size="17"></span>

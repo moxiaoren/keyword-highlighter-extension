@@ -120,7 +120,9 @@
       const need = rule.labelFlags && rule.labelFlags.caseSensitive ? want : want.toLowerCase();
       if (got !== need) return [];
       // 整格命中：把"整格文本"作为片段返回（不是整格全部文本节点，交由下游按节点再定位）
-      return [{ wholeCell: true }];
+      /* 【2.0.23.32 · 需求①】整格命中也要带上**实际命中的标题文字**（整格 trim 后的原文），
+       * 供重要笔记卡片抬头显示「实际标题词 → 实际核心词」，而不是配置里的正则原文 `A|B`。 */
+      return [{ wholeCell: true, text: raw.trim() }];
     }
     const U = (ctx && ctx.util) || util();
     if (typeof U.matchKeyword !== 'function') return [];
@@ -257,7 +259,11 @@
           st.cells++;
 
           // 标题命中判定（include / exact 两种语义，见 matchCellLabel）
-          if (!matchCellLabel(rule, cell, ctx).length) continue;
+          const labelHits = matchCellLabel(rule, cell, ctx);
+          if (!labelHits.length) continue;
+          /* 【2.0.23.32 · 需求①】标题词实际命中的那一段（如正则 `新版说明|软件介绍` 命中「新版说明」），
+           * 写进命中记录，卡片抬头用它代替配置原文。取不到时回退配置原文（由消费端兜底）。 */
+          const labelHit = String((labelHits[0] && labelHits[0].text) || '').trim();
           st.labeled++;
 
           if (fetchOnly) {
@@ -275,7 +281,7 @@
             // 旧版 `_findRightCell` 只返回首个文本节点，所以它天然只有一条；这里显式去重。
             const anchor = Cells.textNodesIn(cell, ctx)[0] || node;
             const aText = anchor.nodeValue || '';
-            hits.push({ rule, node: anchor, start: 0, end: Math.min(1, aText.length), text: '' });
+            hits.push({ rule, node: anchor, start: 0, end: Math.min(1, aText.length), text: '', labelHit });
             continue;
           }
 
@@ -312,7 +318,7 @@
             }
           }
           if (core.length) st.withCore++; else st.labeledButNoCore++;
-          for (const m of core) hits.push(Object.assign({ rule: rule }, m));
+          for (const m of core) hits.push(Object.assign({ rule: rule, labelHit }, m));
         }
         return hits;
       }
@@ -341,7 +347,10 @@
           seenCells.add(headerCell);
           st.tbHeaders++;
           // 列标题命中判定（include / exact，见 matchCellLabel）
-          if (!matchCellLabel(rule, headerCell, ctx).length) continue;
+          const labelHits = matchCellLabel(rule, headerCell, ctx);
+          if (!labelHits.length) continue;
+          /* 【2.0.23.32 · 需求①】表头实际命中的标题文字，随命中记录带到卡片抬头。 */
+          const labelHit = String((labelHits[0] && labelHits[0].text) || '').trim();
           st.tbLabeled++;
           // 注意：**不要**在这里另加"仅表头生效"判断。
           // 「仅表头生效」只对真 `<table>` 成立，旧版 `_locateColumnForHeader`(v1.50.0)
@@ -357,7 +366,7 @@
             // 与左右格一样：核心词按"格内视觉连续文本"判定（含跨文本节点）
             const core = coreHitsInCell(rule, cell, ctx);
             if (core.length) st.tbWithCore++;
-            for (const m of core) hits.push(Object.assign({ rule: rule }, m));
+            for (const m of core) hits.push(Object.assign({ rule: rule, labelHit }, m));
           }
           /* 【K75 · 这里原来会 pushImgAnchor 整列数据格】——「识别图片文字」是抓取模块的分支，
            * 必须以"核心词真的在这条规则里命中"为前提（用户口径原话："判断命中了普通词/组合词没有…

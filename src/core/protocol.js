@@ -58,6 +58,18 @@
     TAB_DISABLED_SET: 'kh:tab:disabledSet',
     TAB_DISABLED_CHANGED: 'kh:tab:disabledChanged',
 
+    /* ---- 【2.0.23.32 需求⑦】专注模式 ----
+     * 开启后默认只在「专注页」（当前标签页）执行高亮 / 重要笔记悬窗等功能，其他标签页不执行；
+     * 专注外的标签页可在弹窗里手动临时启用自己（会话级，随标签页 / 模式关闭而失效）。
+     *   FOCUS_QUERY    payload { tabId? } → { ok, focusMode, focusAllowed, focusRole: 'off'|'owner'|'temp'|'other', owner }
+     *   FOCUS_TOGGLE   payload { value?: boolean, tabId? } → 写 focusMode（local）并重置会话状态
+     *   FOCUS_TEMP_SET payload { tabId?, on?: boolean } → 临时启用 / 取消本标签页
+     *   FOCUS_CHANGED  background 广播：payload { focusMode, owner }（内容脚本据此重查门禁） */
+    FOCUS_QUERY: 'kh:focus:query',
+    FOCUS_TOGGLE: 'kh:focus:toggle',
+    FOCUS_TEMP_SET: 'kh:focus:tempSet',
+    FOCUS_CHANGED: 'kh:focus:changed',
+
     /* ---- debug（只读诊断；联调 / 真浏览器回归用） ---- */
     DEBUG_DIAG: 'kh:debug:diag',            // 只读诊断：重建计数 / 最近触发来源 / 仅消费次数 / 相关性判定
 

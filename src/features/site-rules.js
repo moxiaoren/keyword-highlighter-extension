@@ -29,11 +29,27 @@
    *   · 为什么判据放在本模块：站点门禁的唯一实现是 `shouldHighlight`（`KH.boot()` 与
    *     `applyConfig()` 两条路径都经它），加在这里两条路径同时生效；分头改两处迟早漏一处。 */
   let tabDisabled = false;
+  /* 【2.0.23.32 需求⑦】专注模式的门禁标记（同样只活在本页内存里，由后台判定、内容脚本记录）：
+   * focusMode 专注开关是否开启；focusGated 本页是否属于「专注外且未被临时启用」。 */
+  let focusMode = false;
+  let focusGated = false;
 
   const SiteRules = {
     /** 本页是否被标签页级临时禁用（内容脚本启动时问 background、以及后台推送变更时写进来） */
     markTabDisabled(on) { tabDisabled = !!on; },
     isTabDisabled() { return tabDisabled; },
+    /** 记录专注态：{ mode, allowed }（后台 FOCUS_QUERY / TAB_DISABLED_QUERY 的结论）；也兼容直接传布尔 gated */
+    markFocus(v) {
+      if (v && typeof v === 'object') {
+        focusMode = v.mode === true;
+        focusGated = focusMode && v.allowed === false;
+      } else {
+        focusGated = !!v;
+        focusMode = focusGated;
+      }
+    },
+    isFocusGated() { return focusGated; },
+    focusInfo() { return { mode: focusMode, gated: focusGated }; },
 
     /** 单条规则匹配（字段名与存储完全一致，防串位） */
     match(hostname, rule, url) {
@@ -85,6 +101,8 @@
       /* 标签页级临时禁用：命中即"这个标签页里的任何网址都不走高亮"。
        * 只认内存标记（见文件上部 `tabDisabled`），不读任何存储 —— 内容脚本读不到 session 区。 */
       if (tabDisabled) return { on: false, code: 'tab-disabled', reason: '本标签页已临时禁用' };
+      /* 【2.0.23.32 需求⑦】专注模式：非专注页（且未手动临时启用）一律不执行高亮与悬窗 */
+      if (focusGated) return { on: false, code: 'focus-off', reason: '专注模式：仅专注页执行（可在弹窗临时启用本标签页）' };
 
       if (disabled[hostname]) return { on: false, code: 'site-disabled', reason: '此站点已禁用' };
 
@@ -133,6 +151,7 @@
     'rule-host-allow': { badge: '', color: '', title: '关键词高亮 · 域名规则放行' },
     /* 关的四种原因：一种一个字，悬停说清"为什么"与"去哪儿恢复" */
     'tab-disabled': { badge: 'OFF', color: 'gray', title: '本标签页已禁用高亮（点插件图标可恢复）' },
+    'focus-off': { badge: '专', color: 'slategray', title: '专注模式：仅专注页执行（点插件图标可在弹窗临时启用本标签页）' },
     'site-disabled': { badge: '站', color: 'darkorange', title: '本站已关闭高亮（设置页「站点规则」可恢复）' },
     'rule-url-block': { badge: '黑', color: 'firebrick', title: '本页命中了网址黑名单' },
     'rule-host-block': { badge: '黑', color: 'firebrick', title: '本站命中了域名黑名单' },

@@ -64,8 +64,10 @@ module.exports = async function run() {
     const html = head.tagHtml([{ kw: 'a', adj: '' }, { kw: 'b', adj: '' }]);
     truthy(hasTag(html, 'a'), html);
     falsy(html.indexOf('a|b') >= 0, '多值不许再平铺：' + html);
-    truthy(html.indexOf('data-kh-tag-more') >= 0, '命中 2 个要出计数小标：' + html);
-    truthy(html.indexOf('>2</button>') >= 0, '小标要报命中数：' + html);
+    truthy(html.indexOf('data-kh-tag-title="1"') >= 0, '命中 2 个时标题本身成为下拉触发器：' + html);
+    /* 【2026-12-24 · 需求⑥】不再生成数字胶囊按钮，改成标题右上角上标「内容²」。 */
+    truthy(html.indexOf('<sup class="khin-tag-sup">2</sup>') >= 0, '标题后面跟上标数量：' + html);
+    falsy(html.indexOf('khin-tag-more') >= 0 || />2<\/button>/.test(html), '旧数字胶囊按钮必须删掉：' + html);
   });
 
   await test('★ 同标题多值 → 只展最短那条 `🔖 标题 → kw`', () => {
@@ -73,14 +75,14 @@ module.exports = async function run() {
     truthy(hasTag(html, '状态'), html);
     truthy(html.indexOf('→ a') >= 0, html);
     falsy(html.indexOf('→ a|b') >= 0, html);
-    truthy(html.indexOf('>2</button>') >= 0, html);
+    truthy(html.indexOf('<sup class="khin-tag-sup">2</sup>') >= 0, html);
   });
 
   await test('★ 多标题同值 → 标题不再合并 `🔖 标题1|标题2`', () => {
     const html = head.tagHtml([{ kw: 'a', adj: '状态' }, { kw: 'a', adj: '结果' }]);
     truthy(hasTag(html, '状态') && html.indexOf('→ a') >= 0, html);
     falsy(html.indexOf('🔖 状态|结果') >= 0, '标题不许再合并：' + html);
-    truthy(html.indexOf('>2</button>') >= 0, html);
+    truthy(html.indexOf('<sup class="khin-tag-sup">2</sup>') >= 0, html);
   });
 
   await test('★ 各标题单值但值不同 → 只展最短那条，不再逐条平铺', () => {
@@ -89,7 +91,7 @@ module.exports = async function run() {
     falsy(html.indexOf('🔖 结果') >= 0, '第 2 条不许再平铺到卡上：' + html);
     falsy(html.indexOf('→ b') >= 0, html);
     falsy(/状态\|结果/.test(html), '不应把不同标题合并：' + html);
-    truthy(html.indexOf('>2</button>') >= 0, html);
+    truthy(html.indexOf('<sup class="khin-tag-sup">2</sup>') >= 0, html);
   });
 
   await test('单条命中：逐字钉死形态，且不出小标', () => {
@@ -119,7 +121,8 @@ module.exports = async function run() {
   await test('★ 命中数 ≤1：不显示小标、不可展开', () => {
     eq(head.tagHtml([]), '');
     eq(head.tagHtml(null), '');
-    falsy(head.tagHtml([{ kw: 'a', adj: '' }]).indexOf('data-kh-tag-more') >= 0);
+    falsy(head.tagHtml([{ kw: 'a', adj: '' }]).indexOf('data-kh-tag-title') >= 0);
+    falsy(head.tagHtml([{ kw: 'a', adj: '' }]).indexOf('khin-tag-sup') >= 0);
   });
 
   await test('★ 空文本命中（全空白）既不参与"最短"、也不计入命中数', () => {
@@ -158,7 +161,8 @@ module.exports = async function run() {
     // 小标：字符串层只有骨架 + 计数，悬停说明在 DOM 层挂（下面那条契约用例钉它）
     const badge = head.tagHtml([{ kw: 'a', adj: '' }, { kw: 'b', adj: '' }]);
     falsy(/\stitle=/.test(badge), '小标串里不许带属性文案：' + badge);
-    truthy(badge.indexOf('data-kh-tag-more') >= 0, badge);
+    truthy(badge.indexOf('data-kh-tag-title="1"') >= 0, badge);
+    truthy(badge.indexOf('<sup class="khin-tag-sup">2</sup>') >= 0, badge);
   });
 
   await test('★ 文案真源：小标悬停说明 / 下拉头行都从 KH.OcrCopy.VIEW 取，面板不写死中文', () => {
@@ -169,7 +173,7 @@ module.exports = async function run() {
     truthy(src.indexOf('KH.OcrCopy.VIEW.moreHits') >= 0 && src.indexOf('KH.OcrCopy.VIEW.hitsTotal') >= 0,
       '面板只许引用 VIEW，不许自己写这两句');
     /* 「面板里不许出现这两句字面量」这条静态哨兵已迁到 scripts/meta-check.js 的红线列表。 */
-    truthy(src.indexOf('more.title = KH.OcrCopy.render(KH.OcrCopy.VIEW.moreHits') >= 0,
+    truthy(src.indexOf('title.title = KH.OcrCopy.render(KH.OcrCopy.VIEW.moreHits') >= 0,
       '悬停说明要在 renderTags 的 DOM 层挂（字符串层不带 title 属性）');
   });
 
@@ -192,22 +196,50 @@ module.exports = async function run() {
 
     const item = { note: '甲', entries: [{ kw: '长词条甲', adj: '' }, { kw: '短', adj: '' }] };
     const tagsEl = H.el('div');
+    /* 真实面板里标签区挂在已连接的卡片上；垫片要求节点连到文档根才认 isConnected。 */
+    document.body.appendChild(tagsEl);
     p.renderTags(tagsEl, item);
     truthy(tagsEl.innerHTML.indexOf('短') >= 0, '未展开时只展示最短那条命中（就地画进传入的容器）');
     eq(tagsEl.querySelectorAll('.khin-tag-list').length, 0, '未展开时不许出下拉列表');
+    /* 【2026-12-24 · 需求⑥】下拉不再是 tagsEl 里的内联块，而是挂在 ShadowRoot/文档顶层的 fixed portal：
+     * 卡片收起时它也不会被卡片 overflow 裁掉。 */
+    truthy(tagsEl.querySelector('[data-kh-tag-title="1"]') && tagsEl.innerHTML.indexOf('<sup class="khin-tag-sup">2</sup>') >= 0,
+      '未展开时标题本身就带上标 ²，整条标题可点');
+    falsy(!!p._tagPortal, '未展开时没有浮层');
 
     p.expandedTags.add(item.note);
     p.renderTags(tagsEl, item);
-    eq(tagsEl.querySelectorAll('.khin-tag-list').length, 1, '展开后下拉列表要出现在同一个容器里');
-    eq(tagsEl.querySelectorAll('.khin-tag-item').length, 2, '下拉要列出全部命中');
+    eq(tagsEl.querySelectorAll('.khin-tag-list').length, 0, '展开后下拉列表不塞进卡片内部');
+    truthy(!!p._tagPortal && !!p._tagPortal.el, '展开后应有顶层浮层');
+    const portalEl = p._tagPortal.el;
+    truthy(portalEl.parentNode && portalEl.parentNode !== tagsEl, '★ 浮层必须挂在卡片容器之外（ShadowRoot/文档顶层），不在 tagsEl 里');
+    eq(portalEl.querySelectorAll('.khin-tag-item').length, 2, '下拉要列出全部命中');
 
     p.expandedTags.delete(item.note);
     p.renderTags(tagsEl, item);
     eq(tagsEl.querySelectorAll('.khin-tag-list').length, 0, '收起后列表必须回到没有（还是同一个容器）');
+    falsy(!!p._tagPortal, '收起后顶层浮层也要移除');
+    falsy(portalEl.parentNode, '移除的浮层不再挂在顶层容器上');
 
     p.pickedTags.set(item.note, 0);      // 用户在列表里选了第一条
     p.renderTags(tagsEl, item);
     truthy(tagsEl.innerHTML.indexOf('长词条甲') >= 0, '选过的条目要成为展示的那一条');
+    falsy(!!p._tagPortal, '选择后浮层关闭');
+
+    /* 点击标题（而不是数字胶囊）：开 → 再点关。标题只做下拉开关，不触发卡片收起（另有一条委托护栏用例）。 */
+    const titleEl = tagsEl.querySelector('[data-kh-tag-title]');
+    truthy(!!titleEl, '展开态/多命中时标题带 data-kh-tag-title');
+    let stopped = 0;
+    const fire = () => {
+      const ev = { type: 'click', stopPropagation() { stopped += 1; }, preventDefault() {} };
+      titleEl.dispatchEvent(ev);
+    };
+    fire();
+    truthy(!!p._tagPortal, '点标题直接打开下拉');
+    eq(tagsEl.querySelectorAll('.khin-tag-list').length, 0, '打开的仍是顶层浮层，不搬进卡片');
+    fire();
+    falsy(!!p._tagPortal, '再点标题关闭下拉');
+    truthy(stopped >= 2, '点标题时阻止冒泡，避免顺带触发卡头折叠');
 
     eq(refreshes, 0, '★ 不许走 refresh()（head.changed 判不脏 ⇒ 整条 render 会空转）');
     eq(renders, 0, '★ 不许走 render()（同上）');

@@ -36,13 +36,18 @@
    */
   async function syncTabDisabled() {
     let off = false;
+    let focus = { mode: false, allowed: true };
     try {
       const r = await chrome.runtime.sendMessage({ type: MSG.TAB_DISABLED_QUERY });
       off = !!(r && r.ok && r.disabled);
+      /* 【2.0.23.32 需求⑦】专注态与禁用态同一条回执带回：只有专注页 / 被临时启用的标签页 allowed=true */
+      if (r && r.ok && typeof r.focusMode === 'boolean') focus = { mode: r.focusMode, allowed: r.focusAllowed !== false };
     } catch (e) {
       off = false;
+      focus = { mode: false, allowed: true };   // 通信失败按放行处理（与上面 off=false 的取舍一致）
     }
     if (KH.SiteRules && KH.SiteRules.markTabDisabled) KH.SiteRules.markTabDisabled(off);
+    if (KH.SiteRules && KH.SiteRules.markFocus) KH.SiteRules.markFocus(focus);
     return off;
   }
 
@@ -166,6 +171,15 @@
           return false;   // 后台推送，不需要回执（它只关心"该页有没有收到"）
         }
 
+        case MSG.FOCUS_CHANGED: {
+          /* 【2.0.23.32 需求⑦】专注开关 / 专注页 / 临时启用清单变了：先向后台重查判定，再当场重评上下线。
+           * 非专注页：SiteRules.explain 返回 focus-off → KH.boot() 自己 destroy 掉高亮与重要笔记悬窗；
+           * 被切走的旧专注页同样在此下线。 */
+          syncTabDisabled().then(() => KH.boot()).then(ok => markState(ok))
+            .catch(e => console.error('[KH] 专注模式热更新失败', e));
+          return false;
+        }
+
         case MSG.SITE_CHANGED: {
           /* 【2.0.22】站点级（siteDisabledMap）变更：后台唯一写通道落盘后广播过来。
            * 旧版这条消息**没有接收方** —— 发出去没人管，设置页改了站点规则，页面要等
@@ -202,6 +216,9 @@
             /* 【2.0.7.2 需求⑤】本标签页是否被标签页级临时禁用（弹窗据此把按钮显示成"恢复"）。
              * 内容脚本读不到 session 区，这个标记是它启动时/收到推送时由后台告诉它的。 */
             tabDisabled: !!(KH.SiteRules && KH.SiteRules.isTabDisabled && KH.SiteRules.isTabDisabled()),
+            /* 【2.0.23.32 需求⑦】专注模式：本页此刻是否处于专注外（弹窗再向后台问角色来定按钮文案） */
+            focusMode: !!(KH.SiteRules && KH.SiteRules.focusInfo && KH.SiteRules.focusInfo().mode),
+            focusAllowed: !(KH.SiteRules && KH.SiteRules.focusInfo && KH.SiteRules.focusInfo().gated),
             globalEnabled: !!(KH.config && KH.config.globalEnabled),
             hits: KH.registry.size,
             rules: KH.rules.length,

@@ -369,7 +369,10 @@ module.exports = async function run() {
       'pageFingerprintIntervalMs', 'migrated', 'ai',
       /* 【2.0.22 · DUP-10】pageCleanClick：无 UI、读取点恒为 false，2.0.22 起从 STYLE_KEYS 移除；
        * 键保留只为旧备份/旧页面脚本兼容，不跟导出走。 */
-      'pageCleanClick'];
+      'pageCleanClick',
+      /* 【2.0.23.32 需求⑦】focusMode：专注模式是本机使用偏好（专注页 / 临时启用清单随会话走），
+       * 不随导出 / 备份迁移（已登记在 storage.js 的 LOCAL_ONLY_KEYS）。 */
+      'focusMode'];
     const listed = S.STYLE_KEYS.concat(S.GLOBAL_KEYS).concat(EXPLICIT_SKIP);
     const missing = Object.keys(KH.Config.defaults).filter((k) => listed.indexOf(k) < 0);
     deepEq(missing, [], '这些配置项既不在 STYLE_KEYS / GLOBAL_KEYS，也不在"明确不导出"清单里 —— 新加的配置项别只改一处（决定它跟不跟导出走，然后登记到相应的清单）');

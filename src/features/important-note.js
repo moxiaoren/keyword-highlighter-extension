@@ -525,6 +525,13 @@
       font-size: 13px; letter-spacing: 1px;
     }
     .khin-item-more:hover, .khin-item-more[aria-expanded="true"] { color: #2f6fb5; background: #dceaf9; }
+    /* 【2026-12-24 · 用户需求③】核验胶囊常驻抬头：展开态与收起态同为一行紧凑展示，不换行、不占正文高度。 */
+    .khin-item-head .khin-verdicts {
+      flex: 0 0 auto; flex-wrap: nowrap; align-items: center; gap: 2px; min-width: 0;
+      margin: 0 0 0 1px; overflow: hidden;
+    }
+    .khin-item-head .khin-vd { font-size: 9px; line-height: 13px; padding: 0 4px; gap: 2px; }
+    .khin-item-head .khin-vd b { font-size: 9px; }
     .khin-default-menu {
       position: fixed; z-index: 60; width: 174px; box-sizing: border-box; padding: 5px;
       background: #fff; border: 1px solid #dce6f2; border-radius: 10px;
@@ -903,21 +910,26 @@
       font: inherit; font-size: 10px; line-height: 16px; color: #2f6fb5;
     }
     .kh-merge-more:hover { text-decoration: underline; }
-    /* 命中计数小标：一张卡命中多个时才出现（N>1），点了在下面铺开下拉。 */
-    .khin-tag-more {
-      flex: 0 0 auto; font-size: 10px; font-weight: 600; line-height: 15px; padding: 0 5px;
-      border: 1px solid rgba(53,121,194,.45); border-radius: 8px;
-      background: #eaf1fb; color: #2f6fb5; cursor: pointer;
+    /* 【2026-12-24 · 需求⑥】合并命中不再另挂数字胶囊：标题末尾跟上标计数（内容²），
+       标题整块就是下拉触发器。上标只做视觉说明，点击目标仍是标题本身。 */
+    .khin-item-title { display: inline-flex; align-items: baseline; min-width: 0; max-width: 100%; }
+    .khin-item-title.is-multi { cursor: pointer; }
+    .khin-item-title.is-multi:hover .khin-item-kw, .khin-item-title.is-multi:hover .khin-item-adj { text-decoration: underline; text-decoration-color: var(--nw-brass-line, #c9b48a); text-underline-offset: 2px; }
+    .khin-tag-sup, .kh-table-sup {
+      font-size: 9px; font-weight: 700; line-height: 1; margin-left: 1px;
+      vertical-align: super; color: var(--nw-brass-ink, var(--kh-brand, #8a6a2f));
+      letter-spacing: 0; text-shadow: none; pointer-events: none;
     }
-    .khin-tag-more:hover { background: #d8e7fa; }
-    /* 下拉：**浮在卡片之上的独立小面板**（绝对定位），点开不许把整行/整张卡撑高。
-       旧写法 flex-basis 100% 是流内展开 —— 用户 2026-06 现场原话「点数字还是一个向下展开详情」
-       「希望能做到个独立的下拉控件一样」。最多 20 条、超出在列表体内滚动。 */
+    /* 下拉：**浮在卡片之上的独立小面板**，点开不许把整行/整张卡撑高。
+       2026-12-24 起挂到 ShadowRoot 顶层的 portal（fixed 定位 + 最高层），卡片收起（overflow:hidden）
+       也不会被裁掉。最多 20 条、超出在列表体内滚动。 */
     .khin-tag-list {
-      position: absolute; top: calc(100% + 4px); left: 0; z-index: 60;
-      min-width: 168px; max-width: calc(var(--khin-panel-w) - 40px);
-      background: #fff; border: 1px solid #dbe6f4; border-radius: 8px;
-      box-shadow: 0 8px 28px rgba(0,0,0,.18); padding: 6px 8px;
+      position: fixed; z-index: 2147483646; box-sizing: border-box;
+      left: 0; top: 0; max-width: none;
+      background: var(--nw-paper-2, #fbf6ec); border: 1px solid var(--nw-line-2, #e9dfce); border-radius: 10px;
+      box-shadow: var(--nw-shadow, 0 8px 28px rgba(0,0,0,.18)); padding: 6px 8px;
+      color: var(--nw-ink, #14262f); text-align: left; font-family: inherit;
+      overflow-x: hidden; overflow-y: auto;
     }
     .khin-tag-list-h { font-size: 10px; color: #64748b; margin-bottom: 2px; }
     .khin-tag-list-b { max-height: 132px; overflow-y: auto; }
@@ -1184,28 +1196,25 @@
      * 点开（原生 details 元素，无需 JS）列出全部字段名。老笔记里没有它，就照旧只显示 .kh-lbt。 */
     /* 2026-12-16：合并行标题整格就是 <summary>（最短名 + 数量胶囊）。点标题任意位置展开/收起；
      * 胶囊 flex:none + nowrap 永远不换行，长标题由 .kh-lbt 自己省略，不再挤压数量。 */
-    .kh-table .kh-table-more { display: block; width: 100%; min-width: 0; }
-    .kh-table .kh-table-more > summary {
-      display: flex; align-items: center; gap: 3px; width: 100%; min-width: 0;
-      cursor: pointer; list-style: none; font-weight: 400; white-space: nowrap;
+    /* 【2026-12-24 · 需求⑥】合并字段名改成「最短名 + 上标数量」，点击标题单元格里的标题本身
+       由 JS 在 ShadowRoot 顶层 portal 展开全部字段名；.kh-table-all 只作数据源保留（隐藏）。 */
+    .kh-table .kh-lbt.kh-merge-title { cursor: pointer; }
+    .kh-table .kh-lbt.kh-merge-title:hover { text-decoration: underline; text-decoration-color: var(--kh-brand-soft, #c9b48a); text-underline-offset: 2px; }
+    .kh-table .kh-table-label .kh-table-all { display: none !important; }
+    /* 表格合并字段名下拉（挂在 ShadowRoot 顶层的 portal）：纸墨主题、最高层、不裁切。 */
+    .kh-table-menu {
+      position: fixed; z-index: 2147483646; box-sizing: border-box; left: 0; top: 0;
+      display: flex; flex-direction: column; gap: 1px; margin: 0; padding: 5px 6px;
+      overflow-x: hidden; overflow-y: auto; text-align: left;
+      border: 1px solid var(--nw-line-2, #e9dfce); border-radius: 10px;
+      background: var(--nw-paper-2, #fff); box-shadow: var(--nw-shadow, 0 8px 28px rgba(0,0,0,.18));
+      color: var(--nw-ink-2, #1f353d); font-family: inherit; font-size: 11px; line-height: 1.5; font-weight: 400;
     }
-    .kh-table .kh-table-more > summary::-webkit-details-marker { display: none; }
-    .kh-table .kh-table-more > summary .kh-lbt { flex: 1 1 auto; min-width: 0; max-width: none; }
-    .kh-table .kh-table-count {
-      flex: 0 0 auto; display: inline-block; white-space: nowrap; font-size: 9px;
-      line-height: 1.6; padding: 0 4px; border-radius: 7px; font-weight: 400;
-      color: var(--kh-brand, #2563eb); background: var(--kh-bg, #fff);
-      border: 1px solid var(--kh-brand-soft, #eaf1fb);
+    .kh-table-menu-item {
+      padding: 3px 6px; border-radius: 6px; white-space: normal; word-break: break-word;
+      overflow-wrap: anywhere; user-select: text; -webkit-user-select: text;
     }
-    /* 【2.0.6.4 需求③】点开是**浮层**（绝对定位），不许把表格这一行顶下去。 */
-    .kh-table .kh-table-all {
-      position: absolute; top: calc(100% + 4px); left: 0; z-index: 60;
-      min-width: max-content; max-width: 230px;
-      background: #fff; border: 1px solid #dbe6f4; border-radius: 8px;
-      box-shadow: 0 8px 28px rgba(0,0,0,.18); padding: 6px 8px;
-      font-weight: 400; font-size: 10px; line-height: 1.5;
-      color: var(--kh-text-2, #475569); white-space: normal;
-    }
+    .kh-table-menu-item:hover { background: var(--nw-inset, #eef2f6); }
     /* 【2.0.2.17 需求①】字段名格不再带后缀（#图3 / @2 / ! / ^锚文本 / %4 都留在设置页）⇒
        原来给徽标用的那层样式只剩右键「截图」卡的状态小字（识别中…／识别失败）还在用，
        所以把它改名成它真正的用途，免得以后有人以为字段名还带徽标。 */
@@ -1601,9 +1610,8 @@
       max-width: 100%; min-width: 0; flex-shrink: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     }
     .khin-item-kw .kh-ico, .khin-item-kw svg { color: var(--nw-head-icon, var(--nw-brass)); opacity: .98; width: 11px; height: 11px; vertical-align: -1.5px; }
-    /* 纸面/夜灯皮肤下，命中计数胶囊跟随黄铜强调色，不再回退到旧冷蓝。 */
-    .khin-tag-more { color: var(--nw-brass-ink); background: var(--nw-brass-bg); border-color: var(--nw-brass-line); }
-    .khin-tag-more:hover { color: var(--nw-brass-ink); background: var(--nw-line-2); }
+    /* 纸面/夜灯皮肤下，命中上标跟随黄铜强调色（颜色规则见 .khin-tag-sup）。 */
+    .khin-tag-sup, .kh-table-sup { color: var(--nw-brass-ink, var(--nw-brass, #8a6a2f)); }
     .khin-item-fold, .khin-item-more, .khin-item-close {
       color: var(--nw-head-btn, var(--nw-muted)); background: transparent; border: 0; border-radius: 6px;
       width: 16px; height: 16px; padding: 0; display: inline-grid; place-items: center; border-radius: 5px;
@@ -1733,6 +1741,26 @@
     .kh-owner-opt::before { content: none !important; display: none !important; }
     .kh-owner-opt:hover { background: var(--nw-inset); color: var(--nw-ink); }
     .kh-owner-opt.is-on { color: var(--nw-ink); background: var(--nw-brass-bg); font-weight: 600; }
+    /* 【2026-12-24 · 需求⑤】多著作权人菜单展开时移到卡片所在 ShadowRoot 顶层（.kh-owner-portal），
+       不再被卡片/表格的 overflow 或面板动画的包含块裁成一个小点；主题变量由 JS 从摘要行拷贝过来。 */
+    .kh-owner-portal {
+      position: fixed; z-index: 2147483646; display: flex; flex-direction: column; gap: 1px;
+      margin: 0; padding: 4px; max-width: none; box-sizing: border-box;
+      overflow-x: hidden; overflow-y: auto;
+      border: 1px solid var(--nw-line-2, #e9dfce); border-radius: 10px;
+      background: var(--nw-paper-2, #fbf6ec); box-shadow: var(--nw-shadow, 0 18px 42px rgba(69, 48, 20, .18));
+      color: var(--nw-ink, #14262f); text-align: left; font-family: inherit; font-size: 12px; line-height: normal;
+    }
+    .kh-owner-portal[hidden] { display: none !important; }
+    .kh-owner-portal .kh-owner-opt {
+      display: block; width: 100%; min-width: 0; min-height: 34px; box-sizing: border-box;
+      padding: 6px 9px; border: 0; border-radius: 7px; background: transparent; color: var(--nw-ink-2, #1f353d);
+      font-family: inherit; font-size: 12px; font-weight: 400; line-height: 1.45; text-align: left;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; word-break: normal; cursor: pointer;
+    }
+    .kh-owner-portal .kh-owner-opt::before { content: none !important; display: none !important; }
+    .kh-owner-portal .kh-owner-opt:hover { background: var(--nw-inset, #eef2f6); color: var(--nw-ink, #14262f); }
+    .kh-owner-portal .kh-owner-opt.is-on { color: var(--nw-ink, #14262f); background: var(--nw-brass-bg, #f4e4c4); font-weight: 600; }
 
     .khin-panel .khin-ai, .khin-panel .khin-ai-main { --khin-bg: var(--nw-paper); }
     .khin-panel .khin-ai { border-color: var(--nw-line); background: var(--nw-paper); color: var(--nw-ink); }
@@ -4089,18 +4117,19 @@
         }
       }
       const e = list[best];
-      let html = e.adj
+      /* 【2026-12-24 · 需求⑥】不再在标题后面另挂一个数字胶囊：合并展示改成「内容²」——
+       * 命中数 > 1 时在标题本身末尾跟上标数字，并且**标题整块**就是下拉的触发器
+       * （data-kh-tag-title / role=button），不再有点击数字小标那套交互。
+       * 命中 1 个：只出标题，不可展开、不加 role。悬停说明与 aria 状态仍在 renderTags 的 DOM 层挂。 */
+      const multi = list.length > 1;
+      let inner = e.adj
         ? '<span class="khin-item-kw">' + ico('tag', 12) + ' ' + escText(e.adj) + '</span>' +
           '<span class="khin-item-adj">→ ' + escText(e.kw) + '</span>'
         : '<span class="khin-item-kw">' + ico('tag', 12) + ' ' + escText(e.kw) + '</span>';
-      /* 命中 1 个：不出小标、不可展开。
-       * 悬停说明（title）**不在这一层挂** —— 字符串层只出元素骨架 + 计数，
-       * 免得"命中文本进属性"的口子有任何先例（说明文案在 renderTags 的 DOM 层挂）。 */
-      if (list.length > 1) {
-        html += '<button class="khin-tag-more" type="button" data-kh-tag-more="1">' +
-                list.length + '</button>';
-      }
-      return html;
+      if (multi) inner += '<sup class="khin-tag-sup">' + list.length + '</sup>';
+      return '<span class="khin-item-title' + (multi ? ' is-multi' : '') + '"' +
+        (multi ? ' data-kh-tag-title="1" role="button" tabindex="0" aria-haspopup="listbox"' : '') +
+        '>' + inner + '</span>';
     },
 
     /**
@@ -4127,7 +4156,7 @@
         body += '<div class="khin-tag-item" data-kh-tag-idx="' + i + '" role="button" tabindex="0">' +
                 escText(list[i].kw) + '</div>';
       }
-      return '<div class="khin-tag-list">' +
+      return '<div class="khin-tag-list" role="listbox">' +
                '<div class="khin-tag-list-h">' +
                  escText(KH.OcrCopy.render(KH.OcrCopy.VIEW.hitsTotal, { n: list.length })) +
                '</div>' +
@@ -4175,7 +4204,9 @@
          * 典型就是「仅抓取」：没有核心词，`combo.js` 的 `display` 只能退回标签词
          * （`core.trim() || label`），于是标签渲染成「🔖 标题 → 标题」—— 同一句话写两遍，
          * 白占一行宽度。判据用"两段相等"而不是 `meta.fetchOnly`：任何模式只要前后重复就不显示。 */
-        let adj = String(h.meta.label || '').trim();
+        /* 【2.0.23.32 · 需求①】组合词正则 `新版说明|软件介绍` 时，抬头前半截用**实际命中**的标题文字
+         * （如「新版说明」），不再把整串正则原文摆出来；没有实际命中文字时回退配置原文。 */
+        let adj = String(h.meta.labelHit || h.meta.label || '').trim();
         if (adj === kw) adj = '';
         /* 置顶排序的匹配键（2.0.2.6）：规则身份 `ruleId`（命中登记时由 core/index.js 写进 `meta.pinId`）。
          * **它只并入集合、不参与去重键** —— 普通词「价格」与组合词「价格×单价」的卡片文本都是「价格」，
@@ -4458,22 +4489,17 @@
   }
 
   /**
-   * 【2026-12-23】核验结果胶囊的位置跟随折叠态：
-   * - 收起：并进抬头行（折叠按钮之前），与标题同一行垂直居中；
-   * - 展开：回到抬头下方作为独立一行，不挤占标题宽度。
+   * 【2026-12-24 · 用户需求③】核验结果胶囊（标题 / 法人 / 隐私）**固定**放在卡片抬头行内，
+   * 不论展开还是收起都紧挨在折叠按钮之前 —— 不再在抬头与表格之间独占一行浪费高度。
    */
   function placeVerdicts(el, head, box) {
     if (!el || !head || !box || !box.parentNode) return;
-    if (el.classList && el.classList.contains('khin-folded')) {
-      const btn = head.querySelector ? head.querySelector('.khin-item-fold') : null;
-      if (btn) {
-        if (box.parentNode !== head || box.nextSibling !== btn) head.insertBefore(box, btn);
-      } else if (box.parentNode !== head) {
-        head.appendChild(box);
-      }
-      return;
+    const btn = head.querySelector ? head.querySelector('.khin-item-fold') : null;
+    if (btn) {
+      if (box.parentNode !== head || box.nextSibling !== btn) head.insertBefore(box, btn);
+    } else if (box.parentNode !== head) {
+      head.appendChild(box);
     }
-    if (box.parentNode !== el || box.previousSibling !== head) el.insertBefore(box, head.nextSibling);
   }
 
   /**
@@ -6505,6 +6531,8 @@
      */
     decorateMerge(el, item) {
       if (!el || !el.querySelector) return;
+      /* 【2026-12-24 · 需求⑥】表格合并字段名格（最短名 + 上标数量）的点击由标题本身触发顶层下拉。 */
+      this.bindMergeTitles(el);
       /* 【2.0.8.7 口径 A1】合并行**直接并进「进表」那张表**（同一个 tbody），
        * 不再在表下面另起一张 `.kh-table-merge`：列对齐、复制/导出出来是连贯的一段。
        * 行上打 `kh-merge-row`：重画时能精确摘掉，`valueOf` 扫表时也会跳过它们。 */
@@ -7080,7 +7108,8 @@
           if (cur.classList.contains('khin-item-close') || cur.classList.contains('khin-item-more') ||
               cur.classList.contains('khin-item-fold') || cur.classList.contains('khin-pin-grip') ||
               cur.classList.contains('khin-tag-item') || cur.classList.contains('khin-default-menu') ||
-              cur.classList.contains('khin-dm-item') || cur.classList.contains('khin-risk-flag')) return;
+              cur.classList.contains('khin-dm-item') || cur.classList.contains('khin-risk-flag') ||
+              (cur.getAttribute && cur.getAttribute('data-kh-tag-title'))) return;
         }
         this.toggleCard(headEl.__khinCardItem || item);
       });
@@ -7907,64 +7936,288 @@
     },
 
     /**
+     * 【2026-12-24 · 需求⑥】下拉浮层统一挂载点：优先卡片所在的 ShadowRoot / 文档（顶层，不被卡片
+     * overflow 与面板动画的包含块裁切）；拿不到顶层容器时退回 ownerDocument.body。
+     */
+    _portalRootFor(node) {
+      let r = node && node.getRootNode ? node.getRootNode() : null;
+      if (r && r.nodeType === 11 && r.appendChild) return r;
+      if (r && r.nodeType === 9) return r.body || r.documentElement;
+      const d = (node && node.ownerDocument) || document;
+      return d.body || d.documentElement;
+    },
+
+    /** 把浮层按触发元素的视口矩形定位（fixed）：优先正下方，放不下翻到上方，再不行夹在视口内。 */
+    _placePopover(pop, trigger, opts) {
+      opts = opts || {};
+      const r = trigger && trigger.getBoundingClientRect ? trigger.getBoundingClientRect()
+        : { left: 0, top: 0, bottom: 0, width: 0, height: 0 };
+      const win = (trigger && trigger.ownerDocument && trigger.ownerDocument.defaultView) ||
+        (typeof window !== 'undefined' ? window : null);
+      const de = win && win.document && win.document.documentElement;
+      const vw = (win && win.innerWidth) || (de && de.clientWidth) || 1024;
+      const vh = (win && win.innerHeight) || (de && de.clientHeight) || 768;
+      const maxW = Math.max(120, Math.min(opts.maxWidth || 320, vw - 16));
+      const minW = Math.max(0, Math.min(opts.minWidth || 0, maxW));
+      const w = Math.min(maxW, Math.max(minW, r.width || 0));
+      pop.style.width = w + 'px';
+      let left = r.left;
+      if (left + w > vw - 8) left = vw - w - 8;
+      if (left < 8) left = 8;
+      pop.style.left = Math.round(left) + 'px';
+      pop.style.top = '0px';
+      const maxH = Math.max(80, Math.min(opts.maxHeight || 260, vh - 16));
+      pop.style.maxHeight = maxH + 'px';
+      const ph = pop.offsetHeight || (pop.getBoundingClientRect ? pop.getBoundingClientRect().height : 0) || 0;
+      let top = r.bottom + 4;
+      if (ph && top + ph > vh - 8 && r.top - ph - 4 >= 8) top = r.top - ph - 4;
+      else if (ph && top + ph > vh - 8) top = Math.max(8, vh - ph - 8);
+      pop.style.top = Math.round(top) + 'px';
+    },
+
+    /** 浮层只绑一次的外部关闭 / 视口重排监听：点浮层与触发元素以外、Esc 关闭；滚动/缩放时重贴触发元素。 */
+    _bindPortalOutside() {
+      if (this._portalOutsideBound) return;
+      const self = this;
+      const onDown = (e) => {
+        if (!self._tagPortal && !self._mergePortal) return;
+        const path = e && e.composedPath ? e.composedPath() : [];
+        const inPop = (p) => (path && path.indexOf(p.el) >= 0) ||
+          (p.el && p.el.contains && e.target && p.el.contains(e.target));
+        if (self._tagPortal) {
+          const p = self._tagPortal;
+          const onTrigger = path && path.indexOf(p.trigger) >= 0;
+          if (!inPop(p) && !onTrigger) self.closeTagPortal(true);
+        }
+        if (self._mergePortal) {
+          const p = self._mergePortal;
+          const onTrigger = path && path.indexOf(p.trigger) >= 0;
+          if (!inPop(p) && !onTrigger) self.closeMergePortal();
+        }
+      };
+      const onKey = (e) => {
+        if (!e || e.key !== 'Escape') return;
+        if (self._tagPortal) self.closeTagPortal(true);
+        if (self._mergePortal) self.closeMergePortal();
+      };
+      const onMove = () => {
+        if (self._tagPortal) self._placeTagPortal();
+        if (self._mergePortal) self._placeMergePortal();
+      };
+      const doc = (typeof document !== 'undefined') ? document : null;
+      if (doc) {
+        doc.addEventListener('mousedown', onDown, true);
+        doc.addEventListener('click', onDown, true);
+        doc.addEventListener('keydown', onKey, true);
+        doc.addEventListener('scroll', onMove, true);
+      }
+      if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('resize', onMove);
+      this._portalOutsideBound = { doc: doc, onDown: onDown, onKey: onKey, onMove: onMove };
+    },
+
+    closeTagPortal(clearSet) {
+      const p = this._tagPortal;
+      if (!p) return;
+      this._tagPortal = null;
+      if (p.el && p.el.parentNode) p.el.parentNode.removeChild(p.el);
+      if (p.trigger && p.trigger.setAttribute) p.trigger.setAttribute('aria-expanded', 'false');
+      if (clearSet && p.tagsEl) p.tagsEl.__khTagSig = '';
+      if (clearSet && p.note != null) {
+        if (this.expandedTags && this.expandedTags.has(p.note)) this.expandedTags.delete(p.note);
+        if (p.tagsEl) p.tagsEl.__khTagSig = '';
+      }
+    },
+
+    _placeTagPortal() {
+      const p = this._tagPortal;
+      if (!p) return;
+      if (p.trigger && p.trigger.isConnected === false) { this.closeTagPortal(true); return; }
+      this._placePopover(p.el, p.trigger, { minWidth: 168, maxWidth: 320, maxHeight: 260 });
+    },
+
+    /** 打开抬头命中的下拉：内容来自 head.tagListHtml，浮层挂 ShadowRoot 顶层并贴住标题。 */
+    openTagPortal(tagsEl, item, list, picked) {
+      this.closeTagPortal(false);
+      const root = this._portalRootFor(tagsEl);
+      if (!root) return;
+      const title = tagsEl.querySelector ? tagsEl.querySelector('[data-kh-tag-title]') : null;
+      if (!title) return;
+      const doc = tagsEl.ownerDocument || document;
+      const box = doc.createElement('div');
+      box.innerHTML = head.tagListHtml((item && item.entries) || []);
+      const el = box.firstElementChild;
+      if (!el) return;
+      root.appendChild(el);
+      this._tagPortal = { el: el, trigger: title, note: item.note, item: item, tagsEl: tagsEl, list: list, picked: picked };
+      title.setAttribute('aria-expanded', 'true');
+      title.title = KH.OcrCopy.render(KH.OcrCopy.VIEW.moreHits, { n: list.length });
+      this._bindPortalOutside();
+      this._placeTagPortal();
+      const items = el.querySelectorAll('.khin-tag-item');
+      for (let i = 0; i < items.length; i++) {
+        if (!list[i]) continue;
+        items[i].title = list[i].kw;
+        if (i === picked) items[i].className += ' khin-tag-on';
+        const pickOne = (e) => {
+          if (e && e.stopPropagation) e.stopPropagation();
+          if (e && e.preventDefault) e.preventDefault();
+          this.pickedTags.set(item.note, i);
+          this.expandedTags.delete(item.note);
+          this.closeTagPortal(false);
+          this.renderTags(tagsEl, item);
+        };
+        items[i].addEventListener('click', pickOne);
+        items[i].addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') pickOne(e);
+        });
+      }
+    },
+
+    /** 表格合并字段名格里的全部字段名（来自隐藏的 .kh-table-all，<br> 分段）。 */
+    _mergeParts(td) {
+      const doc = (td && td.ownerDocument) || document;
+      const all = td && td.querySelector ? td.querySelector('.kh-table-all') : null;
+      if (!all) return [];
+      const tmp = doc.createElement('div');
+      tmp.innerHTML = all.innerHTML || '';
+      const parts = [];
+      let cur = '';
+      const walk = (node) => {
+        const kids = node.childNodes || [];
+        for (let i = 0; i < kids.length; i++) {
+          const ch = kids[i];
+          if (ch.nodeType === 1) {
+            if (String(ch.tagName || '').toUpperCase() === 'BR') { parts.push(cur); cur = ''; }
+            else walk(ch);
+          } else if (ch.nodeType === 3) cur += ch.nodeValue || '';
+        }
+      };
+      walk(tmp);
+      parts.push(cur);
+      const out = [];
+      for (let i = 0; i < parts.length; i++) {
+        const t = String(parts[i] || '').replace(/\u00a0/g, ' ').trim();
+        if (t) out.push(t);
+      }
+      return out;
+    },
+
+    closeMergePortal() {
+      const p = this._mergePortal;
+      if (!p) return;
+      this._mergePortal = null;
+      if (p.el && p.el.parentNode) p.el.parentNode.removeChild(p.el);
+      if (p.trigger && p.trigger.setAttribute) p.trigger.setAttribute('aria-expanded', 'false');
+    },
+
+    _placeMergePortal() {
+      const p = this._mergePortal;
+      if (!p) return;
+      if (p.trigger && p.trigger.isConnected === false) { this.closeMergePortal(); return; }
+      const r = p.trigger.getBoundingClientRect ? p.trigger.getBoundingClientRect()
+        : { left: 0, top: 0, bottom: 0, width: 0, height: 0 };
+      this._placePopover(p.el, p.trigger, { minWidth: Math.max(120, (r && r.width) || 0), maxWidth: 320, maxHeight: 240 });
+    },
+
+    /** 打开表格合并字段名下拉：挂在 ShadowRoot 顶层（最高层、fixed），不撑高表格行。 */
+    openMergePortal(trigger, td) {
+      this.closeMergePortal();
+      if (!trigger || !trigger.ownerDocument) return;
+      const parts = this._mergeParts(td);
+      if (!parts.length) return;
+      const root = this._portalRootFor(trigger);
+      if (!root) return;
+      const doc = trigger.ownerDocument;
+      const el = doc.createElement('div');
+      el.className = 'kh-table-menu';
+      el.setAttribute('role', 'listbox');
+      for (let i = 0; i < parts.length; i++) {
+        const it = doc.createElement('div');
+        it.className = 'kh-table-menu-item';
+        it.setAttribute('role', 'option');
+        it.textContent = parts[i];
+        it.title = parts[i];
+        el.appendChild(it);
+      }
+      root.appendChild(el);
+      this._mergePortal = { el: el, trigger: trigger, td: td };
+      trigger.setAttribute('aria-expanded', 'true');
+      this._bindPortalOutside();
+      this._placeMergePortal();
+    },
+
+    /** 给每张卡的合并字段名标题格绑交互（每次 decorateMerge 都调；__khMergeBound 幂等）。 */
+    bindMergeTitles(el) {
+      if (!el || !el.querySelectorAll) return;
+      const titles = el.querySelectorAll('.kh-table-label .kh-lbt[data-kh-merge-more]');
+      for (let i = 0; i < titles.length; i++) {
+        const t = titles[i];
+        if (t.__khMergeBound) continue;
+        t.__khMergeBound = true;
+        if (t.setAttribute) {
+          t.setAttribute('role', 'button');
+          if (!t.getAttribute('tabindex')) t.setAttribute('tabindex', '0');
+          t.setAttribute('aria-haspopup', 'listbox');
+          if (!t.getAttribute('aria-expanded')) t.setAttribute('aria-expanded', 'false');
+        }
+        const parts = this._mergeParts(t.parentNode);
+        if (parts.length) t.title = parts.join(' / ');
+        const open = (e) => {
+          if (e && e.stopPropagation) e.stopPropagation();
+          if (e && e.preventDefault) e.preventDefault();
+          if (this._mergePortal && this._mergePortal.trigger === t) { this.closeMergePortal(); return; }
+          this.openMergePortal(t, t.parentNode);
+        };
+        t.addEventListener('click', open);
+        t.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') open(e);
+        });
+      }
+    },
+
+    /**
      * 标签区就地重画（展开/收起/选条都走这里，**绝不走 refresh()/render()**）。
      * 为什么必须就地：`head.changed()` 在 entries 未变时判"不脏" ⇒ render() 整个空转、
      * 界面不更新（render 里的 dirty 判定），所以这里只重画这一个容器。
-     * 只负责画；点击委托在 renderItems 里挂一次（每次点都读实时状态，不吃闭包快照）。
+     * 【2026-12-24 · 需求⑥】合并命中时标题就是「内容²」，点击标题本身切换下拉；
+     * 下拉是挂在 ShadowRoot 顶层的 fixed portal（openTagPortal），不再住进 tagsEl。
      */
     renderTags(tagsEl, item) {
       const entries = (item && item.entries) || [];
       const list = head.tagEntries(entries);
       const picked = this.pickedTags.get(item.note);
       const open = this.expandedTags.has(item.note);
-      /* 【2.0.8.14 需求②】签名没变就**不重建**。旧写法每次 render 都 `innerHTML=` 重造一遍：
-       * 复用的卡片每轮（每次重扫/异步抓取值回来）都把命中胶囊、计数小标连监听器一起换新 ——
-       * 鼠标正悬在小标上时 hover 高亮当场消失，展开中的下拉也跟着收掉，看起来就是"标签区在闪"。 */
+      /* 签名没变就不重建；但若这张卡的旧浮层还开着而本次状态已变（open=false），由下面重建分支关掉。 */
       const pickIdx = (typeof picked === 'number' && picked >= 0) ? picked : -1;
       let sig = (open ? '1' : '0') + '|' + pickIdx + '|' + list.length;
       for (let i = 0; i < list.length; i++) sig += '|' + list[i].kw + '\u0001' + list[i].adj;
-      /* `firstChild` 在老内核/测试垫片上不一定实现，两种口径都认，避免"签名一致但空节点也早退"。 */
       const hasKids = !!(tagsEl.firstChild || (tagsEl.children && tagsEl.children.length));
       if (tagsEl.__khTagSig === sig && hasKids) return;
       /* 核验状态胶囊住在标签区末尾；重画命中标签时先摘下来再放回，不能把它一起清掉。 */
       const regSummary = tagsEl.querySelector ? tagsEl.querySelector('.khin-reg-summary') : null;
       if (regSummary && regSummary.parentNode) regSummary.parentNode.removeChild(regSummary);
+      if (this._tagPortal && this._tagPortal.tagsEl === tagsEl) this.closeTagPortal(false);
       tagsEl.__khTagSig = sig;
       tagsEl.innerHTML = head.tagHtml(entries, picked);
-      if (open) tagsEl.insertAdjacentHTML('beforeend', head.tagListHtml(entries));
       if (regSummary) tagsEl.appendChild(regSummary);
-      const more = tagsEl.querySelector('[data-kh-tag-more]');
-      if (more) {
-        more.setAttribute('aria-expanded', open ? 'true' : 'false');
+      const title = tagsEl.querySelector ? tagsEl.querySelector('[data-kh-tag-title]') : null;
+      if (title) {
+        title.setAttribute('aria-expanded', open ? 'true' : 'false');
         /* 悬停说明走 DOM 属性，不进字符串层（文案真源在 KH.OcrCopy.VIEW） */
-        more.title = KH.OcrCopy.render(KH.OcrCopy.VIEW.moreHits, { n: list.length });
-        /* 交互定位一律**直接绑元素**，不用 closest 反查（meta-check 红线：closest 里出现 kh- 一律拒收）。
-         * 元素每次重画都是新的 ⇒ 监听器随之重建：既不会叠加，也不会吃到旧的展开态快照。 */
-        more.addEventListener('click', (e) => {
+        title.title = KH.OcrCopy.render(KH.OcrCopy.VIEW.moreHits, { n: list.length });
+        const toggle = (e) => {
           e.stopPropagation();
+          e.preventDefault();
           if (this.expandedTags.has(item.note)) this.expandedTags.delete(item.note);
           else this.expandedTags.add(item.note);
           this.renderTags(tagsEl, item);
-        });
-      }
-      /* 完整命中文本只在这里落到 DOM 属性上 —— escText 不转义引号，拼进 HTML 属性就是注入面 */
-      const items = tagsEl.querySelectorAll('.khin-tag-item');
-      for (let i = 0; i < items.length; i++) {
-        if (!list[i]) continue;
-        items[i].title = list[i].kw;
-        if (i === picked) items[i].className += ' khin-tag-on';
-        /* 下拉条目原来只有 click —— 能展开、选不了（T29 / F4.3）。role/tabindex 写在
-         * 展开后的那段 HTML 串里（见 tagListHtml），键盘激活的绑定与 click 共用同一处。 */
-        const pickOne = (e) => {
-          e.stopPropagation();
-          this.pickedTags.set(item.note, i);
-          this.renderTags(tagsEl, item);
         };
-        items[i].addEventListener('click', pickOne);
-        items[i].addEventListener('keydown', (e) => {
-          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pickOne(e); }
+        title.addEventListener('click', toggle);
+        title.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') toggle(e);
         });
       }
+      if (open) this.openTagPortal(tagsEl, item, list, picked);
     },
 
     /**
@@ -8579,33 +8832,81 @@
         const labelCells = tmp.querySelectorAll('td.kh-table-label');
         for (const td of Array.from(labelCells)) {
           const first = td.firstElementChild;
-          /* 2026-12-16 新版合并行：整格已是 details>summary（内含 .kh-lbt），不再补包裹。 */
-          if (first && first.tagName === 'DETAILS' && first.className === 'kh-table-more'
-            && first.querySelector('summary .kh-lbt')) continue;
-          /* 旧版合并行（span.kh-lbt + 旁边 details 数量胶囊）：就地迁成新版结构，
-           * 历史笔记也变成整格标题可点、胶囊不换行；数据不丢，幂等。 */
+          /* 【2026-12-24 · 需求⑥】新版合并字段名标题：span.kh-lbt.kh-merge-title（最短名 + 上标数量）
+           * + 隐藏的 .kh-table-all（全部字段名数据源），已是新版就不再动。 */
+          if (first && first.tagName === 'SPAN' && first.classList && first.classList.contains('kh-merge-title')
+            && first.getAttribute('data-kh-merge-more')) continue;
+          const partsOfAll = (all) => {
+            const out = []; let cur = '';
+            const walk = (n) => {
+              const ks = n.childNodes || [];
+              for (let k = 0; k < ks.length; k++) {
+                const c = ks[k];
+                if (c.nodeType === 1) {
+                  if (String(c.tagName || '').toUpperCase() === 'BR') { out.push(cur); cur = ''; }
+                  else walk(c);
+                } else if (c.nodeType === 3) cur += c.nodeValue || '';
+              }
+            };
+            if (all) walk(all);
+            out.push(cur);
+            return out.map((s) => String(s || '').trim()).filter(Boolean);
+          };
+          const rebuildMerged = (parts, shortHint) => {
+            let best = String(shortHint || '').trim();
+            if (!best) {
+              best = parts[0];
+              for (let k = 1; k < parts.length; k++) if (parts[k].length < best.length) best = parts[k];
+            }
+            const clip = doc.createElement('span');
+            clip.className = 'kh-lbt kh-merge-title';
+            clip.setAttribute('data-kh-merge-more', '1');
+            clip.textContent = best;
+            const sup = doc.createElement('sup');
+            sup.className = 'kh-table-sup';
+            sup.textContent = String(parts.length);
+            clip.appendChild(sup);
+            const all = doc.createElement('span');
+            all.className = 'kh-table-all';
+            for (let k = 0; k < parts.length; k++) {
+              if (k) all.appendChild(doc.createElement('br'));
+              all.appendChild(doc.createTextNode(parts[k]));
+            }
+            return [clip, all];
+          };
+          /* 旧版合并行（details>summary 或 span.kh-lbt + details）：就地迁成新版结构，历史笔记同样变成
+           * 「最短名²、点标题在顶层展开」，全部字段名一个不丢；幂等。 */
+          if (first && first.tagName === 'DETAILS' && first.className === 'kh-table-more') {
+            const sum = first.querySelector('summary');
+            const all = first.querySelector('.kh-table-all');
+            const parts = partsOfAll(all);
+            const oldLbt = sum ? sum.querySelector('.kh-lbt') : null;
+            const hint = oldLbt ? (oldLbt.getAttribute('title') || oldLbt.textContent || '') : '';
+            td.removeChild(first);
+            if (parts.length >= 2) {
+              const nodes = rebuildMerged(parts, hint);
+              td.appendChild(nodes[0]); td.appendChild(nodes[1]);
+            } else {
+              const span = doc.createElement('span');
+              span.className = 'kh-lbt';
+              span.title = hint || (parts[0] || '');
+              span.textContent = hint || parts[0] || '';
+              td.appendChild(span);
+            }
+            continue;
+          }
           if (first && first.tagName === 'SPAN' && first.className === 'kh-lbt') {
             const next = first.nextElementSibling;
             if (next && next.tagName === 'DETAILS' && next.className === 'kh-table-more') {
-              const det = doc.createElement('details');
-              det.className = 'kh-table-more';
-              const sum = doc.createElement('summary');
-              sum.title = first.title || first.textContent || '';
-              const clip = doc.createElement('span');
-              clip.className = 'kh-lbt';
-              clip.textContent = first.textContent || '';
-              clip.title = first.title || first.textContent || '';
-              const cnt = doc.createElement('span');
-              cnt.className = 'kh-table-count';
-              const oldSum = next.querySelector('summary');
-              cnt.textContent = String((oldSum && oldSum.textContent) || '').trim() || '2';
-              sum.appendChild(clip); sum.appendChild(cnt);
-              det.appendChild(sum);
-              const all = next.querySelector('.kh-table-all');
-              if (all) det.appendChild(all);
-              td.insertBefore(det, first);
-              td.removeChild(first);
+              const parts = partsOfAll(next.querySelector('.kh-table-all'));
+              const hint = first.getAttribute('title') || first.textContent || '';
               if (next.parentNode) next.parentNode.removeChild(next);
+              if (parts.length >= 2) {
+                const nodes = rebuildMerged(parts, hint);
+                td.insertBefore(nodes[0], first);
+                td.insertBefore(nodes[1], first);
+                td.removeChild(first);
+              }
             }
             continue;
           }

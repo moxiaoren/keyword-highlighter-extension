@@ -557,7 +557,7 @@
              * 每页都不同、罕见字的卡片文本就是那个生僻字，配置侧根本枚举不出来。
              * 三条编译路径（compiler.js / combo.js / rare-char.js）都写了 `ruleId: kw.id`，
              * 于是「配置里的关键词」与「面板上的卡片」之间只有 ruleId 这一条恒定通路。 */
-            meta: Object.assign({ text: r.text, pinId: r.rule.ruleId }, r.rule.meta || {}),
+            meta: Object.assign({ text: r.text, pinId: r.rule.ruleId, labelHit: r.labelHit || '' }, r.rule.meta || {}),
             contentKey: r.rule.ruleId + '|' + (r.node ? r.node.nodeValue.slice(0, 32) : '') + '|' + r.start + '-' + r.end
           });
         }
@@ -567,7 +567,7 @@
             kind: r.rule.kind,
             visual: false,
             style: null,
-            meta: Object.assign({ text: r.text, pinId: r.rule.ruleId, shadowed: true }, r.rule.meta || {}),
+            meta: Object.assign({ text: r.text, pinId: r.rule.ruleId, shadowed: true, labelHit: r.labelHit || '' }, r.rule.meta || {}),
             contentKey: r.rule.ruleId + '|shadowed|' + r.start + '-' + r.end
           });
         }

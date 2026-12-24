@@ -1061,7 +1061,8 @@ module.exports = async function run() {
     /* 两条 OCR 行内容一致 ⇒ 需求② 的合并照常生效（同一套渲染，不另开分支） */
     const same = String(F.blockFor(tn, '资质类型', new WeakMap(), 'self',
       [{ label: '登记号', value: '2018SR458983' }, { label: '证书编号', value: '2018SR458983' }]));
-    truthy(same.indexOf('登记号/证书编号') >= 0, '内容一致的两条 OCR 行也要合并标签：' + same);
+    truthy(same.indexOf('data-kh-merge-more="1">登记号<sup class="kh-table-sup">2</sup></span><span class="kh-table-all">登记号<br>证书编号</span>') >= 0,
+      '内容一致的两条 OCR 行也要合并成「最短名² + 全部字段名」：' + same);
     /* 没有 extras 时结果与旧口径逐字相同 */
     eq(F.blockFor(tn, '资质类型'), F.blockFor(tn, '资质类型', new WeakMap(), 'self', []), '空附加行不影响结果');
   });
@@ -1072,11 +1073,12 @@ module.exports = async function run() {
     const t = table([['关键词', 'x'], ['员工名字', '张三']]);
     const tn = t.rows[0].children[0].childNodes[0];
     const html = String(F.blockFor(tn, '员工名字', new WeakMap(), 'self', [{ label: '姓名', value: '张三' }]));
-    truthy(html.indexOf('姓名/员工名字') >= 0, '同值合成一格、图里字段名在前：' + html);
+    truthy(html.indexOf('data-kh-merge-more="1">姓名<sup class="kh-table-sup">2</sup></span><span class="kh-table-all">姓名<br>员工名字</span>') >= 0,
+      '同值合成一格、全部字段名里图里字段名在前：' + html);
     eq((html.match(/张三/g) || []).length, 1, '值只许写一遍（两行就是两条信息的错觉）：' + html);
     /* 值不同 ⇒ 各占一行，绝不合并 */
     const diff = String(F.blockFor(tn, '员工名字', new WeakMap(), 'self', [{ label: '姓名', value: '李四' }]));
-    truthy(diff.indexOf('姓名/员工名字') < 0, '值不同不许合并：' + diff);
+    truthy(diff.indexOf('kh-merge-title') < 0, '值不同不许合并：' + diff);
     truthy(diff.indexOf('李四') >= 0 && diff.indexOf('张三') >= 0, '两条都要在：' + diff);
   });
 
@@ -1596,7 +1598,8 @@ module.exports = async function run() {
       { label: '应用功能类型', rows: [[{ t: '贷款超市类' }]] },
       { label: '资质类型', rows: [[{ t: '贷款超市类' }]] }
     ]);
-    truthy(same.indexOf('应用功能类型/资质类型') >= 0, '两个字段名用 / 连起来：' + same);
+    truthy(same.indexOf('data-kh-merge-more="1">资质类型<sup class="kh-table-sup">2</sup></span><span class="kh-table-all">应用功能类型<br>资质类型</span>') >= 0,
+      '合并后只写最短名 + 上标数量，全部字段名保留在数据源里：' + same);
     eq((same.match(/贷款超市类/g) || []).length, 1, '值只出现一次（合并成一列）');
     eq((same.match(/kh-table-label/g) || []).length, 1, '只剩一个字段名格');
     /* 反例一：值不同 ⇒ 绝不合并（合并只认同值，不做模糊归一） */
@@ -1617,7 +1620,8 @@ module.exports = async function run() {
       { label: 'B', rows: [[{ t: 'x' }]] },
       { label: 'C', rows: [[{ t: 'x' }]] }
     ]);
-    truthy(three.indexOf('A/B/C') >= 0, '三个同值字段都要保留名字：' + three);
+    truthy(three.indexOf('data-kh-merge-more="1">A<sup class="kh-table-sup">3</sup></span><span class="kh-table-all">A<br>B<br>C</span>') >= 0,
+      '三个同值字段都要保留名字（最短名 A ² + 全部）：' + three);
   });
 
   await test('★ 需求②回归：真机形状（opt 带 label、cells 带 rs/cs）同样必须合并（2.0.2.18）', () => {
@@ -1628,7 +1632,8 @@ module.exports = async function run() {
       { label: '应用功能类型', opt: { label: '应用功能类型', suffix: '', noImg: true }, rows: [[{ t: '贷款超市类', rs: 1, cs: 1 }]] },
       { label: '资质类型', opt: { label: '资质类型', suffix: '', noImg: true }, rows: [[{ t: '贷款超市类', rs: 1, cs: 1 }]] }
     ]);
-    truthy(realSame.indexOf('应用功能类型/资质类型') >= 0, '真机形状也要合并：' + realSame);
+    truthy(realSame.indexOf('data-kh-merge-more="1">资质类型<sup class="kh-table-sup">2</sup></span><span class="kh-table-all">应用功能类型<br>资质类型</span>') >= 0,
+      '真机形状也要合并：' + realSame);
     eq((realSame.match(/贷款超市类/g) || []).length, 1, '值只写一遍');
     /* 反向：真机形状下图片策略不同（仅图片 vs 普通）仍不许合并 */
     const IMG = '\u0001KHIMG\u0001a|https://ex.com/a.png\u0001ENDIMG\u0001';
@@ -1649,14 +1654,14 @@ module.exports = async function run() {
       { label: '著作权人', rows: [[{ t: '厦门房在线科技有限公司' }]] }
     ]);
     eq((html.match(/厦门房在线科技有限公司/g) || []).length, 1, '三个同值字段仍只写一次值');
-    eq((html.match(/kh-table-more/g) || []).length, 1, '只出一个小标（不是每个名字都摆出来）');
-    truthy(/<details class="kh-table-more"><summary title="开发者\/核准主体名称\/著作权人"><span class="kh-lbt">开发者<\/span><span class="kh-table-count">3<\/span><\/summary>/.test(html),
-      '数量胶囊和最短名一起放进 summary（整行标题都可点展开/收起）：' + html);
-    truthy(/<div class="kh-table-all">开发者<br>核准主体名称<br>著作权人<\/div>/.test(html),
+    /* 【2026-12-24 · 需求⑥】旧「数字胶囊 + details」改成「最短名 + 上标数量（内容²）」，
+     * 标题本身就是触发器（data-kh-merge-more），全部字段名在 .kh-table-all 数据源里。 */
+    eq((html.match(/kh-table-more|kh-table-count|details/g) || []).length, 0, '不再有数字胶囊 / details 旧结构');
+    eq((html.match(/data-kh-merge-more="1"/g) || []).length, 1, '只出一个标题触发器（不是每个名字都摆出来）');
+    truthy(html.indexOf('<span class="kh-lbt kh-merge-title" data-kh-merge-more="1">开发者<sup class="kh-table-sup">3</sup></span>') >= 0,
+      '★ 抬头只写最短名「开发者」并跟上标 ³：' + html);
+    truthy(/<span class="kh-table-all">开发者<br>核准主体名称<br>著作权人<\/span>/.test(html),
       '点开要能看到全部字段名（顺序与配置一致）：' + html);
-    /* 抬头正文 = 最短的那个名字（「开发者」3 字 < 「著作权人」4 字 < 「核准主体名称」6 字），紧邻数量胶囊无空格 */
-    truthy(html.indexOf('<span class="kh-lbt">开发者</span><span class="kh-table-count">3</span></summary>') >= 0,
-      '★ 抬头只写最短的，数量单独 nowrap 胶囊：' + html);
     /* 反例：单个字段名 ⇒ 一个字都不许变（老笔记、未合并的卡都走这条路） */
     const one = F.rowsToTableHtml([{ label: '开发者', rows: [[{ t: '甲' }]] }]);
     eq((one.match(/kh-table-more/g) || []).length, 0, '没合并就不许出小标');
@@ -1678,8 +1683,9 @@ module.exports = async function run() {
     /* 2.0.2.19 需求②：图上原件里的字段名排前面 */
     /* 2.0.2.19 需求②：图上原件里的字段名排前面；2.0.6.1 需求⑥：抬头只写最短的那个，
      * 全串在 `title` 里、点数量展开看全部 ⇒ 这里按"最短名在抬头、OCR 名在首位"验。 */
-    truthy(merged.indexOf('title="著作权人/开发者"') >= 0, '★ OCR 行的字段名排在前面：' + merged);
-    truthy(/kh-table-all">著作权人<br>开发者</.test(merged), '另一个名字挂在 `<details>` 里');
+    truthy(merged.indexOf('<span class="kh-lbt kh-merge-title" data-kh-merge-more="1">开发者<sup class="kh-table-sup">2</sup></span>') >= 0,
+      '★ 抬头写最短名（开发者）+ 上标 ²：' + merged);
+    truthy(/kh-table-all">著作权人<br>开发者</.test(merged), '★ OCR 行的字段名在全部字段名里排前面');
     /* 反例：内容不同 ⇒ 绝不合并（OCR 行也一样） */
     const diff = F.rowsToTableHtml([
       { label: '开发者', rows: [[{ t: '厦门房在线科技有限公司' }]] },

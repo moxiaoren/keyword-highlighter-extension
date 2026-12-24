@@ -36,6 +36,9 @@
   /* 【2.0.7.2 需求⑤】当前标签页是否被"标签页级临时禁用"（真值来源 = 内容脚本回报，
    * 因为判定在后台按 tabId 做；这里只缓存最近一次渲染的结果，给点击时决定"翻到哪一边"） */
   let curTabDisabled = false;
+  /* 【2.0.23.32 需求⑦】专注模式：curFocusMode=开关是否开启；curFocusRole='off'|'owner'|'temp'|'other'（后台判定） */
+  let curFocusMode = false;
+  let curFocusRole = 'off';
 
   /* ---------------- 通用小工具 ---------------- */
 
@@ -145,8 +148,13 @@
           return null;
         }
       );
-      if (r && typeof r.siteEnabled === 'boolean') {
-        return { siteEnabled: r.siteEnabled, tabDisabled: !!r.tabDisabled };
+    if (r && typeof r.siteEnabled === 'boolean') {
+        return {
+          siteEnabled: r.siteEnabled,
+          tabDisabled: !!r.tabDisabled,
+          focusMode: !!r.focusMode,
+          focusAllowed: r.focusAllowed !== false
+        };
       }
     } catch (e) { /* 内容脚本不可达：不算错误，走降级分支 */ }
     return null;
@@ -415,6 +423,57 @@
     paintSiteKey();
   }
 
+  /** 【2.0.23.32 需求⑦】专注模式下的按钮文案 / 图标 / 悬停说明（只在专注外的标签页上出现） */
+  function setFocusButton(text, isOn, title) {
+    $('btn-site').disabled = false;
+    $('btn-site-icon').innerHTML = ico(isOn ? 'enable' : 'disable');
+    $('btn-site-text').textContent = text;
+    $('btn-site').classList.toggle('is-site-disabled', !!isOn);
+    $('btn-site').title = title;
+    paintSiteKey();
+  }
+  /** 专注外、默认不执行：按钮 = 「临时启用本标签页」 */
+  function setFocusOffView() {
+    const badge = $('site-badge');
+    badge.classList.remove('is-unknown');
+    badge.textContent = '未生效';
+    badge.classList.add('is-disabled');
+    setFocusButton('临时启用本标签页', false,
+      '专注模式已开启：本标签页默认不执行高亮与悬窗。点此只为这个标签页临时启用（关掉标签页或关闭专注模式后失效）');
+  }
+  /** 已临时启用且页面确实在生效：按钮 = 「取消临时启用」 */
+  function setFocusTempView() {
+    const badge = $('site-badge');
+    badge.classList.remove('is-unknown');
+    badge.textContent = '已临时启用';
+    badge.classList.remove('is-disabled');
+    setFocusButton('取消临时启用', true,
+      '本标签页已在专注模式下临时启用；关掉这个标签页或关闭专注模式后自动失效');
+  }
+
+  /* ---------------- 渲染：专注模式开关文字 ---------------- */
+
+  function renderFocus() {
+    const chk = $('chk-focus');
+    const cap = $('focus-state');
+    const box = $('pop-focus');
+    const lbl = $('lbl-focus');
+    if (!chk || !cap) return;
+    chk.disabled = false;
+    chk.checked = !!curFocusMode;
+    if (lbl) lbl.setAttribute('aria-busy', 'false');
+    if (box) box.classList.toggle('is-on', !!curFocusMode);
+    let text = '未开启 · 所有标签页正常执行';
+    if (curFocusMode) {
+      if (curFocusRole === 'owner') text = '已开启 · 本标签页是专注页';
+      else if (curFocusRole === 'temp') text = '已开启 · 本标签页已临时启用';
+      else if (curFocusRole === 'other') text = '已开启 · 本标签页不执行（可临时启用）';
+      else text = '已开启';
+    }
+    cap.textContent = text;
+    cap.title = text;
+  }
+
   /* ---------------- 渲染：关键词数（配置项计数，与命中统计无关） ---------------- */
 
   /**
@@ -463,6 +522,24 @@
 
     /* ① 本标签页被临时禁用 —— 新按钮管的就是这一种，点一下即可恢复 */
     if (curTabDisabled) { setSiteDisabledView(true, true); return; }
+
+    /* ①b 【2.0.23.32 需求⑦】专注模式：专注外的标签页默认不执行，按钮改成「临时启用本标签页」；
+     * 已临时启用（且页面确实生效）时按钮改成「取消临时启用」。tabDisabled 优先级更高（上面已返回）。 */
+    if (curFocusMode && curFocusRole === 'other') { setFocusOffView(); return; }
+    if (curFocusMode && curFocusRole === 'temp') {
+      if (eff.siteEnabled === true) { setFocusTempView(); return; }
+      /* 临时启用已生效，但页面仍被其他门禁（全局暂停 / 历史站点禁用 / 站点规则）挡着：如实显示被挡原因 */
+      const tempWhy = eff.siteReason || '';
+      if (legacyDisabled) {
+        setSiteBlockedView('已禁用', '该站点在旧版本被「禁用本站」禁过；恢复要到设置页的「历史站点级禁用」列表里操作');
+      } else if (globalEnabled === false) {
+        setSiteBlockedView('已暂停', '全局高亮已暂停，这个标签页仍可单独禁用');
+      } else {
+        setSiteBlockedView('已禁用', tempWhy || '该页面被站点规则禁用，到设置页可调整规则');
+      }
+      setFocusButton('取消临时启用', true, '本标签页已临时启用，但当前仍被其他门禁关闭；点此取消临时启用');
+      return;
+    }
 
     /* ② 真值 = 生效中：按钮按"现在能不能禁"显示（点一下禁掉这个标签页） */
     if (eff.siteEnabled === true) { setSiteDisabledView(false, true); return; }
@@ -522,6 +599,19 @@
     // 站点卡判据：向内容脚本要**真值**（它回报 siteEnabled 与本标签页禁用态，
     // siteDisabledMap 只在 renderSite 里当"历史存量"读一次，不参与本按钮的写）
     const eff = await contentSiteEnabled(tab);
+    /* 【2.0.23.32 需求⑦】专注态：角色（专注页 / 临时启用 / 专注外）以后台判定为准 */
+    const fi = await askBackground({ type: MSG.FOCUS_QUERY, tabId: (tab && tab.id != null) ? tab.id : undefined });
+    if (fi && fi.ok && typeof fi.focusMode === 'boolean') {
+      curFocusMode = !!fi.focusMode;
+      curFocusRole = fi.focusRole || 'off';
+    } else if (eff) {
+      curFocusMode = !!eff.focusMode;
+      curFocusRole = curFocusMode ? (eff.focusAllowed ? 'owner' : 'other') : 'off';
+    } else {
+      curFocusMode = !!(cfg && cfg.focusMode === true);
+      curFocusRole = curFocusMode ? 'other' : 'off';
+    }
+    renderFocus();
     await renderSite(eff, globalOn);
     renderKeywordCount();
   }
@@ -562,6 +652,19 @@
   $('btn-site').addEventListener('click', async () => {
     const tab = await activeTab();
     if (!tab || tab.id == null) { toast('拿不到当前标签页，无法禁用', 'error'); return; }
+    /* 【2.0.23.32 需求⑦】专注模式下，专注外的标签页这里点的是「临时启用 / 取消临时启用」（会话级） */
+    if (curFocusMode && (curFocusRole === 'other' || curFocusRole === 'temp') && !curTabDisabled) {
+      const want = curFocusRole !== 'temp';
+      const res = await askBackground({ type: MSG.FOCUS_TEMP_SET, tabId: tab.id, on: want });
+      if (!res || res.ok === false || res.timedOut) {
+        toast('保存失败：' + ((res && res.error) || '后台未响应，本次改动未生效'), 'error');
+        return;
+      }
+      toast(want ? '已临时启用本标签页（仅本次会话生效）' : '已取消临时启用', 'ok');
+      await new Promise((r) => setTimeout(r, 120));
+      try { await render(); } catch (e) { /* 重画失败不影响后台已生效的改动 */ }
+      return;
+    }
     const next = !curTabDisabled;
 
     const res = await askBackground({ type: MSG.TAB_DISABLED_SET, tabId: tab.id, disabled: next });
@@ -582,6 +685,23 @@
     /* 页面里的高亮由后台推 `TAB_DISABLED_CHANGED` 触发热生效（content 收到就重评上线/下线），
      * 所以这里不额外再发一条 —— 推送发不出去时（该页没有内容脚本）也没有需要它做的事。 */
     toast(curTabDisabled ? '已禁用本标签页的高亮' : '已恢复本标签页的高亮', 'ok');
+  });
+
+  /* 【2.0.23.32 需求⑦】专注模式开关：写 local focusMode 并重置会话状态（专注页 = 当前标签页） */
+  $('chk-focus').addEventListener('change', async (e) => {
+    const value = !!e.target.checked;
+    $('chk-focus').disabled = true;
+    const tab = await activeTab();
+    const res = await askBackground({ type: MSG.FOCUS_TOGGLE, value, tabId: (tab && tab.id != null) ? tab.id : undefined });
+    if (!res || res.ok === false || res.timedOut) {
+      $('chk-focus').disabled = false;
+      $('chk-focus').checked = !value;
+      toast('保存失败：' + ((res && res.error) || '后台未响应，本次改动未生效'), 'error');
+      return;
+    }
+    toast(value ? '已开启专注模式：只在当前标签页生效' : '已关闭专注模式', 'ok');
+    await new Promise((r) => setTimeout(r, 150));
+    try { await render(); } catch (err) { /* 下一次打开弹窗会按后台真值重画 */ }
   });
 
   /* 更新通道切换：稳定版 ←→ 测试版（只写本机设置；读写实现都在 src/core/channel.js）。
@@ -678,6 +798,10 @@
       const recalc = render();
       recalc.catch(() => { /* 重算失败不影响弹窗可用，下次打开会再算 */ });
     }
+    if (changes.focusMode) {
+      const recalcFocus = render();
+      recalcFocus.catch(() => { /* 同上：下次打开会再算 */ });
+    }
     if (changes.keywords) renderKeywordCount(changes.keywords.newValue);
   });
 
@@ -689,6 +813,11 @@
     if (msg.type === KH.MSG.SITE_CHANGED && (!msg.host || msg.host === hostname)) {
       const recalc = render();
       recalc.catch(() => { /* 重算失败不影响弹窗可用，下次打开会再算 */ });
+    }
+    /* 【2.0.23.32 需求⑦】专注态变了（开关 / 专注页 / 临时启用清单）：整卡重算 */
+    if (msg.type === KH.MSG.FOCUS_CHANGED) {
+      const recalcFocus = render();
+      recalcFocus.catch(() => { /* 同上 */ });
     }
     return false;   /* 只监听，不回执 */
   });

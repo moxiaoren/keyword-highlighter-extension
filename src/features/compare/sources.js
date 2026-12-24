@@ -57,7 +57,15 @@
   Sources.labelText = function (td) {
     if (!td) return '';
     const lbt = td.querySelector ? td.querySelector('.kh-lbt') : null;
-    if (lbt) return String(lbt.textContent || '');
+    if (lbt) {
+      /* 【2026-12-24 · 需求⑥】合并字段名是最短名 + 上标数量（内容²）：上标只是视觉计数，
+       * 不是字段名的一部分（否则会读出「开发者2」）。从末尾剥掉 .kh-table-sup 的文本。 */
+      let t = String(lbt.textContent || '');
+      const sup = lbt.querySelector ? lbt.querySelector('.kh-table-sup') : null;
+      const st = sup ? String(sup.textContent || '') : '';
+      if (st && t.slice(-st.length) === st) t = t.slice(0, -st.length);
+      return t.replace(/\u00a0/g, ' ').trim();
+    }
     let s = String(td.textContent || '');
     /* 三类小标都是 append 进去的，按 DOM 顺序**从后往前**逐段剥：
      * 判定标记可能排在政策徽标之后（先画徽标、后画笔标），按类分组剥会漏（'隐私政策名'）。 */
@@ -82,7 +90,12 @@
     if (lbt) {
       const title = lbt.getAttribute ? String(lbt.getAttribute('title') || '') : '';
       if (title) title.split('/').forEach(push);
-      push(lbt.textContent);
+      /* 只取最短名字，不把上标计数当字段名（.kh-table-all 随后会给出全部字段名）。 */
+      const sharp = lbt.querySelector ? lbt.querySelector('.kh-table-sup') : null;
+      let bt = String(lbt.textContent || '');
+      const sht = sharp ? String(sharp.textContent || '') : '';
+      if (sht && bt.slice(-sht.length) === sht) bt = bt.slice(0, -sht.length);
+      push(bt);
     }
     const all = td.querySelector ? td.querySelector('.kh-table-all') : null;
     if (all && all.childNodes) {

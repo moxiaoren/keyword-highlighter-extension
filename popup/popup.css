@@ -312,6 +312,27 @@ button:focus-visible { outline: 2px solid var(--pui-focus); outline-offset: 2px;
 }
 .kh-pop-key[hidden] { display: none; }
 
+/* ---------------------------------------------------------------- 专注模式（2.0.23.32 需求⑦） */
+.kh-pop-focus {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--pui-line);
+}
+.kh-pop-focus-text { display: flex; flex-direction: column; gap: 1px; flex: 1 1 auto; min-width: 0; }
+.kh-pop-focus-cap { font-size: var(--pui-fs-sm); line-height: 1.3; font-weight: 600; color: var(--pui-ink); }
+.kh-pop-focus-state {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--pui-fs-sm);
+  line-height: 1.3;
+  color: var(--pui-muted);
+}
+.kh-pop-focus.is-on .kh-pop-focus-state { color: var(--pui-status); }
+
 /* ---------------------------------------------------------------- 关键词库 */
 .kh-pop-library {
   display: flex;

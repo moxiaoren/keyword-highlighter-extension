@@ -1321,7 +1321,7 @@ if (manifest && manifest.version) {
     if (!styleBlock) problems.push('找不到 STYLE_KEYS 数组');
     else if (styleBlock.indexOf("'imgOcr'") < 0) problems.push('STYLE_KEYS 缺 imgOcr（完整备份会静默丢掉默认识别张数 / 引擎）');
     if (!/EXCLUDE_FIELDS\s*:\s*\{[\s\S]{0,120}crossOriginSites/.test(st)) problems.push('EXCLUDE_FIELDS 没有剔 imgOcr.crossOriginSites（本机逐站点授权会被带走）');
-    if (!/LOCAL_ONLY_KEYS\s*:\s*\[\s*'siteDisabledMap'\s*\]/.test(st)) problems.push('LOCAL_ONLY_KEYS 没有登记 siteDisabledMap（本机即时状态会被导出）');
+    if (!/LOCAL_ONLY_KEYS\s*:\s*\[\s*'siteDisabledMap'\s*(?:,\s*'[^']+'\s*)*\]/.test(st)) problems.push('LOCAL_ONLY_KEYS 没有登记 siteDisabledMap（本机即时状态会被导出）');
     if (/out\.siteDisabledMap\s*=/.test(st)) problems.push('exportJSON 里又出现 out.siteDisabledMap = …（SEC-02 的承诺与实现相反）');
     if (/SHARE_DROP/.test(st)) problems.push('分享码又维护自己的丢弃清单 SHARE_DROP（应与 exportJSON 同源）');
     if (/data\.styles\.imgOcr\s*=/.test(st)) problems.push('sharePayload 又单独补 imgOcr（STYLE_KEYS 已含它）');

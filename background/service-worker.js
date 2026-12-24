@@ -15,7 +15,7 @@
  */
 'use strict';
 
-importScripts('../src/core/protocol.js', '../src/core/config.js', '../src/core/host-net.js', '../src/core/text-norm.js', '../src/features/compare/core.js', '../src/platform/storage.js', '../src/features/site-rules.js', 'tab-disabled.js', 'ocr.js', 'entity.js', 'policy.js', 'taiji.js', 'ai.js', 'jiuwen.js');
+importScripts('../src/core/protocol.js', '../src/core/config.js', '../src/core/host-net.js', '../src/core/text-norm.js', '../src/features/compare/core.js', '../src/platform/storage.js', '../src/features/site-rules.js', 'tab-disabled.js', 'focus-mode.js', 'ocr.js', 'entity.js', 'policy.js', 'taiji.js', 'ai.js', 'jiuwen.js');
 /* 【2.0.22 唯一写通道】后台也能调 `Store.patch`：storage.js 是"写"的唯一信封，
  * 后台不再自带 `chrome.storage.local.set`（S4 门禁：全仓只允许 storage.js 里出现 set）。
  * site-rules.js 进后台是为了让「站点门禁判定」也只有一份：设置页徽标不再去问内容脚本
@@ -25,6 +25,8 @@ const MSG = self.KH.MSG;
 /* 【2.0.7.2 需求⑤】标签页级临时禁用的状态机（storage.session 读写 + 关标签页清键）在旁边的模块里，
  * 这里只做路由与"改完推给那个标签页"。 */
 const TabDisabled = self.KH.TabDisabled;
+/* 【2.0.23.32 需求⑦】专注模式：会话级的「专注页 / 临时启用清单」在旁边的模块里，判定唯一口径是 FocusMode.stateFor。 */
+const FocusMode = self.KH.FocusMode;
 
 /** 版本唯一来源：manifest */
 function currentVersion() {
@@ -91,17 +93,19 @@ async function tabUrlOf(tabId) {
   try { const t = await chrome.tabs.get(tabId); return (t && t.url) || ''; } catch (e) { return ''; }
 }
 
-/** 纯推导（只读入参）：配置 + 标签页禁用整表 + tabId/url → 门禁结论（形状同 SiteRules.explain） */
-function tabLookFrom(cfg, offMap, tabId, url) {
+/** 纯推导（只读入参）：配置 + 标签页禁用整表 + tabId/url + 专注态 → 门禁结论（形状同 SiteRules.explain） */
+function tabLookFrom(cfg, offMap, tabId, url, focusState) {
   const t = resolveTarget({ url: url }, null);
   if (!t.host) return { on: false, code: 'no-host', reason: '当前页不是普通网页' };
   if (cfg && cfg.globalEnabled === false) return { on: false, code: 'global-off', reason: '全局高亮已暂停' };
-  let res = SiteRules.explain(t.host, t.url, cfg || {});
   /* explain 读的 tabDisabled 是内容脚本内存里的那份；后台的真值在 session 区（offMap） */
   if (offMap && tabId != null && offMap[String(tabId)]) {
-    res = { on: false, code: 'tab-disabled', reason: '本标签页已临时禁用' };
+    return { on: false, code: 'tab-disabled', reason: '本标签页已临时禁用' };
   }
-  return res;
+  /* 【2.0.23.32 需求⑦】专注模式：非专注页（且没被临时启用）一律不执行 */
+  const f = FocusMode ? FocusMode.stateFor(cfg, focusState, tabId) : { mode: false, allowed: true };
+  if (f.mode && !f.allowed) return { on: false, code: 'focus-off', reason: '专注模式：仅专注页执行（可在弹窗临时启用本标签页）' };
+  return SiteRules.explain(t.host, t.url, cfg || {});
 }
 
 /** 画一个标签页：徽标字/底色/悬停文案全部来自 `SiteRules.paintOf`，这里不写任何判断 */
@@ -118,12 +122,14 @@ async function syncTabBadge(tabId, url) {
   if (tabId == null) return null;
   let cfg = null;
   let offMap = {};
+  let focusState = null;
   try {
     cfg = await Store.load();
     offMap = await TabDisabled.all();
+    focusState = await FocusMode.read();
   } catch (e) { return null; }
   const target = (url === undefined) ? await tabUrlOf(tabId) : url;
-  const st = tabLookFrom(cfg, offMap, tabId, target);
+  const st = tabLookFrom(cfg, offMap, tabId, target, focusState);
   paintTabBadge(tabId, st);
   return st;
 }
@@ -132,15 +138,17 @@ async function syncTabBadge(tabId, url) {
 async function syncAllTabBadges() {
   let cfg = null;
   let offMap = {};
+  let focusState = null;
   let tabs = [];
   try {
     cfg = await Store.load();
     offMap = await TabDisabled.all();
+    focusState = await FocusMode.read();
     tabs = await chrome.tabs.query({});
   } catch (e) { return; }
   for (const t of tabs) {
     if (!t || t.id == null) continue;
-    paintTabBadge(t.id, tabLookFrom(cfg, offMap, t.id, t.url || ''));
+    paintTabBadge(t.id, tabLookFrom(cfg, offMap, t.id, t.url || '', focusState));
   }
 }
 
@@ -191,7 +199,17 @@ chrome.tabs.onActivated.addListener(async (info) => {
     /* 拿不到 url（chrome:// 等内部页、无 host 权限的页）= 不可高亮，正好由内容脚本按空串处理 */
     url = (t && t.url) || '';
   } catch (e) { url = ''; }
+  /* 【2.0.23.32 需求⑦】专注模式下切到了新的标签页：若原来的专注页已不在（owner 为空）由它认领；
+   * 已有专注页时不动，新页属于「专注外」，内容脚本收到 FOCUS_CHANGED 后重新判定并下线。 */
+  try {
+    const cfg = await Store.load();
+    if (cfg.focusMode === true) {
+      const st = await FocusMode.read();
+      if (st.owner === null) { await FocusMode.claim(info.tabId); await notifyFocusChanged(); }
+    }
+  } catch (e) { /* 会话存储暂不可用时按原判定 */ }
   await broadcast(MSG.TAB_SWITCH, { url: url, tabId: info.tabId });
+  syncTabBadge(info.tabId, url).catch(() => {});
 });
 
 /* ---------------- 安装 / 更新 ---------------- */
@@ -314,8 +332,12 @@ async function siteState(url, tabId) {
   const cfg = await Store.load();
   let res = SiteRules.explain(t.host, t.url, cfg);
   /* explain 的 tabDisabled 是内容脚本内存里的那份；后台要问 session 区 */
-  if (tabId != null && await TabDisabled.isDisabled(tabId)) {
+  const tabOff = tabId != null && await TabDisabled.isDisabled(tabId);
+  if (tabOff) {
     res = { on: false, code: 'tab-disabled', reason: '本标签页已临时禁用' };
+  } else if (tabId != null) {
+    const f = FocusMode.stateFor(cfg, await FocusMode.read(), tabId);
+    if (f.mode && !f.allowed) res = { on: false, code: 'focus-off', reason: '专注模式：仅专注页执行（可在弹窗临时启用本标签页）' };
   }
   return Object.assign({ ok: true, host: t.host }, res);
 }
@@ -356,6 +378,71 @@ async function setTabDisabled(tabId, value) {
    * 三个写入入口（快捷键 / 弹窗 / 站点卡）最后都会到这里，所以在这里统一落一次。 */
   await syncTabBadge(tabId);
   return { ok: true, tabId, disabled: next };
+}
+
+/* ---------------- 【2.0.23.32 需求⑦】专注模式 ----------------
+ * 开关 focusMode 是本地持久配置；「专注页 owner / 临时启用清单 tempOn」是会话状态。
+ * 本页是专注页时不受自己影响；其他页默认 focus-off，可在弹窗里对本标签页手动临时启用。 */
+async function focusInfoForTab(tabId, opts) {
+  const cfg = await Store.load();
+  let st = await FocusMode.read();
+  let claimed = false;
+  /* 专注页缺省（刚开启 / 原专注页已关）时，由**活动**标签页认领（opts.claim 为真才认领） */
+  if (cfg.focusMode === true && st.owner === null && tabId != null && (!opts || opts.claim !== false)) {
+    const before = st.owner;
+    st = await FocusMode.claim(tabId);
+    claimed = (before === null && st.owner === Number(tabId));
+  }
+  const f = FocusMode.stateFor(cfg, st, tabId);
+  if (claimed) {
+    notifyFocusChanged().catch(() => {});
+    syncTabBadge(tabId).catch(() => {});
+  }
+  return { ok: true, tabId, focusMode: f.mode, focusAllowed: f.allowed, focusRole: f.role, owner: st.owner };
+}
+
+async function notifyFocusChanged() {
+  let focusMode = false;
+  let owner = null;
+  try {
+    const cfg = await Store.load();
+    focusMode = cfg.focusMode === true;
+    owner = (await FocusMode.read()).owner;
+  } catch (e) { /* 按关闭广播 */ }
+  await broadcast(MSG.FOCUS_CHANGED, { focusMode: focusMode, owner: owner });
+}
+
+async function setFocusMode(tabId, value) {
+  const cfg = await Store.load();
+  const next = (value === undefined) ? (cfg.focusMode !== true) : !!value;
+  if (next) {
+    if (tabId == null) return { ok: false, error: '缺少 tabId' };
+    await Store.patch({ focusMode: true });
+    await FocusMode.enable(tabId);
+    /* 开启专注模式的这一页之前若被手动禁用过：清掉那条，保证「当前标签页生效」与开关语义一致 */
+    if (await TabDisabled.isDisabled(tabId)) {
+      await TabDisabled.setDisabled(tabId, false);
+      await notifyTabDisabled(tabId, false);
+    }
+  } else {
+    await Store.patch({ focusMode: false });
+    await FocusMode.disable();
+  }
+  await notifyFocusChanged();
+  await syncAllTabBadges();
+  return { ok: true, focusMode: next };
+}
+
+async function setFocusTemp(tabId, on) {
+  if (tabId == null) return { ok: false, error: '缺少 tabId' };
+  const cfg = await Store.load();
+  if (cfg.focusMode !== true) return { ok: false, error: '专注模式未开启' };
+  const st = await FocusMode.read();
+  const next = (on === undefined) ? !(st.tempOn && st.tempOn[String(tabId)]) : !!on;
+  const temp = await FocusMode.setTemp(tabId, next);
+  await notifyFocusChanged();
+  await syncTabBadge(tabId);
+  return { ok: true, tabId: tabId, temp: temp };
 }
 
 /* ---------------- 消息路由（统一协议） ---------------- */
@@ -1321,13 +1408,32 @@ const HANDLERS = {
    * 所以判定一律由后台做，内容脚本只接收结论。 */
   [MSG.TAB_DISABLED_QUERY]: async (msg, sender) => {
     const tabId = tabIdOf(msg, sender);
-    return { ok: true, tabId, disabled: await TabDisabled.isDisabled(tabId) };
+    /* 【2.0.23.32 需求⑦】顺带把专注态判定带回给内容脚本；只有活动标签页才可认领缺省的专注页 */
+    const active = !!(sender && sender.tab && sender.tab.active);
+    const focus = await focusInfoForTab(tabId, { claim: active });
+    return Object.assign(focus, { disabled: await TabDisabled.isDisabled(tabId) });
   },
 
   [MSG.TAB_DISABLED_SET]: (msg, sender) => {
     /* msg.disabled 省略 = 翻转（快捷键语义）；给了就按给定值写（按钮语义，幂等、不怕连点） */
     const m = msg || {};
     return setTabDisabled(tabIdOf(m, sender), m.disabled === undefined ? undefined : !!m.disabled);
+  },
+
+  /* ---- 【2.0.23.32 需求⑦】专注模式：问 / 开关 / 其他标签页临时启用 ---- */
+  [MSG.FOCUS_QUERY]: async (msg, sender) => {
+    const tabId = tabIdOf(msg, sender);
+    return focusInfoForTab(tabId, { claim: true });
+  },
+
+  [MSG.FOCUS_TOGGLE]: (msg, sender) => {
+    const m = msg || {};
+    return setFocusMode(tabIdOf(m, sender), m.value === undefined ? undefined : !!m.value);
+  },
+
+  [MSG.FOCUS_TEMP_SET]: (msg, sender) => {
+    const m = msg || {};
+    return setFocusTemp(tabIdOf(m, sender), m.on === undefined ? undefined : !!m.on);
   },
 
   /* ---- 【2.0.8.4 需求④】AI 对话助手：内容脚本 / 设置页 → background（请求在这里发） ----
@@ -1565,6 +1671,8 @@ chrome.runtime.onConnect.addListener((port) => {
 chrome.tabs.onRemoved.addListener((tabId) => {
   try { self.OcrHost.cancelTab(tabId); } catch (e) { /* ignore */ }
   TabDisabled.clearTab(tabId).catch(() => {});
+  /* 需求⑦：关掉的若是专注页或临时启用页，清掉对应会话记录并通知其他页重算（焦点外的活动页会重新认领） */
+  FocusMode.clearTab(tabId).then((changed) => { if (changed) notifyFocusChanged().catch(() => {}); }).catch(() => {});
   /* 【2.0.18.3 · m28516】关掉标签页 = 下次新对话，不带上文：会话缓存也一起清（深查那条单独一把键）。 */
   try {
     if (self.KhTaiji && self.KhTaiji.resetSession) {
@@ -1580,7 +1688,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && changes.globalEnabled) updateIcon(changes.globalEnabled.newValue);
   /* 【2.0.22】会改变本站判定的三类配置变了 ⇒ 所有标签页的常驻徽标一起重算
    * （siteDisabledMap 只影响一个站点，但重算是廉价的：一次 Store.load + 每页一次纯函数）。 */
-  if (area === 'local' && (changes.globalEnabled || changes.siteRules || changes.siteDisabledMap)) {
+  if (area === 'local' && (changes.globalEnabled || changes.siteRules || changes.siteDisabledMap || changes.focusMode)) {
     syncAllTabBadges().catch(() => {});
   }
 });
