@@ -4019,7 +4019,37 @@
     const TN = KH.TextNorm;
     const keyOf = (s) => (TN ? TN.keyOf(s) : String(s == null ? '' : s).replace(/\s+/g, '').toLowerCase());
     const need = String((meta && meta.imgOcrNeed) || '');
-    const have = need.split(/[,，、;；\s]+/).map(tagText).filter(Boolean).map(keyOf);
+    /* 动态词与判定侧用同一套切分：指向字段/取值后缀里的逗号、顿号、空白不是词条分隔符。
+     * 旧实现按分隔符硬切，带后缀的字段（如 `开发者#期=别名` 或指向含空白的字段）会从
+     * `have` 里漏掉，合并行落到静态进表路径。 */
+    let have;
+    const Scope = KH.Scope;
+    if (Scope && typeof Scope.splitNeedTokens === 'function' && typeof Scope.splitChip === 'function') {
+      const known = [];
+      try {
+        const F = KH.Fetch;
+        if (F && typeof F.parseLabels === 'function') {
+          for (const it of (F.parseLabels(String((meta && meta.fetchLabels) || '')) || [])) {
+            const name = String((it && it.label) || '').trim();
+            if (name && known.indexOf(name) < 0) known.push(name);
+          }
+        }
+      } catch (e) { /* 无抓取字段表时只按无指向词取 */ }
+      have = [];
+      for (const tok of Scope.splitNeedTokens(need, known)) {
+        const p = Scope.splitChip(tok, known);
+        if (!p || p.cmp) continue;
+        let name = tagText(p.name);
+        try {
+          const q = (KH.Fetch && typeof KH.Fetch.parseLabelSpec === 'function') ? KH.Fetch.parseLabelSpec(name) : null;
+          if (q && q.label) name = tagText(q.label);
+        } catch (e) { /* 保持 splitChip 给出的裸名 */ }
+        const k = keyOf(name);
+        if (k && have.indexOf(k) < 0) have.push(k);
+      }
+    } else {
+      have = need.split(/[,，、;；\s]+/).map(tagText).filter(Boolean).map(keyOf);
+    }
     /* 【2.0.8.7 口径 B2】不在动态词表里的字段也能触发，但**必须真的进表出了值**：
      * 用户场景②是「图里命中『登记号』→ 进表（标题登记号，内容 abc1234）→ 合并」，
      * 这里的「登记号」是静态命中词，通常不会写进 `imgOcrNeed`。只按「图有命中」就出行会误报

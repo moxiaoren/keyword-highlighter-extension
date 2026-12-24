@@ -33,6 +33,125 @@
     return !!norm(a) && norm(a) === norm(b);
   }
 
+  /** 在原文 `s` 的 `pos`（紧跟 @ 之后）按已配字段名做一次前缀匹配。
+   *  字段名允许带空白或分隔符：比较前两边都去掉空白；匹配结束必须落在末尾、
+   *  另一个 @ 或词条分隔符上，避免把 `@承诺函^高价` 误认成合法指向。 */
+  function matchScopeAt(s, pos, known) {
+    let best = null;
+    for (const k of (known || [])) {
+      const target = norm(k);
+      if (!target) continue;
+      let i = pos, ti = 0;
+      while (ti < target.length && i < s.length) {
+        const ch = s[i];
+        if (/\s/.test(ch)) { i++; continue; }
+        if (ch.toLowerCase() !== target[ti]) break;
+        ti++; i++;
+      }
+      if (ti < target.length) continue;
+      let j = i;
+      while (j < s.length && /\s/.test(s[j])) j++;
+      const next = s[j] || '';
+      if (next && next !== '@' && !/[,，、;；|｜]/.test(next)) continue;
+      if (!best || target.length > best.len) best = { end: i, len: target.length, hit: k };
+    }
+    return best;
+  }
+
+  /** 从尾部剥一层已配字段的 @指向；不是指向返回 null。 */
+  function takeScopeAtEnd(s, known) {
+    const at = s.lastIndexOf('@');
+    if (at < 0) return null;
+    const m = matchScopeAt(s, at + 1, known);
+    if (!m) return null;
+    /* 指向后缀必须一直到末尾（或只剩空白），不能夹在普通内容中间 */
+    if (s.slice(m.end).trim()) return null;
+    return { at: at, hit: m.hit };
+  }
+
+  /** 图片动态词的词条切分：`|｜` 永远是分隔符；普通逗号/顿号/分号只在
+   *  **后缀或 @指向内部** 才保留（`@` 位置列表、`^` 锚点、`#期=` 别名、`#比=` 目标等）。
+   *  旧实现无条件先切这些分隔符，会把 `开发者^甲,乙@承诺函` 拆成两条失效的词。 */
+  function splitNeedTokens(raw, known) {
+    const list = known || [];
+    const out = [];
+    for (const chunk of String(raw == null ? '' : raw).split(/[|｜]/)) {
+      let start = 0;
+      let i = 0;
+      const pushTok = (end) => {
+        const tok = chunk.slice(start, end).trim();
+        if (tok) out.push(tok);
+      };
+      while (i < chunk.length) {
+        const ch = chunk[i];
+        if (ch === '@') {
+          const sc = matchScopeAt(chunk, i + 1, list);
+          if (sc) { i = sc.end; continue; }
+          const m = /^@\s*\d+(?:\s*[,，]\s*\d+)*/.exec(chunk.slice(i));
+          i += m ? m[0].length : 1;
+          continue;
+        }
+        if (ch === '^' || ch === '>') {
+          i++;
+          while (i < chunk.length && !/[!^%#＃~*@|｜]/.test(chunk[i])) i++;
+          continue;
+        }
+        if (ch === '%') {
+          i++;
+          while (i < chunk.length && /[0-9\s-]/.test(chunk[i])) i++;
+          continue;
+        }
+        if (ch === '~') {
+          i++;
+          let n = 0;
+          while (i < chunk.length && n < 3 && /\d/.test(chunk[i])) { i++; n++; }
+          continue;
+        }
+        if (ch === '!') { i++; continue; }
+        if (ch === '*') { i = chunk.length; continue; }
+        if (ch === '#' || ch === '＃') {
+          const rest = chunk.slice(i);
+          let m;
+          m = /^[#＃]\s*(?:图|仅图)\s*\d+(?:\s*[,，]\s*\d+)+/.exec(rest);
+          if (m) { i += m[0].length; continue; }
+          m = /^[#＃]\s*(?:图|仅图)\s*/.exec(rest);
+          if (m) { i += m[0].length; continue; }
+          m = /^[#＃]\s*(?:比|cmp)\s*=\s*/.exec(rest);
+          if (m) {
+            i += m[0].length;
+            while (i < chunk.length && !/[\s~@#＃!%^*<>|｜]/.test(chunk[i])) i++;
+            continue;
+          }
+          m = /^[#＃]\s*(?:比|cmp)/.exec(rest);
+          if (m) { i += m[0].length; continue; }
+          m = /^[#＃]\s*占/.exec(rest);
+          if (m) { i += m[0].length; continue; }
+          m = /^[#＃]\s*期\s*/.exec(rest);
+          if (m) {
+            i += m[0].length;
+            if (chunk[i] === '=') {
+              i++;
+              while (i < chunk.length && /\s/.test(chunk[i])) i++;
+              while (i < chunk.length && !/[\s~@#＃!%^*<>|｜]/.test(chunk[i])) i++;
+            }
+            continue;
+          }
+          i++;
+          continue;
+        }
+        if (/[,，、;；]/.test(ch)) {
+          pushTok(i);
+          start = i + 1;
+          i++;
+          continue;
+        }
+        i++;
+      }
+      pushTok(chunk.length);
+    }
+    return out;
+  }
+
   /** 已配置的抓取字段裸名：优先用 `KH.Fetch.parseLabels`（唯一权威解析），没有就退回本地切分 */
   function knownOf(raw) {
     const out = [];
@@ -93,14 +212,10 @@
     const list = known || [];
     const scopes = [];
     for (;;) {
-      const m = /@([^@\s]+)$/.exec(s);
+      const m = takeScopeAtEnd(s, list);
       if (!m) break;
-      const name = m[1].trim();
-      let hit = '';
-      for (const k of list) if (sameField(k, name)) { hit = k; break; }
-      if (!hit) break;
-      if (scopes.indexOf(hit) < 0) scopes.unshift(hit);
-      s = s.slice(0, m.index).trim();
+      if (scopes.indexOf(m.hit) < 0) scopes.unshift(m.hit);
+      s = s.slice(0, m.at).trim();
     }
     return {
       name: s,
@@ -189,23 +304,23 @@
     }
     const list = known || [];
     for (;;) {
-      const m = /@([^@\s]+)$/.exec(s);
-      if (!m) break;
-      const name = m[1].trim();
+      const at = s.lastIndexOf('@');
+      if (at < 0) break;
+      const m = takeScopeAtEnd(s, list);
+      if (m) {
+        s = s.slice(0, m.at).trim();
+        continue;
+      }
+      const name = s.slice(at + 1).trim();
       /* `@0` / `@2` 是「取哪一格」的位置后缀，不是指向 —— 交给 `parseLabelSpec` 去判坏没坏，
        * 别当字段名剥掉（否则 `开发者@0` 会被误报成「不是已配的字段」）。 */
       if (/^\d+$/.test(name)) break;
-      let hit = '';
-      for (const k of list) if (sameField(k, name)) { hit = k; break; }
-      if (!hit) {
-        return {
-          chip: orig,
-          name: name,
-          kind: SUFFIX_RE.test(name) ? 'suffix' : 'unknown',
-          suggest: suggestOf(name, list)
-        };
-      }
-      s = s.slice(0, m.index).trim();
+      return {
+        chip: orig,
+        name: name,
+        kind: SUFFIX_RE.test(name) ? 'suffix' : 'unknown',
+        suggest: suggestOf(name, list)
+      };
     }
     /* 【2.0.10 需求① · 用户纠正（原话）】「图片动态词指向这个字段是看这个指向字段图片 ocr 结果
      * 里面有没有命中图片动态词，和指向的字段是不是图片不冲突。你要判断也应该判断配的图片动态词
@@ -265,6 +380,7 @@
     scopeIssues: scopeIssues,
     scopeIssuesOf: scopeIssuesOf,
     splitChip: splitChip,
+    splitNeedTokens: splitNeedTokens,
     chipTags: parseChipTags,
     sameField: sameField,
     knownOf: knownOf,

@@ -1287,8 +1287,11 @@
 
     /* ② 动态字段：值用**用户自己写的 spec** 取（与 `needInfo` 同一份实现） */
     const parse = (KH.Fetch && typeof KH.Fetch.parseLabelSpec === 'function') ? KH.Fetch.parseLabelSpec : null;
-    const parts = String(meta.imgOcrNeed || '').split(/[,，、|;]/)
-      .map((w) => w.trim()).filter(Boolean)
+    const splitter = (KH.Scope && typeof KH.Scope.splitNeedTokens === 'function') ? KH.Scope.splitNeedTokens : null;
+    const rawParts = splitter ? splitter(String(meta.imgOcrNeed || ''), known)
+      : String(meta.imgOcrNeed || '').split(/[,，、|;]/);
+    const parts = rawParts
+      .map((w) => String(w == null ? '' : w).trim()).filter(Boolean)
       .map((w) => splitScope(w, known)).filter((p) => p.cmp);
     const mine = key ? parts.filter((p) => p.scopes.some((sc) => sameField(sc, key))) : [];
     const pick = mine.length ? mine : parts.filter((p) => !p.scopes.length);
@@ -1373,7 +1376,10 @@
   function needSpecs(rawLabels, field, known, withCmp) {
     const out = [];
     const parse = (KH.Fetch && typeof KH.Fetch.parseLabelSpec === 'function') ? KH.Fetch.parseLabelSpec : null;
-    const parts = String(rawLabels || '').split(/[,，、|;]/)
+    const kn = known || [];
+    const splitter = (KH.Scope && typeof KH.Scope.splitNeedTokens === 'function') ? KH.Scope.splitNeedTokens : null;
+    const rawParts = splitter ? splitter(String(rawLabels || ''), kn) : String(rawLabels || '').split(/[,，、|;]/);
+    const parts = rawParts
       .map((w) => w.trim()).filter(Boolean)
       .map((w) => splitScope(w, known || []));
     const key = String(field == null ? '' : field).trim();

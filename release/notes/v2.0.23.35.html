@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="paper" data-mode="auto" data-style="80">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-IWz6I1ZnM5GLy/wsQ1vnBlEDqPNGdkZrdLf6gq76JbA=' 'sha256-U29bHzy4sZKP875375HeDK+KOJw9yvgTM3ocXP1TGOw=' 'self'; style-src 'unsafe-inline' 'self'; img-src data:; font-src data:; media-src data:; connect-src 'self'; form-action 'none'; base-uri 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="generator" content="Answer me with HTML 0.6.4">
+<title>2.0.23.35 · 动态词解析与专注重建修复</title>
+<link rel="stylesheet" href="assets/e6b9e86b0f8507ff.css">
+</head>
+<body>
+<div class="am-toolbar" data-am-root-lang="zh-CN" data-am-root-theme="paper" data-am-root-mode="auto" data-am-root-style="80">
+<button class="am-btn am-btn--update" type="button" data-am="update" popovertarget="am-update" aria-label="新版本 0.6.5" hidden>● <span class="am-update-text">新版本 <bdi>0.6.5</bdi></span></button>
+<label class="am-pick">主题<select data-am="theme"><option value="blueprint">图纸</option><option value="shadcn">卡片</option><option value="paper" selected>纸张</option></select></label>
+<label class="am-pick">明暗<select data-am="mode"><option value="auto" selected>跟随系统</option><option value="light">亮</option><option value="dark">暗</option></select></label>
+<button class="am-btn" type="button" data-am="scale-down" data-min="0.8" data-max="1.5" data-step="0.05" aria-label="缩小文字" title="缩小文字" hidden>A−</button><button class="am-btn" type="button" data-am="scale-up" data-min="0.8" data-max="1.5" data-step="0.05" aria-label="放大文字" title="放大文字" hidden>A+</button>
+<button class="am-btn am-btn--reply" type="button" data-am="reply" data-ui="{&quot;button&quot;:&quot;回复&quot;,&quot;comment&quot;:&quot;评论&quot;,&quot;commentHint&quot;:&quot;对这个面板的意见&quot;,&quot;title&quot;:&quot;你的回复&quot;,&quot;hint&quot;:&quot;复制后粘贴回和 Agent 的对话，它会按你的选择和意见继续。&quot;,&quot;copy&quot;:&quot;复制回复&quot;,&quot;copyFailed&quot;:&quot;复制失败 — 请按 Cmd/Ctrl+C&quot;,&quot;close&quot;:&quot;关闭&quot;,&quot;suggested&quot;:&quot;建议&quot;,&quot;empty&quot;:&quot;先选择选项，或在面板上写评论。&quot;,&quot;decisions&quot;:&quot;决定&quot;,&quot;comments&quot;:&quot;评论&quot;,&quot;confirmed&quot;:&quot;确认了建议&quot;,&quot;untouched&quot;:&quot;未作答，建议&quot;,&quot;was&quot;:&quot;原为&quot;,&quot;typed&quot;:&quot;以 \&quot;&gt;\&quot; 开头的行是读者输入的文字。&quot;,&quot;raw&quot;:&quot;查看将复制的文本&quot;,&quot;preview&quot;:&quot;预览&quot;,&quot;count&quot;:{&quot;answered&quot;:&quot;已作答 {n} 项&quot;,&quot;comments&quot;:&quot;评论 {n} 条&quot;,&quot;remarks&quot;:&quot;标注 {n} 处&quot;},&quot;done&quot;:&quot;已复制 ✓&quot;,&quot;remarks&quot;:&quot;标注&quot;,&quot;kinds&quot;:{&quot;suggestion&quot;:&quot;建议&quot;,&quot;keep&quot;:&quot;保留&quot;,&quot;question&quot;:&quot;疑问&quot;,&quot;concern&quot;:&quot;关注&quot;}}">回复</button>
+<button class="am-btn am-btn--remark" type="button" data-am="remark" data-ui="{&quot;button&quot;:&quot;标注&quot;,&quot;need&quot;:&quot;选择标签后才能保存&quot;,&quot;hint&quot;:&quot;批注（可选）&quot;,&quot;save&quot;:&quot;保存&quot;,&quot;remove&quot;:&quot;删除&quot;,&quot;clear&quot;:&quot;清除所有标注&quot;,&quot;clearConfirm&quot;:&quot;再次点击以清除 {n} 条标注&quot;,&quot;section&quot;:&quot;标注&quot;,&quot;kinds&quot;:{&quot;suggestion&quot;:&quot;建议&quot;,&quot;keep&quot;:&quot;保留&quot;,&quot;question&quot;:&quot;疑问&quot;,&quot;concern&quot;:&quot;关注&quot;}}">标注</button>
+<button class="am-btn" type="button" data-am="copy" data-done="已复制 ✓" data-failed="复制失败">复制源稿</button>
+<button class="am-btn am-btn--export" type="button" data-am="export" popovertarget="am-export" aria-haspopup="menu" aria-expanded="false" aria-controls="am-export" hidden>导出</button>
+</div>
+<div class="am-update" id="am-update" popover>
+<p class="am-update-title">新版本 <bdi>0.6.5</bdi></p>
+<p>当前 <bdi>0.6.4</bdi>。生成此页时检测到新版本。</p>
+<p class="am-update-label">这次更新：</p>
+<ul class="am-update-notes"><li>新增 explorer 模板：能一层层点进去的架构浏览页</li><li>打开 resize 后，读者能调页面宽度，下一页沿用</li><li>diff 块标出改动的词，图片可以点开看大图</li></ul>
+<p class="am-update-label">在终端运行：</p>
+<div class="am-update-row"><code dir="ltr">dsh plugin --profile desktop up answer-me-with-html</code><button class="am-btn" type="button" data-am="copy-text" data-text="dsh plugin --profile desktop up answer-me-with-html" data-done="已复制 ✓">复制</button></div>
+<p class="am-update-label">或者告诉 Agent：</p>
+<div class="am-update-row"><span>更新 answer-me-with-html</span><button class="am-btn" type="button" data-am="copy-text" data-text="更新 answer-me-with-html" data-done="已复制 ✓">复制</button></div>
+<a href="https://github.com/QingYunA/answer-me-with-html/releases" target="_blank" rel="noopener">查看更新内容</a>
+</div>
+<div class="am-export" id="am-export" popover role="menu" aria-label="导出" data-working="正在生成…" data-copied="已复制 ✓" data-saved="已保存 ✓" data-failed="导出失败" data-unavailable-browser="当前浏览器不支持导出图片。" data-unavailable-clipboard="当前浏览器不支持写入剪贴板。" data-unavailable-policy="当前预览窗口未开启剪贴板权限，不支持复制。" data-unverified-effect="当前浏览器导出效果可能不保证。">
+<button class="am-export-item" type="button" role="menuitem" data-export="copy" aria-describedby="am-export-copy-note"><span>复制为图片</span><small class="am-export-note" id="am-export-copy-note" aria-hidden="true"></small></button>
+<button class="am-export-item" type="button" role="menuitem" data-export="download" aria-describedby="am-export-download-note"><span>下载 PNG</span><small class="am-export-note" id="am-export-download-note" aria-hidden="true"></small></button>
+<button class="am-export-item" type="button" role="menuitem" data-export="pdf" aria-describedby="am-export-pdf-note"><span>保存为 PDF</span><small class="am-export-note" id="am-export-pdf-note" aria-hidden="true"></small></button>
+</div>
+<main class="am-sheet">
+<header class="am-head"><p class="am-colophon">Generated by <a href="https://github.com/QingYunA/answer-me-with-html" target="_blank" rel="noopener">Answer me with HTML</a> 0.6.4 · 2026-12-24 14:01 · <a href="https://github.com/QingYunA/answer-me-with-html" target="_blank" rel="noopener">★ Star on GitHub</a></p><h1>2.0.23.35 · 动态词解析与专注重建修复</h1><p class="am-sub">修复图片动态词在指向字段或取值后缀含有特殊字符时被拆散的问题；专注模式下非专注标签页保持休眠，切走再切回不再触发重建。</p><div class="am-intro am-md"><div class="am-md"><p>2.0.23.35 修复两项测试版问题：图片动态词的词条解析，以及专注模式切换标签页后的生命周期。本轮不改命中、比对与框色的判定口径。</p>
+</div></div></header>
+<div class="am-frame">
+<div class="am-ruler am-ruler--top" aria-hidden="true"><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span></div><div class="am-ruler am-ruler--bottom" aria-hidden="true"><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span></div><div class="am-ruler am-ruler--left" aria-hidden="true"><span>A</span><span>B</span><span>C</span><span>D</span></div><div class="am-ruler am-ruler--right" aria-hidden="true"><span>A</span><span>B</span><span>C</span><span>D</span></div>
+<div class="am-grid" style="--cols: 2">
+<section class="am-panel" id="panel-A">
+<header class="am-panel-head"><span class="am-panel-id">A</span><h2>图片动态词：特殊字符不再误拆</h2><span class="am-panel-meta">解析 · 词条</span></header>
+<div class="am-panel-body"><div class="am-md"><ul>
+<li>旧实现无条件按逗号、顿号、分号切分图片动态词。</li>
+<li>后缀或指向内部含有这些符号时，一条配置会被拆成几段失效的词。</li>
+<li>例如 <code>开发者^甲,乙@承诺函</code> 现在作为完整的一条参与取值与判定。</li>
+<li>只有竖线 <code>|｜</code> 始终分隔词条，后缀与指向内部的逗号、顿号、分号、空白保留。</li>
+<li>没有后缀或指向较少的普通配置不受影响。</li>
+</ul>
+</div></div>
+</section>
+<section class="am-panel" id="panel-B">
+<header class="am-panel-head"><span class="am-panel-id">B</span><h2>取值与展示使用同一套解析</h2><span class="am-panel-meta">判定 · 同口径</span></header>
+<div class="am-panel-body"><div class="am-md"><ul>
+<li>图片动态词命中判定与 <code>#比</code> 目标取值共用同一个词条分词器。</li>
+<li>配置弹窗的字段胶囊、重要笔记合并行的动态词清单也同步采用这套解析。</li>
+<li>指向字段名含空白或分隔符时，判定侧与界面侧都能正确识别。</li>
+<li>新增端到端回归：带逗号后缀的两条动态词整条交给抓取字段，再按图上文字判命中。</li>
+</ul>
+</div></div>
+</section>
+<section class="am-panel" id="panel-C">
+<header class="am-panel-head"><span class="am-panel-id">C</span><h2>专注模式：非专注页保持休眠</h2><span class="am-panel-meta">专注 · 生命周期</span></header>
+<div class="am-panel-body"><div class="am-md"><ul>
+<li>专注模式开启后，非专注标签页不启动高亮、抓取、OCR、政策缓存或重要笔记悬窗。</li>
+<li>休眠页只保留轻量消息监听，用于同步专注状态。</li>
+<li>配置、站点门禁与换页通知不会让休眠页启动调度器或观察器。</li>
+<li>临时启用或关闭专注后，需要工作的页面按需启动一次。</li>
+</ul>
+</div></div>
+</section>
+<section class="am-panel" id="panel-D">
+<header class="am-panel-head"><span class="am-panel-id">D</span><h2>切走再切回不再触发重建</h2><span class="am-panel-meta">专注 · 切页</span></header>
+<div class="am-panel-body"><div class="am-md"><ul>
+<li>专注页或临时启用页在专注模式开启期间切走，不再安排延迟清理。</li>
+<li>页面再次收到换页通知时，已在运行的页面只同步状态，不重复启动。</li>
+<li>状态切换进入串行链，后到的休眠通知不会被在途启动反超。</li>
+<li>唤醒后补做休眠期间跳过的临时任务，每项最多一次。</li>
+</ul>
+</div></div>
+</section>
+<section class="am-panel am-span-wide" id="panel-E" style="grid-column: span 2" data-span="2">
+<header class="am-panel-head"><span class="am-panel-id">E</span><h2>验证与发布</h2><span class="am-panel-meta">回归 · 发版</span></header>
+<div class="am-panel-body"><div class="am-md"><ul>
+<li>单测 2009 项通过，共 157 份 spec、10609 次断言。</li>
+<li>新增图片动态词特殊字符解析回归，以及专注模式休眠与防重建回归。</li>
+<li>机械红线 97 项通过，完整性检查与体积预算检查通过。</li>
+<li>本次发布测试通道 2.0.23.35，稳定通道继续保持 2.0.23 不动。</li>
+</ul>
+</div></div>
+</section>
+</div>
+</div>
+</main>
+<textarea id="am-source" hidden readonly aria-hidden="true">---
+template: sheet
+theme: paper
+title: &quot;2.0.23.35 · 动态词解析与专注重建修复&quot;
+subtitle: &quot;修复图片动态词在指向字段或取值后缀含有特殊字符时被拆散的问题；专注模式下非专注标签页保持休眠，切走再切回不再触发重建。&quot;
+cols: 2
+---
+
+2.0.23.35 修复两项测试版问题：图片动态词的词条解析，以及专注模式切换标签页后的生命周期。本轮不改命中、比对与框色的判定口径。
+
+## 图片动态词：特殊字符不再误拆 {meta=&quot;解析 · 词条&quot;}
+
+- 旧实现无条件按逗号、顿号、分号切分图片动态词。
+- 后缀或指向内部含有这些符号时，一条配置会被拆成几段失效的词。
+- 例如 `开发者^甲,乙@承诺函` 现在作为完整的一条参与取值与判定。
+- 只有竖线 `|｜` 始终分隔词条，后缀与指向内部的逗号、顿号、分号、空白保留。
+- 没有后缀或指向较少的普通配置不受影响。
+
+## 取值与展示使用同一套解析 {meta=&quot;判定 · 同口径&quot;}
+
+- 图片动态词命中判定与 `#比` 目标取值共用同一个词条分词器。
+- 配置弹窗的字段胶囊、重要笔记合并行的动态词清单也同步采用这套解析。
+- 指向字段名含空白或分隔符时，判定侧与界面侧都能正确识别。
+- 新增端到端回归：带逗号后缀的两条动态词整条交给抓取字段，再按图上文字判命中。
+
+## 专注模式：非专注页保持休眠 {meta=&quot;专注 · 生命周期&quot;}
+
+- 专注模式开启后，非专注标签页不启动高亮、抓取、OCR、政策缓存或重要笔记悬窗。
+- 休眠页只保留轻量消息监听，用于同步专注状态。
+- 配置、站点门禁与换页通知不会让休眠页启动调度器或观察器。
+- 临时启用或关闭专注后，需要工作的页面按需启动一次。
+
+## 切走再切回不再触发重建 {meta=&quot;专注 · 切页&quot;}
+
+- 专注页或临时启用页在专注模式开启期间切走，不再安排延迟清理。
+- 页面再次收到换页通知时，已在运行的页面只同步状态，不重复启动。
+- 状态切换进入串行链，后到的休眠通知不会被在途启动反超。
+- 唤醒后补做休眠期间跳过的临时任务，每项最多一次。
+
+## 验证与发布 {span=2 meta=&quot;回归 · 发版&quot;}
+
+- 单测 2009 项通过，共 157 份 spec、10609 次断言。
+- 新增图片动态词特殊字符解析回归，以及专注模式休眠与防重建回归。
+- 机械红线 97 项通过，完整性检查与体积预算检查通过。
+- 本次发布测试通道 2.0.23.35，稳定通道继续保持 2.0.23 不动。
+
+</textarea>
+<script src="assets/216cfa2356673391.js"></script>
+</body>
+</html>

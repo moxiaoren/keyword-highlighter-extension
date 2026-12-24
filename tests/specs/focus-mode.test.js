@@ -223,15 +223,20 @@ module.exports = async function run() {
     truthy(/TAB_DISABLED_QUERY\]:[\s\S]{0,400}focusInfoForTab\(/.test(sw), '内容脚本自检回执要带专注态');
   });
 
-  await test('★ 内容脚本：同步专注标记、收到 FOCUS_CHANGED 重查并重评上下线、STATE_QUERY 带回专注态', async () => {
+  await test('★ 内容脚本：同步专注标记、FOCUS_CHANGED 串行对齐角色，休眠不 boot、STATE_QUERY 带回专注态', async () => {
     const ct = code(readSrc('content/content.js'));
     truthy(/KH\.SiteRules\.markFocus\(focus\)/.test(ct), 'syncTabDisabled 要把专注态写进 SiteRules');
     truthy(/case MSG\.FOCUS_CHANGED:/.test(ct), '内容脚本要处理 FOCUS_CHANGED');
-    truthy(/syncTabDisabled\(\)\.then\(\(\) => KH\.boot\(\)\)\.then\(ok => markState\(ok\)\)/.test(ct), 'FOCUS_CHANGED 后要重查再 boot 重评');
+    truthy(/reconcileTabState\('focus'\)/.test(ct), 'FOCUS_CHANGED 后要走串行角色对齐');
+    truthy(/reconcileChain\s*=\s*job\.then/.test(ct), '角色对齐必须串行，防止在途 boot 反超后到的休眠');
+    truthy(/function enterFocusDormant/.test(ct) && /KH\.destroy\(\)/.test(ct), '专注外页面要真正下线');
+    truthy(/if \(f\.mode && f\.allowed === false\)\s*\{\s*enterFocusDormant\(\);/.test(ct), '专注外判定必须先于任何 boot');
+    truthy(/if \(runtimeStarted && !focusDormant\)/.test(ct), '允许页重复收到 FOCUS_CHANGED 时不得重新 boot');
+    truthy(/if \(area !== 'local' \|\| focusDormant \|\| !runtimeStarted\) return;/.test(ct), '休眠页忽略配置热更新');
+    truthy(/if \(focusDormant\) return false;/.test(ct), '休眠页忽略站点门禁热更新');
     truthy(/focusMode:\s*!!\(KH\.SiteRules && KH\.SiteRules\.focusInfo/.test(ct), 'STATE_QUERY 回执要带 focusMode');
     truthy(/focusAllowed:/.test(ct), 'STATE_QUERY 回执要带 focusAllowed');
   });
-
   await test('★ 弹窗：有专注模式开关与状态文字；专注外按钮改为「临时启用本标签页」，失败回滚 toast', async () => {
     const html = readSrc('popup/popup.html');
     truthy(/id="chk-focus"/.test(html) && /id="focus-state"/.test(html) && /id="lbl-focus"/.test(html));

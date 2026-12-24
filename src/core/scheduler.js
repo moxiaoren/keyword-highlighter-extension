@@ -817,6 +817,10 @@
       if (this._visHandler) document.removeEventListener('visibilitychange', this._visHandler);
       if (!this._config || this._config.suspendInactiveTab === false) return;
       this._visHandler = () => {
+        /* 【2.0.23.35 专注模式】专注页 / 临时启用页在模式开启期间切走保留现场：
+         * 不排视觉清理、不因切回再请求重建；非专注页本就不该启动调度器。 */
+        const fi = (KH.SiteRules && KH.SiteRules.focusInfo) ? KH.SiteRules.focusInfo() : null;
+        if (fi && fi.mode) { this.cancelInactiveClear(); return; }
         if (document.hidden) {
           /* 【2.0.6.2 需求⑤】切走时**先别清**，等后台广播"新页是谁"（`MSG.TAB_SWITCH`）：
            *   · 新页不可高亮（黑名单 / 白名单以外 / 该站禁用 / chrome 内部页）⇒ 本页高亮与
@@ -836,6 +840,12 @@
       document.addEventListener('visibilitychange', this._visHandler);
     },
 
+    /** 收掉"切走后延迟清理"的待办，不清任何仍在运行的现场。 */
+    cancelInactiveClear() {
+      if (this._visClearTimer) clearTimeout(this._visClearTimer);
+      this._visClearTimer = null;
+    },
+
     /** 只清**视觉**：保留命中表与识别缓存（切回时 `request(gap:0)` 立即重画） */
     clearInactive(reason) {
       /* 必须走 Rebuilder.clear（唯一清理出口）—— 直接调 Renderer.clear() 就是
@@ -853,9 +863,10 @@
      * 只在"本页刚切走、清理还没落地"的那个窗口内处理；判定用唯一实现 `SiteRules.shouldHighlight`。
      */
     noteTabSwitch(url) {
+      const fi = (KH.SiteRules && KH.SiteRules.focusInfo) ? KH.SiteRules.focusInfo() : null;
+      if (fi && fi.mode) { this.cancelInactiveClear(); return; }
       if (!this._visClearTimer) return;
-      clearTimeout(this._visClearTimer);
-      this._visClearTimer = null;
+      this.cancelInactiveClear();
       const c = this._config || {};
       const href = String(url || '');
       let host = '';
@@ -870,8 +881,7 @@
     /** 全量下线（destroy / 切站点 / 插件停用） */
     teardownAll() {
       this.teardownObserver();
-      clearTimeout(this._visClearTimer);
-      this._visClearTimer = null;
+      this.cancelInactiveClear();
       /* 【2.0.10 性能体检】可见性回调是挂在 document 上的，下线必须摘掉，
        * 否则 destroy 之后切回前台还会拿旧回调去比 URL（换站点时最容易踩）。 */
       if (this._visBound && this._visCatch) {

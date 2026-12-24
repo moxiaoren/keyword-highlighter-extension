@@ -26,6 +26,16 @@
 
   /* ---------------- ① 启动 ---------------- */
 
+  /* 【2.0.23.35 专注模式】生命周期只有两种：运行态 / 专注休眠态。
+   * 休眠态（专注模式开启、本页不在专注页也不是临时启用页）连 boot 都不调用，
+   * 不装观察器、不跑高亮/OCR/政策缓存/PDF 暂存；消息只做轻量状态同步。
+   * 所有上下线都排进同一条串行链，后到的 FOCUS_CHANGED 不会被在途 boot 反超。 */
+  let focusDormant = false;
+  let runtimeStarted = false;
+  let reconcileChain = Promise.resolve();
+  let pdfStashTried = false;
+  let policyCacheTried = false;
+
   /**
    * 【2.0.7.2 需求⑤】先把"本标签页是否被标签页级临时禁用"对齐，再 boot。
    * 为什么必须问后台：`chrome.storage.session` 只有扩展自己的页面与后台能读，内容脚本读不到；
@@ -37,6 +47,7 @@
   async function syncTabDisabled() {
     let off = false;
     let focus = { mode: false, allowed: true };
+    let reachable = true;
     try {
       const r = await chrome.runtime.sendMessage({ type: MSG.TAB_DISABLED_QUERY });
       off = !!(r && r.ok && r.disabled);
@@ -45,15 +56,68 @@
     } catch (e) {
       off = false;
       focus = { mode: false, allowed: true };   // 通信失败按放行处理（与上面 off=false 的取舍一致）
+      reachable = false;
     }
     if (KH.SiteRules && KH.SiteRules.markTabDisabled) KH.SiteRules.markTabDisabled(off);
     if (KH.SiteRules && KH.SiteRules.markFocus) KH.SiteRules.markFocus(focus);
-    return off;
+    return { off: off, focus: focus, reachable: reachable };
   }
 
-  /** 先对齐标签页禁用态、再启动（顺序不能反：boot 内部的门禁会读那个标记） */
+  /** 进入专注休眠：摘掉所有调度/视觉/注册表/悬窗，但保留消息监听等轻量入口。 */
+  function enterFocusDormant() {
+    if (focusDormant) return;
+    focusDormant = true;
+    runtimeStarted = false;
+    if (KH.Scheduler && KH.Scheduler.cancelInactiveClear) KH.Scheduler.cancelInactiveClear();
+    try {
+      if (KH.state && KH.state.booted) KH.destroy();
+    } catch (err) { console.error('[KH] 进入专注休眠时下线失败', err); }
+    markState(false);
+  }
+
+  /** 真正启动一次；先对齐标签页禁用态与专注态，专注外的页面绝不 boot。 */
+  async function reconcileNow(kind) {
+    const sync = await syncTabDisabled();
+    const f = sync.focus || { mode: false, allowed: true };
+    if (f.mode && f.allowed === false) {
+      enterFocusDormant();
+      return false;
+    }
+    /* 已休眠且后台暂时问不到：保守继续睡，等下一次推送/FOCUS_CHANGED 再唤醒。 */
+    if (!sync.reachable && focusDormant) {
+      markState(false);
+      return false;
+    }
+    if (KH.Scheduler && KH.Scheduler.cancelInactiveClear) KH.Scheduler.cancelInactiveClear();
+    /* 已经在运行且仍被允许（专注页 / 临时启用页 / 模式已关）：只同步标记，不 boot、不重建。 */
+    if (runtimeStarted && !focusDormant) {
+      return !!(KH.state && KH.state.siteEnabled);
+    }
+    focusDormant = false;
+    runtimeStarted = true;
+    let ok;
+    try {
+      ok = await KH.boot();
+    } catch (err) {
+      /* 启动失败必须允许下一次 FOCUS_CHANGED 重试，不能把 runtimeStarted 卡在 true。 */
+      runtimeStarted = false;
+      throw err;
+    }
+    /* 休眠期间跳过的机会式工作，这次真正被唤醒后补一次（不重复做）。 */
+    runPdfStash();
+    if (document.readyState === 'complete') runPolicyCache();
+    return ok;
+  }
+
+  function reconcileTabState(kind) {
+    const job = reconcileChain.then(() => reconcileNow(kind), () => reconcileNow(kind));
+    reconcileChain = job.then(() => {}, () => {});
+    return job;
+  }
+
+  /** 先对齐标签页状态、再按需启动（第一次 / 从专注休眠唤醒才 boot） */
   function bootWithTabState() {
-    return syncTabDisabled().then(() => KH.boot());
+    return reconcileTabState('boot');
   }
 
   /**
@@ -94,8 +158,19 @@
       });
     } catch (e) { /* 读不到就下次再说：缓存是加分项，不许影响高亮 */ }
   }
-  if (document.readyState === 'complete') setTimeout(cachePolicyText, 2000);
-  else window.addEventListener('load', () => setTimeout(cachePolicyText, 2000), { once: true });
+  function runPolicyCache() {
+    if (focusDormant || policyCacheTried) return;
+    policyCacheTried = true;
+    cachePolicyText();
+  }
+  if (document.readyState === 'complete') setTimeout(runPolicyCache, 2000);
+  else window.addEventListener('load', () => setTimeout(runPolicyCache, 2000), { once: true });
+
+  function runPdfStash() {
+    if (focusDormant || pdfStashTried) return;
+    pdfStashTried = true;
+    try { if (KH.Fetch && KH.Fetch.applyPdfStash) KH.Fetch.applyPdfStash(); } catch (e) {}
+  }
 
   bootWithTabState().then((ok) => {
     markState(ok);
@@ -109,15 +184,13 @@
 
   /* 【2.0.14.7 · B 档】页面被「同标签页跳转抓取」带走又拨回来时，地址存在后台：
    * 重新注入后按控件令牌认领（见 fetch.js 的 applyPdfStash）。 */
-  setTimeout(() => {
-    try { if (KH.Fetch && KH.Fetch.applyPdfStash) KH.Fetch.applyPdfStash(); } catch (e) {}
-  }, 1200);
+  setTimeout(runPdfStash, 1200);
 
   /* ---------------- ② 配置热更新 ---------------- */
 
   try {
     chrome.storage.onChanged.addListener((changes, area) => {
-      if (area !== 'local') return;
+      if (area !== 'local' || focusDormant || !runtimeStarted) return;
       /* 【2.0.15 · P3-A】只把**已知配置键**送进 applyConfig。
        * 病理：这里原来把每个变更键的 newValue 原样塞进 patch，而 applyConfig 首行是
        * 宽容 merge（未知键保留）⇒ 政策正文缓存 / 企业缓存 / OCR 模型与语言包标记这些
@@ -153,6 +226,11 @@
         case MSG.GLOBAL_CHANGED:
           /* 全局开关也要过门禁：全局开了但本站被白名单排除 / 被临时禁用时，
            * 实际仍处于失效态 —— 标记与回执都按 applyConfig 的真实结果给。 */
+          if (focusDormant) {
+            markState(false);
+            sendResponse({ ok: true, globalEnabled: !!msg.value, siteEnabled: false });
+            return false;
+          }
           KH.applyConfig({ globalEnabled: !!msg.value })
             .then((res) => {
               const on = !!(res && res.siteEnabled);
@@ -166,16 +244,16 @@
           /* 【2.0.7.2 需求⑤】后台刚改了本标签页的禁用态：**当场重评、当场上下线**，
            * 不许等下一次 boot —— 用户点了按钮，页面就该立刻变灰（或立刻恢复高亮）。 */
           if (KH.SiteRules && KH.SiteRules.markTabDisabled) KH.SiteRules.markTabDisabled(!!msg.disabled);
+          if (focusDormant) { markState(false); return false; }
           KH.boot().then(ok => markState(ok))
             .catch(e => console.error('[KH] 标签页禁用态热更新失败', e));
           return false;   // 后台推送，不需要回执（它只关心"该页有没有收到"）
         }
 
         case MSG.FOCUS_CHANGED: {
-          /* 【2.0.23.32 需求⑦】专注开关 / 专注页 / 临时启用清单变了：先向后台重查判定，再当场重评上下线。
-           * 非专注页：SiteRules.explain 返回 focus-off → KH.boot() 自己 destroy 掉高亮与重要笔记悬窗；
-           * 被切走的旧专注页同样在此下线。 */
-          syncTabDisabled().then(() => KH.boot()).then(ok => markState(ok))
+          /* 【2.0.23.35】专注开关 / 专注页 / 临时启用清单变了：串行对齐真实角色。
+           * 专注外页面进入休眠（不 boot）；仍被允许的页面只同步标记，绝不因切页广播重建。 */
+          reconcileTabState('focus').then(ok => markState(ok))
             .catch(e => console.error('[KH] 专注模式热更新失败', e));
           return false;
         }
@@ -187,6 +265,7 @@
            * SiteRules 那份真值表给，不在消息里传结论。 */
           const changedHost = msg && msg.host;
           if (changedHost && changedHost !== location.hostname) return false;   /* 别的站点，与我无关 */
+          if (focusDormant) return false;
           KH.boot().then(ok => markState(ok))
             .catch(e => console.error('[KH] 站点级门禁热更新失败', e));
           return false;
@@ -196,7 +275,7 @@
           /* 【2.0.6.2 需求⑤】切页了：新页可不可高亮由本页自己按配置判（SiteRules 唯一实现）。
            * 不可高亮 ⇒ 本页（即将看不见的那个页）什么都不清；可高亮 ⇒ 完全清理。
            * 返回 false：不需要回执，等它自己算完。 */
-          if (KH.Scheduler && typeof KH.Scheduler.noteTabSwitch === 'function') {
+          if (!focusDormant && KH.Scheduler && typeof KH.Scheduler.noteTabSwitch === 'function') {
             KH.Scheduler.noteTabSwitch(msg && msg.url);
           }
           return false;
@@ -261,6 +340,7 @@
    */
   window.addEventListener('pagehide', (e) => {
     if (e && e.persisted) return;
+    runtimeStarted = false;
     try { KH.destroy(); } catch (err) { /* 页面正在销毁，忽略 */ }
     markState(false);
   });

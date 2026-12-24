@@ -906,14 +906,21 @@
        * 只要有一个不是真配过的字段名就停手（剩下那段含 `@` 按普通词，老配置零影响）。
        * 与 img-ocr.js 的 `splitScope` 同口径，门禁在 tests/specs/imgkw-batch.test.js。 */
       const scopes = [];
-      for (;;) {
-        const at = KV_AT_RE.exec(name);
-        if (!at) break;
-        let hit = '';
-        for (const k of ks) { if (kvSameField(k, at[1])) { hit = k; break; } }
-        if (!hit) break;
-        if (scopes.indexOf(hit) < 0) scopes.unshift(hit);
-        name = name.slice(0, at.index).trim();
+      if (KH.Scope && typeof KH.Scope.splitChip === 'function') {
+        /* 与判定侧同一套解析：字段名可含空白或分隔符。 */
+        const parsed = KH.Scope.splitChip(body, ks);
+        scopes.push.apply(scopes, parsed.scopes || []);
+        name = parsed.name || '';
+      } else {
+        for (;;) {
+          const at = KV_AT_RE.exec(name);
+          if (!at) break;
+          let hit = '';
+          for (const k of ks) { if (kvSameField(k, at[1])) { hit = k; break; } }
+          if (!hit) break;
+          if (scopes.indexOf(hit) < 0) scopes.unshift(hit);
+          name = name.slice(0, at.index).trim();
+        }
       }
       return { raw: chip, name: name, scopes: scopes, scope: scopes.join(','), mark: mark, cmp: cmp };
     });
