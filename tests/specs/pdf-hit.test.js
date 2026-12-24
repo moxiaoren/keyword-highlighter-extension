@@ -177,12 +177,12 @@ module.exports = async function run() {
     const root = path.join(__dirname, '..', '..');
     const sw = fs.readFileSync(path.join(root, 'background', 'service-worker.js'), 'utf8');
     const hook = sw.slice(sw.indexOf('function mainWorldPdfHook'), sw.indexOf('function mainWorldPdfHookStop'));
-    truthy(hook.indexOf("closest('[data-kh-pdf-arm]')") >= 0, '★ 钩子要认插件打下的标记');
+    truthy(hook.indexOf("closest('[data-pdf-arm]')") >= 0, '★ 钩子要认插件打下的标记');
     truthy(hook.indexOf('if (armed && href && /^https?:/i.test(href)) { send(href); ev.preventDefault(); return; }') >= 0,
       '★ 标记内的一切 http(s) 锚点都要截地址 + 拦跳转（不再看 .pdf 后缀）');
     const fx = fs.readFileSync(path.join(root, 'src', 'features', 'fetch.js'), 'utf8');
-    truthy(fx.indexOf("setAttribute('data-kh-pdf-arm', String(requestId))") >= 0, '★ 点之前打标记');
-    truthy(fx.indexOf("removeAttribute('data-kh-pdf-arm')") >= 0, '★ 点完要摘标记（别误拦页面后续点击）');
+    truthy(fx.indexOf("setAttribute('data-pdf-arm', String(requestId))") >= 0, '★ 点之前打标记');
+    truthy(fx.indexOf("removeAttribute('data-pdf-arm')") >= 0, '★ 点完要摘标记（别误拦页面后续点击）');
   });
 
   suite('2.0.14.7 需求 · B 档：同标签页跳转 / 子 frame 开窗的 PDF 也要拿到地址');
@@ -208,7 +208,7 @@ module.exports = async function run() {
     truthy(/const PDF_GRAB_NAV_MS = 4000;/.test(sw), '★ 导航只认点击后 4 秒内（别把用户自己的跳转算进来）');
     const fn = sw.slice(sw.indexOf('function openPdfGrab'), sw.indexOf('async function pdfGrab('));
     truthy(/d\.frameId !== 0/.test(fn), '★ 只认顶层 frame 的导航');
-    truthy(/headIsPdf\(u\)\.then/.test(fn), '★ 地址必须真的是 PDF 才认领（普通跳转不许吃）');
+    truthy(/headIsPdf\(u, st\.pageUrl\)\.then/.test(fn), '★ 地址必须真的是 PDF 才认领（普通跳转不许吃）');
     truthy(fn.indexOf('chrome.tabs.update(tabId, { url: st.pageUrl })') >= 0, '★ 页面被带走了要拨回来');
     truthy(/navPending/.test(fn), '★ 同一次导航只处理一次');
   });

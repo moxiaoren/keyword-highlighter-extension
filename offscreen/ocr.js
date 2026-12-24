@@ -2900,18 +2900,32 @@
     const src = String((msg && msg.src) || '');
     if (!src) throw pdfErr('pdf-no-src', '没有 PDF 地址');
 
-    const ctl = (typeof AbortController === 'function') ? new AbortController() : null;
-    const timer = ctl ? setTimeout(() => { try { ctl.abort(); } catch (e) { /* ignore */ } }, PDF_FETCH_MS) : null;
     let buf = null;
-    try {
-      const r = await fetch(src, ctl ? { signal: ctl.signal } : undefined);
-      if (!r || !r.ok) throw pdfErr('pdf-fetch-failed', '取不到这份 PDF（HTTP ' + String(r && r.status) + '）');
-      buf = await r.arrayBuffer();
-    } catch (e) {
-      if (e && e.code) throw e;
-      throw pdfErr('pdf-fetch-failed', '取不到这份 PDF：' + String((e && e.message) || e));
-    } finally {
-      if (timer) clearTimeout(timer);
+    const inline = (msg && typeof msg.pdfData === 'string' && msg.pdfData) ? msg.pdfData : '';
+    if (inline) {
+      /* 【2.0.23.38 · 同页查看器】页面内 blob:/data: PDF：内容脚本已在页面源里读过并确认是 PDF，
+       * 连同任务带 base64 过来（离线解析不看地址协议）。 */
+      try {
+        const bin = atob(inline);
+        const u8 = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+        buf = u8.buffer;
+      } catch (e) {
+        throw pdfErr('pdf-data-invalid', '页面内 PDF 数据无法解码');
+      }
+    } else {
+      const ctl = (typeof AbortController === 'function') ? new AbortController() : null;
+      const timer = ctl ? setTimeout(() => { try { ctl.abort(); } catch (e) { /* ignore */ } }, PDF_FETCH_MS) : null;
+      try {
+        const r = await fetch(src, ctl ? { signal: ctl.signal } : undefined);
+        if (!r || !r.ok) throw pdfErr('pdf-fetch-failed', '取不到这份 PDF（HTTP ' + String(r && r.status) + '）');
+        buf = await r.arrayBuffer();
+      } catch (e) {
+        if (e && e.code) throw e;
+        throw pdfErr('pdf-fetch-failed', '取不到这份 PDF：' + String((e && e.message) || e));
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
     }
     if (!buf || !buf.byteLength) throw pdfErr('pdf-empty', '这份 PDF 是空的');
     if (buf.byteLength > PDF_MAX_BYTES) {

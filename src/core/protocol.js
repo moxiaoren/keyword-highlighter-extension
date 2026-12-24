@@ -119,6 +119,10 @@
      * payload { requestId } —— 后台只把「这次点击之后 1.2 秒内出现的标签」当自己的产物。
      * 用户真点的（isTrusted）钩子一律不上报，于是他那一下开出来的标签永远不会被关、被切。 */
     PDF_GRAB_SYNTH: 'kh:pdf:synth',
+    /* 【2.0.23.38 · 同页查看器】点击后页面没有新标签，而是在当前页插入 / 显示
+     * iframe/embed/object/frame。内容脚本把查看器里的地址报给后台验证：
+     * payload { requestId, url }；只认发起抓取的那个标签页、且只活在抓取窗口里。 */
+    PDF_GRAB_CANDIDATE: 'kh:pdf:candidate',
     /** 【2.0.14.7 · B 档】同标签页跳转拿到的地址要跨过一次页面重载：内容脚本重新注入后按控件令牌认领。 */
     PDF_STASH_QUERY: 'kh:pdf:stashQuery',
     /* 【2026-11-18 用户口径①】点 PDF 小标要打开**正文**：内容脚本开新标签不稳（站点可能拦），

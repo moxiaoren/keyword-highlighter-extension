@@ -71,6 +71,252 @@
     return abs;
   }
 
+  /* 【2.0.23.38 · 同页查看器】页面内 PDF 可能是 blob:/data: —— 地址只在页面源里有效。
+   * 内容脚本在自己的隔离世界里能 fetch 页面创建的 blob（真机 Edge 已验证）；后台 / offscreen 不能。
+   * 这里读一次原始字节：先核长度与文件头 %PDF-，再缓存字节与 base64，供离线识别与灯箱原件使用。 */
+  const LOCAL_PDF_MAX = 24 * 1024 * 1024;
+  const LOCAL_PDF_CACHE_BYTES = 64 * 1024 * 1024;
+  const LOCAL_PDF_CACHE_MAX = 8;
+  const localPdfStore = new Map();
+  const localPdfBusy = new Map();
+  const localPdfBad = new Map();
+  let localPdfBytesTotal = 0;
+  function localPdfUrlOf(raw) {
+    const s = String(raw == null ? '' : raw).trim();
+    if (/^blob:.+/i.test(s)) return s;
+    if (/^data:application\/(?:x-)?pdf[;,]/i.test(s)) return s;
+    return '';
+  }
+  function localPdfHasMagic(u8) {
+    if (!u8 || !u8.length) return false;
+    const n = Math.min(u8.length, 1024);
+    for (let i = 0; i + 4 < n; i++) {
+      if (u8[i] === 0x25 && u8[i + 1] === 0x50 && u8[i + 2] === 0x44 && u8[i + 3] === 0x46 && u8[i + 4] === 0x2d) return true;
+    }
+    return false;
+  }
+  function localBytesToB64(bytes) {
+    let out = '';
+    const step = 0x8000;
+    for (let i = 0; i < bytes.length; i += step) {
+      out += String.fromCharCode.apply(null, bytes.subarray(i, i + step));
+    }
+    return btoa(out);
+  }
+  function localPdfBytesOf(src) {
+    return localPdfStore.get(String(src == null ? '' : src)) || null;
+  }
+  function resolveLocalPdf(raw) {
+    const u = localPdfUrlOf(raw);
+    if (!u) return Promise.resolve(false);
+    const hit = localPdfStore.get(u);
+    if (hit) return Promise.resolve(true);
+    if (localPdfBad.has(u)) return Promise.resolve(false);
+    if (localPdfBusy.has(u)) return localPdfBusy.get(u);
+    const task = (async () => {
+      try {
+        const r = await fetch(u, { credentials: 'omit' });
+        if (!r || !r.ok) return false;
+        const declared = Number((r.headers && r.headers.get && r.headers.get('content-length')) || 0);
+        if (declared > LOCAL_PDF_MAX) return false;
+        const bytes = new Uint8Array(await r.arrayBuffer());
+        if (!bytes.length || bytes.length > LOCAL_PDF_MAX || !localPdfHasMagic(bytes)) return false;
+        const hold = new Uint8Array(bytes);
+        while (localPdfStore.size && (localPdfStore.size >= LOCAL_PDF_CACHE_MAX
+          || localPdfBytesTotal + hold.length > LOCAL_PDF_CACHE_BYTES)) {
+          const oldest = localPdfStore.keys().next();
+          if (oldest.done) break;
+          const old = localPdfStore.get(oldest.value);
+          localPdfBytesTotal -= (old && old.bytes && old.bytes.length) || 0;
+          localPdfStore.delete(oldest.value);
+        }
+        localPdfStore.set(u, { bytes: hold, b64: localBytesToB64(hold) });
+        localPdfBytesTotal += hold.length;
+        localPdfBad.delete(u);
+        return true;
+      } catch (e) { return false; }
+      finally { localPdfBusy.delete(u); }
+    })();
+    localPdfBusy.set(u, task);
+    task.then((ok) => {
+      if (!ok) {
+        localPdfBad.set(u, Date.now());
+        if (localPdfBad.size > 32) {
+          const first = localPdfBad.keys().next();
+          if (!first.done) localPdfBad.delete(first.value);
+        }
+      }
+    });
+    return task;
+  }
+
+  /* 同页查看器观察：只在一次 PDF 抓取窗口里活着，结束后立即断开，不改页面行为。
+   * 认 iframe/frame/embed/object 的 src/data：新增、属性变化、从隐藏切到可见都算。
+   * 普通 HTTP 地址不在这里判真假，交给后台按 HEAD / %PDF- 再核一次；
+   * blob:/data: 只接本地字节核得过的（见 resolveLocalPdf），避免把图片等 Blob 当 PDF。 */
+  const VIEWER_SEL = 'iframe[src],frame[src],embed[src],object[data]';
+  function pdfViewerRawSource(el) {
+    if (!el || el.nodeType !== 1) return '';
+    const tag = String(el.tagName || '').toUpperCase();
+    if (tag === 'OBJECT') return String(el.data || el.getAttribute('data') || '').trim();
+    if (tag === 'IFRAME' || tag === 'FRAME' || tag === 'EMBED') {
+      return String(el.src || el.getAttribute('src') || '').trim();
+    }
+    return '';
+  }
+  function pdfViewerVisible(el) {
+    try {
+      if (typeof el.checkVisibility === 'function') return el.checkVisibility({ checkOpacity: false, checkVisibilityCSS: true });
+      if (typeof el.getClientRects === 'function') return el.getClientRects().length > 0;
+    } catch (e) { /* 量不到按可见处理，交给地址与内容验证 */ }
+    return true;
+  }
+  function looksLikePdfViewer(el, raw) {
+    const s = String(raw || '');
+    if (!s) return false;
+    if (localPdfUrlOf(s)) return true;
+    if (/^(?:chrome-extension|moz-extension|extension):/i.test(s)) {
+      return /(?:[?&](?:file|url|src|pdf)=|pdf)/i.test(s);
+    }
+    let full = s;
+    try { full = new URL(s, location.href).href; } catch (e) { full = s; }
+    if (!/^https?:/i.test(full)) return false;
+    if (PDF_URL_RE.test(full.split('#')[0])) return true;
+    const type = String((el && (el.type || (el.getAttribute && el.getAttribute('type')))) || '').toLowerCase();
+    if (/application\/(?:x-)?pdf/.test(type)) return true;
+    const hint = [el && el.id, el && (typeof el.className === 'string' ? el.className : ''),
+      el && el.getAttribute && el.getAttribute('name'), el && el.getAttribute && el.getAttribute('title'),
+      el && el.getAttribute && el.getAttribute('aria-label')].join(' ');
+    if (/pdf|viewer|preview|document/i.test(hint)) return true;
+    try {
+      const sp = new URL(full).searchParams;
+      for (const k of ['file', 'url', 'src', 'pdf']) {
+        const v = sp.get(k);
+        if (v && /(?:^https?:|pdf|file|download)/i.test(v)) return true;
+      }
+    } catch (e) { /* ignore */ }
+    return false;
+  }
+  function watchPdfViewers(report) {
+    const MO = (typeof MutationObserver === 'function') ? MutationObserver
+      : ((typeof window !== 'undefined' && typeof window.MutationObserver === 'function') ? window.MutationObserver : null);
+    if (!MO || typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') return function () {};
+    const states = new WeakMap();
+    const observers = [];
+    const roots = new Set();
+    let stopped = false;
+    const eachViewer = (root, fn) => {
+      if (!root || typeof root.querySelectorAll !== 'function') return;
+      try {
+        const list = root.querySelectorAll(VIEWER_SEL);
+        for (let i = 0; i < list.length; i++) fn(list[i]);
+      } catch (e) { /* ignore */ }
+    };
+    function note(el, mode) {
+      if (stopped || !el || el.nodeType !== 1) return;
+      const raw = pdfViewerRawSource(el);
+      const visible = pdfViewerVisible(el);
+      let st = states.get(el);
+      if (!st) { st = { raw: '', visible: false, reported: false }; states.set(el, st); }
+      const changed = raw !== st.raw;
+      const becameVisible = visible && !st.visible;
+      st.raw = raw;
+      st.visible = visible;
+      if (!raw) return;
+      if (mode === 'initial') {
+        /* 【2.0.23.38 · 回归修复】启动时页面上已经存在的查看器只记基线，绝不当成本次点击打开的。
+         * 同一格多份 PDF 串行抓取时，上一份的查看器可能还开着；把它当成下一份的候选，
+         * 会让第二张牌认领第一份地址（错配）。之后只有 src 变了或从隐藏切到可见才补报。 */
+        st.reported = true;
+        return;
+      }
+      /* 只有可见查看器才算这次点击打开的 PDF：隐藏的预加载/打印 iframe 不算；
+       * 先隐藏、后显示时由 becameVisible 补报。 */
+      if (visible && (changed || becameVisible || (looksLikePdfViewer(el, raw) && !st.reported))) {
+        st.reported = true;
+        report(raw);
+      }
+    }
+    function scanTree(node, mode) {
+      if (!node || stopped) return;
+      if (node.nodeType === 1 && node.matches && node.matches(VIEWER_SEL)) note(node, mode);
+      eachViewer(node, (el) => note(el, mode));
+    }
+    function observeRoot(root, mode) {
+      if (!root || stopped || roots.has(root)) return;
+      roots.add(root);
+      try {
+        const mo = new MO((muts) => handle(muts));
+        mo.observe(root, {
+          subtree: true, childList: true, attributes: true,
+          attributeFilter: ['src', 'data', 'type', 'class', 'style', 'hidden', 'aria-hidden', 'open']
+        });
+        observers.push(mo);
+      } catch (e) { /* 观察不了就靠下面轮询 */ }
+      scanTree(root, mode);
+    }
+    function attachShadowTrees(node, mode) {
+      if (stopped) return;
+      let all = [];
+      if (node && node.nodeType === 1) {
+        if (node.shadowRoot) observeRoot(node.shadowRoot, mode);
+        if (node.shadowRoot) attachShadowTrees(node.shadowRoot, mode);
+      }
+      try { all = node && typeof node.querySelectorAll === 'function' ? node.querySelectorAll('*') : []; } catch (e) { all = []; }
+      for (let i = 0; i < all.length; i++) {
+        const el = all[i];
+        if (el && el.shadowRoot) observeRoot(el.shadowRoot, mode);
+      }
+    }
+    function handle(muts) {
+      if (stopped) return;
+      for (let i = 0; i < muts.length; i++) {
+        const m = muts[i];
+        if (m.type === 'childList') {
+          for (let j = 0; j < m.addedNodes.length; j++) {
+            const n = m.addedNodes[j];
+            if (!n || n.nodeType !== 1) continue;
+            scanTree(n, 'changed');
+            attachShadowTrees(n, 'changed');
+          }
+        } else if (m.type === 'attributes') {
+          const t = m.target;
+          if (!t || t.nodeType !== 1) continue;
+          if (t.matches && t.matches(VIEWER_SEL) && (m.attributeName === 'src' || m.attributeName === 'data' || m.attributeName === 'type')) {
+            note(t, 'changed');
+          } else {
+            scanTree(t, 'changed');
+            /* 查看器藏在页面已有的开放 shadow root 里时，宿主外层 class/style 变化也要扫进去 */
+            try {
+              const hs = t.shadowRoot ? [t] : [];
+              if (t.querySelectorAll) {
+                const inner = t.querySelectorAll('*');
+                for (let k = 0; k < inner.length; k++) if (inner[k].shadowRoot) hs.push(inner[k]);
+              }
+              for (const h of hs) if (h.shadowRoot) scanTree(h.shadowRoot, 'changed');
+            } catch (e) { /* ignore */ }
+          }
+        }
+      }
+    }
+    observeRoot(document, 'initial');
+    attachShadowTrees(document.documentElement || document, 'initial');
+    /* MutationObserver 看不到纯属性对象如 iframe.contentWindow.location 的赋值？同文档属性已覆盖；
+     * 这里再用低频轮询兜住 display/visibility 切换、src 属性反射延迟与开放 shadow root 的可见性变化。 */
+    const timer = setInterval(() => {
+      if (stopped) return;
+      scanTree(document, 'changed');
+      for (const root of roots) if (root !== document) scanTree(root, 'changed');
+    }, 300);
+    return function stop() {
+      stopped = true;
+      clearInterval(timer);
+      for (const mo of observers) { try { mo.disconnect(); } catch (e) {} }
+      observers.length = 0;
+      roots.clear();
+    };
+  }
+
   function pdfRefOf(el) {
     if (!el || !el.getAttribute) return '';
     const attr = (n) => String((el.getAttribute && el.getAttribute(n)) || '');
@@ -281,6 +527,7 @@
     if (!rt || !rt.sendMessage || !MSG.PDF_GRAB) { if (onDone) onDone(''); return; }
     const requestId = 'khp' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     let finished = false;
+    let stopViewer = null;
     /* 【2.0.14.5 · 用户 m13119】串行队列要能知道「这一份结束了（抓到/没抓到都一样）」，
      * 否则一次超时就把后面所有 PDF 卡死。`settled` 保证回调只走一次。 */
     let took = '';
@@ -299,17 +546,44 @@
           document.removeEventListener('kh:pdf:synth', onSynth, true);
         }
       } catch (e) {}
+      if (stopViewer) { try { stopViewer(); } catch (e) {} stopViewer = null; }
       if (autoPdfClicking) autoPdfClicking.delete(host);
     };
-    function take(url) {
-      if (finished || !url) return;
-      /* 页面把相对地址（assets/x.pdf）交给 window.open 是常态：取到的原始参数必须先绝对化。 */
-      const u = absPdfUrl(url);
-      if (!u) return;
+    function commit(u) {
+      if (finished || !u) return;
       cleanup(true);
       took = u;
       rememberAutoPdf(host, u);
       settle();
+    }
+    function take(url) {
+      if (finished || !url) return;
+      const raw = String(url == null ? '' : url).trim();
+      /* 同页查看器 / 同页 blob：先确认页面源里读得到且以 %PDF- 开头，才算抓到地址。 */
+      const local = localPdfUrlOf(raw);
+      if (local) {
+        resolveLocalPdf(local).then((ok) => { if (ok && !finished) commit(local); });
+        return;
+      }
+      /* 页面把相对地址（assets/x.pdf）交给 window.open 是常态：取到的原始参数必须先绝对化。 */
+      const u = absPdfUrl(raw);
+      if (!u) return;
+      commit(u);
+    }
+    /* 只在这次点击前后观察页面里的查看器。普通 HTTP 交后台验证；blob/data 在本地读字节验证。 */
+    function startViewer() {
+      if (finished || stopViewer) return;
+      stopViewer = watchPdfViewers((raw) => {
+        if (finished || !raw) return;
+        const local = localPdfUrlOf(raw);
+        if (local) {
+          resolveLocalPdf(local).then((ok) => { if (ok && !finished) commit(local); });
+          return;
+        }
+        try {
+          rt.sendMessage({ type: MSG.PDF_GRAB_CANDIDATE, requestId: requestId, url: String(raw) }, () => { void rt.lastError; });
+        } catch (e) {}
+      });
     }
     function onMsg(m) {
       if (!m || m.type !== MSG.PDF_GRAB_RESULT || m.requestId !== requestId) return;
@@ -327,9 +601,20 @@
       let d = ev && ev.detail;
       if (typeof d === 'string') { try { d = JSON.parse(d); } catch (e) { d = null; } }
       if (!d || d.requestId !== requestId) return;
-      take(d.url);
+      const raw = String(d.url == null ? '' : d.url).trim();
+      const local = localPdfUrlOf(raw);
+      if (local) {
+        /* 页面把 blob: PDF 交给 window.open：钩子已截住开窗，这里核完字节再同时回填与收工。 */
+        resolveLocalPdf(local).then((ok) => {
+          if (!ok || finished) return;
+          commit(local);
+          try { rt.sendMessage({ type: MSG.PDF_GRAB_DONE, requestId: requestId, url: local }, () => { void rt.lastError; }); } catch (e) {}
+        });
+        return;
+      }
+      take(raw);
       /* 钩子已经截到地址：叫后台立刻撤钩子，别干等 9 秒超时 */
-      try { rt.sendMessage({ type: MSG.PDF_GRAB_DONE, requestId: requestId, url: d.url }, () => { void rt.lastError; }); } catch (e) {}
+      try { rt.sendMessage({ type: MSG.PDF_GRAB_DONE, requestId: requestId, url: raw }, () => { void rt.lastError; }); } catch (e) {}
     }
     try {
       rt.onMessage.addListener(onMsg);
@@ -337,6 +622,7 @@
         document.addEventListener('kh:pdf:grabbed', onGrab, true);
         document.addEventListener('kh:pdf:synth', onSynth, true);
       }
+      if (!doClick) startViewer();
       /* click=真：这次是插件替用户点控件（钩子可以拦，不产生新标签）。
        * click=假：用户自己点的，**不许影响页面自身行为** —— 钩子只旁听地址，标签照常打开、也不关。 */
       /* key 是控件令牌（autoPdfTokenKey）：同标签页跳转会把页面带走，地址得靠它跨过重载认领回来 */
@@ -347,14 +633,15 @@
         if (doClick) setTimeout(() => {
           try {
             if (finished) return;
+            startViewer();
             /* 【2.0.14.6 · 用户 m13895】主世界钩子靠这个标记认出「这次点击是插件发起的」。
              * 标记内的锚点不论有没有 .pdf 后缀，钩子都截下 href 并拦掉跳转 —— 服务端返回 PDF 的
              * `/download?id=1` 这类地址旧实现认不出来，只能真开一个标签再由后台关掉（页签栏就闪了）。 */
-            try { host.setAttribute('data-kh-pdf-arm', String(requestId)); } catch (e) {}
+            try { host.setAttribute('data-pdf-arm', String(requestId)); } catch (e) {}
             host.click();
           } catch (e) {}
           /* 只活到这次点击派发完：200ms 后摘掉，别让页面后续点击被误拦。 */
-          setTimeout(() => { try { host.removeAttribute('data-kh-pdf-arm'); } catch (e) {} }, 200);
+          setTimeout(() => { try { host.removeAttribute('data-pdf-arm'); } catch (e) {} }, 200);
         }, res && res.armed ? 20 : 60);
       });
       /* 替用户点的那次只用等一个抓取窗口：钩子命中是即时的，钩子没装上时后台也会在
@@ -370,6 +657,10 @@
     document.addEventListener('click', (ev) => {
       const t = ev && ev.target;
       if (!t || !t.closest) return;
+      /* 插件自己合成的那一下已经由 openGrabWindow 开了抓取会话，不能再被这里当成
+       * 「用户点击」另开一个 click=false 的会话 —— 否则会把前一个会话顶掉，
+       * 既丢掉合成点击的归属校验，也会让同页查看器的候选找不到存活的抓取窗口。 */
+      try { if (t.closest('[data-pdf-arm]')) return; } catch (e) {}
       let host = null;
       try { host = t.closest(AUTO_PDF_SEL); } catch (e) { host = null; }
       if (!host || autoPdfOf(host)) return;
@@ -2891,6 +3182,8 @@
     pdfRefOf, pdfPlaceholder,
     /* 【2026-11-18 用户口径】没有地址的 PDF 控件：只读判据 + 单测注入口（点一次→抓新标签地址） */
     AUTO_PDF_SEL, autoPdfHostOf, autoPdfControlOf, autoPdfOf, autoPdfKeyOf, autoPdfTokenKey, rememberAutoPdf, absPdfUrl, applyPdfStash,
+    /* 【2.0.23.38】同页查看器的页面内 PDF：内容侧取字节，供 OCR 任务与灯箱原件共用 */
+    localPdfUrlOf, resolveLocalPdf, localPdfBytesOf,
     rowsToTableHtml, blockFor, triggerOk, fakeRightValue, nearestTable, isPlaceholderText,
     /* 图片选项（仅图片 / 前 N 张）：单测直接锁 */
     applyImgPolicy,

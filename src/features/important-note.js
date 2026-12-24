@@ -3516,6 +3516,21 @@
         /* 【2.0.16.17 · 体检】记下这次打开的身份，close() 会 +1：回调回来时对不上就是过期请求
          * （用户在「正在打开原件…」期间就关了灯箱），此时既不建缓存也不重画。 */
         const seq = host._lbSeq || 0;
+        /* 【2.0.23.38 · 同页查看器】页面内 blob:/data: PDF 的字节已经由内容脚本校验并缓存：
+         * 直接用同一份字节建本地 Blob URL 给内建阅读器，不走后台（后台访问不了页面的 blob）。 */
+        const localPdf = (KH.Fetch && typeof KH.Fetch.localPdfBytesOf === 'function')
+          ? KH.Fetch.localPdfBytesOf(src) : null;
+        if (localPdf && localPdf.bytes) {
+          try {
+            const made = URL.createObjectURL(new Blob([localPdf.bytes], { type: 'application/pdf' }));
+            pdfCache[src] = { url: made };
+            if (host._apply) host._apply();
+          } catch (e) {
+            pdfCache[src] = { error: KH.OcrCopy.VIEW.lbPdfFail };
+            if (host._apply) host._apply();
+          }
+          return;
+        }
         runtime.sendMessage({ type: MSG.PDF_BYTES, url: src }, (res) => {
           const stale = (host._lbSeq || 0) !== seq;
           let made = '';

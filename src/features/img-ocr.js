@@ -1808,6 +1808,12 @@
     let payload = null;
     if (isPdf) {
       payload = { src: cls.src };
+      /* 【2.0.23.38 · 同页查看器】blob:/data: PDF 只在发起页可读：内容脚本已校验并缓存了字节，
+       * 随任务带 base64 给离线解析器，不要求后台/offscreen 去访问页面私有地址。 */
+      try {
+        const localPdf = KH.Fetch && KH.Fetch.localPdfBytesOf ? KH.Fetch.localPdfBytesOf(cls.src) : null;
+        if (localPdf && localPdf.b64) payload.pdfData = localPdf.b64;
+      } catch (e) { /* 没有本地字节就按普通地址走 */ }
     } else if (cls.viaCanvas) {
       let dataUrl = null;
       try { dataUrl = canvasDataUrl(entry.img); } catch (e) { dataUrl = null; }

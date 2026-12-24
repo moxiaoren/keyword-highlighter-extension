@@ -512,13 +512,77 @@ function pdfUrlOf(u) {
   if (!s) return '';
   return pdfDirectOf(s) || pdfDirectOf(grabParamUrl(s));
 }
-function headIsPdf(u) {
+function pdfMagicIn(u8) {
+  if (!u8 || !u8.length) return false;
+  const n = Math.min(u8.length, 1024);
+  for (let i = 0; i + 4 < n; i++) {
+    if (u8[i] === 0x25 && u8[i + 1] === 0x50 && u8[i + 2] === 0x44 && u8[i + 3] === 0x46 && u8[i + 4] === 0x2d) return true;
+  }
+  return false;
+}
+/* 【2.0.23.38 · 同页查看器】验证候选地址是不是 PDF。
+ * 有的站点不认 HEAD（405/403）、有的接口无 .pdf 后缀且响应头是 octet-stream，
+ * 所以 HEAD 拿不到 pdf 类型时，再用同源凭据做一次只读前 1KB 的 Range GET，按文件头 %PDF- 认。 */
+async function headIsPdf(u, pageUrl) {
+  if (!/^https?:/i.test(String(u == null ? '' : u))) return false;
+  let sameOrigin = false;
+  try {
+    const target = new URL(u);
+    if (!/^https?:$/.test(target.protocol)) return false;
+    const page = pageUrl ? new URL(pageUrl) : null;
+    sameOrigin = !!(page && /^https?:$/.test(page.protocol) && page.origin === target.origin);
+  } catch (e) { sameOrigin = false; }
   const ctl = (typeof AbortController === 'function') ? new AbortController() : null;
-  const t = setTimeout(() => { try { if (ctl) ctl.abort(); } catch (e) {} }, 2500);
-  return fetch(u, { method: 'HEAD', credentials: 'omit', signal: ctl ? ctl.signal : undefined })
-    .then((r) => String((r.headers && r.headers.get('content-type')) || '').toLowerCase().indexOf('pdf') >= 0)
-    .catch(() => false)
-    .then((ok) => { clearTimeout(t); return ok; });
+  const timer = setTimeout(() => { try { if (ctl) ctl.abort(); } catch (e) {} }, 3000);
+  const isPdfType = (r) => String((r && r.headers && r.headers.get('content-type')) || '').toLowerCase().indexOf('pdf') >= 0;
+  try {
+    const heads = sameOrigin ? ['omit', 'include'] : ['omit'];
+    for (const creds of heads) {
+      try {
+        const r = await fetch(u, { method: 'HEAD', credentials: creds, signal: ctl ? ctl.signal : undefined });
+        if (r && r.ok && isPdfType(r)) return true;
+      } catch (e) { /* 换下一种验证方式 */ }
+    }
+    const r = await fetch(u, {
+      method: 'GET', credentials: sameOrigin ? 'include' : 'omit',
+      headers: { Range: 'bytes=0-1024' }, signal: ctl ? ctl.signal : undefined
+    });
+    if (!r || !r.ok) return false;
+    if (isPdfType(r)) { try { if (r.body && r.body.cancel) r.body.cancel(); } catch (e) {} return true; }
+    const ct = String((r.headers && r.headers.get('content-type')) || '').toLowerCase();
+    if (/^(text\/html|application\/json|text\/json|image\/|video\/|audio\/)/.test(ct)) {
+      try { if (r.body && r.body.cancel) r.body.cancel(); } catch (e) {}
+      return false;
+    }
+    if (r.body && typeof r.body.getReader === 'function') {
+      const reader = r.body.getReader();
+      const parts = [];
+      let total = 0;
+      try {
+        while (total < 1024) {
+          const step = await reader.read();
+          if (!step || step.done) break;
+          if (step.value && step.value.length) {
+            parts.push(step.value);
+            total += step.value.length;
+          }
+        }
+      } finally { try { await reader.cancel(); } catch (e) {} }
+      const buf = new Uint8Array(Math.min(total, 2048));
+      let at = 0;
+      for (const p of parts) {
+        if (at >= buf.length) break;
+        const take = Math.min(p.length, buf.length - at);
+        buf.set(p.subarray(0, take), at);
+        at += take;
+      }
+      return pdfMagicIn(buf.subarray(0, at));
+    }
+    const buf = new Uint8Array(await r.arrayBuffer());
+    return pdfMagicIn(buf.subarray(0, 1024));
+  } catch (e) {
+    return false;
+  } finally { clearTimeout(timer); }
 }
 
 /* 【2026-11-18 用户口径②】抓地址不能再抢前台。
@@ -584,13 +648,13 @@ function mainWorldPdfHook(rid, KEY, clickMode) {
       if (!t || !t.closest) return;
       var a = t.closest('a[href], area[href]');
       var href = a ? (a.href || a.getAttribute('href') || '') : '';
-      /* 【2.0.14.6 · 用户 m13895】内容脚本替用户点之前会给控件打 `data-kh-pdf-arm`。
+      /* 【2.0.14.6 · 用户 m13895】内容脚本替用户点之前会给控件打 `data-pdf-arm`。
        * 标记内的一切 http(s) 锚点都截下 href 并拦掉跳转 —— 不再看 .pdf 后缀。
        * 服务端返回 PDF 的 `/download?id=1` 这类地址旧实现认不出，只能让页面真开一个标签、
        * 后台再压到后台并关掉（页签栏会闪）。现在地址在点击当场就拿到了。
        * 注意：页面若用 location.href / form 导航，没有可拦的锚点，仍走「开标签→关标签」兜底。 */
       var armed = null;
-      try { armed = t.closest('[data-kh-pdf-arm]'); } catch (e2) { armed = null; }
+      try { armed = t.closest('[data-pdf-arm]'); } catch (e2) { armed = null; }
       /* 【2.0.22.6 · 用户 m05859】合成点击落在抓取控件上就先回「这次是我点的」。
        * 有没有 href 都发：页面用表单 / location.href 打开、钩子截不到地址时，
        * 后台靠这条认出产物，不会把用户在窗口里自己开的页当成抓取标签。 */
@@ -658,7 +722,7 @@ const PDF_GRABS = new Map();
  * 抓取本来就是"点一下、开一个标签"的串行动作，同一页并行没有意义。 */
 const PDF_GRAB_BY_TAB = new Map();
 function openPdfGrab(tabId, requestId, clickMode, key) {
-  const st = { done: false, createdId: 0, click: !!clickMode, armAt: Date.now(), timer: null, poll: null, probed: new Set(), onCreated: null, onUpdated: null, onNav: null, onNavTarget: null, finish: null, key: String(key || ''), pageUrl: '', navPending: '', gotPdf: false, armed: false, synthAt: 0, pendingCreated: null, claimed: false };
+  const st = { tabId: tabId, done: false, createdId: 0, click: !!clickMode, armAt: Date.now(), timer: null, poll: null, probed: new Set(), onCreated: null, onUpdated: null, onNav: null, onNavTarget: null, finish: null, key: String(key || ''), pageUrl: '', navPending: '', gotPdf: false, armed: false, synthAt: 0, pendingCreated: null, pendingCandidates: [], claimed: false };
   /* 记住原页地址：同标签页跳转后要拨回来，也用来认出「这次导航不是本页」 */
   try {
     chrome.tabs.get(tabId, (tab) => {
@@ -730,14 +794,18 @@ function openPdfGrab(tabId, requestId, clickMode, key) {
     if (st.click && Date.now() - st.armAt > 3000) return false;
     return true;
   }
-  function consider(id, u) {
-    if (st.done || !id) return;
-    const direct = pdfUrlOf(u);
-    if (direct) { st.gotPdf = true; if (!st.createdId) st.createdId = id; st.finish(direct); return; }
+  function consider(id, u, inline, verify) {
+    if (st.done || (!id && !inline)) return;
+    /* 同页查看器报上来的候选只凭容器/地址「长得像」PDF，不能因为地址带 .pdf 就跳过核验：
+     * 站点完全可能把一项 HTML 预览挂在 xxx.pdf 地址上；必须由 headIsPdf 看响应头/文件头。 */
+    if (!verify) {
+      const direct = pdfUrlOf(u);
+      if (direct) { st.gotPdf = true; if (id && !st.createdId) st.createdId = id; st.finish(direct); return; }
+    }
     const http = /^https?:/i.test(String(u || '')) ? String(u).split('#')[0] : grabParamUrl(u);
     if (!http || st.probed.has(http)) return;
     st.probed.add(http);
-    headIsPdf(http).then((ok) => { if (ok) { st.gotPdf = true; if (!st.createdId) st.createdId = id; st.finish(http); } });
+    headIsPdf(http, st.pageUrl).then((ok) => { if (ok && !st.done) { st.gotPdf = true; if (id && !st.createdId) st.createdId = id; st.finish(http); } });
   }
   st.onCreated = (tab) => {
     if (st.done) return;
@@ -808,7 +876,7 @@ function openPdfGrab(tabId, requestId, clickMode, key) {
     if (Date.now() - st.armAt > PDF_GRAB_NAV_MS) return;
     const u = navCandidate(d.url);
     if (!u || u === st.pageUrl) return;
-    headIsPdf(u).then((ok) => { if (ok && !st.done) restoreThenFinish(u); });
+    headIsPdf(u, st.pageUrl).then((ok) => { if (ok && !st.done) restoreThenFinish(u); });
   };
   st.onNavTarget = (d) => {
     if (st.done || !d || d.sourceTabId !== tabId) return;
@@ -818,13 +886,16 @@ function openPdfGrab(tabId, requestId, clickMode, key) {
     if (!st.click || !st.synthAt || Date.now() - st.synthAt > PDF_GRAB_TOUCH_MS) return;
     const u = navCandidate(d.url);
     if (!u || u === st.pageUrl) return;
-    headIsPdf(u).then((ok) => {
+    headIsPdf(u, st.pageUrl).then((ok) => {
       if (!ok || st.done) return;
       st.gotPdf = true;
       if (!st.createdId && d.tabId != null) st.createdId = d.tabId;
       st.finish(u);
     });
   };
+  /* 同页查看器的候选地址由内容脚本观察到后送进来：仍复用同一条「确认是 PDF 才收工」的路。
+   * 不传新标签 id（0）：既不会关任何标签，也不会把前台拨到别处。 */
+  st.consider = (u) => consider(0, u, true, true);
   /* 两个模式都旁听新标签：用户自己点开的那次也能把地址记下来（不压后台、不关标签、不切前台） */
   {
     chrome.tabs.onCreated.addListener(st.onCreated);
@@ -903,6 +974,47 @@ function pdfGrabSynth(msg) {
   const pend = st.pendingCreated;
   if (pend && !st.createdId && st.synthAt - pend.at <= PDF_GRAB_TOUCH_MS) { st.createdId = pend.id; st.claimed = true; }
   st.pendingCreated = null;
+  /* 同页查看器候选也有同样的跨世界消息先到后到问题：点击信号到之前先存着，
+   * 只有确实见过我方合成点击、且仍在触摸窗口内的才继续验证。用户自己点的不产生 synth，永远不认。 */
+  const pending = st.pendingCandidates || [];
+  st.pendingCandidates = [];
+  if (pending.length) {
+    const now = Date.now();
+    for (const item of pending) {
+      if (st.done) break;
+      if (item && item.at && now - item.at <= PDF_GRAB_TOUCH_MS) st.consider(item.url);
+    }
+  }
+  return { ok: true };
+}
+/* 【2.0.23.38 · 同页查看器】内容脚本观察到 iframe/embed/object 的候选地址。
+ * 只接受发起这次抓取的标签页；只验证/认领，不关标签、不切前台。
+ * blob:/data: 由内容脚本在页面源里读出字节并核过 %PDF-，走 PDF_GRAB_DONE；这里只接 HTTP(S)
+ * 以及浏览器阅读器跳板（chrome-extension://…?file=https://…）。 */
+function pdfGrabCandidate(msg, sender) {
+  const requestId = String((msg && msg.requestId) || '');
+  const tabId = (sender && sender.tab && sender.tab.id != null) ? sender.tab.id : -1;
+  const st = PDF_GRABS.get(requestId);
+  if (!st || st.done) return { ok: false, error: '抓取窗口已结束' };
+  if (!st || tabId !== st.tabId) return { ok: false, error: '不是发起抓取的标签页' };
+  const raw = String((msg && msg.url) || '').trim().slice(0, 8192);
+  if (!raw) return { ok: false, error: '没有地址' };
+  if (/^(blob|data):/i.test(raw)) return { ok: false, error: '本地地址由内容脚本验证' };
+  const http = /^https?:/i.test(raw) ? raw : grabParamUrl(raw);
+  if (!http || !/^https?:/i.test(http)) return { ok: false, error: '不是可验证的地址' };
+  /* 合成点击的会话必须见过我方点击信号：信号还在路上就先挂起。 */
+  if (st.click && st.armed && !st.synthAt) {
+    if (Date.now() - st.armAt <= PDF_GRAB_TOUCH_MS) {
+      if (!st.pendingCandidates) st.pendingCandidates = [];
+      st.pendingCandidates.push({ url: raw, at: Date.now() });
+      return { ok: true, queued: true };
+    }
+    return { ok: false, error: '没见到本次合成点击' };
+  }
+  if (st.click && st.armed && Date.now() - st.synthAt > PDF_GRAB_TOUCH_MS) {
+    return { ok: false, error: '超出本次点击窗口' };
+  }
+  st.consider(raw);
   return { ok: true };
 }
 function pdfGrabDone(msg) {
@@ -1512,6 +1624,7 @@ const HANDLERS = {
   [MSG.PDF_GRAB]: (msg, sender) => pdfGrab(msg, sender),
   [MSG.PDF_GRAB_DONE]: (msg) => pdfGrabDone(msg),
   [MSG.PDF_GRAB_SYNTH]: (msg) => pdfGrabSynth(msg),
+  [MSG.PDF_GRAB_CANDIDATE]: (msg, sender) => pdfGrabCandidate(msg, sender),
   [MSG.PDF_STASH_QUERY]: (msg) => pdfStashQuery(msg),
   [MSG.PDF_OPEN]: (msg) => pdfOpen(msg),
 
