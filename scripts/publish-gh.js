@@ -209,7 +209,7 @@ async function api(method, url, body) {
     }
   };
   await noDowngrade('latest-beta.json', betaVersion, true);
-  await noDowngrade('latest.json', stableVersion, false);
+  await noDowngrade('latest.json', stableVersion, true);
 
   /* 首页里的**静态兜底链接**随清单自愈。
    * 首页的版本号与下载链接是 JS 按清单改写的，但 JS 被挡/清单读不到时就落到静态值上 ——

@@ -62,6 +62,9 @@ module.exports = async function run() {
     truthy(pub.includes("net.fetchWithRetry(url.startsWith('http')"));
     truthy(pub.includes("net.fetchWithRetry(SITE + '/' + name"));
     truthy(pub.includes('net.assertNoDowngrade(local, live)'));
+    truthy(pub.includes("await noDowngrade('latest-beta.json', betaVersion, true)"));
+    truthy(pub.includes("await noDowngrade('latest.json', stableVersion, true)"),
+      'stable latest.json 也是 JSON，不能用 update.xml 的解析口径做写前检查');
     truthy(!pub.includes("本次不发布（防止把通道降级）'));\n        process.exit(0)"), '旧降级 exit 0 必须删除');
     truthy(pub.includes("const manifestName = BETA_ONLY ? 'latest-beta.json' : 'latest.json'"));
     const sync = fs.readFileSync(path.join(__dirname, '../../scripts/sync-mirrors.js'), 'utf8');
