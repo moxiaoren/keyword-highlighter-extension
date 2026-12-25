@@ -278,10 +278,306 @@
     } catch (e) { /* ignore */ }
     return false;
   }
-  function watchPdfViewers(report) {
+  /* 【2.0.23.40 · 静默抓取】自动点击时站点若在当前页创建自己的 PDF 查看容器，
+   * 地址只有在容器的 iframe/embed/object 出现后才读得到；但用户不想看到它弹出。
+   * 这里只做“视觉压制”：给查看器所在的弹层根节点加临时属性，由临时样式设为
+   * visibility:hidden + opacity:0 + pointer-events:none，不拦截页面脚本、不改加载逻辑
+   * （布局与资源加载照常，所以地址仍会出现）。抓到并核验成功后，先点站点自己的关闭按钮/
+   * dialog.close 收起容器，确认已收起再撤隐藏；失败或超时则原样恢复，不留常驻副作用。
+   * 只用于插件合成的自动抓取；用户自己点的抓取（click=false）不启用。 */
+  const PDF_STEALTH_ATTR = 'data-pdf-stealth';
+  const PDF_STEALTH_HINT_RE = /(?:^|[\s_-])(?:modal|dialog|overlay|popup|drawer|viewer|preview|lightbox|fancybox|layer|mask)(?:$|[\s_-])|pdf|el-dialog|ant-modal|van-popup|weui|layui-layer|fancybox/i;
+  /* 常见组件库弹层/独立遮罩：即使计算样式暂时拿不到也按弹层根处理（来自脱敏方案的 el-dialog/ant/ivu/v-modal 覆盖）。 */
+  const PDF_STEALTH_ROOT_SEL = [
+    '.el-dialog__wrapper', '.el-dialog', '.el-overlay-dialog', '.el-overlay',
+    '[role="dialog"]', '[aria-modal="true"]', '.ant-modal-root', '.ant-modal-wrap',
+    '.ivu-modal-wrap', '.ivu-modal', '.van-popup', '.layui-layer', '.v-modal',
+    '.ant-modal-mask', '.modal-backdrop', '.el-loading-mask', '.modal'
+  ].join(',');
+  function createPdfStealth() {
+    const token = 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+    const ATTR = PDF_STEALTH_ATTR;
+    const records = new Map();
+    const fresh = (typeof WeakSet === 'function') ? new WeakSet() : null;
+    const preSnap = (typeof WeakMap === 'function') ? new WeakMap() : null;
+    let styleEl = null;
+    let finalized = false;
+    let finishTimer = 0;
+    const attr = (el, name) => { try { return el && el.getAttribute ? el.getAttribute(name) : null; } catch (e) { return null; } };
+    const isDocRoot = (el) => !el || el.nodeType !== 1 || el === document.documentElement || el === document.body;
+    const parentEl = (el) => {
+      if (!el) return null;
+      return el.parentElement || ((el.parentNode && el.parentNode.nodeType === 1) ? el.parentNode : null);
+    };
+    function hintOf(el) {
+      return String(attr(el, 'class') || '') + ' ' + String(attr(el, 'id') || '');
+    }
+    function computedPos(el) {
+      try {
+        if (typeof getComputedStyle !== 'function') return '';
+        const cs = getComputedStyle(el);
+        return String((cs && cs.position) || '');
+      } catch (e) { return ''; }
+    }
+    function largeArea(el) {
+      try {
+        if (typeof el.getBoundingClientRect !== 'function') return false;
+        const r = el.getBoundingClientRect();
+        const vw = (typeof window !== 'undefined' && window.innerWidth) || 1280;
+        const vh = (typeof window !== 'undefined' && window.innerHeight) || 800;
+        return !!(r && r.width >= vw * 0.2 && r.height >= vh * 0.2);
+      } catch (e) { return false; }
+    }
+    function strongOverlay(el) {
+      if (isDocRoot(el)) return false;
+      const tag = String(el.tagName || '').toUpperCase();
+      const role = String(attr(el, 'role') || '').toLowerCase();
+      if (tag === 'DIALOG' || role === 'dialog' || role === 'alertdialog' || attr(el, 'aria-modal') === 'true') return true;
+      try { if (typeof el.matches === 'function' && el.matches(PDF_STEALTH_ROOT_SEL)) return true; } catch (e) {}
+      return computedPos(el) === 'fixed';
+    }
+    function overlayLike(el) {
+      if (strongOverlay(el)) return true;
+      return PDF_STEALTH_HINT_RE.test(hintOf(el)) && largeArea(el);
+    }
+    function snap(el) {
+      return {
+        style: attr(el, 'style'), className: attr(el, 'class'), hidden: attr(el, 'hidden'),
+        open: attr(el, 'open'), ariaHidden: attr(el, 'aria-hidden')
+      };
+    }
+    function restoreSnap(el, s) {
+      if (!el || !s || !el.setAttribute) return;
+      const pair = [['style', s.style], ['class', s.className], ['hidden', s.hidden],
+        ['open', s.open], ['aria-hidden', s.ariaHidden]];
+      for (const [name, val] of pair) {
+        try { if (val == null) el.removeAttribute(name); else el.setAttribute(name, val); } catch (e) {}
+      }
+    }
+    /* 点击前给“原本就存在、可能被复用的弹层根”拍快照：关闭失败时才能还原到点击前的隐藏态。 */
+    try {
+      if (preSnap && typeof document.querySelectorAll === 'function') {
+        const pre = document.querySelectorAll(
+          'dialog,[role="dialog"],[role="alertdialog"],[aria-modal="true"],' +
+          '[class*="modal"],[class*="dialog"],[class*="overlay"],[class*="popup"],' +
+          '[class*="drawer"],[class*="preview"],[class*="viewer"],[class*="lightbox"],' +
+          '[style*="position: fixed"],[style*="position:fixed"]');
+        for (let i = 0; i < pre.length; i++) {
+          const el = pre[i];
+          if (el && el.nodeType === 1 && !preSnap.has(el)) preSnap.set(el, snap(el));
+        }
+      }
+    } catch (e) { /* 拍不到快照就退回当前态，不阻止抓取 */ }
+    function ensureStyle() {
+      if (styleEl) return;
+      try {
+        if (typeof document.createElement !== 'function') return;
+        const host = document.head || document.documentElement || document.body;
+        if (!host || typeof host.appendChild !== 'function') return;
+        styleEl = document.createElement('style');
+        styleEl.textContent = '[' + ATTR + ']{visibility:hidden !important;opacity:0 !important;pointer-events:none !important;}' +
+          '[' + ATTR + ']::backdrop{display:none !important;}';
+        try { styleEl.setAttribute('data-pdf-stealth-style', token); } catch (e) {}
+        host.appendChild(styleEl);
+      } catch (e) { styleEl = null; }
+    }
+    function hasToken(el) {
+      const cur = String(attr(el, ATTR) || '');
+      return (' ' + cur + ' ').indexOf(' ' + token + ' ') >= 0;
+    }
+    function addToken(el) {
+      if (!el || !el.setAttribute || hasToken(el)) return;
+      ensureStyle();
+      const cur = String(attr(el, ATTR) || '').trim();
+      try { el.setAttribute(ATTR, cur ? cur + ' ' + token : token); } catch (e) {}
+    }
+    function removeToken(el) {
+      if (!el || !el.removeAttribute) return;
+      const cur = String(attr(el, ATTR) || '').trim();
+      if (!cur) return;
+      const next = cur.split(/\s+/).filter((x) => x && x !== token).join(' ');
+      try { if (next) el.setAttribute(ATTR, next); else el.removeAttribute(ATTR); } catch (e) {}
+    }
+    function mask(el, viewerRoot) {
+      if (finalized || isDocRoot(el)) return;
+      let rec = records.get(el);
+      if (!rec) {
+        const pre = preSnap && preSnap.get(el);
+        rec = { viewer: !!viewerRoot, dismissed: false, prev: pre || snap(el), wasFresh: !!(fresh && fresh.has(el)) };
+        records.set(el, rec);
+        addToken(el);
+      } else if (viewerRoot) rec.viewer = true;
+    }
+    function freshTree(node) {
+      if (!fresh || !node || node.nodeType !== 1) return;
+      fresh.add(node);
+      try {
+        if (typeof node.querySelectorAll === 'function') {
+          const all = node.querySelectorAll('*');
+          for (let i = 0; i < all.length; i++) if (all[i] && all[i].nodeType === 1) fresh.add(all[i]);
+        }
+      } catch (e) {}
+    }
+    function rootForViewer(el) {
+      let node = el;
+      let best = el;
+      let owned = null;
+      while (node && node.nodeType === 1 && !isDocRoot(node)) {
+        if (records.has(node)) owned = node;
+        if (node !== el) {
+          if (strongOverlay(node)) best = node;
+          else if (best === el && PDF_STEALTH_HINT_RE.test(hintOf(node)) && largeArea(node)) best = node;
+        }
+        node = parentEl(node);
+      }
+      return owned || best;
+    }
+    /* 新插入/刚显示的弹层先压住：查看器里的 iframe 可能晚一拍才写入 src。 */
+    function preMask(node) {
+      if (isDocRoot(node)) return;
+      if (overlayLike(node)) mask(node, false);
+    }
+    function withMasksOff(el, fn) {
+      let node = el;
+      const held = [];
+      while (node && node.nodeType === 1) {
+        const v = attr(node, ATTR);
+        if (v != null && v !== '') {
+          held.push([node, v]);
+          try { node.removeAttribute(ATTR); } catch (e) {}
+        }
+        node = parentEl(node);
+      }
+      try { return fn(); } finally {
+        for (const [n, v] of held) { try { n.setAttribute(ATTR, v); } catch (e) {} }
+      }
+    }
+    function pageVisible(el) { return withMasksOff(el, () => pdfViewerVisible(el)); }
+    function connected(el) {
+      if (!el) return false;
+      if (typeof el.isConnected === 'boolean') return el.isConnected;
+      return !!(document.documentElement && typeof document.documentElement.contains === 'function' && document.documentElement.contains(el));
+    }
+    function onlyOwnToken(el) {
+      const cur = String(attr(el, ATTR) || '').trim();
+      if (!cur) return true;
+      return cur.split(/\s+/).every((x) => x === token);
+    }
+    function findCloseControl(root) {
+      if (!root || typeof root.querySelector !== 'function') return null;
+      const sels = [
+        'button[aria-label*="关闭"]', '[role="button"][aria-label*="关闭"]', '[aria-label*="关闭"]',
+        'button[aria-label*="close" i]', '[aria-label*="close" i]', 'button[title*="关闭"]',
+        '[title*="关闭"]', 'button[title*="close" i]', '[title*="close" i]',
+        '.el-dialog__headerbtn', '.ant-modal-close', '.van-popup__close-icon', '.ivu-modal-close',
+        '.el-dialog__close', '.ant-modal-close-x', '.ivu-modal-close .ivu-icon',
+        '.layui-layer-close', '[data-dismiss="modal"]', '[data-bs-dismiss="modal"]',
+        '[class*="close-btn"]', '[class*="closeBtn"]', '[class*="close-icon"]', '[class*="icon-close"]',
+        '[class*="btn-close"]', '[class*="btn_close"]', '.close', '[class*="dialog-close"]', '[class*="modal-close"]',
+        'button[class*="close"]', '[role="button"][class*="close"]'
+      ];
+      for (const sel of sels) {
+        try {
+          const hit = root.querySelector(sel);
+          if (hit && typeof hit.click === 'function') return hit;
+        } catch (e) {}
+      }
+      return null;
+    }
+    function fallbackDismiss(root, rec) {
+      if (!connected(root) || !onlyOwnToken(root)) return false;
+      if (rec.wasFresh) {
+        try {
+          if (root.parentNode && typeof root.parentNode.removeChild === 'function') {
+            root.parentNode.removeChild(root);
+            return true;
+          }
+        } catch (e) {}
+        return false;
+      }
+      restoreSnap(root, rec.prev);
+      return true;
+    }
+    function finalize() {
+      if (finalized) return;
+      finalized = true;
+      finishTimer = 0;
+      let fallback = false;
+      for (const [el, rec] of records) {
+        if (rec.viewer && rec.dismissed && connected(el)) {
+          const stillShown = withMasksOff(el, () => pdfViewerVisible(el));
+          if (stillShown) fallback = fallbackDismiss(el, rec) || fallback;
+        }
+        removeToken(el);
+      }
+      if (styleEl && styleEl.parentNode && typeof styleEl.parentNode.removeChild === 'function') {
+        try { styleEl.parentNode.removeChild(styleEl); } catch (e) {}
+      }
+      styleEl = null;
+      if (fallback) {
+        /* 关闭按钮没生效时只拆常见滚动锁，不覆盖用户的其它页面样式。 */
+        try {
+          for (const node of [document.documentElement, document.body]) {
+            if (!node || !node.classList) continue;
+            const cls = Array.from(node.classList);
+            for (const c of cls) {
+              if (/(?:modal-open|overflow-hidden|no-scroll|scroll-lock|body-lock|popup-parent--hidden|scrolling-effect|lock-scroll)/i.test(c)) node.classList.remove(c);
+            }
+          }
+        } catch (e) {}
+      }
+      records.clear();
+    }
+    function dismiss() {
+      if (finalized) return;
+      const roots = [];
+      for (const [el, rec] of records) if (rec.viewer && !rec.dismissed) { rec.dismissed = true; roots.push(el); }
+      if (!roots.length) { finalize(); return; }
+      for (const root of roots) {
+        if (!connected(root)) continue;
+        let acted = false;
+        const btn = findCloseControl(root);
+        if (btn) {
+          try { btn.click(); acted = true; } catch (e) {}
+        }
+        if (!acted && String(root.tagName || '').toUpperCase() === 'DIALOG'
+            && typeof root.close === 'function' && (attr(root, 'open') != null || root.open)) {
+          try { root.close(); acted = true; } catch (e) {}
+        }
+        if (!acted) {
+          try {
+            if (typeof KeyboardEvent === 'function') {
+              const ev = new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true });
+              (root.dispatchEvent ? root : document).dispatchEvent(ev);
+              acted = true;
+            }
+          } catch (e) {}
+        }
+        /* 只按了 Esc 的弹层未必真的关，仍留给 finalize 兜底。 */
+        if (!acted) continue;
+      }
+      const later = (typeof setTimeout === 'function') ? setTimeout : null;
+      if (!later) { finalize(); return; }
+      finishTimer = later(() => { finalize(); }, 180);
+    }
+    function restoreNow() {
+      if (finalized) return;
+      if (finishTimer && typeof clearTimeout === 'function') { try { clearTimeout(finishTimer); } catch (e) {} }
+      finalized = true;
+      for (const el of records.keys()) removeToken(el);
+      if (styleEl && styleEl.parentNode && typeof styleEl.parentNode.removeChild === 'function') {
+        try { styleEl.parentNode.removeChild(styleEl); } catch (e) {}
+      }
+      styleEl = null;
+      records.clear();
+    }
+    return { maskViewer: (el) => { const r = rootForViewer(el); if (r) mask(r, true); }, preMask, freshTree, pageVisible, dismiss, restoreNow };
+  }
+  function watchPdfViewers(report, opts) {
     const MO = (typeof MutationObserver === 'function') ? MutationObserver
       : ((typeof window !== 'undefined' && typeof window.MutationObserver === 'function') ? window.MutationObserver : null);
     if (!MO || typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') return function () {};
+    const stealth = (opts && opts.stealth) ? createPdfStealth() : null;
     const states = new WeakMap();
     const observers = [];
     const roots = new Set();
@@ -296,7 +592,7 @@
     function note(el, mode) {
       if (stopped || !el || el.nodeType !== 1) return;
       const raw = pdfViewerRawSource(el);
-      const visible = pdfViewerVisible(el);
+      const visible = stealth ? stealth.pageVisible(el) : pdfViewerVisible(el);
       let st = states.get(el);
       if (!st) { st = { raw: '', visible: false, reported: false }; states.set(el, st); }
       const changed = raw !== st.raw;
@@ -315,7 +611,16 @@
        * 先隐藏、后显示时由 becameVisible 补报。 */
       if (visible && (changed || becameVisible || (looksLikePdfViewer(el, raw) && !st.reported))) {
         st.reported = true;
+        /* 抓取窗口里新出现/刚显示的 iframe 都先压住：真实站点可能用无后缀接口地址，
+         * 页面代码仍照常跑、后台照常核验；若不是 PDF，超时收工时原样恢复，不会常驻隐藏。 */
+        if (stealth) stealth.maskViewer(el);
         report(raw);
+        /* 地址已读到：明确的同页 PDF 查看器立即用页面自己的关闭入口收起，再让地址走后台核验；
+         * 这样隐藏层不用等校验往返，也不靠强改 src/about:blank 去停加载（避免破坏页面状态）。
+         * blob:/data: 例外：先保持隐藏，等内容脚本取到并核验字节后再关闭，避免页面提前撤销 Blob。 */
+        if (stealth && opts && typeof opts.dismissOnHit === 'function') {
+          try { if (opts.dismissOnHit(raw, el)) stealth.dismiss(); } catch (e) {}
+        }
       }
     }
     function scanTree(node, mode) {
@@ -357,8 +662,10 @@
           for (let j = 0; j < m.addedNodes.length; j++) {
             const n = m.addedNodes[j];
             if (!n || n.nodeType !== 1) continue;
+            if (stealth) stealth.freshTree(n);
             scanTree(n, 'changed');
             attachShadowTrees(n, 'changed');
+            if (stealth) stealth.preMask(n);
           }
         } else if (m.type === 'attributes') {
           const t = m.target;
@@ -376,6 +683,7 @@
               }
               for (const h of hs) if (h.shadowRoot) scanTree(h.shadowRoot, 'changed');
             } catch (e) { /* ignore */ }
+            if (stealth) stealth.preMask(t);
           }
         }
       }
@@ -389,12 +697,16 @@
       scanTree(document, 'changed');
       for (const root of roots) if (root !== document) scanTree(root, 'changed');
     }, 300);
-    return function stop() {
+    return function stop(closeHidden) {
       stopped = true;
       clearInterval(timer);
       for (const mo of observers) { try { mo.disconnect(); } catch (e) {} }
       observers.length = 0;
       roots.clear();
+      if (stealth) {
+        if (closeHidden) { try { stealth.dismiss(); } catch (e) { try { stealth.restoreNow(); } catch (e2) {} } }
+        else { try { stealth.restoreNow(); } catch (e) {} }
+      }
     };
   }
 
@@ -445,6 +757,9 @@
   const autoPdfByKey = (typeof Map === 'function') ? new Map() : null;
   const autoPdfTried = typeof WeakSet === 'function' ? new WeakSet() : null;
   const autoPdfClicking = typeof WeakSet === 'function' ? new WeakSet() : null;
+  /* 【2.0.23.40】当前静默自动抓取会话。用户在这个窗口里自己点了控件时，必须先撤销自动会话的
+   * 遮罩与观察，不能让「自动抓取的视觉静默」把用户手动打开的查看器一起藏住或关掉。 */
+  let activeAutoGrab = null;
   const autoPdfProbing = typeof WeakSet === 'function' ? new WeakSet() : null;
   let autoPdfDirty = false;
   let autoPdfRefreshTimer = 0;
@@ -619,6 +934,7 @@
     const requestId = 'khp' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     let finished = false;
     let stopViewer = null;
+    let selfGrab = null;
     /* 【2.0.14.5 · 用户 m13119】串行队列要能知道「这一份结束了（抓到/没抓到都一样）」，
      * 否则一次超时就把后面所有 PDF 卡死。`settled` 保证回调只走一次。 */
     let took = '';
@@ -628,7 +944,7 @@
       settled = true;
       try { if (onDone) onDone(took); } catch (e) {}
     };
-    const cleanup = (markDone) => {
+    const cleanup = (markDone, closeHidden) => {
       if (markDone) finished = true;
       try { rt.onMessage.removeListener(onMsg); } catch (e) {}
       try {
@@ -637,12 +953,13 @@
           document.removeEventListener('kh:pdf:synth', onSynth, true);
         }
       } catch (e) {}
-      if (stopViewer) { try { stopViewer(); } catch (e) {} stopViewer = null; }
+      if (stopViewer) { try { stopViewer(!!closeHidden); } catch (e) {} stopViewer = null; }
+      if (selfGrab && activeAutoGrab === selfGrab) activeAutoGrab = null;
       if (autoPdfClicking) autoPdfClicking.delete(host);
     };
     function commit(u) {
       if (finished || !u) return;
-      cleanup(true);
+      cleanup(true, true);
       took = u;
       rememberAutoPdf(host, u);
       settle();
@@ -674,7 +991,10 @@
         try {
           rt.sendMessage({ type: MSG.PDF_GRAB_CANDIDATE, requestId: requestId, url: String(raw) }, () => { void rt.lastError; });
         } catch (e) {}
-      });
+      }, doClick ? {
+        stealth: true,
+        dismissOnHit: (raw, el) => !localPdfUrlOf(raw) && looksLikePdfViewer(el, raw)
+      } : null);
     }
     function onMsg(m) {
       if (!m || m.type !== MSG.PDF_GRAB_RESULT || m.requestId !== requestId) return;
@@ -708,6 +1028,10 @@
       try { rt.sendMessage({ type: MSG.PDF_GRAB_DONE, requestId: requestId, url: raw }, () => { void rt.lastError; }); } catch (e) {}
     }
     try {
+      if (doClick) {
+        selfGrab = { host: host, abort: () => { if (finished) return; cleanup(true, false); settle(); } };
+        activeAutoGrab = selfGrab;
+      }
       rt.onMessage.addListener(onMsg);
       if (typeof document !== 'undefined' && document.addEventListener) {
         document.addEventListener('kh:pdf:grabbed', onGrab, true);
@@ -718,7 +1042,7 @@
        * click=假：用户自己点的，**不许影响页面自身行为** —— 钩子只旁听地址，标签照常打开、也不关。 */
       /* key 是控件令牌（autoPdfTokenKey）：同标签页跳转会把页面带走，地址得靠它跨过重载认领回来 */
       rt.sendMessage({ type: MSG.PDF_GRAB, requestId: requestId, click: !!doClick, key: autoPdfTokenKey(host) }, (res) => {
-        if (rt.lastError) { cleanup(true); settle(); return; }
+        if (rt.lastError) { cleanup(true, false); settle(); return; }
         /* 后台把钩子装好才回话：armed=true 就去点（点下去不会被开成新标签）；
          * armed=false 说明钩子装不上，仍点一次，靠后台把新标签压到后台再关掉。 */
         if (doClick) setTimeout(() => {
@@ -737,8 +1061,8 @@
       });
       /* 替用户点的那次只用等一个抓取窗口：钩子命中是即时的，钩子没装上时后台也会在
        * 开标签后一两秒内认出 PDF。等太久会让串行队列在坏页面上一步一步拖满 9 秒。 */
-      setTimeout(() => { if (!finished) { cleanup(true); settle(); } }, doClick ? 6500 : 12000);
-    } catch (e) { cleanup(true); settle(); }
+      setTimeout(() => { if (!finished) { cleanup(true, false); settle(); } }, doClick ? 6500 : 12000);
+    } catch (e) { cleanup(true, false); settle(); }
   }
   /* 脚本 click 可能被页面当成不可信事件丢掉（isTrusted=false）→ 用户真点时也开一个抓取窗口，
    * 这次不再模拟点击，只盯他点开的新标签：抓得到就记住地址，抓完由后台把标签关掉。 */
@@ -756,6 +1080,10 @@
       try { host = t.closest(AUTO_PDF_SEL); } catch (e) { host = null; }
       if (!host || pdfRefOf(host) || autoPdfOf(host)) return;
       if (autoPdfClicking && autoPdfClicking.has(host)) return;
+      /* 用户真点了：让自动静默会话立即让位，恢复它临时遮住的页面并停止替用户关容器。 */
+      if (activeAutoGrab && activeAutoGrab.host === host) {
+        try { activeAutoGrab.abort(); } catch (e) {}
+      }
       if (autoPdfClicking) autoPdfClicking.add(host);
       openGrabWindow(host, false);
     }, true);

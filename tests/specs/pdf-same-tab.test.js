@@ -235,7 +235,7 @@ module.exports = async function run() {
 
   await test('★ 内容侧：仅 PDF 抓取窗口内起观察器，结束/清理必须断开，不常驻监听页面', () => {
     const src = read('src/features/fetch.js');
-    truthy(/function watchPdfViewers\(report\)/.test(src));
+    truthy(/function watchPdfViewers\(report, opts\)/.test(src));
     truthy(/const VIEWER_SEL = 'iframe\[src\],frame\[src\],embed\[src\],object\[data\]'/.test(src));
     truthy(/checkVisibility\(\{ checkOpacity: false, checkVisibilityCSS: true \}\)/.test(src), '隐藏的 SVG/图标 iframe 不算可见查看器');
     truthy(/function looksLikePdfViewer\(el, raw\)/.test(src));
@@ -243,7 +243,8 @@ module.exports = async function run() {
     const open = src.slice(src.indexOf('function openGrabWindow('), src.indexOf('function openPdfGrab('));
     truthy(/let stopViewer = null/.test(open), '抓取窗口自己持有观察器句柄');
     truthy(/stopViewer = watchPdfViewers\(/.test(open), '开窗时建立观察器');
-    truthy(/startViewer\(\)/.test(open) && /stopViewer\(\)/.test(open), '开始与停止必须成对');
+    truthy(/startViewer\(\)/.test(open) && /stopViewer\(/.test(open), '开始与停止必须成对');
+    truthy(/doClick \? \{\s*stealth: true,\s*dismissOnHit:/.test(open) && /: null\);/.test(open), '只有插件合成自动点击才启用静默压制，用户手动点击照旧');
     truthy(/resolveLocalPdf\(local\)\.then/.test(src), '本地候选必须先核真 PDF 字节');
   });
 
