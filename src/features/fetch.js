@@ -294,15 +294,26 @@
     '.ivu-modal-wrap', '.ivu-modal', '.van-popup', '.layui-layer', '.v-modal',
     '.ant-modal-mask', '.modal-backdrop', '.el-loading-mask', '.modal'
   ].join(',');
+  /* 【2.0.23.41 · 无感静默】除了逐个打标，点击前还先给 HTML 挂一个仅本次自动抓取有效的
+   * “会话令牌”：常见弹层/遮罩在插入的第一帧就被样式压住，不等 MutationObserver 回调，
+   * 也不会动到点击前已经打开、用户正在看的弹层（它们带 keep 令牌，样式选择器会排除）。 */
+  const PDF_STEALTH_SESSION_ATTR = 'data-pdf-stealth-session';
+  const PDF_STEALTH_KEEP_ATTR = 'data-pdf-keep';
+  const PDF_STEALTH_PREEMPT_SEL = PDF_STEALTH_ROOT_SEL + ',dialog[open]';
+  const PDF_STEALTH_DISMISS_MAX_MS = 1500;
   function createPdfStealth() {
     const token = 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
     const ATTR = PDF_STEALTH_ATTR;
+    const SESSION = PDF_STEALTH_SESSION_ATTR;
+    const KEEP = PDF_STEALTH_KEEP_ATTR;
     const records = new Map();
+    const keepEls = [];
     const fresh = (typeof WeakSet === 'function') ? new WeakSet() : null;
     const preSnap = (typeof WeakMap === 'function') ? new WeakMap() : null;
     let styleEl = null;
     let finalized = false;
     let finishTimer = 0;
+    let pendingSince = 0;
     const attr = (el, name) => { try { return el && el.getAttribute ? el.getAttribute(name) : null; } catch (e) { return null; } };
     const isDocRoot = (el) => !el || el.nodeType !== 1 || el === document.documentElement || el === document.body;
     const parentEl = (el) => {
@@ -346,6 +357,94 @@
         open: attr(el, 'open'), ariaHidden: attr(el, 'aria-hidden')
       };
     }
+    function tokenAttr(el, name) {
+      const cur = String(attr(el, name) || '').trim();
+      return (' ' + cur + ' ').indexOf(' ' + token + ' ') >= 0;
+    }
+    function addTokenTo(el, name) {
+      if (!el || !el.setAttribute || tokenAttr(el, name)) return;
+      const cur = String(attr(el, name) || '').trim();
+      try { el.setAttribute(name, cur ? cur + ' ' + token : token); } catch (e) {}
+    }
+    function removeTokenFrom(el, name) {
+      if (!el || !el.removeAttribute) return;
+      const cur = String(attr(el, name) || '').trim();
+      if (!cur) return;
+      const next = cur.split(/\s+/).filter((x) => x && x !== token).join(' ');
+      try { if (next) el.setAttribute(name, next); else el.removeAttribute(name); } catch (e) {}
+    }
+    function safeCssValue(value) {
+      const v = String(value == null ? '' : value).trim();
+      return /^[a-zA-Z0-9.%#(), -]+$/.test(v) ? v : '';
+    }
+    /* 自动点击打开弹层时，组件库常会同时给 html/body 加 overflow:hidden、padding-right 补偿、
+     * position:fixed 等滚动锁；弹层虽被隐藏，这些副作用仍会让页面跳动。临时把关键布局属性
+     * 固定为点击前的计算值，会话结束即撤掉；不写死任何站点样式，也不改 DOM 内容。 */
+    function sessionCss() {
+      let css = '';
+      try {
+        if (typeof getComputedStyle !== 'function') return '';
+        const html = document.documentElement;
+        const body = document.body;
+        const rootSel = 'html[' + SESSION + '~="' + token + '"]';
+        const read = (node, prop) => {
+          try { return safeCssValue(getComputedStyle(node).getPropertyValue(prop)); } catch (e) { return ''; }
+        };
+        if (html) {
+          const decl = [];
+          for (const prop of ['overflow-x', 'overflow-y']) {
+            const v = read(html, prop);
+            if (v) decl.push(prop + ':' + v + ' !important');
+          }
+          if (decl.length) css += rootSel + '{' + decl.join(';') + ';}';
+        }
+        if (body) {
+          const decl = [];
+          for (const prop of ['overflow-x', 'overflow-y', 'padding-right', 'width', 'position', 'top']) {
+            const v = read(body, prop);
+            if (v) decl.push(prop + ':' + v + ' !important');
+          }
+          if (decl.length) css += rootSel + ' body{' + decl.join(';') + ';}';
+        }
+      } catch (e) {}
+      return css;
+    }
+    function preemptCss() {
+      const root = 'html[' + SESSION + '~="' + token + '"]';
+      const not = ':not([' + KEEP + '~="' + token + '"])';
+      const sels = PDF_STEALTH_PREEMPT_SEL.split(',').map((s) => root + ' ' + String(s).trim() + not);
+      const hide = '{visibility:hidden !important;opacity:0 !important;pointer-events:none !important;}';
+      return sels.join(',') + hide + ',' + root + ' dialog[open]' + not + '::backdrop{display:none !important;}';
+    }
+    function shownByPage(el) {
+      try {
+        if (!el || el.nodeType !== 1) return false;
+        if (typeof el.checkVisibility === 'function') {
+          return !!el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
+        }
+        if (typeof el.getClientRects === 'function' && el.getClientRects().length) {
+          const cs = getComputedStyle(el);
+          return !!(cs && cs.display !== 'none' && cs.visibility !== 'hidden');
+        }
+      } catch (e) {}
+      return false;
+    }
+    /* 点击前已经显示着的弹层不是这次自动抓取打开的：打 keep，预置样式不会把它隐藏。 */
+    function keepExistingOverlays() {
+      try {
+        if (typeof document.querySelectorAll !== 'function') return;
+        const list = document.querySelectorAll(PDF_STEALTH_PREEMPT_SEL);
+        for (let i = 0; i < list.length; i++) {
+          const el = list[i];
+          if (!el || el.nodeType !== 1 || isDocRoot(el)) continue;
+          if (!shownByPage(el)) continue;
+          if (!tokenAttr(el, KEEP)) {
+            addTokenTo(el, KEEP);
+            keepEls.push(el);
+          }
+        }
+      } catch (e) {}
+    }
     function restoreSnap(el, s) {
       if (!el || !s || !el.setAttribute) return;
       const pair = [['style', s.style], ['class', s.className], ['hidden', s.hidden],
@@ -375,28 +474,37 @@
         const host = document.head || document.documentElement || document.body;
         if (!host || typeof host.appendChild !== 'function') return;
         styleEl = document.createElement('style');
-        styleEl.textContent = '[' + ATTR + ']{visibility:hidden !important;opacity:0 !important;pointer-events:none !important;}' +
+        styleEl.textContent = sessionCss() + preemptCss() +
+          '[' + ATTR + ']{visibility:hidden !important;opacity:0 !important;pointer-events:none !important;}' +
           '[' + ATTR + ']::backdrop{display:none !important;}';
         try { styleEl.setAttribute('data-pdf-stealth-style', token); } catch (e) {}
         host.appendChild(styleEl);
       } catch (e) { styleEl = null; }
     }
     function hasToken(el) {
-      const cur = String(attr(el, ATTR) || '');
-      return (' ' + cur + ' ').indexOf(' ' + token + ' ') >= 0;
+      return tokenAttr(el, ATTR);
     }
     function addToken(el) {
       if (!el || !el.setAttribute || hasToken(el)) return;
       ensureStyle();
-      const cur = String(attr(el, ATTR) || '').trim();
-      try { el.setAttribute(ATTR, cur ? cur + ' ' + token : token); } catch (e) {}
+      addTokenTo(el, ATTR);
     }
     function removeToken(el) {
-      if (!el || !el.removeAttribute) return;
-      const cur = String(attr(el, ATTR) || '').trim();
-      if (!cur) return;
-      const next = cur.split(/\s+/).filter((x) => x && x !== token).join(' ');
-      try { if (next) el.setAttribute(ATTR, next); else el.removeAttribute(ATTR); } catch (e) {}
+      removeTokenFrom(el, ATTR);
+    }
+    function arm() {
+      if (finalized) return;
+      ensureStyle();
+      keepExistingOverlays();
+      const html = document.documentElement;
+      if (html && html.setAttribute) addTokenTo(html, SESSION);
+    }
+    function releaseMarks() {
+      removeTokenFrom(document.documentElement, SESSION);
+      for (const el of keepEls) removeTokenFrom(el, KEEP);
+      keepEls.length = 0;
+      for (const el of records.keys()) removeToken(el);
+      records.clear();
     }
     function mask(el, viewerRoot) {
       if (finalized || isDocRoot(el)) return;
@@ -440,6 +548,11 @@
     function withMasksOff(el, fn) {
       let node = el;
       const held = [];
+      const html = document.documentElement;
+      const heldSession = attr(html, SESSION);
+      if (heldSession != null) {
+        try { html.removeAttribute(SESSION); } catch (e) {}
+      }
       while (node && node.nodeType === 1) {
         const v = attr(node, ATTR);
         if (v != null && v !== '') {
@@ -450,6 +563,7 @@
       }
       try { return fn(); } finally {
         for (const [n, v] of held) { try { n.setAttribute(ATTR, v); } catch (e) {} }
+        if (heldSession != null) { try { html.setAttribute(SESSION, heldSession); } catch (e) {} }
       }
     }
     function pageVisible(el) { return withMasksOff(el, () => pdfViewerVisible(el)); }
@@ -508,8 +622,13 @@
           const stillShown = withMasksOff(el, () => pdfViewerVisible(el));
           if (stillShown) fallback = fallbackDismiss(el, rec) || fallback;
         }
-        removeToken(el);
       }
+      /* 先撤会话预置，再把逐个打标与临时样式一起清掉；都在同一个任务里完成，不会出现
+       * “先解禁再撤销”导致的一帧重新露出。 */
+      removeTokenFrom(document.documentElement, SESSION);
+      for (const el of keepEls) removeTokenFrom(el, KEEP);
+      keepEls.length = 0;
+      for (const el of records.keys()) removeToken(el);
       if (styleEl && styleEl.parentNode && typeof styleEl.parentNode.removeChild === 'function') {
         try { styleEl.parentNode.removeChild(styleEl); } catch (e) {}
       }
@@ -528,11 +647,35 @@
       }
       records.clear();
     }
+    function viewerRootsGone() {
+      for (const [el, rec] of records) {
+        if (!rec.viewer || !rec.dismissed || !connected(el)) continue;
+        /* 另一会话仍给同一弹层挂着自己的 token：它还会继续压住，本会话可以立即收尾，
+         * 不必为一个关不掉的共享弹层多等 1.5 秒；等后一会话自己决定关闭/恢复。 */
+        const cur = String(attr(el, ATTR) || '');
+        if (cur.split(/\s+/).some((x) => x && x !== token)) continue;
+        const stillShown = withMasksOff(el, () => pdfViewerVisible(el));
+        if (stillShown) return false;
+      }
+      return true;
+    }
     function dismiss() {
       if (finalized) return;
       const roots = [];
-      for (const [el, rec] of records) if (rec.viewer && !rec.dismissed) { rec.dismissed = true; roots.push(el); }
-      if (!roots.length) { finalize(); return; }
+      let pending = false;
+      for (const [el, rec] of records) {
+        if (!rec.viewer) continue;
+        if (rec.dismissed) { if (connected(el)) pending = true; }
+        else { rec.dismissed = true; roots.push(el); }
+      }
+      if (!roots.length) {
+        /* 关闭已点过、页面正在走离场过渡：再次 dismiss（例如抓取 commit 时 stop(true)）
+         * 不能顺手 finalize，否则离场动画还没结束就撤隐藏，弹层会露出来再消失。 */
+        if (pending) return;
+        finalize();
+        return;
+      }
+      let anyActed = false;
       for (const root of roots) {
         if (!connected(root)) continue;
         let acted = false;
@@ -554,24 +697,43 @@
           } catch (e) {}
         }
         /* 只按了 Esc 的弹层未必真的关，仍留给 finalize 兜底。 */
-        if (!acted) continue;
+        if (acted) anyActed = true;
       }
+      /* 既没有关闭控件，也没有可用的 Esc/dialog.close：这次点击没有任何入口能让站点收尾，
+       * 下一拍就进入兜底（移除本次新建 / 恢复复用弹层快照），不让用户对着被隐藏的锁页等 1.5 秒；
+       * 仍放到异步，不在观察器/点击回调里同步拆节点。 */
       const later = (typeof setTimeout === 'function') ? setTimeout : null;
+      if (!anyActed) {
+        if (!later) { finalize(); return; }
+        pendingSince = Date.now();
+        finishTimer = later(() => { finishTimer = 0; finalize(); }, 0);
+        return;
+      }
       if (!later) { finalize(); return; }
-      finishTimer = later(() => { finalize(); }, 180);
+      pendingSince = Date.now();
+      const poll = () => {
+        if (finalized) return;
+        finishTimer = 0;
+        if (viewerRootsGone() || Date.now() - pendingSince >= PDF_STEALTH_DISMISS_MAX_MS) {
+          finalize();
+          return;
+        }
+        finishTimer = later(poll, 60);
+      };
+      finishTimer = later(poll, 60);
     }
     function restoreNow() {
       if (finalized) return;
       if (finishTimer && typeof clearTimeout === 'function') { try { clearTimeout(finishTimer); } catch (e) {} }
       finalized = true;
-      for (const el of records.keys()) removeToken(el);
+      releaseMarks();
       if (styleEl && styleEl.parentNode && typeof styleEl.parentNode.removeChild === 'function') {
         try { styleEl.parentNode.removeChild(styleEl); } catch (e) {}
       }
       styleEl = null;
-      records.clear();
     }
-    return { maskViewer: (el) => { const r = rootForViewer(el); if (r) mask(r, true); }, preMask, freshTree, pageVisible, dismiss, restoreNow };
+    arm();
+    return { maskViewer: (el) => { const r = rootForViewer(el); if (r) mask(r, true); }, preMask, freshTree, pageVisible, dismiss, restoreNow, arm };
   }
   function watchPdfViewers(report, opts) {
     const MO = (typeof MutationObserver === 'function') ? MutationObserver

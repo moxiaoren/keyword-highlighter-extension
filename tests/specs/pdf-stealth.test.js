@@ -28,7 +28,48 @@ function makeStealthHarness(F) {
   const elements = [];
   const timers = new Map();
   let timerSeq = 0;
+  let now = 1000000;
+  let styleSeq = 0;
   let intervalTick = null;
+  const SESSION = 'data-pdf-stealth-session';
+  const KEEP = 'data-pdf-keep';
+  const ROOT_SEL = [
+    '.el-dialog__wrapper', '.el-dialog', '.el-overlay-dialog', '.el-overlay',
+    '[role="dialog"]', '[aria-modal="true"]', '.ant-modal-root', '.ant-modal-wrap',
+    '.ivu-modal-wrap', '.ivu-modal', '.van-popup', '.layui-layer', '.v-modal',
+    '.ant-modal-mask', '.modal-backdrop', '.el-loading-mask', '.modal'
+  ];
+  const tokensOf = (v) => String(v || '').trim().split(/\s+/).filter(Boolean);
+  const hasAttrToken = (el, name, token) => tokensOf(el.attrs && el.attrs[name]).indexOf(token) >= 0;
+  function matchesSimple(el, raw) {
+    let sel = String(raw || '').trim();
+    if (!sel || !el || el.nodeType !== 1) return false;
+    if (sel === '*') return true;
+    const not = /:not\(([^)]*)\)/.exec(sel);
+    if (not) {
+      if (matchesSimple(el, not[1])) return false;
+      sel = sel.replace(not[0], '');
+    }
+    for (const m of sel.matchAll(/\[([a-zA-Z0-9_-]+)(?:(\*=|=|~=)"([^"]*)")?\]/g)) {
+      const name = m[1];
+      const op = m[2];
+      const want = m[3];
+      const have = el.getAttribute(name);
+      if (op === '*=') { if (have == null || have.indexOf(want) < 0) return false; }
+      else if (op === '=' || op === '~=') {
+        if (have == null) return false;
+        if (op === '=' ? have !== want : tokensOf(have).indexOf(want) < 0) return false;
+      } else if (have == null) return false;
+    }
+    sel = sel.replace(/\[[^\]]*\]/g, '');
+    for (const m of sel.matchAll(/\.([a-zA-Z0-9_-]+)/g)) if (tokensOf(el.attrs.class).indexOf(m[1]) < 0) return false;
+    const tag = (/^[a-zA-Z][a-zA-Z0-9-]*/.exec(sel) || [])[0];
+    if (tag && String(el.tagName).toLowerCase() !== tag.toLowerCase()) return false;
+    return true;
+  }
+  function matchesAny(el, sel) {
+    return String(sel || '').split(',').some((part) => matchesSimple(el, part));
+  }
   class FakeMO {
     constructor(cb) { this.cb = cb; this.off = false; observers.push(this); }
     observe() {}
@@ -57,7 +98,7 @@ function makeStealthHarness(F) {
       _position: opts.position || '',
       onclick: opts.onclick || null,
       _close: !!opts.close,
-      matches(sel) { return sel === VIEWER_SEL && isViewer(el); },
+      matches(sel) { return sel === VIEWER_SEL ? isViewer(el) : matchesAny(el, sel); },
       getAttribute(k) { return Object.prototype.hasOwnProperty.call(el.attrs, k) ? el.attrs[k] : null; },
       hasAttribute(k) { return Object.prototype.hasOwnProperty.call(el.attrs, k); },
       setAttribute(k, v) { el.attrs[k] = String(v); },
@@ -83,9 +124,20 @@ function makeStealthHarness(F) {
             const st = String(n.attrs.style || '');
             if (/display\s*:\s*none|visibility\s*:\s*hidden/i.test(st)) return false;
             if (Object.prototype.hasOwnProperty.call(n.attrs, 'hidden')) return false;
-            if (Object.prototype.hasOwnProperty.call(n.attrs, ATTR)) return false;
+            if (tokensOf(n.attrs[ATTR]).length) return false;
           }
           n = n.parentNode;
+        }
+        const activeSessions = elements.filter((x) => x.tagName === 'STYLE' && x.parentNode &&
+          x.attrs[ATTR + '-style']).map((x) => x.attrs[ATTR + '-style']);
+        const enabled = activeSessions.filter((t) => hasAttrToken(html, SESSION, t));
+        if (enabled.length) {
+          for (let x = el; x && x.nodeType === 1 && x !== html; x = x.parentNode) {
+            const preempt = matchesAny(x, ROOT_SEL.join(',')) ||
+              (String(x.tagName).toUpperCase() === 'DIALOG' && x.hasAttribute('open'));
+            if (!preempt) continue;
+            if (enabled.some((t) => !hasAttrToken(x, KEEP, t))) return false;
+          }
         }
         return true;
       },
@@ -132,7 +184,7 @@ function makeStealthHarness(F) {
       const live = elements.filter(isConnected);
       if (sel === '*') return live;
       if (sel === VIEWER_SEL || /iframe|frame|embed|object/.test(sel)) return live.filter(isViewer);
-      return live.filter((el) => el.nodeType === 1 && el.tagName !== 'STYLE');
+      return live.filter((el) => el.nodeType === 1 && el.tagName !== 'STYLE' && matchesAny(el, sel));
     },
     createElement(tag) {
       const el = makeEl(tag, {}, { visible: true });
@@ -147,16 +199,20 @@ function makeStealthHarness(F) {
   html.appendChild = (function (orig) { return function (c) { const r = orig.call(html, c); return r; }; })(html.appendChild);
   registerTree(html);
   const FakeKeyboardEvent = function (type, init) { this.type = type; Object.assign(this, init || {}); };
+  const FakeDate = class { static now() { return now; } };
   const watch = new Function('MutationObserver', 'document', 'location', 'setInterval', 'clearInterval',
-    'window', 'getComputedStyle', 'setTimeout', 'clearTimeout', 'KeyboardEvent',
+    'window', 'getComputedStyle', 'setTimeout', 'clearTimeout', 'KeyboardEvent', 'Date',
     'localPdfUrlOf', 'PDF_URL_RE', code + '\nreturn watchPdfViewers;')(
     FakeMO, document, { href: 'https://doc.example.test/form' },
     (fn) => { intervalTick = fn; return 1; }, () => { intervalTick = null; },
     { innerWidth: 1024, innerHeight: 768 },
-    (el) => ({ position: el._position || ((String(el.attrs && el.attrs.style || '').match(/position\s*:\s*([a-z-]+)/i) || [])[1] || '') }),
-    (fn) => { const id = ++timerSeq; timers.set(id, fn); return id; },
+    (el) => ({
+      position: el._position || ((String(el.attrs && el.attrs.style || '').match(/position\s*:\s*([a-z-]+)/i) || [])[1] || ''),
+      getPropertyValue(prop) { return String((el._computed && el._computed[prop]) || ''); }
+    }),
+    (fn, delay) => { const id = ++timerSeq; timers.set(id, { fn, at: now + Math.max(0, Number(delay) || 0) }); return id; },
     (id) => { timers.delete(id); },
-    FakeKeyboardEvent, F.localPdfUrlOf, /\.pdf(?:[?#&]|$)/i);
+    FakeKeyboardEvent, FakeDate, F.localPdfUrlOf, /\.pdf(?:[?#&]|$)/i);
   function notify(mut) {
     for (const o of observers) if (!o.off) o.cb([mut]);
   }
@@ -177,8 +233,20 @@ function makeStealthHarness(F) {
     attrOf(el) { return el.getAttribute(ATTR); },
     styles() { return elements.filter((el) => el.tagName === 'STYLE' && el.parentNode); },
     tick() {
-      const fs = Array.from(timers.values()); timers.clear();
-      for (const fn of fs) fn();
+      const fs = Array.from(timers.entries()); timers.clear();
+      for (const [, t] of fs) t.fn();
+    },
+    advance(ms) {
+      const target = now + ms;
+      for (;;) {
+        let next = null;
+        for (const [id, t] of timers) if (t.at <= target && (!next || t.at < next[1].at)) next = [id, t];
+        if (!next) break;
+        timers.delete(next[0]);
+        now = next[1].at;
+        next[1].fn();
+      }
+      now = target;
     },
     poll() { if (intervalTick) intervalTick(); },
     start(report, opts) { return watch(report, opts); }
@@ -389,5 +457,101 @@ module.exports = async function run() {
     truthy(h.isVisible(late), '提前收尾后观察器仍可继续听地址，但不得再把新节点藏起来');
     eq(h.styles().length, 0);
     stop(false);
+  });
+
+  await test('2.0.23.41 会话预置：常见弹层插入后观察回调之前就已是不可见（首帧不露）', () => {
+    const h = makeStealthHarness(F);
+    const reports = [];
+    const m = buildModal(h, { className: 'el-dialog show' });
+    const stop = h.start((u) => reports.push(u), { stealth: true });
+    const token = h.html.getAttribute('data-pdf-stealth-session');
+    truthy(!!token, '点击/抓取前已挂会话令牌');
+    eq(h.styles().length, 1);
+    truthy(h.styles()[0].textContent.indexOf('visibility:hidden !important') >= 0);
+    h.body.appendChild(m.wrapper); // 只插 DOM，不派发 MutationObserver：等价于浏览器刚完成布局的第一帧
+    eq(reports.length, 0, '此时观察回调还没跑');
+    truthy(!h.isVisible(m.wrapper), '会话样式已先压住新弹层根');
+    truthy(!h.isVisible(m.viewer), '查看器随弹层一起首帧不可见');
+    stop(false);
+    h.tick();
+    truthy(!m.wrapper.parentNode || h.isVisible(m.wrapper), '失败路径仍恢复页面');
+    eq(h.html.getAttribute('data-pdf-stealth-session'), null);
+    eq(h.styles().length, 0);
+  });
+
+  await test('2.0.23.41 点击前已开着的弹层带 keep 不被误隐藏；本次新弹层照常压住，收尾清干净', () => {
+    const h = makeStealthHarness(F);
+    const older = buildModal(h, { className: 'el-dialog existing', src: '/older.pdf' });
+    h.body.appendChild(older.wrapper);
+    const stop = h.start(() => {}, { stealth: true });
+    const token = h.html.getAttribute('data-pdf-stealth-session');
+    truthy(!!token);
+    truthy(h.isVisible(older.wrapper), '点击前用户正在看的弹层保持可见');
+    truthy(older.wrapper.getAttribute('data-pdf-keep').indexOf(token) >= 0, '旧弹层带 keep 豁免本次会话');
+    const fresh = buildModal(h, { className: 'el-dialog incoming' });
+    h.append(h.body, fresh.wrapper);
+    truthy(!h.isVisible(fresh.wrapper) && !h.isVisible(fresh.viewer), '新弹层立即被隐藏');
+    truthy(h.isVisible(older.wrapper), '隐藏新弹层不影响旧弹层');
+    stop(true);
+    h.advance(60);
+    truthy(!fresh.wrapper.parentNode, '新弹层被站点关闭入口移除');
+    truthy(older.wrapper.parentNode === h.body && h.isVisible(older.wrapper), '旧弹层保留且仍可见');
+    eq(older.wrapper.getAttribute('data-pdf-keep'), null, 'keep 标记收尾清除');
+    eq(h.html.getAttribute('data-pdf-stealth-session'), null);
+    eq(h.styles().length, 0);
+  });
+
+  await test('2.0.23.41 冻结点击前滚动布局：会话样式用 !important 锁住 html/body 关键值，收尾撤掉', () => {
+    const h = makeStealthHarness(F);
+    h.html._computed = { 'overflow-x': 'hidden', 'overflow-y': 'scroll' };
+    h.body._computed = {
+      'overflow-x': 'hidden', 'overflow-y': 'auto', 'padding-right': '12px',
+      'width': '1012px', 'position': 'static', 'top': '0px'
+    };
+    const stop = h.start(() => {}, { stealth: true });
+    const token = h.html.getAttribute('data-pdf-stealth-session');
+    const css = h.styles()[0].textContent;
+    truthy(css.indexOf('html[data-pdf-stealth-session~="' + token + '"]{overflow-x:hidden !important;overflow-y:scroll !important;}') >= 0, 'html 滚动条被固定为点击前状态');
+    truthy(css.indexOf('html[data-pdf-stealth-session~="' + token + '"] body{overflow-x:hidden !important;overflow-y:auto !important;padding-right:12px !important;width:1012px !important;position:static !important;top:0px !important;}') >= 0, 'body 的滚动锁/滚动条补偿被会话样式压住');
+    stop(false);
+    h.tick();
+    eq(h.html.getAttribute('data-pdf-stealth-session'), null);
+    eq(h.styles().length, 0, '会话样式不常驻页面');
+  });
+
+  await test('2.0.23.41 离场过渡：关闭后节点短暂仍在时保持隐藏，等页面真正收起才撤样式', () => {
+    const h = makeStealthHarness(F);
+    let closed = 0;
+    const m = buildModal(h, { className: 'el-dialog', onClose: () => { closed++; } }); // 组件离场动画中，节点仍可见
+    const stop = h.start(() => {}, { stealth: true });
+    h.append(h.body, m.wrapper);
+    stop(true);
+    eq(closed, 1);
+    h.advance(60);
+    truthy(h.styles().length === 1 && !!h.attrOf(m.wrapper), '第一次轮询发现仍在离场，不提前揭开');
+    truthy(m.wrapper.parentNode === h.body && !m.wrapper.attrs.style.includes('display:none'), '不替页面删除节点');
+    // 模拟 ~300ms 离场结束：站点把弹层显示置为 none
+    m.wrapper.attrs.style = 'display:none;position:fixed';
+    h.advance(60);
+    eq(h.styles().length, 0, '页面真正收起后才撤临时样式');
+    eq(h.attrOf(m.wrapper), null);
+    truthy(m.wrapper.parentNode === h.body, '保留站点节点与框架状态');
+  });
+
+  await test('2.0.23.41 抓到后提前关闭 + commit 再次 stop(true)：二次 dismiss 不提前拆掉离场中的遮罩', () => {
+    const h = makeStealthHarness(F);
+    let closed = 0;
+    const m = buildModal(h, { className: 'el-dialog', onClose: () => { closed++; } });
+    const reports = [];
+    const stop = h.start((u) => reports.push(u), { stealth: true, dismissOnHit: () => true });
+    h.append(h.body, m.wrapper);
+    eq(reports[0], '/real.pdf');
+    eq(closed, 1, '命中即关');
+    stop(true); // 抓取提交时通常马上再 stop(true)
+    truthy(h.styles().length === 1 && !!h.attrOf(m.wrapper), '提交收尾不能把离场中的弹层揭出来');
+    m.wrapper.attrs.style = 'display:none;position:fixed';
+    h.advance(60);
+    eq(h.styles().length, 0);
+    eq(h.attrOf(m.wrapper), null);
   });
 };
