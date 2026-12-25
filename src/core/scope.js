@@ -38,12 +38,36 @@
    * 所以这个纯工具住在两边都加载的 scope.js。 */
   const BRACKET_PAIRS = { '(': ')', '（': '）', '[': ']', '【': '】', '{': '}' };
   const BRACKET_CLOSERS = { ')': '(', '）': '（', ']': '[', '】': '【', '}': '{' };
+  /** 只有**找得到配对闭合符**的开括号才参与保护。旧配置里 `^(~` 这种未闭合锚点
+   *  必须当普通字符，否则它后面的 `|应用截图#图` 会被整个吞进锚点，抓取字段与
+   *  图片词的后续词条全部解析失败（用户 2026-12-25 的真实样例）。 */
+  function matchedOpeners(s) {
+    const paired = new Set();
+    const stack = [];
+    for (let i = 0; i < s.length; i++) {
+      const ch = s[i];
+      if (ch === '\\') { i++; continue; }
+      const closer = BRACKET_CLOSERS[ch];
+      if (closer) {
+        for (let j = stack.length - 1; j >= 0; j--) {
+          if (stack[j].ch !== closer) continue;
+          paired.add(stack[j].index);
+          stack.length = j;
+          break;
+        }
+        continue;
+      }
+      if (BRACKET_PAIRS[ch]) stack.push({ ch: ch, index: i });
+    }
+    return paired;
+  }
   /** 只在括号外、且未被 `\` 转义的分隔符处切开；各段 trim 并丢弃空段。 */
   function splitTop(raw, seps) {
     const s = String(raw == null ? '' : raw);
     const cut = String(seps == null ? '|' : seps);
     const out = [];
     const stack = [];
+    const paired = matchedOpeners(s);
     let start = 0;
     const push = (end) => {
       const piece = s.slice(start, end).trim();
@@ -59,7 +83,7 @@
         continue;
       }
       const opener = BRACKET_PAIRS[ch];
-      if (opener) { stack.push(ch); continue; }
+      if (opener) { if (paired.has(i)) stack.push(ch); continue; }
       if (!stack.length && cut.indexOf(ch) >= 0) {
         push(i);
         start = i + 1;
@@ -97,6 +121,7 @@
   /** 最后一个位于括号外的指定字符；`说明（@承诺函|其他）` 里的 @ 不是指向。 */
   function lastTopLevelChar(s, target) {
     const stack = [];
+    const paired = matchedOpeners(s);
     let found = -1;
     for (let i = 0; i < s.length; i++) {
       const ch = s[i];
@@ -108,7 +133,7 @@
         continue;
       }
       const opener = BRACKET_PAIRS[ch];
-      if (opener) { stack.push(ch); continue; }
+      if (opener) { if (paired.has(i)) stack.push(ch); continue; }
       if (!stack.length && ch === target) found = i;
     }
     return found;
@@ -135,6 +160,7 @@
       let start = 0;
       let i = 0;
       const stack = [];
+      const paired = matchedOpeners(chunk);
       const pushTok = (end) => {
         const tok = chunk.slice(start, end).trim();
         if (tok) out.push(tok);
@@ -149,7 +175,7 @@
           continue;
         }
         const opener = BRACKET_PAIRS[ch];
-        if (opener) { stack.push(ch); i++; continue; }
+        if (opener) { if (paired.has(i)) stack.push(ch); i++; continue; }
         /* 括号内是抓取字段名等普通文本：`@`、`^`、`%`、`#` 等也不具有后缀语法，
          * 只保护逗号还不够（如「邮箱（含@）」「比例（50%）」会被后半段扫描截断）。 */
         if (stack.length) { i++; continue; }

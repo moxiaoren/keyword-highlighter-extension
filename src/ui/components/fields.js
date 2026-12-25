@@ -2074,14 +2074,24 @@
         }
       }
       const fresh = [];
-      const existing = new Set(rows.map((r) => String(r.name == null ? '' : r.name).trim()));
+      /* 去重看完整结构，不只看名字：图片固定词/图片动态词允许同内容配不同后缀、指向或表格标记。 */
+      const rowKey = (row) => {
+        const nm = String(row.name == null ? '' : row.name).trim();
+        if (!nm) return '';
+        if (isKv || isTok) return serialize(row) || nm;
+        return nm;
+      };
+      const existing = new Set(rows.map(rowKey).filter(Boolean));
       const push = (row) => {
         const nm = String(row.name == null ? '' : row.name).trim();
-        if (!nm || existing.has(nm)) return;
-        existing.add(nm);
-        row.id = nid(); row.orig = -1; row.isNew = true; row.dirty = false; row.name = nm;
+        if (!nm) return;
+        row.name = nm;
         if (row.spec) row.spec.label = nm;
         applyBatchToNew(row);
+        const key = rowKey(row);
+        if (!key || existing.has(key)) return;
+        existing.add(key);
+        row.id = nid(); row.orig = -1; row.isNew = true; row.dirty = false;
         fresh.push(row);
       };
       if (isKv) {

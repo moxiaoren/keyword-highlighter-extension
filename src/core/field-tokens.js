@@ -59,42 +59,55 @@
     return out;
   }
 
+  /**
+   * 从原始词条里按旧解析器认出的「内容」切片：content 之后的原文（包括后缀先后顺序、
+   * 比对/进表/作用域、`@1,3#图` 这类写法）原样放进 suffix。**绝不根据解析结果重排后缀**。
+   * 原文不是以识别出的 content 开头（例如无效写法）时整条保留在 content，保证可逆、不丢数据。
+   */
+  function sliceRawToken(rawToken, content) {
+    const raw = str(rawToken).trim();
+    const c = str(content).trim();
+    if (!raw) return null;
+    if (!c) return { content: raw, suffix: '' };
+    if (raw.indexOf(c) === 0) return { content: c, suffix: raw.slice(c.length).trim() };
+    return { content: raw, suffix: '' };
+  }
+
   function fromLegacy(field, raw, known) {
     const F = KH.Fetch || {};
     const S = getScope();
     const kn = known || [];
     const text = str(raw).trim();
     if (!text) return [];
-    if (field === 'fetchLabels' && typeof F.parseLabels === 'function') {
-      return (F.parseLabels(text) || []).map((it) => ({
-        content: str(it && it.label).trim(),
-        suffix: (str(F.suffixTextOf ? F.suffixTextOf(it) : '') + (it && it.cmpOn ? ' #比=' + str(it.cmpTarget) : '')).trim()
-      })).filter((t) => t.content);
+    if (field === 'fetchLabels') {
+      const parts = typeof F.splitLabelTokens === 'function'
+        ? F.splitLabelTokens(text)
+        : text.split(/[|｜]/).map((x) => x.trim()).filter(Boolean);
+      return parts.map((piece) => {
+        let label = '';
+        try { label = str(F.parseLabelSpec ? F.parseLabelSpec(piece).label : piece); } catch (e) { label = ''; }
+        return sliceRawToken(piece, label);
+      }).filter(Boolean);
     }
     if (field === 'imgOcrKeyword') {
       return splitOcrChips(text).map((chip) => {
         const p = typeof S.splitChip === 'function' ? S.splitChip(chip, kn) : { name: chip, scopes: [] };
-        const content = str(p.name || chip).trim();
-        const suffix = (p.scopes || []).map((x) => '@' + x).join('') + str(p.markText) + str(p.cmpMark);
-        return { content: content, suffix: suffix.trim() };
-      }).filter((t) => t.content || t.suffix);
+        return sliceRawToken(chip, p && p.name ? p.name : chip);
+      }).filter(Boolean);
     }
     if (field === 'imgOcrNeed') {
       const rawParts = typeof S.splitNeedTokens === 'function' ? S.splitNeedTokens(text, kn) : text.split(/[|｜]/);
       return rawParts.map((w) => {
         const p = typeof S.splitChip === 'function' ? S.splitChip(w, kn) : { name: w, scopes: [] };
-        const name = str(p.name || '').trim();
-        const scopeSuffix = (p.scopes || []).map((x) => '@' + x).join('') + str(p.markText) + str(p.cmpMark);
-        /* 正则里 `*` `?` `(` `[` 等是匹配语法，不是取值后缀；整段留作内容，只剥 @作用域/#标记。 */
-        if (/[.*+?()[\]{}\\]/.test(name) || typeof F.parseLabelSpec !== 'function') {
-          return { content: name.trim(), suffix: (str(p.markText) + str(p.cmpMark) + (p.scopes || []).map((x) => '@' + x).join('')).trim() };
+        const name = str(p && p.name ? p.name : '').trim();
+        /* 正则里 `*` `?` `(` `[` 等是匹配语法，不是取值后缀；整段留作内容。 */
+        let content = name;
+        if (name && !/[.*+?()[\]{}\\]/.test(name) && typeof F.parseLabelSpec === 'function') {
+          const parsed = F.parseLabelSpec(name);
+          if (parsed && parsed.label) content = str(parsed.label).trim();
         }
-        const parsed = F.parseLabelSpec(name);
-        const content = str(parsed && parsed.label ? parsed.label : name).trim();
-        const suffix = str(parsed && F.suffixTextOf ? F.suffixTextOf(parsed) : '') +
-          (parsed && parsed.cmpOn ? ' #比=' + str(parsed.cmpTarget) : '') + scopeSuffix;
-        return { content: content, suffix: suffix.trim() };
-      }).filter((t) => t.content || t.suffix);
+        return sliceRawToken(w, content || w);
+      }).filter(Boolean);
     }
     return [];
   }
@@ -161,11 +174,25 @@
     const nowForm = raw || {};
     const base = fromForm(src);
     const same = (field) => str(nowForm[field]) === str(oldForm[field]);
+    const hasStored = !!(src.fieldTokens && typeof src.fieldTokens === 'object'
+      && FIELDS.some((f) => Array.isArray(src.fieldTokens[f])));
+    /* 新建（含复制预填）或已有结构配置：三类字段都可写结构。
+     * 既有旧配置（无 fieldTokens）只给**本次真正改过的字段**生成结构；
+     * 未改的旧字段不传 tokens，storage 才会保留它原来的字符串镜像，不借保存重排旧配置。 */
+    if (!src.id && !hasStored) {
+      const out = {};
+      out.fetchLabels = fromLegacy('fetchLabels', nowForm.fetchLabels, []);
+      const knNew = knownOf(out.fetchLabels);
+      for (const field of ['imgOcrKeyword', 'imgOcrNeed']) out[field] = fromLegacy(field, nowForm[field], knNew);
+      return out;
+    }
     const out = {};
-    out.fetchLabels = same('fetchLabels') ? base.fetchLabels : fromLegacy('fetchLabels', nowForm.fetchLabels, []);
-    const kn = knownOf(out.fetchLabels);
+    if (!same('fetchLabels')) out.fetchLabels = fromLegacy('fetchLabels', nowForm.fetchLabels, []);
+    else if (hasStored && Array.isArray(src.fieldTokens.fetchLabels)) out.fetchLabels = base.fetchLabels;
+    const kn = knownOf(out.fetchLabels || fromLegacy('fetchLabels', nowForm.fetchLabels, []));
     for (const field of ['imgOcrKeyword', 'imgOcrNeed']) {
-      out[field] = same(field) ? base[field] : fromLegacy(field, nowForm[field], kn);
+      if (!same(field)) out[field] = fromLegacy(field, nowForm[field], kn);
+      else if (hasStored && Array.isArray(src.fieldTokens[field])) out[field] = base[field];
     }
     return out;
   }
@@ -173,7 +200,10 @@
   /** 对外暴露：运行时若 meta 是旧配置但有 fieldTokens 镜像，也能取出结构化列表。 */
   function resolve(field, raw) {
     if (Array.isArray(raw)) return normalizeList(raw);
-    if (raw && typeof raw === 'object' && Array.isArray(raw.fieldTokens)) return normalizeList(raw.fieldTokens[field]);
+    if (raw && typeof raw === 'object') {
+      const ft = raw.fieldTokens;
+      if (ft && typeof ft === 'object' && Array.isArray(ft[field])) return normalizeList(ft[field]);
+    }
     return null;
   }
 

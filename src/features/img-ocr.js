@@ -534,7 +534,7 @@
   function structuredOf(meta, field) {
     const FT = KH.FieldTokens;
     if (!FT || !meta || !meta.fieldTokens) return null;
-    const list = FT.resolve(field, meta.fieldTokens);
+    const list = FT.resolve(field, meta);
     return list ? list : null;
   }
   function keywordRawOf(meta, field) {

@@ -120,7 +120,8 @@
       let cur = '';
       for (const p of splitTop(chunk, ',，')) {
         if (!p) continue;
-        if (cur && offsetTailOf(cur) && /^[0-9\s-]+$/.test(p)) { cur += ',' + p; continue; }
+        if (cur && /@\s*[0-9\s-]+(?:\s*[,，]\s*[0-9\s-]+)*(?:\s*[#＃].*)?$/.test(cur)
+          && /^\s*[0-9\s-]+(?:\s*[#＃].*)?$/.test(p)) { cur += ',' + p; continue; }
         /* 【2.0.9.2】`#图1,3` / `#1,3` 的逗号属于「点名第几张图」后缀（与 fetch.js 的 splitLabelTokens 同口径）：
          * 不当分隔符，否则保存一次就变成 `截图#图1|3`，第三个序号静默丢失。 */
         if (cur && /#\s*(?:图|仅图)?\s*\d+$/.test(cur) && /^\d+$/.test(p)) { cur += ',' + p; continue; }
@@ -130,14 +131,6 @@
       if (cur) out.push(cur);
     }
     return out.join('|');
-  }
-
-  /** `@表达式` 的尾巴（`@` 之后、且只含数字/连字符/空白）；没有 `@` 或尾巴不像表达式 → 空串 */
-  function offsetTailOf(s) {
-    const i = String(s).lastIndexOf('@');
-    if (i < 0) return '';
-    const tail = String(s).slice(i + 1);
-    return /^[0-9\s-]+$/.test(tail) ? tail : '';
   }
 
   /* ------------------------------------------------------------------ 判重 */
@@ -207,10 +200,16 @@
     /* 结构化内容/后缀（2.0.25）：旧字符串字段继续保留为兼容镜像，界面与旧读取方照常使用；
      * 新路径优先读 fieldTokens，不再靠猜逗号/括号把一句字符串拆回去。 */
     const ft = KH.FieldTokens ? KH.FieldTokens.fromForm(f) : null;
-    const hasTokens = !!(f.fieldTokens && typeof f.fieldTokens === 'object');
+    const suppliedTokens = (f.fieldTokens && typeof f.fieldTokens === 'object') ? f.fieldTokens : null;
+    const hasTokenField = (field) => !!(suppliedTokens && Array.isArray(suppliedTokens[field]));
     /* 旧表单只提交字符串时，镜像按原输入保留（历史写法如 `@2#图`、`开发者#比` 不能被重新排版）；
      * fieldTokens 只作为新增的结构真源派生保存。带结构对象的导入/新表单才由结构统一生成镜像。 */
-    const legacyFetch = (ft && hasTokens) ? KH.FieldTokens.toLegacy('fetchLabels', ft.fetchLabels) : normalizeLabels(f.fetchLabels);
+    const legacyFetch = (ft && hasTokenField('fetchLabels')) ? KH.FieldTokens.toLegacy('fetchLabels', ft.fetchLabels) : normalizeLabels(f.fetchLabels);
+    const storedTokens = {};
+    for (const field of ['fetchLabels', 'imgOcrKeyword', 'imgOcrNeed']) {
+      if (hasTokenField(field) && ft) storedTokens[field] = ft[field];
+    }
+    const hasStoredTokens = Object.keys(storedTokens).length > 0;
     return {
       id: f.id || uid(),
       text: str(f.text).trim(),
@@ -258,14 +257,14 @@
        * 注意：**取消勾选不清空 `imgOcrKeyword`**（用户口径：保留已填的关键词文本，不静默丢数据）；
        * "没配抓取字段/关键词为空 → imgOcr 置 false"由 `Config.normalize` 兜底，不在这里做。 */
       imgOcr: !!f.imgOcr,
-      imgOcrKeyword: (ft && hasTokens) ? KH.FieldTokens.toLegacy('imgOcrKeyword', ft.imgOcrKeyword) : str(f.imgOcrKeyword).trim(),
+      imgOcrKeyword: (ft && hasTokenField('imgOcrKeyword')) ? KH.FieldTokens.toLegacy('imgOcrKeyword', ft.imgOcrKeyword) : str(f.imgOcrKeyword).trim(),
       /* 【2.0.2.19 需求③】动态判据：填**抓取字段名**（逗号分隔）——这些字段抓到的值也要出现在图上
        * 才算命中。留空 = 只看 `imgOcrKeyword`（存量配置行为一字不变）。 */
-      imgOcrNeed: (ft && hasTokens) ? KH.FieldTokens.toLegacy('imgOcrNeed', ft.imgOcrNeed) : str(f.imgOcrNeed).trim(),
+      imgOcrNeed: (ft && hasTokenField('imgOcrNeed')) ? KH.FieldTokens.toLegacy('imgOcrNeed', ft.imgOcrNeed) : str(f.imgOcrNeed).trim(),
       imgOcrMax: f.imgOcrMax || '',
 
       fetchLabels: legacyFetch,
-      fieldTokens: ft,
+      fieldTokens: hasStoredTokens ? storedTokens : {},
       /* 「抓取后续字段」模块总开关（K71）——**写路径**（弹窗 / 批量 / CSV / JSON 导入）的归一。
        * 【同一个函数】读路径 `Config.normalize` 调的也是**它本身**
        * （`KH.Config.normalizeFetchEnabled`），不是第二份拷贝 —— R4 实测过"两处各写一条"

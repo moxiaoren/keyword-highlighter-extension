@@ -390,4 +390,26 @@ await test('排序与批量移动：单项快捷连续按最新顺序；移动�
     eq(names(kv).join('|'), '零对零|一对一|二对二|三对三', '图片词可添加到选中行之前');
     KH.ui.Modal.closeAll();
   });
+
+  await test('同内容不同后缀的图片固定词/动态词可同时新增，不再按名字误判重复', async () => {
+    setFetch('开发者|承诺函|应用截图');
+    const addRow = (modal, text) => {
+      const inp = modal.querySelector('.kh-list-add');
+      inp.value = text;
+      inp.dispatchEvent({ type: 'keydown', key: 'Enter' });
+    };
+    const ctrl = mk('imgOcrNeed', '');
+    const modal = open(ctrl);
+    addRow(modal, '开发者! ^高价@承诺函|开发者@承诺函#比|开发者@承诺函#表');
+    eq(modal.querySelectorAll('.kh-list-row').length, 3, '同内容三种后缀都要进列表');
+    eq(await saveList(ctrl), '开发者!^高价@承诺函|开发者@承诺函#比|开发者@承诺函#表', '三条结构各自写出');
+    KH.ui.Modal.closeAll();
+
+    const fixed = mk('imgOcrKeyword', '');
+    const m2 = open(fixed);
+    addRow(m2, '一对一@开发者#表|一对一@承诺函#表|一对一@开发者#表');
+    eq(m2.querySelectorAll('.kh-list-row').length, 2, '同内容不同指向保留；完全相同的结构仍去重');
+    eq(await saveList(fixed), '一对一@开发者#表|一对一@承诺函#表', '两条不同结构写出');
+    KH.ui.Modal.closeAll();
+  });
 };
