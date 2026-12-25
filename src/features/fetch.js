@@ -156,8 +156,10 @@
    * 内容脚本在自己的隔离世界里能 fetch 页面创建的 blob（真机 Edge 已验证）；后台 / offscreen 不能。
    * 这里读一次原始字节：先核长度与文件头 %PDF-，再缓存字节与 base64，供离线识别与灯箱原件使用。 */
   const LOCAL_PDF_MAX = 24 * 1024 * 1024;
-  const LOCAL_PDF_CACHE_BYTES = 64 * 1024 * 1024;
-  const LOCAL_PDF_CACHE_MAX = 8;
+  /* 【2.0.23.41 · 内存】本地 PDF 缓存只保留原始字节；base64 改为按需生成，不再常驻一份 1.33 倍的
+   * 副本。总字节上限收紧到 32MB / 4 份，长时浏览大量 PDF 时峰值不再靠 64MB 原始字节 + 副本叠加。 */
+  const LOCAL_PDF_CACHE_BYTES = 32 * 1024 * 1024;
+  const LOCAL_PDF_CACHE_MAX = 4;
   const localPdfStore = new Map();
   const localPdfBusy = new Map();
   const localPdfBad = new Map();
@@ -191,7 +193,12 @@
     const u = localPdfUrlOf(raw);
     if (!u) return Promise.resolve(false);
     const hit = localPdfStore.get(u);
-    if (hit) return Promise.resolve(true);
+    if (hit) {
+      /* LRU：命中后移到最新，避免常用的小 PDF 被后续大文件按插入顺序挤掉 */
+      localPdfStore.delete(u);
+      localPdfStore.set(u, hit);
+      return Promise.resolve(true);
+    }
     if (localPdfBad.has(u)) return Promise.resolve(false);
     if (localPdfBusy.has(u)) return localPdfBusy.get(u);
     const task = (async () => {
@@ -211,7 +218,7 @@
           localPdfBytesTotal -= (old && old.bytes && old.bytes.length) || 0;
           localPdfStore.delete(oldest.value);
         }
-        localPdfStore.set(u, { bytes: hold, b64: localBytesToB64(hold) });
+        localPdfStore.set(u, { bytes: hold, get b64() { return localBytesToB64(hold); } });
         localPdfBytesTotal += hold.length;
         localPdfBad.delete(u);
         return true;
@@ -308,7 +315,7 @@
     const KEEP = PDF_STEALTH_KEEP_ATTR;
     const records = new Map();
     const keepEls = [];
-    const fresh = (typeof WeakSet === 'function') ? new WeakSet() : null;
+    const freshRoots = (typeof WeakSet === 'function') ? new WeakSet() : null;
     const preSnap = (typeof WeakMap === 'function') ? new WeakMap() : null;
     let styleEl = null;
     let finalized = false;
@@ -511,20 +518,24 @@
       let rec = records.get(el);
       if (!rec) {
         const pre = preSnap && preSnap.get(el);
-        rec = { viewer: !!viewerRoot, dismissed: false, prev: pre || snap(el), wasFresh: !!(fresh && fresh.has(el)) };
+        rec = { viewer: !!viewerRoot, dismissed: false, prev: pre || snap(el), wasFresh: isFreshNode(el) };
         records.set(el, rec);
         addToken(el);
       } else if (viewerRoot) rec.viewer = true;
     }
+    /* 【2.0.23.41 · 速度】只记“本次抓取期间新增的子树根”，不再为每个新增节点 querySelectorAll('*')
+     * 全量打标；判断弹层是否新增时沿祖先链找根，语义等价（新增子树里的后代都算新增）。 */
+    function isFreshNode(node) {
+      if (!freshRoots || !node) return false;
+      let n = node;
+      for (let depth = 0; n && n.nodeType === 1 && depth < 64; depth++, n = parentEl(n)) {
+        if (freshRoots.has(n)) return true;
+      }
+      return false;
+    }
     function freshTree(node) {
-      if (!fresh || !node || node.nodeType !== 1) return;
-      fresh.add(node);
-      try {
-        if (typeof node.querySelectorAll === 'function') {
-          const all = node.querySelectorAll('*');
-          for (let i = 0; i < all.length; i++) if (all[i] && all[i].nodeType === 1) fresh.add(all[i]);
-        }
-      } catch (e) {}
+      if (!freshRoots || !node || node.nodeType !== 1) return;
+      freshRoots.add(node);
     }
     function rootForViewer(el) {
       let node = el;
@@ -747,6 +758,7 @@
     const states = new WeakMap();
     const observers = [];
     const roots = new Set();
+    const shadowHosts = new Set();
     let stopped = false;
     const eachViewer = (root, fn) => {
       if (!root || typeof root.querySelectorAll !== 'function') return;
@@ -811,13 +823,13 @@
       if (stopped) return;
       let all = [];
       if (node && node.nodeType === 1) {
-        if (node.shadowRoot) observeRoot(node.shadowRoot, mode);
+        if (node.shadowRoot) { shadowHosts.add(node); observeRoot(node.shadowRoot, mode); }
         if (node.shadowRoot) attachShadowTrees(node.shadowRoot, mode);
       }
       try { all = node && typeof node.querySelectorAll === 'function' ? node.querySelectorAll('*') : []; } catch (e) { all = []; }
       for (let i = 0; i < all.length; i++) {
         const el = all[i];
-        if (el && el.shadowRoot) observeRoot(el.shadowRoot, mode);
+        if (el && el.shadowRoot) { shadowHosts.add(el); observeRoot(el.shadowRoot, mode); }
       }
     }
     function handle(muts) {
@@ -839,15 +851,17 @@
           if (t.matches && t.matches(VIEWER_SEL) && (m.attributeName === 'src' || m.attributeName === 'data' || m.attributeName === 'type')) {
             note(t, 'changed');
           } else {
+            /* src/data/type 只影响查看器自身；改在普通节点上不会让它变成可观察的 PDF 查看器。
+             * 旧实现会对每个这类属性变化把目标整棵子树再扫一遍，页面库频繁写 data-* 时开销很大。 */
+            if (m.attributeName === 'src' || m.attributeName === 'data' || m.attributeName === 'type') continue;
             scanTree(t, 'changed');
-            /* 查看器藏在页面已有的开放 shadow root 里时，宿主外层 class/style 变化也要扫进去 */
+            /* 查看器藏在页面已有的开放 shadow root 里时，宿主外层 class/style 变化也要扫进去。
+             * 只遍历本次抓取窗口里登记过的 shadow host，不再每次属性变化都 querySelectorAll('*')。 */
             try {
-              const hs = t.shadowRoot ? [t] : [];
-              if (t.querySelectorAll) {
-                const inner = t.querySelectorAll('*');
-                for (let k = 0; k < inner.length; k++) if (inner[k].shadowRoot) hs.push(inner[k]);
+              if (t.shadowRoot) scanTree(t.shadowRoot, 'changed');
+              for (const h of shadowHosts) {
+                if (h !== t && h.shadowRoot && t.contains && t.contains(h)) scanTree(h.shadowRoot, 'changed');
               }
-              for (const h of hs) if (h.shadowRoot) scanTree(h.shadowRoot, 'changed');
             } catch (e) { /* ignore */ }
             if (stealth) stealth.preMask(t);
           }
@@ -869,6 +883,7 @@
       for (const mo of observers) { try { mo.disconnect(); } catch (e) {} }
       observers.length = 0;
       roots.clear();
+      shadowHosts.clear();
       if (stealth) {
         if (closeHidden) { try { stealth.dismiss(); } catch (e) { try { stealth.restoreNow(); } catch (e2) {} } }
         else { try { stealth.restoreNow(); } catch (e) {} }
@@ -921,6 +936,28 @@
   const AUTO_PDF_SEL = '.content-pdf, [class*="content-pdf"], [data-pdf]';
   const autoPdfCache = new WeakMap();
   const autoPdfByKey = (typeof Map === 'function') ? new Map() : null;
+  const AUTO_PDF_MEMO_MAX = 200;
+  const AUTO_PDF_TRIED_MAX = 240;
+  function autoPdfMemoGet(key) {
+    if (!autoPdfByKey || !key) return null;
+    const rec = autoPdfByKey.get(key);
+    if (!rec) return null;
+    autoPdfByKey.delete(key);
+    autoPdfByKey.set(key, rec);
+    return rec;
+  }
+  function autoPdfMemoSet(key, rec) {
+    if (!autoPdfByKey || !key) return;
+    autoPdfByKey.delete(key);
+    autoPdfByKey.set(key, rec);
+    while (autoPdfByKey.size > AUTO_PDF_MEMO_MAX) {
+      const first = autoPdfByKey.keys().next();
+      if (first.done) break;
+      autoPdfByKey.delete(first.value);
+    }
+  }
+  /* 【2.0.23.41 · 长时内存】页面是 SPA 时 location.href 会不断变化，旧页面的地址记录永远不可能再命中；
+   * 原先只 WeakMap 缓存当前节点，Map 本身会随翻页无限增长。改为有上限的 LRU（保留最近 200 条）。 */
   const autoPdfTried = typeof WeakSet === 'function' ? new WeakSet() : null;
   const autoPdfClicking = typeof WeakSet === 'function' ? new WeakSet() : null;
   /* 【2.0.23.40】当前静默自动抓取会话。用户在这个窗口里自己点了控件时，必须先撤销自动会话的
@@ -1042,7 +1079,7 @@
     if (hit) return hit;
     if (!autoPdfByKey) return '';
     const key = autoPdfKeyOf(host);
-    const rec = key ? autoPdfByKey.get(key) : null;
+    const rec = autoPdfMemoGet(key);
     /* 记录是 `{url, sig}`：签名对不上就不认这条记录（那是另一行/另一个控件抓到的），
      * 绝不把别处的地址当成本控件的地址 —— 用户 m12161 的「指向错误」就是这么来的。 */
     const url = rec && rec.url && (!rec.sig || rec.sig === autoPdfSigOf(host)) ? rec.url : '';
@@ -1079,7 +1116,7 @@
       autoPdfCache.set(node, val);
       if (autoPdfByKey) {
         const key = autoPdfKeyOf(node);
-        if (key) autoPdfByKey.set(key, { url: val, sig: autoPdfSigOf(node) });
+        autoPdfMemoSet(key, { url: val, sig: autoPdfSigOf(node) });
       }
     };
     mark(host);
@@ -1363,7 +1400,15 @@
       if (autoPdfQueued) autoPdfQueued.delete(job.host);
       if (autoPdfTried) autoPdfTried.add(job.host);
       /* 没抓到才记「试过」：抓到了由 `autoPdfOf(host)` 挡第二次，不需要再吃一条重试配额。 */
-      if (!url && job.key && autoPdfTriedByKey) autoPdfTriedByKey.set(job.key, Date.now());
+      if (!url && job.key && autoPdfTriedByKey) {
+        autoPdfTriedByKey.delete(job.key);
+        autoPdfTriedByKey.set(job.key, Date.now());
+        while (autoPdfTriedByKey.size > AUTO_PDF_TRIED_MAX) {
+          const first = autoPdfTriedByKey.keys().next();
+          if (first.done) break;
+          autoPdfTriedByKey.delete(first.value);
+        }
+      }
       setTimeout(autoPdfQueuePump, url ? 120 : 60);
     };
     openGrabWindow(job.host, true, done);

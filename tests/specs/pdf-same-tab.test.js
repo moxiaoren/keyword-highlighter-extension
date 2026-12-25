@@ -157,6 +157,38 @@ module.exports = async function run() {
     } finally { global.fetch = oldFetch; }
   });
 
+  await test('2.0.23.41 本地 PDF 缓存：base64 按需生成，LRU 上限 4 份且命中不重复取', async () => {
+    const oldFetch = global.fetch;
+    const oldBtoa = global.btoa;
+    const calls = [];
+    const raw = bytesOf(PDF);
+    let encoded = 0;
+    global.btoa = (s) => { encoded++; return oldBtoa(s); };
+    global.fetch = async (u) => {
+      calls.push(u);
+      return { ok: true, headers: { get: () => null }, arrayBuffer: async () => raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) };
+    };
+    try {
+      const u0 = 'blob:https://x.test/lru-pdf-0';
+      eq(await F.resolveLocalPdf(u0), true);
+      eq(encoded, 0, '核验与缓存原始字节时不应提前编码 base64');
+      const hold = F.localPdfBytesOf(u0);
+      eq(hold.b64, Buffer.from(PDF, 'utf8').toString('base64'), '需要时才生成 base64');
+      truthy(encoded > 0, '读取 b64 才编码');
+      eq(hold.bytes.length, raw.length, '原始字节仍可直接给灯箱复用');
+      for (let i = 1; i <= 4; i++) eq(await F.resolveLocalPdf('blob:https://x.test/lru-pdf-' + i), true);
+      eq(F.localPdfBytesOf(u0), null, '超过 4 份时最久未使用的条目被淘汰');
+      eq(await F.resolveLocalPdf(u0), true);
+      eq(calls.filter((u) => u === u0).length, 2, '被淘汰后再次需要才重新取，不保底无限缓存');
+      const beforeHit = calls.length;
+      eq(await F.resolveLocalPdf('blob:https://x.test/lru-pdf-4'), true);
+      eq(calls.length, beforeHit, '命中缓存不再 fetch');
+    } finally {
+      global.fetch = oldFetch;
+      global.btoa = oldBtoa;
+    }
+  });
+
   await test('★ resolveLocalPdf：假 PDF、超大声明、失败响应一律拒绝并留下负缓存', async () => {
     const oldFetch = global.fetch;
     const calls = [];
