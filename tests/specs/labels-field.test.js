@@ -309,6 +309,23 @@ module.exports = async function run() {
     eq(KH.ui.Fields.suffixOf({}), '');
   });
 
+  await test('★ 锚点 + 单行：新写出把 ~ 放在 ^锚 之前；旧的 ^(~ 仍原样读回', () => {
+    const canon = KH.ui.Fields.suffixOf({ noImg: true, anchor: '(', anchorMode: 'before', clip: true });
+    eq(canon, '#0~^(', '规范新写法：~ 在锚点之前，避免与未配对的 ( 粘连');
+    const back = KH.Fetch.parseLabelSpec('核准主体信息' + canon);
+    eq(back.label, '核准主体信息');
+    eq(back.anchor, '(');
+    eq(back.anchorMode, 'before');
+    eq(back.clip, true);
+    eq(back.noImg, true);
+    const old = KH.Fetch.parseLabelSpec('核准主体信息#0 ^(~');
+    eq(old.label, '核准主体信息');
+    eq(old.anchor, '(');
+    eq(old.anchorMode, 'before');
+    eq(old.clip, true);
+    eq(old.noImg, true);
+  });
+
   await test('★ `名称@2~!*` 这种混写：落盘串的每一段都能各自读回（不互相误读）', () => {
     const p = KH.Fetch.parseLabelSpec('名称' + KH.ui.Fields.suffixOf({ offset: '2', stripSpace: true, clip: true, link: true }));
     eq(p.label, '名称');

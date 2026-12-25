@@ -100,11 +100,20 @@
       return rawParts.map((w) => {
         const p = typeof S.splitChip === 'function' ? S.splitChip(w, kn) : { name: w, scopes: [] };
         const name = str(p && p.name ? p.name : '').trim();
-        /* 正则里 `*` `?` `(` `[` 等是匹配语法，不是取值后缀；整段留作内容。 */
+        /* 旧动态词里会写正则（如 `夜.*?(?:附近|本地|同城)`），`parseLabelSpec` 会把其中的
+         * `*…` 误当超链接后缀，所以只在「解析器确实把 `*` 及其后内容当后缀剥掉」时保留整段。
+         * 但 `^(` / `^(复制)` 这类锚点后缀本身也带括号：必须先让 parseLabelSpec 正常拆出
+         * `#0 ~ ^(`、`! ^高价` 等取值后缀，不能见到括号就一律当作正则而把后缀留在内容里。 */
         let content = name;
-        if (name && !/[.*+?()[\]{}\\]/.test(name) && typeof F.parseLabelSpec === 'function') {
+        if (name && typeof F.parseLabelSpec === 'function') {
           const parsed = F.parseLabelSpec(name);
-          if (parsed && parsed.label) content = str(parsed.label).trim();
+          const parsedLabel = str(parsed && parsed.label).trim();
+          /* 仅有 `*` 被当成 link 后缀、且原文含正则元字符：按正则整段留内容。
+           * 解析出的其它后缀（锚点/截取/去空格/裁切/图片选项等）都是真后缀，采用 parsed.label。 */
+          const starOnly = !!(parsed && parsed.link && parsedLabel && !parsed.anchor && !parsed.sliceSpec
+            && !parsed.stripSpace && !parsed.clip && !parsed.noImg && !parsed.imgOnly && !parsed.imgLimit && !parsed.simple
+            && !parsed.ph && !parsed.term && !parsed.cmpOn);
+          if (parsedLabel && !(starOnly && /[.*+?()[\]{}\\]/.test(name))) content = parsedLabel;
         }
         return sliceRawToken(w, content || w);
       }).filter(Boolean);
@@ -124,7 +133,10 @@
     const S = getScope();
     const F = KH.Fetch || {};
     const tok = cleanToken(token);
-    const whole = (tok.content + (field === 'imgOcrNeed' ? tok.suffix : '')).trim();
+    /* 抓取字段与图片动态词的 suffix 里都带着取值后缀（偏移/锚点/~/#占 等），
+     * 结构化读取必须把两列还回成完整规格再交给 parseLabelSpec；只取 content 会让
+     * `核准主体信息#0 ^(~` 这类旧写法在结构化真源路径里丢掉锚点和单行语义。 */
+    const whole = (tok.content + (field === 'fetchLabels' || field === 'imgOcrNeed' ? tok.suffix : '')).trim();
     const p = typeof S.splitChip === 'function' ? S.splitChip(whole, known || []) : { name: whole, scopes: [] };
     const valueSuffix = str(p.name || '').trim();
     if (field === 'imgOcrKeyword') {

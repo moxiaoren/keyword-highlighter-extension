@@ -203,8 +203,157 @@ module.exports = async function run() {
       ['! ^高价@承诺函', '@承诺函#比', '@承诺函#表'], '图片动态词的取值后缀、作用域、进表比对留在 suffix');
     const parsed = KH.Fetch.parseLabels('核准主体信息#0 ^(~|应用截图#图|应用截图#图#占');
     eq(parsed.length, 3, '未闭合 ^( 锚点不再吞掉后面的抓取字段');
+    eq(parsed[0].label, '核准主体信息');
+    eq(parsed[0].anchor, '(', '旧写法 ^(~ 的锚点应是 (，不能把 ~ 吃进锚点');
+    eq(parsed[0].anchorMode, 'before');
+    eq(parsed[0].clip, true, '旧写法末尾 ~ 必须识别为只显示一行');
+    eq(parsed[0].clipChars, 0);
+    eq(parsed[0].noImg, true, '#0 仍表示该字段不要图片');
+    deepEq(ft.fetchLabels[0], { content: '核准主体信息', suffix: '#0 ^(~' }, '旧写法原样留在后缀里，不重排');
+    const structured = FT.splitToken('fetchLabels', ft.fetchLabels[0], []);
+    eq(structured.label, '核准主体信息');
+    eq(structured.anchor, '(');
+    eq(structured.clip, true, '结构化运行时同样得到单行语义');
+    eq(structured.noImg, true);
     eq(parsed[1].label, '应用截图');
     eq(parsed[2].ph, true, '#占 标记仍解析在最后一个字段');
     eq(Store.newKeyword({ text: 'x', fetchLabels: '应用截图@1,3#图|名称' }, {}).fetchLabels, '应用截图@1,3#图|名称', '保存归一不拆 @1,3#图');
+  });
+
+  await test('★ 稳定版旧库整库迁移：长旧写法逐字可逆，未改字段不生成 fieldTokens', async () => {
+    const raw = {
+      text: '旧库迁移矩阵',
+      fetchLabels: '核准主体信息#0 ^(~|应用截图#图|应用截图#图#占|应用截图@1,3#图|营业执照（如若涉及，经营范围需包含：金银珠宝销售）|开发者#比=著作权人|名称^[复制]*|比例（50%）^甲|承诺函',
+      imgOcrKeyword: '开发者@承诺函#表|承诺函#比#表|一对一|夜.*?(?:附近|本地|同城)|名称（含括号，逗号）',
+      imgOcrNeed: '开发者! ^高价@承诺函|开发者@承诺函#比|开发者@承诺函#表|对比.*?^高价@承诺函|核准主体信息#0 ^(~|核准主体信息#0 ~ ^(|注册资本%2-3!~^(复制)@承诺函|夜.*?(?:附近|本地|同城)'
+    };
+    const kw = Store.newKeyword(Object.assign({ imgOcr: true }, raw), {});
+    for (const field of ['fetchLabels', 'imgOcrKeyword', 'imgOcrNeed']) {
+      eq(kw[field], raw[field], '旧库 ' + field + ' 保存后逐字保留');
+      eq(kw.fieldTokens[field], undefined, '未改动的旧库 ' + field + ' 不伪造结构化真源');
+    }
+    const ft = FT.fromForm(kw);
+    deepEq(ft.fetchLabels.map(t => [t.content, t.suffix]), [
+      ['核准主体信息', '#0 ^(~'],
+      ['应用截图', '#图'],
+      ['应用截图', '#图#占'],
+      ['应用截图', '@1,3#图'],
+      ['营业执照（如若涉及，经营范围需包含：金银珠宝销售）', ''],
+      ['开发者', '#比=著作权人'],
+      ['名称', '^[复制]*'],
+      ['比例（50%）', '^甲'],
+      ['承诺函', '']
+    ], '抓取字段按原始词条无损切片，内容中的逗号/括号/全角符号不拆');
+    deepEq(ft.imgOcrKeyword.map(t => [t.content, t.suffix]), [
+      ['开发者', '@承诺函#表'], ['承诺函', '#比#表'], ['一对一', ''],
+      ['夜.*?(?:附近|本地|同城)', ''], ['名称（含括号，逗号）', '']
+    ], '图片固定词：内容与指向/比对/进表后缀分离，正则竖线保留');
+    deepEq(ft.imgOcrNeed.map(t => [t.content, t.suffix]), [
+      ['开发者', '! ^高价@承诺函'], ['开发者', '@承诺函#比'], ['开发者', '@承诺函#表'],
+      ['对比.*?^高价', '@承诺函'], ['核准主体信息', '#0 ^(~'], ['核准主体信息', '#0 ~ ^('],
+      ['注册资本', '%2-3!~^(复制)@承诺函'], ['夜.*?(?:附近|本地|同城)', '']
+    ], '图片动态词：取值/比对/进表后缀原顺序留在 suffix，~ 与括号各归其位');
+    for (const field of ['fetchLabels', 'imgOcrKeyword', 'imgOcrNeed']) {
+      eq(FT.toLegacy(field, ft[field]), raw[field], field + ' 拆分后仍可逐字还原');
+    }
+  });
+
+  await test('★ 稳定版旧库改备注/只改一个字段：未改旧字段逐字保留，不整体重排', async () => {
+    const initial = {
+      id: 'legacy-long', text: '旧库迁移矩阵',
+      fetchLabels: '核准主体信息#0 ^(~|应用截图@1,3#图|营业执照（如若涉及，经营范围需包含：金银珠宝销售）|开发者#比=著作权人|名称^[复制]*|承诺函',
+      imgOcrKeyword: '开发者@承诺函#表|承诺函#比#表|一对一|夜.*?(?:附近|本地|同城)',
+      imgOcrNeed: '开发者! ^高价@承诺函|开发者@承诺函#比|核准主体信息#0 ^(~|注册资本%2-3!~^(复制)@承诺函|夜.*?(?:附近|本地|同城)',
+      imgOcr: true
+    };
+    const raw = Object.assign({}, initial, { note: '只补备注' });
+    const justNote = FT.mergeEditedTokens(initial, initial, raw);
+    deepEq(justNote, {}, '只改备注：旧库三类字段均不生成结构');
+    const saved = Store.sanitizeKeyword(Object.assign({}, initial, raw, { fieldTokens: justNote }), {});
+    for (const field of ['fetchLabels', 'imgOcrKeyword', 'imgOcrNeed']) {
+      eq(saved[field], initial[field], '只改备注后 ' + field + ' 原样保留');
+      eq(saved.fieldTokens[field], undefined, '只改备注后 ' + field + ' 不被重写');
+    }
+    const reloaded = KH.Config.normalize({ keywords: [saved] }).config.keywords[0];
+    for (const field of ['fetchLabels', 'imgOcrKeyword', 'imgOcrNeed']) {
+      eq(reloaded[field], initial[field], '重新读配置后 ' + field + ' 原样保留');
+      eq(reloaded.fieldTokens[field], undefined, '重新读配置后 ' + field + ' 仍无结构真源');
+    }
+    const rawEdit = Object.assign({}, initial, { fetchLabels: initial.fetchLabels + '|新增字段@2,3#图' });
+    const partial = FT.mergeEditedTokens(initial, initial, rawEdit);
+    eq(partial.imgOcrKeyword, undefined, '只改抓取字段：未改图片固定词不生成结构');
+    eq(partial.imgOcrNeed, undefined, '只改抓取字段：未改图片动态词不生成结构');
+    const edited = Store.sanitizeKeyword(Object.assign({}, initial, rawEdit, { id: initial.id, fieldTokens: partial }), {});
+    eq(edited.imgOcrKeyword, initial.imgOcrKeyword, '未改图片固定词逐字保留');
+    eq(edited.imgOcrNeed, initial.imgOcrNeed, '未改图片动态词逐字保留');
+    eq(edited.fieldTokens.imgOcrKeyword, undefined, '未改图片固定词不写入 fieldTokens');
+    eq(edited.fieldTokens.imgOcrNeed, undefined, '未改图片动态词不写入 fieldTokens');
+    truthy(edited.fieldTokens.fetchLabels.some(t => t.content === '新增字段' && t.suffix === '@2,3#图'), '只给真正改动的抓取字段生成结构');
+  });
+
+  await test('★ 运行时等价：旧字符串与按需结构化的抓取/固定词/动态词行为一致（含 Excel 往返）', async () => {
+    const raw = {
+      text: '旧库运行时等价',
+      fetchLabels: '核准主体信息#0 ^(~|应用截图#图|营业执照（如若涉及，经营范围需包含：金银珠宝销售）|开发者#比=著作权人|名称^[复制]*|比例（50%）^甲|承诺函',
+      imgOcrKeyword: '开发者@承诺函#表|承诺函#比#表|一对一|夜.*?(?:附近|本地|同城)|名称（含括号，逗号）',
+      imgOcrNeed: '开发者! ^高价@承诺函|开发者@承诺函#比|开发者@承诺函#表|对比.*?^高价@承诺函|核准主体信息#0 ^(~|注册资本%2-3!~^(复制)@承诺函|夜.*?(?:附近|本地|同城)'
+    };
+    const legacy = Store.newKeyword(Object.assign({ imgOcr: true }, raw), {});
+    const ft = FT.fromForm(legacy);
+    const structured = Object.assign({}, legacy, { fieldTokens: ft });
+    const names = ft.fetchLabels.map(t => t.content);
+    const Fetch = KH.Fetch, ImgOcr = KH.ImgOcr;
+    const parsed = Fetch.parseLabels(raw.fetchLabels);
+    const structuredFetch = ft.fetchLabels.map(t => FT.splitToken('fetchLabels', t, names));
+    const projection = p => ({ label: p.label, anchor: p.anchor, anchorMode: p.anchorMode, clip: p.clip, noImg: p.noImg, ph: p.ph, stripSpace: p.stripSpace });
+    deepEq(structuredFetch.map(projection), parsed.map(projection), '抓取字段结构 token 解析出的标签/锚点/裁切/占位语义与旧 parseLabels 一致');
+    for (const withCmp of [false, true]) {
+      for (const field of [undefined, ...names]) {
+        deepEq(ImgOcr.needSpecs(structured.imgOcrNeed, field, names, withCmp, FT.resolve('imgOcrNeed', structured)),
+          ImgOcr.needSpecs(legacy.imgOcrNeed, field, names, withCmp), '图片动态词结构化 needSpecs 与旧解析一致（' + field + ', cmp=' + withCmp + '）');
+      }
+    }
+    for (const fn of ['kvWords', 'kvCmpWords']) {
+      deepEq(ImgOcr[fn](structured.imgOcrKeyword, names), ImgOcr[fn](legacy.imgOcrKeyword, names), '图片固定词 ' + fn + ' 一致');
+    }
+    eq(ImgOcr.stripKvMarks(structured.imgOcrKeyword, names), ImgOcr.stripKvMarks(legacy.imgOcrKeyword, names), '图片固定词剥标记结果一致');
+    const lr = { meta: legacy }, sr = { meta: structured };
+    for (const text of ['一对一 合作', '夜里有活动 本地附近同城', '名称（含括号，逗号）出现了', '不相关文本']) {
+      deepEq(ImgOcr.judgeInfo(sr, text, [], '承诺函').hits, ImgOcr.judgeInfo(lr, text, [], '承诺函').hits, '固定词判决一致：' + text);
+    }
+    for (const text of ['核准主体信息: 某某科技有限公司（集团） 统一社会信用代码 91310000123456789X', '开发者：武汉某某科技有限公司（高价值客户）']) {
+      const vals = ['某某科技有限公司（集团）', '武汉某某科技有限公司'];
+      deepEq(ImgOcr.judgeInfo(sr, text, vals, '承诺函').hits, ImgOcr.judgeInfo(lr, text, vals, '承诺函').hits, '动态词判决一致：' + text.slice(0, 12));
+    }
+    const xls = Store.exportExcelTable({ groups: [], keywords: [legacy] });
+    const plan = Store.planCSV(Store.excelTableToCSV(xls), { groups: [], keywords: [] });
+    eq(plan.stats.added, 1, '旧库导出的 Excel 双列可回导');
+    for (const field of ['fetchLabels', 'imgOcrKeyword', 'imgOcrNeed']) {
+      eq(plan.keywords[0][field], raw[field], 'Excel 往返后 ' + field + ' 仍可逐字还原');
+    }
+  });
+
+  await test('★ 用户反馈 ^(~：~ 是独立只显示一行后缀，与 ~ ^( 写法同义', async () => {
+    for (const suffix of ['#0 ^(~', '#0 ~ ^(']) {
+      const token = { content: '核准主体信息', suffix };
+      eq(FT.toLegacy('fetchLabels', [token]), '核准主体信息' + suffix);
+      deepEq(FT.fromLegacy('fetchLabels', '核准主体信息' + suffix), [token], suffix + ' 可逆');
+      const p = FT.splitToken('fetchLabels', token, ['核准主体信息']);
+      eq(p.label, '核准主体信息');
+      eq(p.anchor, '(', suffix + ' 的锚点只能是 (');
+      eq(p.anchorMode, 'before');
+      eq(p.clip, true, suffix + ' 的 ~ 仍识别为只显示一行');
+      eq(p.clipChars, 0);
+      eq(p.noImg, true);
+      const q = FT.splitToken('imgOcrNeed', token, ['核准主体信息']);
+      eq(q.label, '核准主体信息');
+      eq(q.anchor, '(');
+      eq(q.clip, true);
+      eq(q.noImg, true);
+    }
+    const p1 = FT.splitToken('fetchLabels', { content: '核准主体信息', suffix: '#0 ^(~' }, ['核准主体信息']);
+    const p2 = FT.splitToken('fetchLabels', { content: '核准主体信息', suffix: '#0 ~ ^(' }, ['核准主体信息']);
+    const sem = p => ({ label: p.label, anchor: p.anchor, anchorMode: p.anchorMode, clip: p.clip, clipChars: p.clipChars, noImg: p.noImg, stripSpace: p.stripSpace, scopes: p.scopes, mark: p.mark, cmp: p.cmp });
+    deepEq(sem(p1), sem(p2), '旧写法与优化写法只差原文顺序，运行时语义完全一致');
   });
 };

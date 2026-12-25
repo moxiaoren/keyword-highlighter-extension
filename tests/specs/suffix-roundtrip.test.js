@@ -27,12 +27,36 @@ module.exports = async function run() {
   });
 
   await test('★ 七个记号一起写也不许丢（解析循环上限刚好 7 轮）', () => {
-    const full = '#图3 @2 ! ^锚 %1-3 ~ *tpl';
+    const full = '#图3 @2 ! ~ ^锚 %1-3 *tpl';
     const spec = F.parseLabelSpec('字段 ' + full);
     eq(F.suffixTextOf(spec), full, '全写一遍要一个不丢');
     eq(spec.label, '字段', '剥完之后只剩标签');
     truthy(spec.offsetInvalid === false, '@2 是合法位置');
     eq(F.suffixTextOf(F.parseLabelSpec('字段 ' + F.suffixTextOf(spec))), full, '再往返一次仍然稳定');
+  });
+
+  await test('★ 旧写法 ^( ~：未配对的 ( 只属于锚点正文，~ 仍独立识别；规范新写法 ~ 在前', () => {
+    const oldRaw = '核准主体信息#0 ^(~';
+    const newRaw = '核准主体信息#0 ~ ^(';
+    for (const raw of [oldRaw, newRaw]) {
+      const s = F.parseLabelSpec(raw);
+      eq(s.label, '核准主体信息', raw + ' 字段名不能被后缀污染');
+      eq(s.anchor, '(', raw + ' 锚点文本应只是左括号');
+      eq(s.anchorMode, 'before', raw + ' 锚点方向应是「之前」');
+      eq(s.clip, true, raw + ' ~ 是只显示一行的独立显示后缀');
+      eq(s.clipChars, 0, raw + ' 单独 ~ 不限制字数');
+      eq(s.noImg, true, raw + ' #0 仍表示不要图片');
+      eq(F.suffixTextOf(s), '#0 ~ ^(', raw + ' 规范写出把 ~ 放在锚点之前');
+    }
+    const withNum = F.parseLabelSpec('核准主体信息#0 ^锚~20');
+    eq(withNum.label, '核准主体信息');
+    eq(withNum.anchor, '锚');
+    eq(withNum.clip, true);
+    eq(withNum.clipChars, 20);
+    eq(F.suffixTextOf(withNum), '#0 ~20 ^锚', '带字数的单行后缀同样规范前置');
+    /* 已配对的字段名括号仍必须保护里面的特殊字符，不能被本次修复误伤。 */
+    eq(F.parseLabelSpec('比例（50%）').label, '比例（50%）');
+    eq(F.parseLabelSpec('名称（带*号）').label, '名称（带*号）');
   });
 
   await test('★ #期 别名 6 个：写、解析、拼回全量往返（不截成 4 个）', () => {

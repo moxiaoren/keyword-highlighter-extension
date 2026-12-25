@@ -1030,8 +1030,9 @@
 
   /**
    * 抓取字段后缀 → **落盘语法**（`suffixTextOf` 拼的是给人看的展示串，两者一一对应）。
-   * 按 `parseLabelSpec` 剥离顺序倒着写（`#` → `@` → `!` → `^` → `%` → `~` → `*`）：解析端从末尾逐个剥，
+   * 按 `parseLabelSpec` 剥离顺序倒着写（`#` → `@` → `!` → `~` → `^` → `%` → `*`）：解析端从末尾逐个剥，
    * 所以这个顺序写出来能被原样读回。空串＝这个字段不写任何后缀。
+   * 显示选项 `~` 写在锚点之前（旧写法 `^(~` 仍兼容解析），规范新写法如 `~^(`。
    *
    * 【2.0.8.14 需求①】旧实现只拼到 `%` 就收工 —— 交互面板里勾的「只显示一行（`~`）」
    * 与「做成超链接（`*`）」保存后整条丢失（手打能生效，是因为原文进了 `name` 被原样拼回去）。
@@ -1050,6 +1051,8 @@
     if (it.term) s += '#期' + ((it.termLabels && it.termLabels.length) ? ('=' + it.termLabels.join(',')) : '');
     if (it.offset) s += '@' + it.offset;
     if (it.stripSpace) s += '!';
+    /* 规范新写法：显示选项 `~` 在锚点之前。旧写法 `^(` 后置 `~` 仍由解析端兼容。 */
+    if (it.clip) s += it.clipChars ? ('~' + it.clipChars) : '~';
     /* 【2.0.20.3 · 用户 m16794 ②】方向必须一起写回去：只写 ^anchor，等于把「取它之后」
      * 与「取两者之间」静默改回「取它之前」—— 解析端 parseLabelSpec 认 >x 与 ^x>y，
      * 与 suffixTextOf 的一一对应关系由单测钉住（两处必须同步，改一处就会复发）。 */
@@ -1059,7 +1062,6 @@
       else s += '^' + it.anchor;
     }
     if (it.sliceSpec) s += '%' + it.sliceSpec;
-    if (it.clip) s += it.clipChars ? ('~' + it.clipChars) : '~';
     if (it.link) s += '*' + (it.linkTpl || '');
     return s;
   }

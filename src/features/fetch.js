@@ -2011,17 +2011,42 @@
   const SPEC_MASK_BASE = 0xF000;
   function maskLabelSpecSyntax(raw) {
     const s = String(raw == null ? '' : raw);
-    const closers = { ')': '(', '）': '（', ']': '[', '】': '【', '}': '{' };
     const openers = { '(': ')', '（': '）', '[': ']', '【': '】', '{': '}' };
+    const closers = { ')': '(', '）': '（', ']': '[', '】': '【', '}': '{' };
+    /* 只有**找得到配对闭合符**的开括号才参与保护。旧写法 `核准主体信息#0 ^(~` 的
+     * `(` 是锚点正文，不是未闭合的括号分组；不能因为 `(` 没配对就把后面的显示后缀
+     * `~` 一并掩码，否则锚点会被错误解析成 `(~`（用户 2026-12-25 实机反馈）。 */
+    const pairedOpen = new Set();
+    const pairStack = [];
+    for (let i = 0; i < s.length; i++) {
+      const ch = s[i];
+      if (ch === '\\') { i++; continue; }
+      const closer = closers[ch];
+      if (closer) {
+        for (let j = pairStack.length - 1; j >= 0; j--) {
+          if (pairStack[j].ch !== closer) continue;
+          pairedOpen.add(pairStack[j].index);
+          pairStack.length = j;
+          break;
+        }
+        continue;
+      }
+      const opener = openers[ch];
+      if (opener) pairStack.push({ ch: ch, index: i });
+    }
     const stack = [];
     let out = '';
     for (let i = 0; i < s.length; i++) {
       const ch = s[i];
       if (ch === '\\' && i + 1 < s.length) { out += ch + s[++i]; continue; }
       const closer = closers[ch];
-      if (closer) { const at = stack.lastIndexOf(closer); if (at >= 0) stack.length = at; out += ch; continue; }
+      if (closer) {
+        if (stack.length && stack[stack.length - 1] === closer) stack.pop();
+        out += ch;
+        continue;
+      }
       const opener = openers[ch];
-      if (opener) { stack.push(ch); out += ch; continue; }
+      if (opener) { if (pairedOpen.has(i)) stack.push(ch); out += ch; continue; }
       const idx = stack.length ? SPEC_MASK_CHARS.indexOf(ch) : -1;
       out += idx >= 0 ? String.fromCharCode(SPEC_MASK_BASE + idx) : ch;
     }
@@ -2088,6 +2113,18 @@
         s = s.slice(0, mtm.index).replace(/^[ \u3000]+|[ \u3000]+$/g, '');
         continue;
       }
+      /* `~` 必须**最先**剥：其它后缀的正则都允许"尾巴上还有别的字符"，
+       * 最后剥的话 `%20~` 会被切片正则整串吃成 `20~`、`@2~` 变成非法位置；
+       * 锚点 `^(`、`>甲` 后面的 `~` 也曾因此被错误纳入锚点正文。
+       * 它只是显示选项（值一个字不改），先剥掉不影响任何取值语义。 */
+      const mc = CLIP_SUFFIX_RE.exec(s);
+      if (mc) {
+        clip = true;
+        const cn = parseInt(mc[1] || '', 10);
+        clipChars = (cn >= 1 && cn <= 200) ? cn : 0;
+        s = s.slice(0, mc.index).replace(/^[ 　]+|[ 　]+$/g, '');
+        continue;
+      }
       const mb = ANCHOR_BETWEEN_RE.exec(s);
       if (mb && mb[1].trim() && mb[2].trim()) {
         anchor = mb[1].trim();
@@ -2101,17 +2138,6 @@
         anchor = maf[1].trim();
         anchorMode = 'after';
         s = s.slice(0, maf.index).replace(/^[ \u3000]+|[ \u3000]+$/g, '');
-        continue;
-      }
-      /* `~` 必须**最先**剥：其它后缀的正则都允许"尾巴上还有别的字符"，
-       * 最后剥的话 `%20~` 会被切片正则整串吃成 `20~`、`@2~` 变成非法位置。
-       * 它只是显示选项（值一个字不改），先剥掉不影响任何取值语义。 */
-      const mc = CLIP_SUFFIX_RE.exec(s);
-      if (mc) {
-        clip = true;
-        const cn = parseInt(mc[1] || '', 10);
-        clipChars = (cn >= 1 && cn <= 200) ? cn : 0;
-        s = s.slice(0, mc.index).replace(/^[ 　]+|[ 　]+$/g, '');
         continue;
       }
       /* `*` 与 `~` 同族：都只是**显示选项**，先剥掉不影响任何取值语义。 */
@@ -2218,6 +2244,9 @@
      * 不剥掉就会越标越多（`@abc（无效）（无效）`）。剥掉后展示串幂等。 */
     if (it.offset) out.push('@' + String(it.offset).replace(/（无效）$/, '') + (it.offsetInvalid ? '（无效）' : ''));
     if (it.stripSpace) out.push('!');
+    /* 规范写出把显示选项 `~` 放在锚点之前：`~ ^(` 比 `^(` 紧跟 `~` 更不容易让
+     * 未配对开括号与显示后缀粘连；解析端仍兼容旧的 `^(` 后置写法。 */
+    if (it.clip) out.push(it.clipChars ? ('~' + it.clipChars) : '~');
     /* 2.0.19.2 需求②：方向不同、展示串也不同，且必须能被 `parseLabelSpec` 读回同一语义
      * （单测把两者对照钉住：suffixTextOf 的产物再解析必须得到同样的 anchor/anchorMode/anchorTo）。 */
     if (it.anchor) {
@@ -2226,7 +2255,6 @@
       else out.push('^' + it.anchor);
     }
     if (it.sliceSpec) out.push('%' + it.sliceSpec);
-    if (it.clip) out.push(it.clipChars ? ('~' + it.clipChars) : '~');
     if (it.ph) out.push('#占');
     if (it.term) out.push('#期' + (it.termLabels && it.termLabels.length ? ('=' + it.termLabels.join(',')) : ''));
     if (it.link) out.push('*' + (it.linkTpl || ''));
