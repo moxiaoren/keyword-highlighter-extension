@@ -763,7 +763,7 @@
         <button class="kh-btn kh-btn-primary" id="btn-import-json" type="button">导入 JSON…</button>
         <button class="kh-btn" id="btn-import-csv" type="button">导入 CSV…</button>
         <input type="file" id="file-json" accept=".json,application/json" hidden>
-        <input type="file" id="file-csv" accept=".csv,text/csv" hidden>
+        <input type="file" id="file-csv" accept=".csv,.xls,text/csv,application/vnd.ms-excel" hidden>
       </div>
       <div class="kh-btn-row" id="undo-row" hidden>
         <button class="kh-btn" id="btn-undo-import" type="button">撤销上次导入</button>
@@ -1146,6 +1146,7 @@
        （`KH.Fetch.splitLabelTokens` / `parseLabelSpec`）—— 语法只有那一份，设置页也加载它。
        它在加载期不依赖任何别的模块（只用 `KH` 命名空间），所以放在这里不会影响后面几行。 -->
   <script src="../src/features/fetch.js"></script>
+  <script src="../src/core/field-tokens.js"></script>
   <script src="../src/ui/ocr-copy.js"></script>
   <script src="../src/ui/fieldmap.js"></script>
   <script src="../src/ui/components/dom.js"></script>

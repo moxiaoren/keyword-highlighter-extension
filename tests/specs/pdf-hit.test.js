@@ -333,6 +333,39 @@ module.exports = async function run() {
     eq(last.type, 'kh:ocr:pdf', '★ 走 OCR_PDF（离线引擎读不了 PDF）');
   });
 
+  await test('★ 2.0.25 并发：抓到地址只增量回填 PDF 条目并刷面板，不调用整页重建、不丢其他条目', async () => {
+    KH.features.get('img-ocr').clear(null, { reason: 'destroy' });
+    const sp = H.el('span', { 'class': 'content-pdf' }, [H.txt('PDF')]);
+    const img = H.el('img', { src: 'https://x.test/not-a-pdf.png', alt: '普通图片' });
+    const a = pdfRow([sp, img]);
+    const hit = hitOf(a);
+    O.build({}, {}, [hit]);
+    const before = O.items();
+    const imgItem = before.find((it) => it && it.kind !== 'pdf');
+    truthy(imgItem, '先由完整构建产出非 PDF 条目');
+    const nonPdfBefore = before.filter((it) => it && it.kind !== 'pdf').length;
+    eq(before.filter((it) => it && it.kind === 'pdf').length, 0, '地址未抓到前不建 PDF 条目');
+
+    const savedRebuild = KH.rebuild;
+    let rebuilt = 0;
+    KH.rebuild = () => { rebuilt += 1; };
+    try {
+      const url = 'https://x.test/cdn/auto-incremental.pdf';
+      F.rememberAutoPdf(sp, url);
+      await new Promise((resolve) => setTimeout(resolve, 1650));
+      const after = O.items();
+      const pdf = after.filter((it) => it && it.kind === 'pdf');
+      eq(pdf.length, 1, '定时回填后出现 PDF 条目');
+      eq(pdf[0].src, url);
+      eq(rebuilt, 0, '★ 走增量回填，不调用 KH.rebuild 整页重构');
+      eq(after.filter((it) => it && it.kind !== 'pdf').length, nonPdfBefore, '非 PDF 条目一个不少');
+      truthy(after.indexOf(imgItem) >= 0, '★ 非 PDF 条目保留原对象，不重建、不打断已有识别状态');
+      truthy(O.refreshAutoPdfs() >= after.length, '增量入口可直接重复调用而不清空表');
+    } finally {
+      KH.rebuild = savedRebuild;
+    }
+  });
+
   await test('★ 2026-11-18（m04718）：页面重画换掉控件，按「页地址 + 下标」还能取回地址', () => {
     const D = (typeof document !== 'undefined') ? document : global.document;
     const url = 'https://x.test/cdn/auto3.pdf';

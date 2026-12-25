@@ -53,13 +53,14 @@ module.exports = async function run() {
     }
   });
 
-  await test('★ R4-2：旧文案「启用组合 / 重要」在**关键词字段表**里彻底消失；CSV 与分组弹窗不许被连带改', () => {
+  await test('★ R4-2：旧文案「启用组合 / 重要」在**关键词字段表**里彻底消失；CSV 旧 18 列与分组弹窗不许被连带改', () => {
     const bad = FM.KEYWORD_FIELDS
       .filter((f) => f.label === '启用组合' || f.label === '重要')
       .map((f) => f.key + '=' + f.label);
     eq(bad.join('/'), '', '关键词字段表里不该再有旧文案，实际 ' + JSON.stringify(bad));
-    // 反向护栏：这次只改"弹窗胶囊的显示文案"，两份下游契约不许动
-    eq(S.CSV_HEADERS.length, 18, 'CSV 仍是 18 列');
+    // 反向护栏：弹窗胶囊文案不许动旧列；CSV 只在尾部追加词条结构化列
+    eq(S.CSV_HEADERS.length, 23, '旧 18 列 + 5 个结构化列');
+    eq(S.CSV_HEADERS[17], '组合方向', '旧第 18 列位置不动');
     eq(S.CSV_HEADERS[3], '启用', 'CSV 第 4 列（关键词自身的启用开关）表头未动');
     eq(S.CSV_HEADERS[9], '重要', '★ CSV 第 10 列表头仍是「重要」—— 改的只是弹窗胶囊显示文案');
     eq(S.CSV_HEADERS[11], '单元格组合', 'CSV 第 12 列表头未动');

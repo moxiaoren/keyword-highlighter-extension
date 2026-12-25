@@ -1,4 +1,4 @@
-/* tests/specs/storage.test.js — 字段单源 / CSV 18 列 / 判重 / 导入导出块 */
+/* tests/specs/storage.test.js — 字段单源 / CSV 23 列 / 判重 / 导入导出块 */
 'use strict';
 const H = require('../harness');
 const { suite, test, eq, truthy, falsy, deepEq } = H;
@@ -11,10 +11,11 @@ module.exports = async function run() {
 
   suite('storage · 字段单源与抓取字段归一化');
 
-  await test('★ CSV 列定义唯一，且末列为「组合方向」', () => {
-    eq(S.CSV_HEADERS.length, 18, '应为 18 列');
+  await test('★ CSV 列定义唯一：旧 18 列保持原位，新增三组「内容 + 后缀」列', () => {
+    eq(S.CSV_HEADERS.length, 23, '旧 18 列 + 抓取后缀 + 图片固定词/后缀 + 图片动态词/后缀');
     eq(S.CSV_HEADERS[17], '组合方向');
     eq(S.CSV_HEADERS[0], '关键词');
+    eq(S.CSV_HEADERS.slice(18).join('|'), '抓取后续字段后缀|图片固定词|图片固定词后缀|图片动态词|图片动态词后缀');
   });
 
   await test('★ 表头不得再出现名实不符的"核心…"列（值一直是标题词规则）', () => {
@@ -247,7 +248,7 @@ module.exports = async function run() {
     falsy(S.findDup([a], { text: '补丁2' }));
   });
 
-  suite('storage · CSV 往返（含 18 列与旧 17 列兼容）');
+  suite('storage · CSV 往返（23 列与旧 18/17 列兼容）');
 
   let csvSeq = 0;
   /** 换行用 fromCharCode(10) 构造：避免测试源码里出现字面量 \n 转义序列被误读 */
@@ -275,9 +276,11 @@ module.exports = async function run() {
     // 必须用 CSV 解析器读记录：备注里有换行（被引号包住），裸 split(LF) 会切错
     const recs = S.parseCSV(csv);
     eq(recs.length, 2, '1 行表头 + 1 行数据');
-    eq(recs[0].length, 18, '表头 18 列');
-    eq(recs[1].length, 18, '数据 18 列');
+    eq(recs[0].length, 23, '表头 23 列');
+    eq(recs[1].length, 23, '数据 23 列');
     eq(recs[1][17], 'tb', '第 18 列是组合方向');
+    eq(recs[1][16], '驳回原因' + LF + '运营备注', '第 17 列内容每行一个词条');
+    eq(recs[1][18], LF, '第 19 列后缀按行对应（无后缀留空行）');
 
     mem.keywords = []; mem.groups = [];
     const st = await S.importCSV(csv, { keywords: [], groups: [] });
@@ -300,7 +303,7 @@ module.exports = async function run() {
     eq(mem.keywords[0].text, '旧词');
   });
 
-  await test('列数既不是 17 也不是 18 → 明确报错（不静默错位）', async () => {
+  await test('列数不属于 17 / 18 / 23 → 明确报错（不静默错位）', async () => {
     mem.keywords = []; mem.groups = [];
     let threw = false;
     try { await S.importCSV('a,b,c\n1,2,3', { keywords: [], groups: [] }); } catch (e) { threw = true; }

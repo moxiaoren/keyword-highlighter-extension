@@ -1,0 +1,191 @@
+/* ============================================================================
+ * src/core/field-tokens.js · 词条的「内容 + 后缀」结构（唯一真源）
+ * ----------------------------------------------------------------------------
+ * 三个字段的结构化形态：
+ *   keyword.fieldTokens = {
+ *     fetchLabels:   [{ content: '应用截图', suffix: '@1,3#图' }],
+ *     imgOcrKeyword: [{ content: '一对一',   suffix: '@资质类型#表' }],
+ *     imgOcrNeed:    [{ content: '开发者',   suffix: '^高价@承诺函' }]
+ *   }
+ * content 只放词/字段名本身；suffix 只放它的取值后缀、作用域与标记。
+ * 旧的字符串字段（fetchLabels / imgOcrKeyword / imgOcrNeed）保留为兼容镜像，
+ * 供旧版读取、界面输入与第三方脚本使用；新读取方优先走这里。
+ * ========================================================================= */
+(function (root) {
+  'use strict';
+  const KH = (root.KH = root.KH || {});
+  const FIELDS = ['fetchLabels', 'imgOcrKeyword', 'imgOcrNeed'];
+  const SCOPE_CHARS = /[,，、;；|｜]/;
+
+  function str(v) { return v == null ? '' : String(v); }
+  function getScope() { return KH.Scope || {}; }
+
+  function cleanToken(t) {
+    return { content: str(t && t.content).trim(), suffix: str(t && t.suffix).trim() };
+  }
+  function normalizeList(list) {
+    const out = [];
+    for (const t of (Array.isArray(list) ? list : [])) {
+      if (typeof t === 'string') { if (t.trim()) out.push({ content: t.trim(), suffix: '' }); continue; }
+      if (!t || typeof t !== 'object') continue;
+      const tok = cleanToken(t);
+      if (tok.content || tok.suffix) out.push(tok);
+    }
+    return out;
+  }
+
+  function knownOf(fetchTokens) {
+    return (fetchTokens || []).map((t) => t.content).filter(Boolean);
+  }
+
+  function splitOcrChips(raw) {
+    const S = getScope();
+    const out = [];
+    const top = typeof S.splitTop === 'function' ? S.splitTop(str(raw), '|｜') : str(raw).split(/[|｜]/);
+    for (const seg of top) {
+      let rest = seg;
+      for (;;) {
+        const re = /(?:#|＃)\s*(?:表|kv|比|cmp)([\s,，、;；]+)/i;
+        const m = re.exec(rest);
+        if (!m) break;
+        const at = m.index + m[0].length - m[1].length;
+        if (m.index + m[0].length >= rest.length) break;
+        out.push(rest.slice(0, at).trim());
+        rest = rest.slice(at).replace(/^[\s,，、;；]+/, '');
+        if (!rest) break;
+      }
+      if (rest.trim()) out.push(rest.trim());
+    }
+    return out;
+  }
+
+  function fromLegacy(field, raw, known) {
+    const F = KH.Fetch || {};
+    const S = getScope();
+    const kn = known || [];
+    const text = str(raw).trim();
+    if (!text) return [];
+    if (field === 'fetchLabels' && typeof F.parseLabels === 'function') {
+      return (F.parseLabels(text) || []).map((it) => ({
+        content: str(it && it.label).trim(),
+        suffix: (str(F.suffixTextOf ? F.suffixTextOf(it) : '') + (it && it.cmpOn ? ' #比=' + str(it.cmpTarget) : '')).trim()
+      })).filter((t) => t.content);
+    }
+    if (field === 'imgOcrKeyword') {
+      return splitOcrChips(text).map((chip) => {
+        const p = typeof S.splitChip === 'function' ? S.splitChip(chip, kn) : { name: chip, scopes: [] };
+        const content = str(p.name || chip).trim();
+        const suffix = (p.scopes || []).map((x) => '@' + x).join('') + str(p.markText) + str(p.cmpMark);
+        return { content: content, suffix: suffix.trim() };
+      }).filter((t) => t.content || t.suffix);
+    }
+    if (field === 'imgOcrNeed') {
+      const rawParts = typeof S.splitNeedTokens === 'function' ? S.splitNeedTokens(text, kn) : text.split(/[|｜]/);
+      return rawParts.map((w) => {
+        const p = typeof S.splitChip === 'function' ? S.splitChip(w, kn) : { name: w, scopes: [] };
+        const name = str(p.name || '').trim();
+        const scopeSuffix = (p.scopes || []).map((x) => '@' + x).join('') + str(p.markText) + str(p.cmpMark);
+        /* 正则里 `*` `?` `(` `[` 等是匹配语法，不是取值后缀；整段留作内容，只剥 @作用域/#标记。 */
+        if (/[.*+?()[\]{}\\]/.test(name) || typeof F.parseLabelSpec !== 'function') {
+          return { content: name.trim(), suffix: (str(p.markText) + str(p.cmpMark) + (p.scopes || []).map((x) => '@' + x).join('')).trim() };
+        }
+        const parsed = F.parseLabelSpec(name);
+        const content = str(parsed && parsed.label ? parsed.label : name).trim();
+        const suffix = str(parsed && F.suffixTextOf ? F.suffixTextOf(parsed) : '') +
+          (parsed && parsed.cmpOn ? ' #比=' + str(parsed.cmpTarget) : '') + scopeSuffix;
+        return { content: content, suffix: suffix.trim() };
+      }).filter((t) => t.content || t.suffix);
+    }
+    return [];
+  }
+
+  /** 规范结构的旧字符串镜像（同时用于 `|` 连接的表格单元格）。 */
+  function toLegacy(field, tokens) {
+    if (typeof tokens === 'string') return tokens.trim();
+    return normalizeList(tokens).map((t) => t.content + t.suffix).join('|');
+  }
+
+  /** 结构化读取：不把 content 再交给字符串切词器。
+   *  suffix 里允许夹带取值后缀（仅 imgOcrNeed 的正常含义）与尾部 @字段/#表/#比。 */
+  function splitToken(field, token, known) {
+    const S = getScope();
+    const F = KH.Fetch || {};
+    const tok = cleanToken(token);
+    const whole = (tok.content + (field === 'imgOcrNeed' ? tok.suffix : '')).trim();
+    const p = typeof S.splitChip === 'function' ? S.splitChip(whole, known || []) : { name: whole, scopes: [] };
+    const valueSuffix = str(p.name || '').trim();
+    if (field === 'imgOcrKeyword') {
+      /* 固定词的正则元字符属于词本身；suffix 只看作作用域/标记。 */
+      const fp = typeof S.splitChip === 'function' ? S.splitChip(tok.content + tok.suffix, known || []) : { name: tok.content, scopes: [] };
+      return { name: str(fp.name || '').trim(), scopes: fp.scopes || [], markText: str(fp.markText),
+        mark: !!fp.markText, cmp: !!fp.cmp, cmpMark: str(fp.cmpMark), valueSuffix: '' };
+    }
+    const parsed = typeof F.parseLabelSpec === 'function' ? F.parseLabelSpec(valueSuffix) : { label: valueSuffix };
+    const label = str(parsed.label || '').trim();
+    const hasCmp = !!(p.cmp || parsed.cmpOn);
+    const cmpTarget = parsed.cmpTarget || '';
+    const cmpMark = str(p.cmpMark) + (parsed.cmpOn ? '#比=' + cmpTarget : '');
+    return Object.assign({}, parsed, { name: label, label: label, raw: valueSuffix, text: valueSuffix + (p.markText || ''),
+      scopes: p.scopes || [], markText: str(p.markText), mark: !!p.markText, cmp: hasCmp, cmpMark: cmpMark });
+  }
+
+  /** 把表单/导入对象归一为规范 tokens；旧字段若被外部编辑过（与镜像不等），以旧字段为准重新解析。 */
+  function fromForm(form) {
+    const f = form || {};
+    const src = (f.fieldTokens && typeof f.fieldTokens === 'object') ? f.fieldTokens : null;
+    const out = { fetchLabels: [], imgOcrKeyword: [], imgOcrNeed: [] };
+    const useCanon = (field) => {
+      if (!src || !Array.isArray(src[field])) return null;
+      /* 规范化对象随表单一起提交即视为已编辑好的结构真源；界面若只改旧字符串，
+       * 由界面负责同步 fieldTokens（或干脆不传 fieldTokens），这里不靠二次猜测。 */
+      return normalizeList(src[field]);
+    };
+    const canonFetch = useCanon('fetchLabels');
+    out.fetchLabels = canonFetch || fromLegacy('fetchLabels', f.fetchLabels, []);
+    const kn = knownOf(out.fetchLabels);
+    for (const field of ['imgOcrKeyword', 'imgOcrNeed']) {
+      const canon = useCanon(field);
+      out[field] = canon || fromLegacy(field, f[field], kn);
+    }
+    return out;
+  }
+
+  /**
+   * 编辑弹窗保存用：未改动的结构化字段原样保留，改动过的字段才从输入重新解析。
+   * `source` 是原始关键词（旧配置可没有 fieldTokens），`initial/raw` 是弹窗打开时与提交时的表单字符串。
+   * 图片两个字段解析依赖抓取字段名，因此使用本次合并后的抓取列表。
+   */
+  function mergeEditedTokens(source, initial, raw) {
+    const src = source || {};
+    const oldForm = initial || {};
+    const nowForm = raw || {};
+    const base = fromForm(src);
+    const same = (field) => str(nowForm[field]) === str(oldForm[field]);
+    const out = {};
+    out.fetchLabels = same('fetchLabels') ? base.fetchLabels : fromLegacy('fetchLabels', nowForm.fetchLabels, []);
+    const kn = knownOf(out.fetchLabels);
+    for (const field of ['imgOcrKeyword', 'imgOcrNeed']) {
+      out[field] = same(field) ? base[field] : fromLegacy(field, nowForm[field], kn);
+    }
+    return out;
+  }
+
+  /** 对外暴露：运行时若 meta 是旧配置但有 fieldTokens 镜像，也能取出结构化列表。 */
+  function resolve(field, raw) {
+    if (Array.isArray(raw)) return normalizeList(raw);
+    if (raw && typeof raw === 'object' && Array.isArray(raw.fieldTokens)) return normalizeList(raw.fieldTokens[field]);
+    return null;
+  }
+
+  KH.FieldTokens = {
+    FIELDS: FIELDS,
+    normalizeList: normalizeList,
+    knownOf: knownOf,
+    fromLegacy: fromLegacy,
+    toLegacy: toLegacy,
+    splitToken: splitToken,
+    fromForm: fromForm,
+    mergeEditedTokens: mergeEditedTokens,
+    resolve: resolve
+  };
+})(typeof window !== 'undefined' ? window : globalThis);

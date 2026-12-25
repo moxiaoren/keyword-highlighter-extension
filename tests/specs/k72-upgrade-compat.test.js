@@ -162,14 +162,16 @@ module.exports = async function run() {
     falsy('updatedAt' in bare, '★ 源对象没有 updatedAt ⇒ 导出不得凭空生成');
   });
 
-  await test('★ exportCSV 用同一份规范化数据：第 12/13/17 列与规范化一致、第 18 列＝tb（B9 一起）', () => {
+  await test('★ exportCSV 用同一份规范化数据：第 12/13 列与规范化一致、第 17 列拆为内容与后缀、第 18 列＝tb（B9 一起）', () => {
     const cfg = { keywords: [], groups: [], matchSettings: {} };
     const csv = S.exportCSV({ keywords: [oldShapeKw()], groups: [] });
     const recs = S.parseCSV(csv);
     eq(recs.length, 2, '1 行表头 + 1 行数据');
     eq(recs[1][11], '否', '第 12 列（单元格组合）＝规范性 false');
     eq(recs[1][12], '标题', '第 13 列（标题关键词）＝原值');
-    eq(recs[1][16], '甲|乙', '第 17 列（抓取后续字段）＝归一后的值');
+    eq(recs[0].length, 23, '新表头 23 列');
+    eq(recs[1][16], '甲' + String.fromCharCode(10) + '乙', '第 17 列（抓取后续字段）＝每个词条的内容一行');
+    eq(recs[1][18], String.fromCharCode(10), '第 19 列（抓取后续字段后缀）＝与第 17 列逐行对应');
     eq(recs[1][17], 'tb', '★ 第 18 列＝tb（老键 cellVerifyAxis 不得被当成 lr）');
   });
 

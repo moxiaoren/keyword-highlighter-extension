@@ -50,11 +50,36 @@
   const CSV_HEADERS = [
     '关键词', '备注', '分组', '启用', '核心词区分大小写', '核心词全词匹配', '核心词正则',
     '背景色', '文字颜色', '重要', '重要笔记', '单元格组合', '标题关键词(左格)',
-    '标题词匹配方式', '标题词区分大小写', '标题词使用正则', '抓取后续字段', '组合方向'
+    '标题词匹配方式', '标题词区分大小写', '标题词使用正则', '抓取后续字段', '组合方向',
+    '抓取后续字段后缀', '图片固定词', '图片固定词后缀', '图片动态词', '图片动态词后缀'
   ];
 
-  /** 旧版 17 列（无「组合方向」）—— 导入时据此兼容 */
+  /** 兼容历史两代：v1=17 列（无组合方向）；v2=18 列（旧导出，后缀混在内容里）。v3=23 列见 CSV_HEADERS。 */
   const CSV_HEADERS_V1 = 17;
+  const CSV_HEADERS_V2 = 18;
+  const C_TOKEN_FIELDS = ['fetchLabels', 'imgOcrKeyword', 'imgOcrNeed'];
+
+  function cellTokenContents(list) {
+    return (list || []).map(t => str(t && t.content)).join('\n');
+  }
+  function cellTokenSuffixes(list) {
+    return (list || []).map(t => str(t && t.suffix)).join('\n');
+  }
+  /** 内容列 + 后缀列 → 结构化词条。一格里多词条用换行分隔（CSV 引号内换行 / Excel Alt+Enter 单元格内换行）；
+   * 内容自身可含逗号、括号、正则竖线等，无需转义。后缀行按位置补齐，多出的空后缀忽略。 */
+  function tokensFromCells(field, contentCell, suffixCell) {
+    const FT = KH.FieldTokens;
+    const contents = String(contentCell == null ? '' : contentCell).split(/\r?\n/);
+    const suffixes = String(suffixCell == null ? '' : suffixCell).split(/\r?\n/);
+    const out = [];
+    for (let i = 0; i < contents.length; i++) {
+      const content = contents[i].trim();
+      if (!content) continue;
+      const suffix = String(suffixes[i] == null ? '' : suffixes[i]).trim();
+      out.push(FT ? FT.normalizeList([{ content: content, suffix: suffix }])[0] : { content: content, suffix: suffix });
+    }
+    return out.filter(Boolean);
+  }
 
   const RARE_KEYWORD = 'hjz#';
 
@@ -88,10 +113,12 @@
    */
   function normalizeLabels(v) {
     const out = [];
-    for (const chunk of str(v).split(/[|｜]/)) {
+    const splitTop = (raw, seps) => (KH.Scope && typeof KH.Scope.splitTop === 'function')
+      ? KH.Scope.splitTop(raw, seps)
+      : String(raw == null ? '' : raw).split(seps === '|｜' ? /[|｜]/ : /[,，]/).map((s) => s.trim()).filter(Boolean);
+    for (const chunk of splitTop(str(v), '|｜')) {
       let cur = '';
-      for (const raw of chunk.split(/[,，]/)) {
-        const p = raw.trim();
+      for (const p of splitTop(chunk, ',，')) {
         if (!p) continue;
         if (cur && offsetTailOf(cur) && /^[0-9\s-]+$/.test(p)) { cur += ',' + p; continue; }
         /* 【2.0.9.2】`#图1,3` / `#1,3` 的逗号属于「点名第几张图」后缀（与 fetch.js 的 splitLabelTokens 同口径）：
@@ -177,6 +204,13 @@
     const c = cfg || {};
     const ms = c.matchSettings || {};
     const f = form || {};
+    /* 结构化内容/后缀（2.0.25）：旧字符串字段继续保留为兼容镜像，界面与旧读取方照常使用；
+     * 新路径优先读 fieldTokens，不再靠猜逗号/括号把一句字符串拆回去。 */
+    const ft = KH.FieldTokens ? KH.FieldTokens.fromForm(f) : null;
+    const hasTokens = !!(f.fieldTokens && typeof f.fieldTokens === 'object');
+    /* 旧表单只提交字符串时，镜像按原输入保留（历史写法如 `@2#图`、`开发者#比` 不能被重新排版）；
+     * fieldTokens 只作为新增的结构真源派生保存。带结构对象的导入/新表单才由结构统一生成镜像。 */
+    const legacyFetch = (ft && hasTokens) ? KH.FieldTokens.toLegacy('fetchLabels', ft.fetchLabels) : normalizeLabels(f.fetchLabels);
     return {
       id: f.id || uid(),
       text: str(f.text).trim(),
@@ -224,13 +258,14 @@
        * 注意：**取消勾选不清空 `imgOcrKeyword`**（用户口径：保留已填的关键词文本，不静默丢数据）；
        * "没配抓取字段/关键词为空 → imgOcr 置 false"由 `Config.normalize` 兜底，不在这里做。 */
       imgOcr: !!f.imgOcr,
-      imgOcrKeyword: str(f.imgOcrKeyword).trim(),
+      imgOcrKeyword: (ft && hasTokens) ? KH.FieldTokens.toLegacy('imgOcrKeyword', ft.imgOcrKeyword) : str(f.imgOcrKeyword).trim(),
       /* 【2.0.2.19 需求③】动态判据：填**抓取字段名**（逗号分隔）——这些字段抓到的值也要出现在图上
        * 才算命中。留空 = 只看 `imgOcrKeyword`（存量配置行为一字不变）。 */
-      imgOcrNeed: str(f.imgOcrNeed).trim(),
+      imgOcrNeed: (ft && hasTokens) ? KH.FieldTokens.toLegacy('imgOcrNeed', ft.imgOcrNeed) : str(f.imgOcrNeed).trim(),
       imgOcrMax: f.imgOcrMax || '',
 
-      fetchLabels: normalizeLabels(f.fetchLabels),
+      fetchLabels: legacyFetch,
+      fieldTokens: ft,
       /* 「抓取后续字段」模块总开关（K71）——**写路径**（弹窗 / 批量 / CSV / JSON 导入）的归一。
        * 【同一个函数】读路径 `Config.normalize` 调的也是**它本身**
        * （`KH.Config.normalizeFetchEnabled`），不是第二份拷贝 —— R4 实测过"两处各写一条"
@@ -239,7 +274,7 @@
      * （content_scripts / options.html / popup.html）里 config.js 都排在
        * storage.js 之前 —— 详见 config.js 顶部该函数的注释。
        * 【内容保留】缺键只**反推**开关，绝不清空 `fetchLabels`（用户口径：关闭后内容保留）。 */
-      fetchEnabled: KH.Config.normalizeFetchEnabled(f.fetchEnabled, f.fetchLabels),
+      fetchEnabled: KH.Config.normalizeFetchEnabled(f.fetchEnabled, legacyFetch),
       /* 「抓取范围」（K74 · 嵌套表格抓哪一层）——**写路径**的归一，与读路径
        * （`Config.normalize`）和消费侧（`fetch.js`）共用 `KH.Config.normalizeFetchRange`。
        * 缺键 / 非法值 → `'auto'`；显式 `self` 绝不翻回 `auto`（与 fetchEnabled 同一套写法）。
@@ -445,6 +480,11 @@
 
     /** 一行关键词的**原始**列值（唯一来源：CSV 导出与 Excel 导出共用同一份列语义，避免两套漂移） */
     rowValues(k, names) {
+      const FT = KH.FieldTokens;
+      const ft = FT && typeof FT.fromForm === 'function' ? FT.fromForm(k) : null;
+      const fetchList = ft ? ft.fetchLabels : [];
+      const imgKw = ft ? ft.imgOcrKeyword : [];
+      const imgNeed = ft ? ft.imgOcrNeed : [];
       return [
         str(k.text),
         str(k.note || ''),
@@ -462,8 +502,13 @@
         k.cellVerifyMatchMode || 'include',
         k.cellVerifyCaseSensitive ? '是' : '否',
         k.cellVerifyUseRegex ? '是' : '否',
-        str(k.fetchLabels || ''),
-        axisOf(k)   // B9：CSV 第 18 列与判重/保存/编译同一个判据（老键 cellVerifyAxis 也认）
+        ft ? cellTokenContents(fetchList) : str(k.fetchLabels || ''),
+        axisOf(k),   // B9：CSV 第 18 列与判重/保存/编译同一个判据（老键 cellVerifyAxis 也认）
+        ft ? cellTokenSuffixes(fetchList) : '',
+        ft ? cellTokenContents(imgKw) : '',
+        ft ? cellTokenSuffixes(imgKw) : '',
+        ft ? cellTokenContents(imgNeed) : '',
+        ft ? cellTokenSuffixes(imgNeed) : ''
       ];
     },
 
@@ -533,10 +578,39 @@
         '</x:WorksheetOptions></x:ExcelWorksheet></x:ExcelWorksheets></x:ExcelWorkbook></xml><![endif]-->' +
         '<style>table{border-collapse:collapse}td,th{border:1px solid #c8ced8;padding:3px 8px;' +
         'font-family:"Microsoft YaHei",sans-serif;font-size:11pt;vertical-align:top;' +
-        'white-space:normal}th{background:#eaf1fb;font-weight:600}</style>' +
+        'white-space:normal;mso-data-placement:same-cell}th{background:#eaf1fb;font-weight:600}</style>' +
         '</head><body><table><thead><tr>' +
         CSV_HEADERS.map(h => '<th>' + esc(h) + '</th>').join('') +
         '</tr></thead><tbody>' + body + '</tbody></table></body></html>';
+    },
+
+    /** 本扩展导出的 `.xls`（HTML 单表）→ CSV 文本，供同一套预览/导入校验复用。
+     * 只解析 HTML 表格；真正压缩过的 `.xlsx` 是 zip 二进制，不在此伪装支持。 */
+    excelTableToCSV(html) {
+      const src = str(html);
+      const table = (src.match(/<table\b[\s\S]*?<\/table>/i) || [])[0];
+      if (!table) return '';
+      const decode = (s) => String(s).replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos|nbsp);/gi, (m, e) => {
+        const k = e.toLowerCase();
+        if (k === 'amp') return '&';
+        if (k === 'lt') return '<';
+        if (k === 'gt') return '>';
+        if (k === 'quot') return '"';
+        if (k === 'apos') return "'";
+        if (k === 'nbsp') return ' ';
+        const n = k[1] === 'x' ? parseInt(k.slice(2), 16) : parseInt(k.slice(1), 10);
+        return Number.isFinite(n) ? String.fromCodePoint(n) : m;
+      });
+      const trs = table.match(/<tr\b[^>]*>[\s\S]*?<\/tr>/gi) || [];
+      return trs.map((tr) => {
+        const cells = tr.match(/<t[dh]\b[^>]*>[\s\S]*?<\/t[dh]>/gi) || [];
+        return cells.map((td) => {
+          const inner = td.replace(/^<t[dh]\b[^>]*>/i, '').replace(/<\/t[dh]>$/i, '');
+          const text = decode(inner.replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, ''))
+            .replace(/\u00a0/g, ' ');
+          return this.csvEscape(text);
+        }).join(',');
+      }).join('\r\n');
     },
 
     /**
@@ -588,11 +662,11 @@
       if (records.length < 2) throw new Error('CSV 格式无效：至少需要表头 + 1 行数据');
 
       const header = records[0].map(x => String(x).trim());
-      // 兼容两代列宽：17 列（旧版文件，无「组合方向」）/ 18 列（v2 起）。
-      // 多出来的尾列会被忽略、缺失的尾列按默认值处理，因此两代都能导。
-      if (header.length !== CSV_HEADERS.length && header.length !== CSV_HEADERS_V1) {
-        throw new Error('CSV 列数不符：期望 ' + CSV_HEADERS_V1 + '（旧版）或 ' +
-          CSV_HEADERS.length + '（v2）列，实际 ' + header.length + ' 列');
+      // 兼容三代列宽：17 列（v1，无组合方向）/ 18 列（v2，后缀混在字符串里）/ 23 列（v3，内容与后缀分列）。
+      const isV3 = header.length === CSV_HEADERS.length;
+      if (!isV3 && header.length !== CSV_HEADERS_V2 && header.length !== CSV_HEADERS_V1) {
+        throw new Error('CSV 列数不符：期望 ' + CSV_HEADERS_V1 + '（旧版）、' + CSV_HEADERS_V2 +
+          '（v2）或 ' + CSV_HEADERS.length + '（v3 内容+后缀）列，实际 ' + header.length + ' 列');
       }
 
       const keywords = (cfg.keywords || []).slice();
@@ -630,7 +704,7 @@
           groupId = g.id;
         }
 
-        const kw = sanitizeKeyword({
+        const form = {
           text: v[0],
           note: v[1],
           groupId,
@@ -649,7 +723,25 @@
           cellVerifyUseRegex: v[15] === '是',
           fetchLabels: v[16],
           comboAxis: (v[17] === 'tb') ? 'tb' : 'lr'
-        }, cfg);
+        };
+        if (isV3 && KH.FieldTokens) {
+          /* v3 的内容列严格当“内容”原文用，不回头按标点拆；后缀列按同一换行位置配对。 */
+          const tokens = {
+            fetchLabels: tokensFromCells('fetchLabels', v[16], v[18]),
+            imgOcrKeyword: tokensFromCells('imgOcrKeyword', v[19], v[20]),
+            imgOcrNeed: tokensFromCells('imgOcrNeed', v[21], v[22])
+          };
+          form.fieldTokens = tokens;
+          form.fetchLabels = KH.FieldTokens.toLegacy('fetchLabels', tokens.fetchLabels);
+          form.imgOcrKeyword = KH.FieldTokens.toLegacy('imgOcrKeyword', tokens.imgOcrKeyword);
+          form.imgOcrNeed = KH.FieldTokens.toLegacy('imgOcrNeed', tokens.imgOcrNeed);
+        }
+        const kw = sanitizeKeyword(form, cfg);
+        /* 新格式含图片两列时没有单独的总开关列；只要导入了图片词条，就按“启用图片 OCR”处理。 */
+        if (isV3 && form.fieldTokens &&
+          (form.fieldTokens.imgOcrKeyword.length || form.fieldTokens.imgOcrNeed.length)) {
+          kw.imgOcr = true;
+        }
 
         const key = keywordKey(kw);
         if (keySet.has(key)) {
@@ -970,6 +1062,12 @@
           for (const kk of Object.keys(k)) {
             /* id / text 是身份，时间戳留给收件方按导入时刻重排 */
             if (kk === 'id' || kk === 'text' || kk === 'createdAt' || kk === 'updatedAt') { out[kk] = k[kk]; continue; }
+            /* fieldTokens 若能从兼容镜像无损推导出来，就不必重复写进分享码（收件方读取时会重建）；
+             * 只有镜像切分会丢结构时才显式携带结构。 */
+            if (kk === 'fieldTokens' && KH.FieldTokens) {
+              const derived = KH.FieldTokens.fromForm({ fetchLabels: k.fetchLabels, imgOcrKeyword: k.imgOcrKeyword, imgOcrNeed: k.imgOcrNeed });
+              if (this._sameJSON(derived, k.fieldTokens)) continue;
+            }
             const bv = base[kk];
             if (bv !== undefined && this._sameJSON(k[kk], bv)) continue;
             out[kk] = k[kk];

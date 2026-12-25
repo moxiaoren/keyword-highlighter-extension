@@ -319,7 +319,8 @@ const specs = [
   './specs/k75-r4-recheck.test.js',
   './specs/site-gate.test.js',
   /* 2026-12-24 · 2.0.23.32 需求⑦ 专注模式（只在本标签页执行 / 其他标签页可临时启用） */
-  './specs/focus-mode.test.js'
+  './specs/focus-mode.test.js',
+  './specs/symbol-input-parse.test.js'
 ];
 
 /* A-01：清单仍是显式顺序（历史执行顺序可读），但目录里新增的 spec 自动追加，

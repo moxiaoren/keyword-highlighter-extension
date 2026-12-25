@@ -84,10 +84,15 @@
      * 多段时用 `(?:…)` 包起来再拼 —— 这正是全词边界那条注释要求的形态
      * （「`A|B|C` 不能变成 `A|B|C\b`，必须先把分支包住再加边界」），现在只是把
      * 「用户自己写 `|`」正式定义成「分段」，让普通模式也能一次配多个词。
-     * 【上限】正则模式下段落里**不能再出现 `|`**（分组里的 `(a|b)`、字符组里的 `[a|b]`、转义的 `\|`
-     * 都会被当成段分隔符切碎）—— 要写这种式子请用 `[]`/非捕获组的等价写法，或拆成多个胶囊。 */
+     * `|` 只在**顶层**分段：分组里的 `(a|b)`、字符组里的 `[a|b]`、转义的 `\|`
+     * 都是表达式自身的一部分（`夜.*?(?:附近|本地|同城)` 必须原样保留）。
+     * 顶层 `|` 的旧语义不变：普通模式多字面量，正则模式多表达式。 */
     const altOf = (src) => {
-      const segs = String(src == null ? '' : src).split('|').map((s) => s.trim()).filter((s) => s.length);
+      const text = String(src == null ? '' : src);
+      const S = KH.Scope;
+      const segs = (S && typeof S.splitTop === 'function')
+        ? S.splitTop(text, '|')
+        : text.split('|').map((s) => s.trim()).filter((s) => s.length);
       if (!segs.length) return useRegex ? String(src == null ? '' : src) : escapeRegex(String(src == null ? '' : src));
       const parts = segs.map((s) => (useRegex ? s : escapeRegex(s)));
       return parts.length === 1 ? parts[0] : '(?:' + parts.join('|') + ')';

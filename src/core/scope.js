@@ -33,6 +33,42 @@
     return !!norm(a) && norm(a) === norm(b);
   }
 
+  /* 括号 / 转义感知的顶层切分：正则分组、字符组、量词以及字段名括号里的
+   * 逗号、顿号、分号、竖线都是正文，不是词条分隔符。设置页不加载 compiler.js，
+   * 所以这个纯工具住在两边都加载的 scope.js。 */
+  const BRACKET_PAIRS = { '(': ')', '（': '）', '[': ']', '【': '】', '{': '}' };
+  const BRACKET_CLOSERS = { ')': '(', '）': '（', ']': '[', '】': '【', '}': '{' };
+  /** 只在括号外、且未被 `\` 转义的分隔符处切开；各段 trim 并丢弃空段。 */
+  function splitTop(raw, seps) {
+    const s = String(raw == null ? '' : raw);
+    const cut = String(seps == null ? '|' : seps);
+    const out = [];
+    const stack = [];
+    let start = 0;
+    const push = (end) => {
+      const piece = s.slice(start, end).trim();
+      if (piece) out.push(piece);
+    };
+    for (let i = 0; i < s.length; i++) {
+      const ch = s[i];
+      if (ch === '\\') { i++; continue; }
+      const closer = BRACKET_CLOSERS[ch];
+      if (closer) {
+        const at = stack.lastIndexOf(closer);
+        if (at >= 0) stack.length = at;
+        continue;
+      }
+      const opener = BRACKET_PAIRS[ch];
+      if (opener) { stack.push(ch); continue; }
+      if (!stack.length && cut.indexOf(ch) >= 0) {
+        push(i);
+        start = i + 1;
+      }
+    }
+    push(s.length);
+    return out;
+  }
+
   /** 在原文 `s` 的 `pos`（紧跟 @ 之后）按已配字段名做一次前缀匹配。
    *  字段名允许带空白或分隔符：比较前两边都去掉空白；匹配结束必须落在末尾、
    *  另一个 @ 或词条分隔符上，避免把 `@承诺函^高价` 误认成合法指向。 */
@@ -58,9 +94,29 @@
     return best;
   }
 
+  /** 最后一个位于括号外的指定字符；`说明（@承诺函|其他）` 里的 @ 不是指向。 */
+  function lastTopLevelChar(s, target) {
+    const stack = [];
+    let found = -1;
+    for (let i = 0; i < s.length; i++) {
+      const ch = s[i];
+      if (ch === '\\') { i++; continue; }
+      const closer = BRACKET_CLOSERS[ch];
+      if (closer) {
+        const at = stack.lastIndexOf(closer);
+        if (at >= 0) stack.length = at;
+        continue;
+      }
+      const opener = BRACKET_PAIRS[ch];
+      if (opener) { stack.push(ch); continue; }
+      if (!stack.length && ch === target) found = i;
+    }
+    return found;
+  }
+
   /** 从尾部剥一层已配字段的 @指向；不是指向返回 null。 */
   function takeScopeAtEnd(s, known) {
-    const at = s.lastIndexOf('@');
+    const at = lastTopLevelChar(s, '@');
     if (at < 0) return null;
     const m = matchScopeAt(s, at + 1, known);
     if (!m) return null;
@@ -75,15 +131,28 @@
   function splitNeedTokens(raw, known) {
     const list = known || [];
     const out = [];
-    for (const chunk of String(raw == null ? '' : raw).split(/[|｜]/)) {
+    for (const chunk of splitTop(raw, '|｜')) {
       let start = 0;
       let i = 0;
+      const stack = [];
       const pushTok = (end) => {
         const tok = chunk.slice(start, end).trim();
         if (tok) out.push(tok);
       };
       while (i < chunk.length) {
         const ch = chunk[i];
+        const closer = BRACKET_CLOSERS[ch];
+        if (closer) {
+          const at = stack.lastIndexOf(closer);
+          if (at >= 0) stack.length = at;
+          i++;
+          continue;
+        }
+        const opener = BRACKET_PAIRS[ch];
+        if (opener) { stack.push(ch); i++; continue; }
+        /* 括号内是抓取字段名等普通文本：`@`、`^`、`%`、`#` 等也不具有后缀语法，
+         * 只保护逗号还不够（如「邮箱（含@）」「比例（50%）」会被后半段扫描截断）。 */
+        if (stack.length) { i++; continue; }
         if (ch === '@') {
           const sc = matchScopeAt(chunk, i + 1, list);
           if (sc) { i = sc.end; continue; }
@@ -139,7 +208,7 @@
           i++;
           continue;
         }
-        if (/[,，、;；]/.test(ch)) {
+        if (!stack.length && /[,，、;；]/.test(ch)) {
           pushTok(i);
           start = i + 1;
           i++;
@@ -168,10 +237,9 @@
     }
     /* 本地切分与 `splitLabelTokens` 同口径：`|` `｜` 永远是分隔符；`,` `，` 只在不属于
      * `@1,3` 这种值格表达式时才算。这里只给设置页兜底（那边其实也加载了 fetch.js）。 */
-    for (const chunk of String(raw == null ? '' : raw).split(/[|｜]/)) {
+    for (const chunk of splitTop(raw, '|｜')) {
       let cur = '';
-      for (const piece of chunk.split(/[,，]/)) {
-        const p = piece.trim();
+      for (const p of splitTop(chunk, ',，')) {
         if (!p) continue;
         if (cur && /@[0-9\s-]+$/.test(cur) && /^[0-9\s-]+$/.test(p)) { cur += ',' + p; continue; }
         if (cur) push(cur);
@@ -304,7 +372,7 @@
     }
     const list = known || [];
     for (;;) {
-      const at = s.lastIndexOf('@');
+      const at = lastTopLevelChar(s, '@');
       if (at < 0) break;
       const m = takeScopeAtEnd(s, list);
       if (m) {
@@ -352,7 +420,7 @@
    * @returns {Array<{chip:string,name:string,kind:'unknown'|'suffix'|'noText',reason?:string,suggest:string}>}
    */
   function scopeIssues(raw, known, opts) {
-    const list = Array.isArray(raw) ? raw : String(raw == null ? '' : raw).split(/[|｜\n]/);
+    const list = Array.isArray(raw) ? raw : splitTop(raw, '|｜\n');
     const out = [];
     for (const chip of list) {
       if (!String(chip == null ? '' : chip).trim()) continue;
@@ -384,6 +452,7 @@
     chipTags: parseChipTags,
     sameField: sameField,
     knownOf: knownOf,
-    specsOf: specsOf
+    specsOf: specsOf,
+    splitTop: splitTop
   };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

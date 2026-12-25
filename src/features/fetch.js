@@ -554,6 +554,20 @@
     /* 新插入/刚显示的弹层先压住：查看器里的 iframe 可能晚一拍才写入 src。 */
     function preMask(node) {
       if (isDocRoot(node)) return;
+      /* 【2.0.25 · 并发】用户操作会不断往页面里插普通节点；旧写法对每个新节点都调用
+       * getComputedStyle/尺寸测量，单单「量一下是不是 fixed 弹层」就能逼整页重新算样式。
+       * 这里先用零布局的 class/id/role 线索筛一遍，普通节点直接放过；常见组件库根节点
+       * 已由会话预置 CSS 首帧压住，也不依赖这次测量。 */
+      let likely = false;
+      try {
+        const tag = String(node.tagName || '').toUpperCase();
+        const role = String(attr(node, 'role') || '').toLowerCase();
+        likely = tag === 'DIALOG' || role === 'dialog' || role === 'alertdialog'
+          || attr(node, 'aria-modal') === 'true'
+          || (typeof node.matches === 'function' && node.matches(PDF_STEALTH_ROOT_SEL))
+          || PDF_STEALTH_HINT_RE.test(hintOf(node));
+      } catch (e) { likely = false; }
+      if (!likely) return;
       if (overlayLike(node)) mask(node, false);
     }
     function withMasksOff(el, fn) {
@@ -759,6 +773,16 @@
     const observers = [];
     const roots = new Set();
     const shadowHosts = new Set();
+    /* 【2.0.25 · 并发】只轮询已经见过的候选查看器。旧写法每 300ms 对 document 与全部
+     * shadow root 做全树 querySelectorAll；页面越大、用户操作越频繁，插件越拖累主线程。 */
+    const candidates = new Set();
+    function stillConnected(el) {
+      if (!el) return false;
+      if (typeof el.isConnected === 'boolean') return el.isConnected;
+      const de = document.documentElement;
+      if (de && typeof de.contains === 'function') return de.contains(el);
+      return true;
+    }
     let stopped = false;
     const eachViewer = (root, fn) => {
       if (!root || typeof root.querySelectorAll !== 'function') return;
@@ -769,6 +793,7 @@
     };
     function note(el, mode) {
       if (stopped || !el || el.nodeType !== 1) return;
+      if (candidates.size < 512) candidates.add(el);
       const raw = pdfViewerRawSource(el);
       const visible = stealth ? stealth.pageVisible(el) : pdfViewerVisible(el);
       let st = states.get(el);
@@ -813,7 +838,10 @@
         const mo = new MO((muts) => handle(muts));
         mo.observe(root, {
           subtree: true, childList: true, attributes: true,
-          attributeFilter: ['src', 'data', 'type', 'class', 'style', 'hidden', 'aria-hidden', 'open']
+          /* 【2.0.25 · 并发】class/style/hidden/open 在真实页面每秒可改上千次，且绝大多数
+           * 与这次抓取无关。查看器自身 src/data/type 仍即时响应；已存在查看器的「隐藏变可见」
+           * 由下面只查候选节点的低频轮询兜住，普通页面的样式变化不再进入观察器。 */
+          attributeFilter: ['src', 'data', 'type']
         });
         observers.push(mo);
       } catch (e) { /* 观察不了就靠下面轮询 */ }
@@ -850,32 +878,19 @@
           if (!t || t.nodeType !== 1) continue;
           if (t.matches && t.matches(VIEWER_SEL) && (m.attributeName === 'src' || m.attributeName === 'data' || m.attributeName === 'type')) {
             note(t, 'changed');
-          } else {
-            /* src/data/type 只影响查看器自身；改在普通节点上不会让它变成可观察的 PDF 查看器。
-             * 旧实现会对每个这类属性变化把目标整棵子树再扫一遍，页面库频繁写 data-* 时开销很大。 */
-            if (m.attributeName === 'src' || m.attributeName === 'data' || m.attributeName === 'type') continue;
-            scanTree(t, 'changed');
-            /* 查看器藏在页面已有的开放 shadow root 里时，宿主外层 class/style 变化也要扫进去。
-             * 只遍历本次抓取窗口里登记过的 shadow host，不再每次属性变化都 querySelectorAll('*')。 */
-            try {
-              if (t.shadowRoot) scanTree(t.shadowRoot, 'changed');
-              for (const h of shadowHosts) {
-                if (h !== t && h.shadowRoot && t.contains && t.contains(h)) scanTree(h.shadowRoot, 'changed');
-              }
-            } catch (e) { /* ignore */ }
-            if (stealth) stealth.preMask(t);
           }
         }
       }
     }
     observeRoot(document, 'initial');
     attachShadowTrees(document.documentElement || document, 'initial');
-    /* MutationObserver 看不到纯属性对象如 iframe.contentWindow.location 的赋值？同文档属性已覆盖；
-     * 这里再用低频轮询兜住 display/visibility 切换、src 属性反射延迟与开放 shadow root 的可见性变化。 */
+    /* 只复查已经登记过的候选查看器：display/visibility 切换、src 反射延迟等。 */
     const timer = setInterval(() => {
       if (stopped) return;
-      scanTree(document, 'changed');
-      for (const root of roots) if (root !== document) scanTree(root, 'changed');
+      for (const el of candidates) {
+        if (!stillConnected(el)) { candidates.delete(el); continue; }
+        note(el, 'changed');
+      }
     }, 300);
     return function stop(closeHidden) {
       stopped = true;
@@ -884,6 +899,7 @@
       observers.length = 0;
       roots.clear();
       shadowHosts.clear();
+      candidates.clear();
       if (stealth) {
         if (closeHidden) { try { stealth.dismiss(); } catch (e) { try { stealth.restoreNow(); } catch (e2) {} } }
         else { try { stealth.restoreNow(); } catch (e) {} }
@@ -1086,20 +1102,30 @@
     if (url) autoPdfCache.set(host, url);
     return url || '';
   }
-  /* 抓到地址 → 必须重算一轮：面板里的抓取结果是渲染时的一次性快照（important-note 的
-   * collectEffective），PDF 条目也只在 img-ocr 的 build 里建（consumeOnly 会整体早退）。
-   * 防递归：抓取本来就发生在 build 内部，所以延后一拍、同一批只重算一次。 */
+  /* 抓到地址 → 只增量重算 PDF 条目并重画面板。
+   * 【2.0.25 · 并发】旧实现在这里调用 KH.rebuild 整页重算（core/Arbiter/Registry/Renderer/
+   * 全部 features.consume）。用户一边操作、一边逐个抓地址时，每次回填都把主线程占满去做
+   * 全页扫描，表现就是卡顿、输入延迟、后面的抓取迟迟不执行。地址只影响 auto-pdf 快照与
+   * PDF OCR 引用，其他规则、图片条目无需重算；因此改为 ImgOcr.refreshAutoPdfs 按最近一次
+   * 构建的锚点增量回填，面板随后只重画一次。只有极旧版本缺少该接口时才回退旧重建。 */
   function scheduleAutoPdfRefresh() {
     if (autoPdfRefreshTimer) return;
-    /* 一页里可能有好几个这种控件：把重算节流到 1.5s 一次，别让整页连续重建 */
+    /* 一页里可能有好几个这种控件：把回填节流到 1.5s 一次，同一批地址只刷一次面板 */
     const wait = Math.max(120, 1500 - (Date.now() - autoPdfLastAt));
     autoPdfRefreshTimer = setTimeout(() => {
       autoPdfRefreshTimer = 0;
       if (!autoPdfDirty) return;
       autoPdfLastAt = Date.now();
       autoPdfDirty = false;
+      let handled = false;
+      try {
+        if (KH.ImgOcr && typeof KH.ImgOcr.refreshAutoPdfs === 'function') {
+          KH.ImgOcr.refreshAutoPdfs();
+          handled = true;
+        }
+      } catch (e) { handled = false; }
       try { const p = KH.ImportantNote && KH.ImportantNote.panel; if (p && p.host && p.refresh) p.refresh(); } catch (e) {}
-      try { if (KH.rebuild) KH.rebuild({ source: 'auto-pdf' }); } catch (e) {}
+      try { if (!handled && KH.rebuild) KH.rebuild({ source: 'auto-pdf' }); } catch (e) {}
     }, wait);
   }
   /* 【2.0.15 · PDF 错指】这里**不拦同址**：两个字段拿到同一份 PDF 是合法形态
@@ -1978,7 +2004,37 @@
    *  其它协议（javascript: / data: …）一律不生成链接 —— 笔记里的值来自任意网页，不能当可执行入口。 */
   const LINK_SUFFIX_RE = /\*(\S*)\s*$/;
 
-  function parseLabelSpec(t) {
+  /* 字段名括号里的 `@ # ^ ! ~ * % > <` 是名字本身的字符，不是抓取字段的后缀语法。
+   * 解析前把括号内的这些字符换成定长哨兵，只让顶层后缀参与解析；返回时再还原。
+   * 例：`比例（50%）` / `邮箱（qq@example.com）` / `名称（带*号）` 不能再被截成半截字段名。 */
+  const SPEC_MASK_CHARS = '@#＃^!~*%><';
+  const SPEC_MASK_BASE = 0xF000;
+  function maskLabelSpecSyntax(raw) {
+    const s = String(raw == null ? '' : raw);
+    const closers = { ')': '(', '）': '（', ']': '[', '】': '【', '}': '{' };
+    const openers = { '(': ')', '（': '）', '[': ']', '【': '】', '{': '}' };
+    const stack = [];
+    let out = '';
+    for (let i = 0; i < s.length; i++) {
+      const ch = s[i];
+      if (ch === '\\' && i + 1 < s.length) { out += ch + s[++i]; continue; }
+      const closer = closers[ch];
+      if (closer) { const at = stack.lastIndexOf(closer); if (at >= 0) stack.length = at; out += ch; continue; }
+      const opener = openers[ch];
+      if (opener) { stack.push(ch); out += ch; continue; }
+      const idx = stack.length ? SPEC_MASK_CHARS.indexOf(ch) : -1;
+      out += idx >= 0 ? String.fromCharCode(SPEC_MASK_BASE + idx) : ch;
+    }
+    return out;
+  }
+  function restoreLabelSpecMasks(v) {
+    if (typeof v === 'string') {
+      return v.replace(/[\uF000-\uF009]/g, (ch) => SPEC_MASK_CHARS.charAt(ch.charCodeAt(0) - SPEC_MASK_BASE));
+    }
+    if (Array.isArray(v)) return v.map(restoreLabelSpecMasks);
+    return v;
+  }
+  function parseLabelSpecCore(t) {
     let s = String(t == null ? '' : t).trim();
     let offset = '';
     /* 【2026-11-16 用户拍板·方案 A】抓取字段之间的比对：`开发者#比=著作权人`。
@@ -2137,6 +2193,12 @@
     return { label: s, simple: simple, imgOnly: imgOnly, imgLimit: imgLimit, imgPick: imgPick, noImg: noImg, offset: offset, offsetInvalid: isOffsetInvalid(offset), stripSpace: stripSpace, anchor: anchor, anchorMode: anchorMode, anchorTo: anchorTo, sliceSpec: sliceSpec, clip: clip, clipChars: clipChars, ph: ph, term: term, termLabels: termLabels, link: link, linkTpl: linkTpl, cmpOn: cmpOn, cmpTarget: cmpTarget };
   }
 
+  function parseLabelSpec(t) {
+    const parsed = parseLabelSpecCore(maskLabelSpecSyntax(t));
+    for (const k of Object.keys(parsed)) parsed[k] = restoreLabelSpecMasks(parsed[k]);
+    return parsed;
+  }
+
   /**
    * 字段后缀的**展示串**（只给界面看：重要笔记表格的字段名格 + 编辑器里的胶囊徽标）。
    * 与 `parseLabelSpec` 一一对应 —— 改语法时这里必须同步，单测有一条把两者对照着钉住。
@@ -2291,10 +2353,13 @@
    */
   function splitLabelTokens(raw) {
     const out = [];
-    for (const chunk of String(raw == null ? '' : raw).split(/[|｜]/)) {
+    const S = KH.Scope;
+    const splitTop = (text, seps) => (S && typeof S.splitTop === 'function')
+      ? S.splitTop(text, seps)
+      : String(text == null ? '' : text).split(seps === '|｜' ? /[|｜]/ : /[,，]/).map((s) => s.trim()).filter(Boolean);
+    for (const chunk of splitTop(raw, '|｜')) {
       let cur = '';
-      for (const piece of chunk.split(/[,，]/)) {
-        const p = piece.trim();
+      for (const p of splitTop(chunk, ',，、;；')) {
         if (!p) continue;
         if (cur && /@[0-9\s-]+$/.test(cur) && /^[0-9\s-]+$/.test(p)) { cur += ',' + p; continue; }
         /* 【2.0.9.2】`#图1,3` / `#1,3` 的逗号属于「点名第几张图」后缀，不能当字段分隔符

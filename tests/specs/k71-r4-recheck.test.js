@@ -111,14 +111,14 @@ module.exports = async function run() {
 
   suite('K71 返工复验 · 裁定 3：CSV 不带开关（已知且有意）、JSON 保真');
 
-  await test('★ CSV 仍 18 列且导出无该键；导入后 fetchEnabled ＝按非空 fetchLabels 反推；JSON 带 false 且往返保住', async () => {
-    eq(S.CSV_HEADERS.length, 18, 'CSV 契约仍是 18 列');
+  await test('★ CSV 旧 18 列原位、新增结构化列后仍无该键；导入后 fetchEnabled ＝按非空 fetchLabels 反推；JSON 带 false 且往返保住', async () => {
+    eq(S.CSV_HEADERS.length, 23, 'CSV 旧 18 列 + 5 个结构化列');
     const kw = S.sanitizeKeyword({ text: 'R4复验CSV词', fetchLabels: '甲字段', fetchEnabled: false }, {});
     eq(kw.fetchEnabled, false, '前置：这条词的开关是关的');
 
     const csv = S.exportCSV({ keywords: [kw], groups: [] });
     const header = csv.replace(/^\uFEFF/, '').split(/\r?\n/)[0];
-    eq(header.split(',').length, 18, 'CSV 表头必须仍是 18 列');
+    eq(header.split(',').length, 23, 'CSV 表头必须是 23 列');
     falsy(/fetchEnabled/.test(csv), '★ CSV 里不许出现 fetchEnabled 这个键（新键 csv:0）');
 
     const stats = await S.importCSV(csv, { keywords: [], groups: [] });
@@ -212,8 +212,9 @@ module.exports = async function run() {
     eq(C.dispatch(Object.assign({}, cb, { fetchEnabled: false }), CFG).meta.fetchLabels, '', '组合词显式 false 停抓');
   });
 
-  await test('★ C11 护栏：CSV 18 列表头 / 四个模块标题 / 分组弹窗「重要」/ 分区清单一律未动', () => {
-    eq(S.CSV_HEADERS.length, 18, 'CSV 仍 18 列');
+  await test('★ C11 护栏：CSV 旧 18 列表头原位 / 四个模块标题 / 分组弹窗「重要」/ 分区清单一律未动', () => {
+    eq(S.CSV_HEADERS.length, 23, 'CSV 旧 18 列 + 5 个结构化列');
+    eq(S.CSV_HEADERS[17], '组合方向', '旧第 18 列位置不动');
     eq(S.CSV_HEADERS[16], '抓取后续字段', '第 17 列表头未动');
     eq(FM.FORM_SECTIONS.map((s) => s.title).join('/'), '基本信息/单元格组合/抓取后续字段/重要笔记', '四个模块标题逐字未动');
     eq(FM.GROUP_FIELDS.find((f) => f.key === 'important').label, '重要', '分组弹窗的「重要」是另一张表');

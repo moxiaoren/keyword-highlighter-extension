@@ -4204,15 +4204,18 @@ module.exports = async function runUi(ctx) {
     truthy(r.rules && r.disabled && r.add, '站点分区控件应齐全：' + JSON.stringify(r));
   });
 
-  await test('★ CSV 导出 18 列且含「组合方向」', async () => {
+  await test('★ CSV 导出 23 列：保留「组合方向」并含内容与后缀列', async () => {
     const csv = await opt.evaluate(async () => {
       const cfg = await new Promise(res => chrome.storage.local.get(null, res));
       return window.KH.Store.exportCSV(cfg);
     });
     const header = csv.replace(/^\uFEFF/, '').split(/\r?\n/)[0].replace(/\r$/, '');  // CRLF 友好：按 \r?\n 切并去行尾
     const cols = header.split(',');
-    eq(cols.length, 18, 'CSV 应 18 列，实际 ' + cols.length + '：' + header);
-    truthy(cols.indexOf('组合方向') >= 0, '末列应为「组合方向」，实际 ' + JSON.stringify(cols));
+    eq(cols.length, 23, 'CSV 应 23 列，实际 ' + cols.length + '：' + header);
+    truthy(cols.indexOf('组合方向') >= 0, '应保留「组合方向」列，实际 ' + JSON.stringify(cols));
+    eq(cols.slice(18).join(','),
+      '抓取后续字段后缀,图片固定词,图片固定词后缀,图片动态词,图片动态词后缀',
+      '第 19–23 列应为 5 个结构化内容／后缀列，实际 ' + JSON.stringify(cols.slice(18)));
       truthy(csv.indexOf('\r\n') > 0, 'CSV 应用 CRLF 行尾（Excel 友好）');
       truthy(csv.charCodeAt(0) === 0xFEFF, 'CSV 应以 UTF-8 BOM 开头（否则 Excel 中文乱码）');
     truthy(cols.indexOf('标题词匹配方式') >= 0, '列名应校正为「标题词匹配方式」（值一直是标题词规则）');

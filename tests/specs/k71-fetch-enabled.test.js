@@ -383,8 +383,9 @@ module.exports = async function run() {
       '★ 不再用「取值格（右起）」当参照（那个字段在上下档正好是禁用态）');
   });
 
-  await test('C11：明确不做的那些（CSV 18 列 / 模块标题 / 分组弹窗文案 / 分区清单）一律未动', () => {
-    eq(S.CSV_HEADERS.length, 18, 'CSV 仍是 18 列');
+  await test('C11：明确不做的那些（CSV 旧 18 列原位 / 模块标题 / 分组弹窗文案 / 分区清单）一律未动', () => {
+    eq(S.CSV_HEADERS.length, 23, 'CSV 旧 18 列 + 5 个结构化列');
+    eq(S.CSV_HEADERS[17], '组合方向', '旧第 18 列位置不动');
     eq(S.CSV_HEADERS[16], '抓取后续字段', 'CSV 第 17 列表头未动');
     eq(S.CSV_HEADERS[9], '重要', 'CSV 第 10 列表头未动');
     eq(FM.FORM_SECTIONS.map((s) => s.id).join('/'), 'basic/combo/fetch/imp', '分区清单未动');

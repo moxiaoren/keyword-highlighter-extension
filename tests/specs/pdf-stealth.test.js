@@ -407,6 +407,9 @@ module.exports = async function run() {
     m.wrapper._visible = true;
     h.setAttr(m.wrapper, 'class', 'pdf-modal show');
     h.setAttr(m.wrapper, 'style', 'display:block;position:fixed');
+    // 【2.0.25】普通节点的 class/style 变化不再进入观察器；已有候选的可见性
+    // 由 300ms 候选轮询复查（这里直接触发一次轮询，等价于真实页面等待 ≤300ms）。
+    h.poll();
     eq(reports.length, 1, '显示当次回调能抓地址并压住');
     truthy(!h.isVisible(m.wrapper));
     stop(true);

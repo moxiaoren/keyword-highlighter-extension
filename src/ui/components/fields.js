@@ -428,8 +428,10 @@
         const plainSplit = (s) => {
           const str = String(s == null ? '' : s);
           if (!str.length) return [];
-          const out = [];
-          for (const one of str.split('|')) { const t = one.trim(); if (t.length) out.push(t); }
+          const S = KH.Scope;
+          const out = (S && typeof S.splitTop === 'function')
+            ? S.splitTop(str, '|')
+            : str.split('|').map((one) => one.trim()).filter((one) => one.length);
           return out.length ? out : [str];
         };
         const tokenSplitter = spec.token && KH.Fetch && KH.Fetch.splitLabelTokens;
@@ -440,7 +442,21 @@
         const split = tokenSplitter ? (s) => {
           const arr = KH.Fetch.splitLabelTokens(String(s == null ? '' : s));
           return (arr && arr.length) ? arr : plainSplit(s);
-        } : !csvSplit ? plainSplit : (s) => plainSplit(String(s == null ? '' : s).replace(/[,，、;；]/g, '|'));
+        } : !csvSplit ? plainSplit : (s) => {
+          const str = String(s == null ? '' : s);
+          const S = KH.Scope;
+          /* 图片动态词与运行期同一套切分：除了括号里的逗号，`开发者^甲,乙@承诺函` 这类
+           * 取值后缀里的逗号也是正文；普通逗号/顿号/分号仍可用来一次录入多个字段。 */
+          if (S && typeof S.splitNeedTokens === 'function') {
+            const arr = S.splitNeedTokens(str, knownFields());
+            return arr.length ? arr : (str.length ? [str] : []);
+          }
+          if (S && typeof S.splitTop === 'function') {
+            const arr = S.splitTop(str, ',，、;；|');
+            return arr.length ? arr : (str.length ? [str] : []);
+          }
+          return plainSplit(str.replace(/[,，、;；]/g, '|'));
+        };
         const st = segEditor(inp, split, value);
         /** 文本态高度跟着内容走（上限 9 行，再多就滚动）：进文本态是为了**改**，看不全就没意义。 */
         const autoGrow = () => {
@@ -491,7 +507,12 @@
             /* 【2026-11-03 需求 m00625】图片命中词 / 图片动态词在「添加关键词」里**只显示词条名**：
              * `@指向字段` 与后缀都只在「修改」弹窗里看。`labelSegs` 的 kv 分支只剥 `#表`，
              * `一对一@应用名称` 这种会整串当名字 ⇒ 这里再把 `@字段` 与后缀剥掉，只留 label。 */
-            const chipName = (spec.listEdit && spec.kvBatch) ? kvDisplayName(list[i]) : tok.name;
+            const chipName = (spec.listEdit && spec.kvBatch) ? kvDisplayName(list[i], {
+              /* 图片固定词整格都是正则：`.*`、`^`、`$`、`+` 都是表达式本身，不能拿去按
+               * 抓取字段的取值后缀解析。图片动态词填的是字段名，后缀仍要按原口径剥成徽标。 */
+              regex: !!(spec.regexAlways && !spec.suffixChip),
+              known: knownFields()
+            }) : tok.name;
             prev.appendChild(labelChip({
               name: chipName,
               /* 【2026-11-02 需求】列表模式：框面只显示条目名，**不画后缀徽标** ——
@@ -768,19 +789,38 @@
    */
   /** 「添加关键词」里 kv 词条的**显示名**：去掉 `@指向字段`、`#表` 与后缀，只留词条本身。
    *  存储串一个字节不动 —— 这是纯展示口径（用户 m00625：指向只在「修改」弹窗里看）。 */
-  function kvDisplayName(raw) {
+  function kvDisplayName(raw, opts) {
+    const o = opts || {};
     let s = String(raw == null ? '' : raw).trim();
-    for (;;) {
-      const cm = KV_CMP_RE.exec(s);
-      if (cm) { s = s.slice(0, cm.index).trim(); continue; }
-      const mm = KV_MARK_RE.exec(s);
-      if (mm) { s = s.slice(0, mm.index).trim(); continue; }
-      break;
+    /* 图片固定词恒为正则，只剥运行时同样认的 `#表`/`#比` 与「确实配过的 @字段名」。
+     * 正则里的 `@`（例如邮箱）与 `.*`、`^`、`+` 原样留在展示名里；存储值本来就没动。 */
+    if (o.regex && KH.Scope && typeof KH.Scope.splitChip === 'function') {
+      try {
+        const parsed = KH.Scope.splitChip(s, o.known || []);
+        const name = String((parsed && parsed.name) || '').trim();
+        if (name) return name;
+      } catch (e) { /* 退回普通展示 */ }
     }
-    for (;;) {
-      const m = /@\s*([^@\s]+)$/.exec(s);
-      if (!m) break;
-      s = s.slice(0, m.index).trim();
+    const Sc = KH.Scope;
+    if (Sc && typeof Sc.splitChip === 'function') {
+      /* 动态词同样按判定侧口径剥：只剥顶层、确实配过的 @字段，括号里的 @/|/逗号是字段名正文。
+       * 旧的 `/@...$/` 会把「邮箱（qq@163.com）」从括号中间截断。 */
+      const parsed = Sc.splitChip(s, o.known || []);
+      const name = String((parsed && parsed.name) || '').trim();
+      if (name) s = name;
+    } else {
+      for (;;) {
+        const cm = KV_CMP_RE.exec(s);
+        if (cm) { s = s.slice(0, cm.index).trim(); continue; }
+        const mm = KV_MARK_RE.exec(s);
+        if (mm) { s = s.slice(0, mm.index).trim(); continue; }
+        break;
+      }
+      for (;;) {
+        const m = /@\s*([^@\s]+)$/.exec(s);
+        if (!m) break;
+        s = s.slice(0, m.index).trim();
+      }
     }
     const F = KH.Fetch;
     if (F && typeof F.parseLabelSpec === 'function') {
@@ -855,7 +895,11 @@
   /** 切词：与 `img-ocr.js` 的 `kvChips` 同口径（`|`/`｜` 永远切一刀，`#表` 后面跟分隔符也切） */
   function kvChips(raw) {
     const out = [];
-    for (const seg of String(raw == null ? '' : raw).split(/[|｜]/)) {
+    const S = KH.Scope;
+    const segs = (S && typeof S.splitTop === 'function')
+      ? S.splitTop(raw, '|｜')
+      : String(raw == null ? '' : raw).split(/[|｜]/);
+    for (const seg of segs) {
       let rest = seg;
       for (;;) {
         KV_TAIL_SEP_RE.lastIndex = 0;
@@ -1278,7 +1322,11 @@
       const parts = (F.splitLabelTokens ? F.splitLabelTokens(origRaw) : String(origRaw).split(/[|｜]/));
       origList = parts.map((raw) => ({ raw: raw }));
     } else {
-      origList = String(origRaw).split(/[|｜]/).map((s) => s.trim()).filter(Boolean).map((raw) => ({ raw: raw }));
+      const S = KH.Scope;
+      const bits = (S && typeof S.splitTop === 'function')
+        ? S.splitTop(origRaw, '|｜')
+        : String(origRaw).split(/[|｜]/).map((s) => s.trim()).filter(Boolean);
+      origList = bits.map((raw) => ({ raw: raw }));
     }
     const rows = [];
     for (let i = 0; i < origList.length; i++) {
@@ -2062,7 +2110,11 @@
           push(row);
         });
       } else {
-        String(rawIn).split(/[|\n｜]/).map((s) => s.trim()).filter(Boolean).forEach((name) => push({ name }));
+        const S = KH.Scope;
+        const bits = (S && typeof S.splitTop === 'function')
+          ? S.splitTop(rawIn, '|｜\n')
+          : String(rawIn).split(/[|\n｜]/).map((s) => s.trim()).filter(Boolean);
+        bits.forEach((name) => push({ name }));
       }
       if (!fresh.length) { D().toast('没有新增条目（名称为空或已存在）'); return; }
       let insertAt = rows.length;

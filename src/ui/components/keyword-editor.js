@@ -463,7 +463,13 @@
         const rt = fm.roundTrip(Object.assign({}, form, raw), cfg);
         if (!rt.ok) return fail('字段映射异常（请把下面这行反馈给开发者）：' + rt.diffs.join('；'));
 
-        const kw = KH.Store.sanitizeKeyword(Object.assign({}, form, raw, { id: form.id }), cfg);
+        const submit = Object.assign({}, form, raw, { id: form.id });
+        /* 结构化字段是内容与后缀的真源：没改的字段保留原 tokens（旧配置在此一次性迁移为结构），
+         * 改过的字段才从输入串重新解析；否则编辑其他字段时也丢失结构、退回有歧义的整串拆分。 */
+        if (KH.FieldTokens && typeof KH.FieldTokens.mergeEditedTokens === 'function') {
+          submit.fieldTokens = KH.FieldTokens.mergeEditedTokens(o.keyword, form, raw);
+        }
+        const kw = KH.Store.sanitizeKeyword(submit, cfg);
 
         // ① 必填：核心词为空时，必须构成"仅抓取"（有标题词 + 抓取字段），否则等于没配
         const text = String(kw.text || '').trim();

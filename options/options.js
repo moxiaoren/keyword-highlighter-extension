@@ -1605,7 +1605,7 @@
 
   $('btn-export-csv').addEventListener('click', () => {
     KH.Store.download('keyword-highlighter-keywords-' + stamp() + '.csv', KH.Store.exportCSV(cfg), 'text/csv');
-    D.toast('已导出 CSV（关键词、组合方向等 18 列）', 'ok');
+    D.toast('已导出 CSV（内容与后缀分列的 23 列）', 'ok');
   });
 
   /* Excel 表格导出：.xls = HTML 单表，Excel 原生识别 */
@@ -1614,7 +1614,7 @@
 
     KH.Store.download('keyword-highlighter-keywords-' + stamp() + '.xls', KH.Store.exportExcelTable(cfg), 'application/vnd.ms-excel');
 
-    D.toast('已导出 Excel 表格（可直接用 Excel 打开）', 'ok');
+    D.toast('已导出 Excel 表格（内容与后缀分列，可直接用 Excel 打开）', 'ok');
 
   });
 
@@ -2081,7 +2081,19 @@
 
   $('file-csv').addEventListener('change', async (e) => {
     const file = e.target.files && e.target.files[0];
-    if (file) await importCSVText(await file.text());
+    if (!file) return;
+    if (/\.xlsx$/i.test(file.name)) {
+      D.toast('暂不支持 .xlsx 二进制工作簿，请导出/另存为 CSV，或直接导入本扩展的 .xls 表格', 'error');
+      return;
+    }
+    const raw = await file.text();
+    if (/\.xls$/i.test(file.name) || /^\s*(?:<!doctype|<html|<table)/i.test(raw)) {
+      const csv = KH.Store.excelTableToCSV ? KH.Store.excelTableToCSV(raw) : '';
+      if (!csv) { D.toast('Excel 表格里没有可识别的工作表', 'error'); return; }
+      await importCSVText(csv);
+      return;
+    }
+    await importCSVText(raw);
   });
 
   /* 界面主题：外观选择由下拉框改为三枚分段按钮（已确认的设计稿）；

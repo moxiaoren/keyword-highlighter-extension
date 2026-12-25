@@ -83,6 +83,10 @@
 
   /** 当前这轮扫描的图片命中项：key = ruleId|src */
   let items = new Map();
+  /* 【2.0.25 · 并发】最近一次完整 build 的 PDF 锚点与配置：自动抓取地址回填时只按这些
+   * 锚点重算 PDF 条目，不再为了多一份 PDF 重跑整页扫描（其他规则、图片条目保持原对象）。 */
+  let lastCfg = null;
+  let autoAnchors = [];
   /** src → {text, conf, at}，跨重建复用（LRU：超上限丢最旧的） */
   const textCache = new Map();
   /**
@@ -465,7 +469,11 @@
    */
   function kvChips(raw) {
     const out = [];
-    for (const seg of String(raw == null ? '' : raw).split(/[|｜]/)) {
+    const S = KH.Scope;
+    const segs = (S && typeof S.splitTop === 'function')
+      ? S.splitTop(raw, '|｜')
+      : String(raw == null ? '' : raw).split(/[|｜]/);
+    for (const seg of segs) {
       let rest = seg;
       for (;;) {
         KV_TAIL_SEP.lastIndex = 0;
@@ -522,9 +530,24 @@
   }
 
   /** 已配置的抓取字段裸名（作用域合法值的唯一来源） */
+  /** 2.0.25：结构化词条（内容 + 后缀）优先；旧配置没有该字段时自动退回原字符串。 */
+  function structuredOf(meta, field) {
+    const FT = KH.FieldTokens;
+    if (!FT || !meta || !meta.fieldTokens) return null;
+    const list = FT.resolve(field, meta.fieldTokens);
+    return list ? list : null;
+  }
+  function keywordRawOf(meta, field) {
+    const FT = KH.FieldTokens;
+    const toks = structuredOf(meta, field);
+    return toks && FT ? FT.toLegacy(field, toks) : String((meta && meta[field]) || '');
+  }
+
   function scopeKnown(rule) {
     const out = [];
     const F = KH.Fetch;
+    const toks = structuredOf(rule && rule.meta, 'fetchLabels');
+    if (toks && KH.FieldTokens) return KH.FieldTokens.knownOf(toks);
     const raw = String((rule && rule.meta && rule.meta.fetchLabels) || '');
     if (!raw || !F || typeof F.parseLabels !== 'function') return out;
     let list = [];
@@ -616,7 +639,7 @@
    */
   function ocrPatternOf(rule, field) {
     const known = scopeKnown(rule);
-    const raw = stripKvMarks(scopedHitRaw(rule && rule.meta && rule.meta.imgOcrKeyword, field, known)).trim();
+    const raw = stripKvMarks(scopedHitRaw(keywordRawOf(rule && rule.meta, 'imgOcrKeyword'), field, known)).trim();
     if (!raw) return null;
     return patternOf(raw);
   }
@@ -632,7 +655,10 @@
     const raw = String(rawKey == null ? '' : rawKey).trim();
     if (!raw) return null;
     if (ocrLiteralCache.has(raw)) return ocrLiteralCache.get(raw);
-    const segs = raw.split(/[|｜]/).map((s) => s.trim()).filter(Boolean);
+    const S = KH.Scope;
+    const segs = (S && typeof S.splitTop === 'function')
+      ? S.splitTop(raw, '|｜')
+      : raw.split(/[|｜]/).map((s) => s.trim()).filter(Boolean);
     let built = null;
     if (segs.length) {
       try {
@@ -721,7 +747,11 @@
     if (!TN || typeof TN.findInText !== 'function') return direct;
     const LITERAL_OK = /^[^\\^$.*+?()[\]{}]+$/;
     const out = [];
-    for (const seg of rawKeyword.split(/[|｜]/)) {
+    const S = KH.Scope;
+    const wideSegs = (S && typeof S.splitTop === 'function')
+      ? S.splitTop(rawKeyword, '|｜')
+      : rawKeyword.split(/[|｜]/).map((s) => s.trim()).filter(Boolean);
+    for (const seg of wideSegs) {
       const piece = String(seg || '').trim();
       if (!piece || !LITERAL_OK.test(piece)) continue;
       const hit = TN.findInText(raw, piece, { boundary: false });
@@ -734,7 +764,7 @@
 
   function matchedInText(rule, text, field) {
     const known = scopeKnown(rule);
-    const rawKeyword = stripKvMarks(scopedHitRaw(rule && rule.meta && rule.meta.imgOcrKeyword, field, known)).trim();
+    const rawKeyword = stripKvMarks(scopedHitRaw(keywordRawOf(rule && rule.meta, 'imgOcrKeyword'), field, known)).trim();
     if (!rawKeyword) return [];
     return findInRaw(rawKeyword, text);
   }
@@ -776,7 +806,7 @@
       start: h.start, end: h.end, text: h.text, how: 'stat'
     }));
     const known = scopeKnown(rule);
-    const hasStatic = !!stripKvMarks(scopedHitRaw(rule && rule.meta && rule.meta.imgOcrKeyword, field, known)).trim();
+    const hasStatic = !!stripKvMarks(scopedHitRaw(keywordRawOf(rule && rule.meta, 'imgOcrKeyword'), field, known)).trim();
     const dyn = (need || []).filter(Boolean);
     if (!dyn.length) return { hits: stat, missingValues: [], weakValues: [], staticMiss: false };
     const TN = KH.TextNorm;
@@ -1261,7 +1291,7 @@
 
     /* ① 静态词：`@字段名` 的作用域规则与 `scopedRaw` 一致（该字段有专属词就只用它们） */
     const kw = [];
-    for (const chip of kvChips(meta.imgOcrKeyword)) {
+    for (const chip of kvChips(keywordRawOf(meta, 'imgOcrKeyword'))) {
       const sp = splitScope(chip, known);
       if (!sp.cmp) continue;
       const word = chipTags(sp.text).body;
@@ -1288,11 +1318,12 @@
     /* ② 动态字段：值用**用户自己写的 spec** 取（与 `needInfo` 同一份实现） */
     const parse = (KH.Fetch && typeof KH.Fetch.parseLabelSpec === 'function') ? KH.Fetch.parseLabelSpec : null;
     const splitter = (KH.Scope && typeof KH.Scope.splitNeedTokens === 'function') ? KH.Scope.splitNeedTokens : null;
-    const rawParts = splitter ? splitter(String(meta.imgOcrNeed || ''), known)
-      : String(meta.imgOcrNeed || '').split(/[,，、|;]/);
-    const parts = rawParts
-      .map((w) => String(w == null ? '' : w).trim()).filter(Boolean)
-      .map((w) => splitScope(w, known)).filter((p) => p.cmp);
+    const needToks = structuredOf(meta, 'imgOcrNeed');
+    const parts = needToks && KH.FieldTokens
+      ? needToks.map((t) => KH.FieldTokens.splitToken('imgOcrNeed', t, known)).filter((p) => p && p.cmp)
+      : (splitter ? splitter(String(meta.imgOcrNeed || ''), known) : String(meta.imgOcrNeed || '').split(/[,，、|;]/))
+        .map((w) => String(w == null ? '' : w).trim()).filter(Boolean)
+        .map((w) => splitScope(w, known)).filter((p) => p.cmp);
     const mine = key ? parts.filter((p) => p.scopes.some((sc) => sameField(sc, key))) : [];
     const pick = mine.length ? mine : parts.filter((p) => !p.scopes.length);
     for (const p of pick) {
@@ -1373,15 +1404,17 @@
    *  —— 与「抓取字段」同一套语法、同一份实现（`Fetch.extractFor` 自己会解析）。
    *  旧实现只留裸名（`parseLabelSpec(s).label`），于是 `^高价` 静默失效、拿到的是原始整格
    *  「a公司 高价值」，用户要的「a公司」永远出不来。`raw` 因此必须原样带走。 */
-  function needSpecs(rawLabels, field, known, withCmp) {
+  function needSpecs(rawLabels, field, known, withCmp, needTokens) {
     const out = [];
     const parse = (KH.Fetch && typeof KH.Fetch.parseLabelSpec === 'function') ? KH.Fetch.parseLabelSpec : null;
     const kn = known || [];
     const splitter = (KH.Scope && typeof KH.Scope.splitNeedTokens === 'function') ? KH.Scope.splitNeedTokens : null;
-    const rawParts = splitter ? splitter(String(rawLabels || ''), kn) : String(rawLabels || '').split(/[,，、|;]/);
-    const parts = rawParts
-      .map((w) => w.trim()).filter(Boolean)
-      .map((w) => splitScope(w, known || []));
+    const FT = KH.FieldTokens;
+    const parts = (needTokens && FT)
+      ? needTokens.map((t) => FT.splitToken('imgOcrNeed', t, kn))
+      : (splitter ? splitter(String(rawLabels || ''), kn) : String(rawLabels || '').split(/[,，、|;]/))
+        .map((w) => w.trim()).filter(Boolean)
+        .map((w) => splitScope(w, known || []));
     const key = String(field == null ? '' : field).trim();
     const mine = key ? parts.filter((p) => p.scopes.some((sc) => sameField(sc, key))) : [];
     /* 覆盖式：这个字段有 `@字段名` 词 ⇒ 只用它们；否则用全部无作用域的（旧行为） */
@@ -1426,7 +1459,7 @@
   function needInfo(hitOrCell, rule, field, opts) {
     const meta = (rule && rule.meta) || {};
     const known = scopeKnown(rule);
-    const specs = needSpecs(meta.imgOcrNeed, field, known, !!(opts && opts.withCmp));
+    const specs = needSpecs(meta.imgOcrNeed, field, known, !!(opts && opts.withCmp), structuredOf(meta, 'imgOcrNeed'));
     const want = specs.map((s) => s.label);
     const info = { values: [], want: want, missing: [], weak: [], fromExtra: [], valueFrom: {} };
     if (!want.length) return info;                    // 留空即旧行为：没有动态判据
@@ -2396,7 +2429,93 @@
     return list;
   }
 
+  /* 【2.0.25 · 并发】PDF 条目构建单独抽出：完整 build 与自动地址回填共用同一份逻辑，
+   * 键、缓存、失败备忘、在途去重和面板字段都不会因为增量刷新分叉。 */
+  function appendPdfItems(next, a) {
+    const rule = a.rule;
+    const anchor = a.anchor;
+    const fields = a.fields;
+    const needFor = a.needFor;
+    /* ---- PDF（2.0.6.5 需求②）：只是"另一类待抽文字的引用"，与图片共用条目表 / 缓存 /
+     * 额度 / 面板通知。键里带 `|pdf|`，避免与同地址的图片条目撞号（现实里也不会同址）。 ---- */
+    for (const got of collectPdfs(rule, fields)) {
+      const src = got.src;
+      const label = String(got.label || '');
+      /* 键里带上字段名：同一份 PDF 挂在两个字段下时，两边各自成条目（面板各自挂占位）。 */
+      const key = rule.ruleId + '|pdf|' + label + '|' + src;
+      if (next.has(key)) continue;
+      const cached = cacheGet(src) || cacheGet(absOf(src));
+      const nf = needFor(label);
+      /* 【2.0.11】这张图要核对哪几项（只有打了 `#比` 才有；没有就是空数组） */
+      const creq = cmpReqs(rule, label, anchor.cell);
+      const item = {
+        key: key, ruleId: rule.ruleId, rule: rule, kind: 'pdf',
+        keyword: String((rule.meta && rule.meta.imgOcrKeyword) || ''),
+        keywordBare: bareHitWords((rule.meta && rule.meta.imgOcrKeyword) || '', label, rule),
+        label: label, src: src, cls: { ok: true, src: src }, host: hostOfSrc(src) || '',
+        needValueFrom: nf.valueFrom || {},
+        state: 'idle', matched: [], text: '', conf: 0,
+        need: nf.values, needWant: nf.want, needMissing: nf.missing,
+        needWeak: nf.weak || [], needFrom: nf.fromExtra || [],
+        needMissingValues: [], lineList: [],
+        cmpReqs: creq, cmp: null,
+        /* 比对值要等 OCR 回来才齐（证书图的基准值），所以锚点留在条目上：
+         * 结果到达时用它重算 `cmpReqs`（`recordCmp`），不能沿用建条目时那份空值。 */
+        anchorCell: anchor.cell || null,
+        cellText: String((anchor.cell && anchor.cell.textContent) || '').trim().slice(0, 120)
+      };
+      if (cached) {
+        item.state = 'done';
+        item.text = cached.text;
+        item.conf = cached.conf;
+        const ji = judgeInfo(rule, cached.text, item.need, label);
+        item.matched = ji.hits;
+        item.needMissingValues = ji.missingValues;
+        item.needWeakValues = ji.weakValues || [];
+        item.cmp = cmpJudge(rule, cached.text, label, creq);
+        item.lineList = cached.lineList || [];
+        item.ocrMs = cached.ocrMs;
+      } else if (failSrc.has(src) && Date.now() - failSrc.get(src) < FAIL_MEMO_MS) {
+        item.state = 'fail';
+        item.why = 'retry-later';
+      } else if (inflight.has(src)) {
+        item.state = 'pending';
+      }
+      next.set(key, item);
+    }
+  }
+
+  function mergeManualInto(next, cfg) {
+    /* 右键识别的条目不属于任何规则：扫描链重建时**并回去**，别把它冲掉（用户手动要的那一行
+     * 不该因为页面变动就消失；它自己有过结果、也留在 `manual` 里）。
+     * 【2.0.6.2 需求①】并回去时补一次判决：这类条目 `rule` 是 null、`matched` 是空，于是
+     * "事后给它加图片固定词"永远算不出命中（不是没重算，是根本没有算的地方）。用**当前配置**
+     * 的规则补判，命中就挂上那条规则 —— 之后面板能解释、KV 行也能出。 */
+    let manualRules = null;
+    for (const pair of manual) {
+      if (next.has(pair[0])) continue;
+      const it = pair[1];
+      if (it && it.text && (!it.matched || !it.matched.length)) {
+        if (!manualRules) manualRules = KH.Compiler.compileAll(cfg) || [];
+        for (const r of manualRules) {
+          const meta2 = r.meta || {};
+          if (!meta2.imgOcr) continue;
+          const ji = judgeInfo(r, it.text, []);
+          if (!ji.hits.length) continue;
+          it.matched = ji.hits;
+          it.rule = r;
+          it.ruleId = r.ruleId;
+          it.keyword = String(meta2.imgOcrKeyword || '');
+          break;
+        }
+      }
+      next.set(pair[0], it);
+    }
+  }
+
   function build(cfg, ctx, hits) {
+    lastCfg = cfg;
+    const nextAutoAnchors = [];
     const next = new Map();
     for (const anchor of anchorsFor(ctx, hits)) {
       const rule = anchor.rule;
@@ -2434,6 +2553,8 @@
         for (const im of (f.imgs || [])) if (!labelOfImg.has(im)) labelOfImg.set(im, f.label);
       }
       if (!valueCells.length) continue;
+      const autoAnchor = { rule: rule, anchor: anchor, fields: fields, needFor: needFor };
+      nextAutoAnchors.push(autoAnchor);
       /* 【不能因为"读不出地址"就丢掉条目（K62）】跨域/懒加载/协议不认识的图都要**留在表里**并带上原因，
        * 否则面板什么都不显示、诊断是「条目=0」，用户完全不知道发生了什么。没有 src 的用序号兜底做键。 */
       for (const got of collectImages({ rule: rule, valueCells: valueCells, anchorCell: anchor.cell }, cfg)) {
@@ -2498,85 +2619,38 @@
         }
         next.set(key, item);
       }
-      /* ---- PDF（2.0.6.5 需求②）：只是"另一类待抽文字的引用"，与图片共用条目表 / 缓存 /
-       * 额度 / 面板通知。键里带 `|pdf|`，避免与同地址的图片条目撞号（现实里也不会同址）。 ---- */
-      for (const got of collectPdfs(rule, fields)) {
-        const src = got.src;
-        const label = String(got.label || '');
-        /* 键里带上字段名：同一份 PDF 挂在两个字段下时，两边各自成条目（面板各自挂占位）。 */
-        const key = rule.ruleId + '|pdf|' + label + '|' + src;
-        if (next.has(key)) continue;
-        const cached = cacheGet(src) || cacheGet(absOf(src));
-        const nf = needFor(label);
-        /* 【2.0.11】这张图要核对哪几项（只有打了 `#比` 才有；没有就是空数组） */
-        const creq = cmpReqs(rule, label, anchor.cell);
-        const item = {
-          key: key, ruleId: rule.ruleId, rule: rule, kind: 'pdf',
-          keyword: String((rule.meta && rule.meta.imgOcrKeyword) || ''),
-          keywordBare: bareHitWords((rule.meta && rule.meta.imgOcrKeyword) || '', label, rule),
-          label: label, src: src, cls: { ok: true, src: src }, host: hostOfSrc(src) || '',
-          needValueFrom: nf.valueFrom || {},
-          state: 'idle', matched: [], text: '', conf: 0,
-          need: nf.values, needWant: nf.want, needMissing: nf.missing,
-          needWeak: nf.weak || [], needFrom: nf.fromExtra || [],
-          needMissingValues: [], lineList: [],
-          cmpReqs: creq, cmp: null,
-          /* 比对值要等 OCR 回来才齐（证书图的基准值），所以锚点留在条目上：
-           * 结果到达时用它重算 `cmpReqs`（`recordCmp`），不能沿用建条目时那份空值。 */
-          anchorCell: anchor.cell || null,
-          cellText: String((anchor.cell && anchor.cell.textContent) || '').trim().slice(0, 120)
-        };
-        if (cached) {
-          item.state = 'done';
-          item.text = cached.text;
-          item.conf = cached.conf;
-          const ji = judgeInfo(rule, cached.text, item.need, label);
-          item.matched = ji.hits;
-          item.needMissingValues = ji.missingValues;
-          item.needWeakValues = ji.weakValues || [];
-          item.cmp = cmpJudge(rule, cached.text, label, creq);
-          item.lineList = cached.lineList || [];
-          item.ocrMs = cached.ocrMs;
-        } else if (failSrc.has(src) && Date.now() - failSrc.get(src) < FAIL_MEMO_MS) {
-          item.state = 'fail';
-          item.why = 'retry-later';
-        } else if (inflight.has(src)) {
-          item.state = 'pending';
-        }
-        next.set(key, item);
-      }
+      appendPdfItems(next, autoAnchor);
     }
-    /* 右键识别的条目不属于任何规则：扫描链重建时**并回去**，别把它冲掉（用户手动要的那一行
-     * 不该因为页面变动就消失；它自己有过结果、也留在 `manual` 里）。
-     * 【2.0.6.2 需求①】并回去时补一次判决：这类条目 `rule` 是 null、`matched` 是空，于是
-     * "事后给它加图片固定词"永远算不出命中（不是没重算，是根本没有算的地方）。用**当前配置**
-     * 的规则补判，命中就挂上那条规则 —— 之后面板能解释、KV 行也能出。 */
-    let manualRules = null;
-    for (const pair of manual) {
-      if (next.has(pair[0])) continue;
-      const it = pair[1];
-      if (it && it.text && (!it.matched || !it.matched.length)) {
-        if (!manualRules) manualRules = KH.Compiler.compileAll(cfg) || [];
-        for (const r of manualRules) {
-          const meta2 = r.meta || {};
-          if (!meta2.imgOcr) continue;
-          const ji = judgeInfo(r, it.text, []);
-          if (!ji.hits.length) continue;
-          it.matched = ji.hits;
-          it.rule = r;
-          it.ruleId = r.ruleId;
-          it.keyword = String(meta2.imgOcrKeyword || '');
-          break;
-        }
-      }
-      next.set(pair[0], it);
-    }
+    mergeManualInto(next, cfg);
     items = next;
+    autoAnchors = nextAutoAnchors;
     /* 采集完再统一排队（先建表再提交，避免结果回来时条目还没建） */
     /* 【2.0.16.11 · 用户 m23287】证书图先提交：授权书出结果时基准已进表，不必事后整体重算 */
     for (const it of orderedForOcr()) {
       if (it.state === 'idle') submit(it, cfg);
     }
+  }
+
+  /**
+   * 【2.0.25 · 并发】自动抓取拿到新 PDF 地址后的轻量回填。
+   * 只重算最近一次完整 build 登记的 PDF 锚点：非 PDF 条目（图片/手动）保留原对象，
+   * 不重跑 core、Arbiter、Registry、Renderer，也不再为一份 PDF 全页 querySelector。
+   * 面板由调用方（fetch 的 scheduleAutoPdfRefresh）随后 refresh 一次。
+   * @returns {number} 刷新后条目总数（0 = 尚无构建或没有可重算的锚点）
+   */
+  function refreshAutoPdfs() {
+    if (!lastCfg || !autoAnchors.length) return 0;
+    const next = new Map();
+    for (const pair of items) {
+      if (pair[1] && pair[1].kind !== 'pdf') next.set(pair[0], pair[1]);
+    }
+    for (const a of autoAnchors) appendPdfItems(next, a);
+    mergeManualInto(next, lastCfg);
+    items = next;
+    for (const it of orderedForOcr()) {
+      if (it.state === 'idle') submit(it, lastCfg);
+    }
+    return items.size;
   }
 
   if (KH.features) {
@@ -2767,6 +2841,7 @@
     inflightCount: () => quotaUsed(),
     onChange: onChange,
     notify: notify,
+    refreshAutoPdfs: refreshAutoPdfs,
     /**
      * 【2.0.19.26 · 用户 m13012】这张图/这份 PDF **上一次失败的真实原因**（没有就是 null）。
      * 面板在条目处于 `retry-later` 时调用：重建出来的条目只剩「失败过」这一个事实，

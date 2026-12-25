@@ -60,10 +60,11 @@ function makeViewerHarness(F) {
   truthy(start > 0 && end > start, '要能定位到观察器与它的纯函数依赖');
   const code = src.slice(start, end);
   const observers = [];
+  const qsaCalls = [];
   let tick = null;
   class FakeMO {
     constructor(cb) { this.cb = cb; this.off = false; observers.push(this); }
-    observe() {}
+    observe(target, options) { this.target = target; this.options = options || {}; }
     disconnect() { this.off = true; }
   }
   const elements = [];
@@ -92,6 +93,7 @@ function makeViewerHarness(F) {
   const document = {
     nodeType: 9, documentElement: null,
     querySelectorAll(sel) {
+      qsaCalls.push(sel);
       if (sel === '*') return elements.slice();
       return elements.filter((el) => isViewer(el));
     }
@@ -112,6 +114,9 @@ function makeViewerHarness(F) {
       for (const o of observers) if (!o.off) o.cb([{ type: 'attributes', attributeName: name, target: el }]);
     },
     poll() { if (tick) tick(); },
+    observers,
+    resetQueryStats() { qsaCalls.length = 0; },
+    queryCount() { return qsaCalls.length; },
     start(report) { return watch(report); }
   };
 }
@@ -383,5 +388,38 @@ module.exports = async function run() {
     const before = reports.length;
     dom.poll();
     eq(reports.length, before, '停止后不再观察/上报');
+  });
+
+  await test('★ 2.0.25 并发：观察器只订查看器源属性，普通样式变化不入场，轮询只查候选', () => {
+    const dom = makeViewerHarness(F);
+    const reused = dom.makeEl('iframe', { src: 'https://doc.example.test/a.pdf' });
+    dom.add(reused);
+    const reports = [];
+    const stop = dom.start((u) => reports.push(u));
+    const filters = dom.observers.filter((o) => o.options && o.options.attributeFilter).map((o) => o.options.attributeFilter);
+    truthy(filters.length > 0, '观察器必须声明属性过滤');
+    truthy(filters.every((f) => JSON.stringify(f) === JSON.stringify(['src', 'data', 'type'])),
+      '★ 只订阅 src/data/type；class/style/hidden/open 不再唤醒观察器');
+    /* 用户新插入一个普通节点：childList 仍会检查它一次（可能是新出现的查看器），
+     * 之后它自己反复变 class/style 不应再进入扫描或测量。 */
+    const plain = dom.makeEl('div', { class: 'user-input' });
+    dom.add(plain);
+    dom.resetQueryStats();
+    const before = reports.length;
+    dom.setAttr(plain, 'class', 'user-input active focused');
+    dom.setAttr(plain, 'style', 'color:red;width:100%');
+    dom.setAttr(plain, 'hidden', '');
+    dom.setAttr(plain, 'aria-hidden', 'true');
+    dom.setAttr(plain, 'open', '');
+    eq(dom.queryCount(), 0, '★ 普通节点属性变化不触发 querySelectorAll 全树扫描');
+    eq(reports.length, before, '普通节点变化不产生误报');
+    dom.poll();
+    eq(dom.queryCount(), 0, '★ 300ms 轮询只复查已登记候选，不调用 document/root 全树查询');
+    /* 候选查看器自己的 src 变更仍然由观察器即时处理，不依赖轮询。 */
+    dom.setAttr(reused, 'src', 'https://doc.example.test/new.pdf');
+    eq(reports.join('|'), 'https://doc.example.test/new.pdf', '候选 src 变更仍即时上报');
+    stop();
+    dom.poll();
+    eq(dom.queryCount(), 0, '停止后不再扫描页面');
   });
 };
