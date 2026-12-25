@@ -199,6 +199,7 @@ function makeStealthHarness(F) {
   html.appendChild = (function (orig) { return function (c) { const r = orig.call(html, c); return r; }; })(html.appendChild);
   registerTree(html);
   const FakeKeyboardEvent = function (type, init) { this.type = type; Object.assign(this, init || {}); };
+  FakeKeyboardEvent.prototype.preventDefault = function () { this.defaultPrevented = true; };
   const FakeDate = class { static now() { return now; } };
   const watch = new Function('MutationObserver', 'document', 'location', 'setInterval', 'clearInterval',
     'window', 'getComputedStyle', 'setTimeout', 'clearTimeout', 'KeyboardEvent', 'Date',
@@ -352,6 +353,48 @@ module.exports = async function run() {
     truthy(!h.body.classList.contains('modal-open') && !h.html.classList.contains('overflow-hidden'), '兜底时释放常见滚动锁');
     eq(h.attrOf(m.wrapper), null);
     eq(h.styles().length, 0);
+  });
+
+  await test('2.0.23.41 真浏览器有 KeyboardEvent 但页面不监听 Esc：仍立即兜底，不白等 1.5s 隐藏整页', () => {
+    const h = makeStealthHarness(F);
+    const m = buildModal(h, { noClose: true });
+    let escDispatched = 0;
+    // 真 Edge 里 root.dispatchEvent 一定存在、KeyboardEvent 也构造得出来，但页面不监听时 defaultPrevented 为 false。
+    m.wrapper.dispatchEvent = () => { escDispatched++; return true; };
+    const stop = h.start(() => {}, { stealth: true });
+    h.append(h.body, m.wrapper);
+    truthy(!h.isVisible(m.wrapper), '抓取期间仍然首帧压住');
+    stop(true);
+    eq(escDispatched, 1, '会尝试一次 Esc');
+    truthy(h.styles().length === 1, '兜底是异步的，调用栈内不先揭开');
+    h.advance(0);
+    truthy(m.wrapper.parentNode === null, '页面没响应 Esc 时立即走无入口兜底，移除本次新建弹层');
+    eq(h.styles().length, 0, '会话样式同时撤掉，不留空白遮罩或滚动锁 CSS');
+    eq(h.attrOf(m.wrapper), null);
+  });
+
+  await test('2.0.23.41 页面真的响应 Esc（preventDefault 并收起弹层）：保留节点并等轮询确认后收尾', () => {
+    const h = makeStealthHarness(F);
+    const m = buildModal(h, { noClose: true });
+    let escDispatched = 0;
+    m.wrapper.dispatchEvent = (ev) => {
+      escDispatched++;
+      ev.preventDefault();
+      m.wrapper.attrs.style = 'display:none;position:fixed';
+      return false;
+    };
+    const stop = h.start(() => {}, { stealth: true });
+    h.append(h.body, m.wrapper);
+    truthy(!h.isVisible(m.wrapper));
+    stop(true);
+    eq(escDispatched, 1);
+    truthy(h.styles().length === 1, '有效入口的关闭结果由下一次轮询确认，不在调用栈内提前揭开');
+    h.advance(0);
+    truthy(h.styles().length === 1, '不误走无入口兜底删除站点自己关掉的复用弹层');
+    h.advance(60);
+    eq(h.styles().length, 0, '确认已收起后才撤遮罩');
+    truthy(m.wrapper.parentNode === h.body, '站点自己关掉的节点保留，不替它删除');
+    eq(h.attrOf(m.wrapper), null);
   });
 
   await test('原有复用弹层关闭无效：恢复点击前的隐藏样式与 class，不常驻隐藏属性', () => {

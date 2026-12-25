@@ -692,7 +692,11 @@
             if (typeof KeyboardEvent === 'function') {
               const ev = new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true });
               (root.dispatchEvent ? root : document).dispatchEvent(ev);
-              acted = true;
+              /* 真浏览器里 KeyboardEvent 总是构造得出来，但页面未必监听 Esc。只有页面真的
+               * 响应了（preventDefault）才算走了关闭入口；否则按“没有可用入口”立即兜底，
+               * 不能白等 1.5 秒让整页停在被隐藏的弹层上。即便页面关了却没 preventDefault，
+               * 兜底移除本次新建 / 恢复复用快照同样是安全的隐藏态。 */
+              acted = !!ev.defaultPrevented;
             }
           } catch (e) {}
         }
