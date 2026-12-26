@@ -189,8 +189,9 @@
   /** 订阅者（面板） */
   const listeners = [];
 
-  /** 当前占用了几笔额度（在途 + 刚发出还没拿到 requestId 的） */
-  function quotaUsed() { return held.size + awaitingId; }
+  /** 当前占用了几笔额度。`held` 在发出前就记上、终态才释放，已同时覆盖「待回执」与「在途」，
+   *  不能再加 awaitingId（同一笔会被重复计成 2）；awaitingId 仅作只读诊断。 */
+  function quotaUsed() { return held.size; }
 
   /** 归还一笔额度（**幂等**：认领不到就什么都不做） */
   function releaseHold(token) {
@@ -232,6 +233,20 @@
     const c = textCache.get(src);
     if (c !== undefined) { textCache.delete(src); textCache.set(src, c); }
     return c;
+  }
+  /* 【P0 只读估算】LRU 只限制条数（200）；这里遍历当前条目估算文本与记录的大致体积，
+   * 仅供浸泡读数判断缓存是否会随长会话增长。不改 LRU 顺序、不保存副本。 */
+  function cacheEstimate() {
+    let chars = 0; let bytes = 0;
+    try {
+      const enc = (typeof TextEncoder !== 'undefined') ? new TextEncoder() : null;
+      for (const [k, v] of textCache) {
+        const s = String(k) + '\u0000' + String((v && v.text) || '');
+        chars += s.length;
+        bytes += enc ? enc.encode(s).length : s.length * 2;
+      }
+    } catch (e) { /* 诊断估算失败不影响业务 */ }
+    return { chars: chars, bytes: bytes };
   }
 
   /* ---------------- 取图与分类 ---------------- */
@@ -1876,9 +1891,12 @@
          * 两个时刻打架。所以发起方只管发图与关键词，回执里带**实际**用了哪个引擎。 */
       }, payload), (res) => {
         void chrome.runtime.lastError;
+        /* P0 真机竞态：快速任务的结果可能先于本回执到达，onResult 已释放 held 中的 token。
+         * 这一笔「刚发出、还没拿到 requestId」的账是在 await 之前记的，必须在令牌守卫之前还，
+         * 否则回调看到令牌已被结果删掉就直接 return，awaitingId 永久残留、额度越用越少。 */
+        awaitingId = Math.max(0, awaitingId - 1);
         /* 这一轮已经销毁（换页/停用）：旧回调不许动新轮次的额度、映射或条目。 */
         if (epoch !== sessionEpoch || !held.has(token)) return;
-        awaitingId = Math.max(0, awaitingId - 1);
         if (res && res.requestId) {
           const rec = held.get(token);
           if (!rec) return;
@@ -2896,10 +2914,13 @@
           blocked[why] = (blocked[why] || 0) + 1;
         }
       }
+      const est = cacheEstimate();
       return {
-        items: items.size, cache: textCache.size, pending: pending.size,
+        items: items.size, cache: textCache.size, cacheChars: est.chars, cacheBytes: est.bytes, pending: pending.size,
         /* `popup/popup.js` 读的就是这个键 ⇒ 键名不许改，含义＝当前占用的额度 */
         inflight: quotaUsed(),
+        /* P0 只读诊断：held 是额度账本，awaitingId 是「已发出、回执尚未回来」的笔数 */
+        held: held.size, awaitingId: awaitingId,
         blocked: blocked,
         states: Array.from(items.values()).map((i) => i.key + ':' + i.state)
       };

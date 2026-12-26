@@ -646,6 +646,36 @@
     },
 
     /**
+     * 【P0 只读轻量快照】给浸泡台架按轮采集用：只拷计数器/缓存条数，不调用 selfCheck，
+     * 不遍历文档、不改任何状态。`panel` 是面板刷新/OCR 合并次数与累计/最大耗时（毫秒）。
+     * 注意：`performance.memory` 仅在浏览器提供时才有；正式测量以 CDP 的 renderer/SW 指标为准。
+     */
+    performanceSnapshot() {
+      const mem = (typeof performance !== 'undefined' && performance && performance.memory) ? performance.memory : null;
+      return {
+        ok: true,
+        at: Date.now(),
+        mem: mem ? { usedJSHeapSize: mem.usedJSHeapSize || 0, totalJSHeapSize: mem.totalJSHeapSize || 0, jsHeapSizeLimit: mem.jsHeapSizeLimit || 0 } : null,
+        rules: (state.rules || []).length,
+        hits: KH.registry ? KH.registry.size : -1,
+        groups: (KH.Renderer && KH.Renderer._groups) ? KH.Renderer._groups.size : -1,
+        rebuildCount: state.rebuildCount || 0,
+        mutationRebuildCount: state.mutationRebuildCount || 0,
+        consumeOnlyCount: state.consumeOnlyCount || 0,
+        lastRebuildSource: state.lastRebuildSource || null,
+        observerFire: (KH.Scheduler && KH.Scheduler._observerFireCount) || 0,
+        drainCount: (KH.Scheduler && KH.Scheduler._drainCount) || 0,
+        deferCapped: (KH.Scheduler && KH.Scheduler._deferCappedCount) || 0,
+        ocrYield: (KH.Scheduler && KH.Scheduler._ocrYieldCount) || 0,
+        animFallback: (KH.Scheduler && KH.Scheduler._animCount) || 0,
+        growthFallback: (KH.Scheduler && KH.Scheduler._growthCount) || 0,
+        imgLoadFallback: (KH.Scheduler && KH.Scheduler._imgLoadCount) || 0,
+        imgOcr: (KH.ImgOcr && typeof KH.ImgOcr._debug === 'function') ? KH.ImgOcr._debug() : null,
+        panel: (KH.ImportantNote && typeof KH.ImportantNote.perfSnapshot === 'function') ? KH.ImportantNote.perfSnapshot() : null
+      };
+    },
+
+    /**
      * 【只读自查】回答"这个页面为什么一个都没命中"（K57）。
      * ---------------------------------------------------------------------------
      * 只读、按需调用（用户点 🩺 诊断时），**不参与任何判定、不改任何状态**。

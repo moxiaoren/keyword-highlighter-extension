@@ -2287,11 +2287,19 @@
     return p;
   }
 
-  /** 进 DOM 前：http(s) 原图先换成占位，原图只留地址字符串；data:/blob: 等保持原样。 */
-  function prepareImgThumb(im) {
+  /**
+   * 进 DOM 前：http(s) 原图先换成占位，原图只留地址字符串；data:/blob: 等保持原样。
+   * rawSrc 可选：调用方从已解析的表单属性里拿到地址时，直接传进来，别先把原图 src 写进
+   * 在线文档——浏览器在 setAttribute('src', 原图) 的当下就会发起下载，等不到后面再缩略图。
+   */
+  function prepareImgThumb(im, rawSrc) {
     if (!im || typeof im.getAttribute !== 'function' || im.getAttribute('data-kh-full-src')) return;
-    const full = absSrc(im.getAttribute('src') || '');
-    if (!/^https?:\/\//i.test(full)) return;
+    const raw = rawSrc == null ? (im.getAttribute('src') || '') : String(rawSrc);
+    const full = absSrc(raw);
+    if (!/^https?:\/\//i.test(full)) {
+      if (rawSrc != null && raw) im.setAttribute('src', raw);
+      return;
+    }
     im.setAttribute('data-kh-full-src', full);
     im.setAttribute('data-kh-thumb', 'pending');
     im.setAttribute('src', IMG_THUMB_PX);
@@ -4810,18 +4818,23 @@
       return;
     }
     let el;
+    let deferredImgSrc = null;
     try { el = doc.createElement(tag.toLowerCase()); } catch (e) { return; }
     for (const a of Array.from(node.attributes || [])) {
       const an = String(a.name || '').toLowerCase();
       if (tag === 'A' && (an === 'target' || an === 'rel')) continue;
       const v = noteSafeAttr(an, a.value, tag);
       if (v === null) continue;
+      /* IMG 的 src 延后到缩略图占位写好之后再决定写不写：先写原图会让浏览器在解析阶段
+       * 就直连再拉一遍原图，后台缩略图又拉一遍，变成每个缩略图两份流量/两次解码。 */
+      if (tag === 'IMG' && an === 'src') { deferredImgSrc = v; continue; }
       try { el.setAttribute(an, v); } catch (e) { /* 非法属性名直接丢弃 */ }
     }
     if (tag === 'IMG') {
-      if (!el.getAttribute('src')) return;
+      if (!deferredImgSrc) return;
       if (!el.getAttribute('alt')) el.setAttribute('alt', '');
       el.setAttribute('loading', 'lazy');
+      prepareImgThumb(el, deferredImgSrc);
     }
     if (tag === 'A') {
       if (el.getAttribute('href')) {
@@ -4942,6 +4955,31 @@
     Object.keys(p).forEach((k) => el.style.setProperty(k, p[k]));
     el._khBgPalette = p;
   };
+  /* 【P0 只读计数】面板刷新/重建/OCR 合并的次数与耗时。
+   * 仅累加，不采样、不保留调用栈、不参与任何渲染或缓存分支；给浸泡台架读
+   * `KH.ImportantNote.perfSnapshot()`。耗时用 performance.now()（单测回退 Date.now）。 */
+  const perfCounters = {
+    renderCalls: 0, renderEmpty: 0, renderBuild: 0, renderPatch: 0,
+    renderShellMissing: 0, renderMinimized: 0, renderPinChanged: 0, renderPagedChanged: 0, renderHeadChanged: 0,
+    renderMs: 0, renderMaxMs: 0,
+    refreshCalls: 0, refreshSkipped: 0, refreshMs: 0, refreshMaxMs: 0,
+    collectCalls: 0, collectMs: 0, collectMaxMs: 0,
+    renderContentCalls: 0, renderContentMs: 0, renderContentMaxMs: 0,
+    renderImgCalls: 0,
+    ocrScheduleCalls: 0, ocrCoalesced: 0, ocrFlushCalls: 0, ocrFlushSkipped: 0,
+    ocrSigChanged: 0, ocrRefreshes: 0, ocrSigMs: 0, ocrSigMaxMs: 0
+  };
+  const perfNow = () => {
+    try { return (typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : Date.now(); }
+    catch (e) { return Date.now(); }
+  };
+  const perfAddMs = (key, maxKey, t0) => {
+    const ms = Math.max(0, perfNow() - t0);
+    perfCounters[key] += ms;
+    if (ms > perfCounters[maxKey]) perfCounters[maxKey] = ms;
+  };
+  const perfSnapshot = () => Object.assign({}, perfCounters);
+
   const panel = {
     host: null,
     root: null,          // shadow 内的 .khin-wrap
@@ -5241,6 +5279,8 @@
 
     /** 渲染（幂等；内容未变则不重建 DOM） */
     render(items, cfg) {
+      const perfT0 = perfNow();
+      perfCounters.renderCalls++;
       const doc = document;
       /* 记住本次配置：`refresh()` / `renderImg()` 是面板自触发的重绘，没有外部 cfg 可传，
        * 旧写法传的是 `KH.config` —— 全仓从未给它赋过值（恒 undefined），于是这两条重绘一律
@@ -5302,6 +5342,8 @@
       if (!sorted.length && !this.ctxItems().length) {
         this.items = sorted;
         this.hide();
+        perfCounters.renderEmpty++;
+        perfAddMs('renderMs', 'renderMaxMs', perfT0);
         return;
       }
       /* 外壳还没建过也必须走 renderContent：`head.changed([], [])` 是 false，
@@ -5311,13 +5353,23 @@
       const shellMissing = !this.panelEl;
       const dirty = shellMissing || this.minimized || pinChanged || pagedChanged || head.changed(this.items, sorted);
       this.items = sorted;
-      if (dirty) this.renderContent();
+      if (dirty) {
+        perfCounters.renderBuild++;
+        if (shellMissing) perfCounters.renderShellMissing++;
+        if (this.minimized) perfCounters.renderMinimized++;
+        if (pinChanged) perfCounters.renderPinChanged++;
+        if (pagedChanged) perfCounters.renderPagedChanged++;
+        if (!shellMissing && !this.minimized && !pinChanged && !pagedChanged) perfCounters.renderHeadChanged++;
+        this.renderContent();
+      }
       else {
+        perfCounters.renderPatch++;
         /* 卡片没变 ⇒ 只补两块会变的东西：图上的命中红框、右键那张「截图」卡 */
         this.applyImgMarks();
         this.renderCtxCard();
       }
       this.show();
+      perfAddMs('renderMs', 'renderMaxMs', perfT0);
     },
 
     /**
@@ -5325,6 +5377,7 @@
      * 与那张「截图」卡，不重建笔记卡片（整块重跑会把用户正在看的标签与滚动位置一起丢掉）。
      */
     renderImg() {
+      perfCounters.renderImgCalls++;
       this.imgItems = (KH.ImgOcr && typeof KH.ImgOcr.items === 'function') ? KH.ImgOcr.items() : [];
       /* 【2.0.1.17 右键任意图 OCR】整页既没有笔记、也没有右键识别的图时，外壳从未被造过
        * （见本文件底部 `consume` 的早退），而右键识别是用户**主动**要的一次动作 —— 结果必须能显示。
@@ -6816,10 +6869,13 @@
     /** 左缘 60px 内有 fixed/sticky 元素 ⇒ 贴边条自动停右缘（方案 §避让第一条）。 */
     renderContent() {
       if (!this.root) return;
+      const perfT0 = perfNow();
+      perfCounters.renderContentCalls++;
       /* 计数 = 笔记卡片 + 右键识别的图（那张「截图」卡也是用户眼里的内容，
        * 只有它的时候计数不许是 0 —— 那会让人以为面板里是空的） */
       const count = this.items.length + this.ctxItems().length;
       this.renderFloatContent(count);
+      perfAddMs('renderContentMs', 'renderContentMaxMs', perfT0);
     },
 
     /** 唯一形态：悬窗（2.0.8.1 的左上角卡片，可拖动、可缩放）；收起态是 48px 圆形 FAB。 */
@@ -8460,10 +8516,10 @@
         if (!src || seen.has(src)) continue;      // 同一张图多条条目只画一次（相册里同理）
         seen.add(src);
         const im = doc.createElement('img');
-        im.setAttribute('src', it.src);           // 原串进 DOM：相对地址交给浏览器解析，与抓取表格一致
+        // 先只写占位/原地址元数据，原串交给 prepareImgThumb 解析，避免插入前先直连下载一次原图。
         im.setAttribute('alt', String(it.label || ''));
         im.setAttribute('loading', 'lazy');
-        prepareImgThumb(im);
+        prepareImgThumb(im, it.src);
         td.appendChild(im);
         drawn++;
       }
@@ -9063,10 +9119,13 @@
 
     /** 用户关掉某条后重算（不重建注册表） */
     refresh() {
-      if (!this.host) return;
+      const perfT0 = perfNow();
+      perfCounters.refreshCalls++;
+      if (!this.host) { perfCounters.refreshSkipped++; return; }
       const hits = (KH.registry && typeof KH.registry.all === 'function') ? KH.registry.all() : [];
       const effective = collectEffective(hits);
       this.render(head.build(effective, this.ignored, this.cfg), this.cfg);
+      perfAddMs('refreshMs', 'refreshMaxMs', perfT0);
     },
 
     /* 显隐写成**幂等**的：重复 show/hide 不再写 attribute（少一次 DOM 变更，
@@ -9778,6 +9837,8 @@
    *   · 每轮重建都重算（值后到/异步填充后自动补上），不缓存"未命中"结论。
    */
   function collectEffective(hits) {
+    const perfT0 = perfNow();
+    perfCounters.collectCalls++;
     const list = (hits || []).filter(h => h && h.meta && h.meta.important);
     const effective = [];
     /* 【每轮重建复用抓取结果】否则大表格上**每个命中**都会重新枚举整张表 →
@@ -9799,6 +9860,7 @@
       if (h.meta.fetchOnly && !h.meta.fetchHtml) continue;
       effective.push(h);
     }
+    perfAddMs('collectMs', 'collectMaxMs', perfT0);
     return effective;
   }
 
@@ -9865,19 +9927,27 @@
   let ocrRafTimer = false;
   function flushOcrChanges() {
     ocrRaf = 0;
-    if (!ocrDirty) return;
+    if (!ocrDirty) { perfCounters.ocrFlushSkipped++; return; }
     ocrDirty = false;
+    perfCounters.ocrFlushCalls++;
     panel.renderImg();
+    const perfSigT0 = perfNow();
     const sig = ocrNoteSig();
+    perfAddMs('ocrSigMs', 'ocrSigMaxMs', perfSigT0);
     if (sig !== ocrNoteSigSeen) {
       ocrNoteSigSeen = sig;
-      if (panel.host) panel.refresh();     // OCR 行可能刚补进抓取字段表
+      perfCounters.ocrSigChanged++;
+      if (panel.host) { perfCounters.ocrRefreshes++; panel.refresh(); }     // OCR 行可能刚补进抓取字段表
     }
     const h = document.getElementById(LIGHTBOX_ID);
     if (h && typeof h._apply === 'function') h._apply();
   }
   function scheduleOcrFlush() {
+    perfCounters.ocrScheduleCalls++;
     ocrDirty = true;
+    if (ocrRaf) {
+      perfCounters.ocrCoalesced++;
+    }
     if (ocrRaf) return;
     if (typeof requestAnimationFrame === 'function') {
       ocrRafTimer = false;
@@ -9982,6 +10052,7 @@
    * `markPdf` 同理由：三态判据（蓝/绿/红）就是这条需求的验收点，不该为了测它去搭整块面板。 */
   KH.ImportantNote = {
     panel, head, collectEffective, refresh: function () { panel.refresh(); }, IMG_PROTOCOL_OK, paintHits, ocrHits, ocrExtraRows, applyImgMarksTo, markPdf: markOnePdf, tintRow,
+    perfSnapshot,
     /* 【2.0.8.7】合并闸门是「图这次真的 OCR 命中才出行」的判据所在 —— 纯函数 + 只读
      * `KH.ImgOcr.items()`，导出给单测，免得为了验一条判定去搭整块面板。 */
     mergeRowsFor, ocrFieldHit, rowBgOf, catOf,
@@ -9997,6 +10068,9 @@
     _clipValueBoxes: clipValueBoxes,
     /* 【2.0.20.4】灯箱入口导出给单测：钉住「关掉再开，滚轮/load/resize 仍在」这条回归。 */
     openLightbox,
+    /* 【2.0.26 · P2-A】缩略图进 DOM 前的接线导出给单测：钉住「原图不会先直连一次」。 */
+    _prepareImgThumb: prepareImgThumb,
+    _noteCopySafeNode: noteCopySafeNode,
 
   };
 })();

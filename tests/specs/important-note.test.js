@@ -2166,4 +2166,25 @@ module.exports = async function run() {
     eq(scrolled, 1, '并尝试滚入可见区');
     eq(p.pageScroll.pin, 12, '旧页滚动位置仍按原逻辑保存');
   });
+
+  await test('★ P2-A：普通图片进 DOM 前换成占位，原图地址只进 data 属性，不先直连', () => {
+    const im = H.el('img');
+    KH.ImportantNote._prepareImgThumb(im, 'https://example.test/a.png?x=1');
+    eq(im.getAttribute('data-kh-full-src'), 'https://example.test/a.png?x=1');
+    eq(im.getAttribute('data-kh-thumb'), 'pending');
+    truthy(/^data:image\/gif;base64,/.test(im.getAttribute('src') || ''), 'src 立刻是内联占位，不是原图');
+    const shown = H.el('img');
+    const host = H.el('div');
+    const node = {
+      nodeType: 1, tagName: 'IMG', childNodes: [],
+      attributes: [{ name: 'src', value: 'https://example.test/copy.png' }, { name: 'alt', value: '证据图' }]
+    };
+    const fakeDoc = { createElement: (tag) => H.el(tag) };
+    KH.ImportantNote._noteCopySafeNode(node, fakeDoc, host);
+    const el = host.childNodes[0];
+    eq(el.getAttribute('alt'), '证据图', '普通展示属性照旧保留');
+    eq(el.getAttribute('data-kh-full-src'), 'https://example.test/copy.png');
+    eq(el.getAttribute('data-kh-thumb'), 'pending');
+    truthy(/^data:image\/gif;base64,/.test(el.getAttribute('src') || ''), '复制节点也从未把原图写进 src');
+  });
 };

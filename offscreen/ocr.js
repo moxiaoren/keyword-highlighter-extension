@@ -1864,6 +1864,21 @@
     if (resultCache.size >= RESULT_CACHE_MAX) resultCache.delete(resultCache.keys().next().value);
     resultCache.set(key, payload);
   }
+  /* 【P0 只读估算】结果缓存按条数封顶（64），但每条含全文、行与单元格文本，体积差异很大。
+   * 诊断时按 JSON 字符串估算（约等于 UTF-8 字节，不含 JS 对象开销），只读不改缓存。 */
+  function resultCacheEstimate() {
+    let chars = 0; let bytes = 0;
+    try {
+      const enc = (typeof TextEncoder !== 'undefined') ? new TextEncoder() : null;
+      for (const [k, v] of resultCache) {
+        const json = JSON.stringify(v);
+        const s = String(k) + (typeof json === 'string' ? json : '');
+        chars += s.length;
+        bytes += enc ? enc.encode(s).length : s.length * 2;
+      }
+    } catch (e) { /* 诊断估算失败不影响业务 */ }
+    return { chars: chars, bytes: bytes };
+  }
 
   /* 采样哈希：与 vendor 的 `ImageCache.generateKey` 同思路（等距采 ≤4096 字节 + 拼字节长）。
    * 拿不到字节（测试桩 / 读取失败）就回空串 ⇒ 该笔不进出缓存，行为与加缓存前完全一致。 */
@@ -2968,7 +2983,9 @@
   }
 
   /* 诊断钩子（真浏览器回归 / 排查用；不参与业务逻辑，读写都不会产生副作用） */
-  self.__khOcrDebug = () => ({
+  self.__khOcrDebug = () => {
+    const resultEst = resultCacheEstimate();
+    return {
     engine: engine ? { key: engine.key, langs: engine.langs } : null,
     creating: !!creating,
     queue: queue.length,
@@ -2978,6 +2995,8 @@
      * `resultCacheSize` = 结果缓存条数、`lastJobEndAt` = 上一单结束时刻（空闲判定用）、
      * `decodesSinceWarm` = 本引擎自建立/重建以来累计解码数（≈0 说明刚重建过）。 */
     resultCacheSize: resultCache.size,
+    resultCacheChars: resultEst.chars,
+    resultCacheBytes: resultEst.bytes,
     lastJobEndAt: lastJobEndAt,
     decodesSinceWarm: ppocrLoad.decodes,
     /* 【T51】本 offscreen 文档累计的 `createImageBitmap` 次数（每次 OCR 任务的 +N 见回执 `decodes`）。 */
@@ -2992,7 +3011,8 @@
       rebuildDecodes: PPOCR_REBUILD_DECODES, rebuildMs: PPOCR_REBUILD_MS
     },
     session: { engine: session.engine, reason: session.reason }
-  });
+    };
+  };
 
   chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (!msg || msg.to !== 'offscreen') return false;

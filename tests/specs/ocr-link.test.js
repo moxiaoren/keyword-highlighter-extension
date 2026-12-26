@@ -384,6 +384,73 @@ module.exports = async function run() {
     });
   });
 
+  await test('★ 不变量 5：快速结果先于 sendMessage 回执到达，awaitingId 也必须归还', async () => {
+    const sent = [];
+    const replies = [];
+    const stub = {
+      runtime: {
+        lastError: null,
+        sendMessage: (payload, cb) => {
+          sent.push(payload);
+          if (typeof cb === 'function') replies.push(cb);   // 真实 MV3 里这个回调可能晚于 OCR_RESULT
+        }
+      }
+    };
+    await withChrome(stub, async () => {
+      const feat = KH.features.get('img-ocr');
+      feat.clear(null, { reason: 'destroy' });
+      sent.length = 0;
+      replies.length = 0;
+      const O = KH.ImgOcr;
+      const im = H.el('img');
+      im.setAttribute('src', 'data:image/png;base64,FAST');
+      im.naturalWidth = 100;
+      im.naturalHeight = 100;
+      const valueCell = H.el('td');
+      valueCell.appendChild(im);
+      const labelCell = H.el('td');
+      labelCell.appendChild(H.txt('应用截图'));
+      const tr = H.el('tr');
+      tr.appendChild(labelCell);
+      tr.appendChild(valueCell);
+      tr.cells = tr.children;
+      tr.cells.forEach((td, i) => { td.cellIndex = i; });
+      tr.rowIndex = 0;
+      const tbody = H.el('tbody');
+      tbody.appendChild(tr);
+      const table = H.el('table');
+      table.appendChild(tbody);
+      table.rows = [tr];
+      const rule = {
+        ruleId: 'kOcrFast', pattern: /华为/g, labelPattern: /供应商/g, flags: {}, labelFlags: {},
+        meta: { imgOcr: true, imgOcrMax: 9, display: '华为', label: '供应商', fetchLabels: '应用截图', imgOcrKeyword: '华为' }
+      };
+      let tn = null;
+      (function walk(n) {
+        for (const c of (n.childNodes || [])) {
+          if (c.nodeType === 3 && String(c.nodeValue || '').trim()) { tn = c; return true; }
+          if (c.nodeType === 1 && walk(c)) return true;
+        }
+        return false;
+      })(labelCell);
+      O.build({}, {}, [{ ruleId: rule.ruleId, meta: rule.meta, textNode: tn }]);
+      eq(sent.length, 1, '一张图应发出一个 OCR 请求');
+      eq(replies.length, 1, '发出时登记了 sendMessage 回执回调');
+      eq(O._debug().held, 1, '结果未到前持有 1 个 token');
+      eq(O._debug().awaitingId, 1, '结果未到前 requestId 待回执');
+      eq(O._debug().inflight, 1, '总占用 1 个额度');
+      const src = O.items()[0].src || String(im.getAttribute('src') || '');
+      /* 复现真机顺序：后台先广播结果，内容脚本按 src 兜底认领并释放 token；随后回执回调才被调用。 */
+      O._onResult({ requestId: 'fast-1', ok: true, text: '华为', confidence: 90, src: src });
+      eq(O.items()[0].state, 'done', '结果已落到条目');
+      eq(O._debug().held, 0, '结果路径已释放 held token');
+      eq(O._debug().awaitingId, 1, '回执未到，awaitingId 仍应记着这一笔');
+      replies.shift()({ ok: true, requestId: 'fast-1', queued: true });
+      eq(O._debug().awaitingId, 0, '★ 即使 token 已被结果删掉，回执回调也必须归还 awaitingId');
+      eq(O._debug().inflight, 0, '★ 完成后额度归零，额度不会越用越少');
+    });
+  });
+
 
   /* ==========================================================================================
    * 右键任意图 OCR（2.0.1.17 · SPEC 需求 6 / SECURITY.md 附录 B）：新入口的地址闸门

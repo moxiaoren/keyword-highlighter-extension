@@ -15,7 +15,7 @@
  */
 'use strict';
 
-importScripts('../src/core/protocol.js', '../src/core/config.js', '../src/core/host-net.js', '../src/core/text-norm.js', '../src/features/compare/core.js', '../src/platform/storage.js', '../src/features/site-rules.js', 'tab-disabled.js', 'focus-mode.js', 'ocr.js', 'entity.js', 'policy.js', 'taiji.js', 'ai.js', 'jiuwen.js');
+importScripts('../src/core/protocol.js', '../src/core/config.js', '../src/core/host-net.js', '../src/core/text-norm.js', '../src/features/compare/core.js', '../src/platform/storage.js', '../src/features/site-rules.js', 'tab-disabled.js', 'focus-mode.js', 'pdf-cache.js', 'ocr.js', 'entity.js', 'policy.js', 'taiji.js', 'ai.js', 'jiuwen.js');
 /* 【2.0.22 唯一写通道】后台也能调 `Store.patch`：storage.js 是"写"的唯一信封，
  * 后台不再自带 `chrome.storage.local.set`（S4 门禁：全仓只允许 storage.js 里出现 set）。
  * site-rules.js 进后台是为了让「站点门禁判定」也只有一份：设置页徽标不再去问内容脚本
@@ -180,6 +180,15 @@ function flashTabState(disabled, tabId) {
 chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
   if (!info || (info.status !== 'loading' && info.url === undefined)) return;
   syncTabBadge(tabId, (tab && tab.url) || undefined).catch(() => {});
+});
+/* 【P2 · PDF 字节复用】只在标签真实换了地址或关闭时清该标签的缓存。
+ * 不能用 info.status==='loading'：真机在关闭内建 PDF 预览（blob iframe 卸载）时也会收到
+ * 一次无 URL 的 loading/complete，按它清会把刚取回、即将重开的字节误删。
+ * 同一地址刷新不清也无碍：新文档的 sender.documentId 不同，旧条目命中不了，TTL/容量会回收。 */
+chrome.tabs.onUpdated.addListener((tabId, info) => {
+  if (info && info.url !== undefined) {
+    try { if (self.KH && self.KH.PdfByteCache) self.KH.PdfByteCache.clearTab(tabId); } catch (e) { /* ignore */ }
+  }
 });
 chrome.tabs.onCreated.addListener((tab) => {
   if (!tab || tab.id == null) return;
@@ -1100,6 +1109,13 @@ async function pdfBytes(msg, sender) {
     if (from) sameOrigin = new URL(from).origin === target.origin;
   } catch (e) { sameOrigin = false; }
   const creds = sameOrigin ? 'include' : 'omit';
+  /* 【P2 · PDF 字节复用】同一标签页/帧/文档内，自动 OCR 预取、点击阅读、关闭重开共用；
+   * 拿不到作用域（无 documentId）时 get 返回 null，按原逻辑每次现取。 */
+  const pdfCache = (self.KH && self.KH.PdfByteCache) || null;
+  const cachedBytes = pdfCache ? pdfCache.get(sender, url) : null;
+  if (cachedBytes && cachedBytes.length) {
+    return { ok: true, b64: b64OfBytes(cachedBytes), bytes: cachedBytes.length, cached: true };
+  }
   const ctl = (typeof AbortController === 'function') ? new AbortController() : null;
   const timer = ctl ? setTimeout(() => { try { ctl.abort(); } catch (e) { /* ignore */ } }, PDF_INLINE_MS) : null;
   try {
@@ -1110,12 +1126,30 @@ async function pdfBytes(msg, sender) {
     if (buf.byteLength > PDF_INLINE_MAX) {
       return { ok: false, error: '这份 PDF 太大（' + Math.round(buf.byteLength / 1048576) + 'MB），不在当页打开' };
     }
+    if (pdfCache) pdfCache.set(sender, url, new Uint8Array(buf));
     return { ok: true, b64: b64OfBytes(new Uint8Array(buf)), bytes: buf.byteLength };
   } catch (e) {
     return { ok: false, error: '取不到这份 PDF：' + String((e && e.message) || e) };
   } finally {
     if (timer) clearTimeout(timer);
   }
+}
+/* 【P2 · PDF 字节复用】自动 OCR 的公开 http(s) PDF：后台先走带作用域缓存的 pdfBytes，
+ * 取到的 base64 直接随 OCR_PDF 任务交给离屏，离屏不再重复 fetch；随后用户点击/重开同一份 PDF
+ * 时，pdfBytes 直接命中这份缓存。内网/本机、本地 blob/data（内容脚本已带 pdfData）、拿不到文档作用域
+ * 或后台取失败时，都原样交给离屏按旧路径处理，不改变原有能力与安全边界。 */
+async function ocrPdfWithSharedBytes(msg, sender) {
+  const cache = (self.KH && self.KH.PdfByteCache) || null;
+  const src = String((msg && msg.src) || '');
+  if (!cache || !msg || msg.pdfData || !cache.canScope(sender) || !/^https?:/i.test(src)) {
+    return self.OcrHost.submitPdf(msg, sender);
+  }
+  let next = msg;
+  try {
+    const got = await pdfBytes({ url: src }, sender);
+    if (got && got.ok && got.b64) next = Object.assign({}, msg, { pdfData: got.b64 });
+  } catch (e) { /* 预取失败：交给离屏走旧路径，不丢 OCR 结果 */ }
+  return self.OcrHost.submitPdf(next, sender);
 }
 const QR_INLINE_MAX = 8 * 1024 * 1024;     // 图标一般几十 KB；8MB 只防畸形图撑爆消息通道
 const QR_INLINE_MS = 15000;
@@ -1159,6 +1193,22 @@ async function qrBytes(msg, sender) {
 const IMG_THUMB_EDGE = 200;
 const IMG_THUMB_FETCH_MAX = 16 * 1024 * 1024;
 const IMG_THUMB_MS = 12000;
+/* 【2.0.26 · P2】缩略图并发闸门：一张大原图要整份读入再解码，32 张同时进可见区时旧实现
+ * 会同时发起 32 份 fetch+ImageBitmap，把 Service Worker 堆和解码内存顶出尖峰。这里只限
+ * 本通道的并发（每张仍在完成/失败/超时后立刻 close 位图）；队列只存 Promise resolver，
+ * 不存原图字节，页面关闭后回调自然落空，不跨会话保存任何内容。 */
+const IMG_THUMB_MAX_ACTIVE = 3;
+let imgThumbActive = 0;
+const imgThumbWaiters = [];
+function imgThumbAcquire() {
+  if (imgThumbActive < IMG_THUMB_MAX_ACTIVE) { imgThumbActive++; return Promise.resolve(); }
+  return new Promise((resolve) => { imgThumbWaiters.push(resolve); });
+}
+function imgThumbRelease() {
+  const next = imgThumbWaiters.shift();
+  if (next) next();                 /* 名额直接转交，imgThumbActive 保持不超上限 */
+  else if (imgThumbActive > 0) imgThumbActive--;
+}
 async function imgThumb(msg, sender) {
   const url = String((msg && msg.src) || '');
   if (!/^https?:\/\//i.test(url)) return { ok: false, error: '地址不可用' };
@@ -1169,6 +1219,7 @@ async function imgThumb(msg, sender) {
     const from = (sender && (sender.url || (sender.tab && sender.tab.url))) || '';
     if (from) sameOrigin = new URL(from).origin === target.origin;
   } catch (e) { sameOrigin = false; }
+  await imgThumbAcquire();
   const ctl = (typeof AbortController === 'function') ? new AbortController() : null;
   const timer = ctl ? setTimeout(() => { try { ctl.abort(); } catch (e) { /* ignore */ } }, IMG_THUMB_MS) : null;
   let bmp = null;
@@ -1208,6 +1259,7 @@ async function imgThumb(msg, sender) {
   } finally {
     if (timer) clearTimeout(timer);
     if (bmp && typeof bmp.close === 'function') { try { bmp.close(); } catch (e) { /* ignore */ } }
+    imgThumbRelease();
   }
 }
 /* 【2.0.22.2 · 用户 m04212】深查两道闸的第二道：请求已经发出去了，结果不能在页面刷新时丢。
@@ -1662,7 +1714,7 @@ const HANDLERS = {
   [MSG.IMG_THUMB]: (msg, sender) => imgThumb(msg, sender),
   [MSG.OCR_IMAGE]: (msg, sender) => self.OcrHost.submitImage(msg, sender),
   /* PDF 抽文字：与图片共用一套路由与看门狗，只是 offscreen 那边不跑引擎 */
-  [MSG.OCR_PDF]: (msg, sender) => self.OcrHost.submitPdf(msg, sender),
+  [MSG.OCR_PDF]: (msg, sender) => ocrPdfWithSharedBytes(msg, sender),
 
   [MSG.OCR_CANCEL]: (msg, sender) => self.OcrHost.cancelTab(
     (sender && sender.tab && sender.tab.id != null) ? sender.tab.id : msg.tabId,
@@ -1825,6 +1877,7 @@ chrome.runtime.onConnect.addListener((port) => {
  * 靠"页面没了自然不高亮"是不够的，tabId 会被浏览器复用，残留记录会让新标签页一开就是灰的） */
 chrome.tabs.onRemoved.addListener((tabId) => {
   try { self.OcrHost.cancelTab(tabId); } catch (e) { /* ignore */ }
+  try { if (self.KH && self.KH.PdfByteCache) self.KH.PdfByteCache.clearTab(tabId); } catch (e) { /* ignore */ }
   TabDisabled.clearTab(tabId).catch(() => {});
   /* 需求⑦：关掉的若是专注页或临时启用页，清掉对应会话记录并通知其他页重算（焦点外的活动页会重新认领） */
   FocusMode.clearTab(tabId).then((changed) => { if (changed) notifyFocusChanged().catch(() => {}); }).catch(() => {});
