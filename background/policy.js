@@ -204,6 +204,7 @@
   }
   /* 诊断/回归用：与抓取内部共用同一个函数，不另开测试专用口径。 */
   Policy.covers = covers;
+  Policy.cacheBytes = cacheBytes;
 
   /* ---------------- 缓存 ---------------- */
 
@@ -218,8 +219,22 @@
     });
   }
 
+  /* 【P3】storage.local 配额按 UTF-8 字节算，不是 JS 字符数：中文/emoji 的 JSON 字符数会低估 3–4 倍。 */
+  function utf8ByteLength(s) {
+    let n = 0;
+    const str = String(s || '');
+    for (let i = 0; i < str.length; i++) {
+      const c = str.charCodeAt(i);
+      if (c < 0x80) n += 1;
+      else if (c < 0x800) n += 2;
+      else if (c >= 0xD800 && c <= 0xDBFF && i + 1 < str.length && str.charCodeAt(i + 1) >= 0xDC00 && str.charCodeAt(i + 1) <= 0xDFFF) { i++; n += 4; }
+      else n += 3;
+    }
+    return n;
+  }
+
   function cacheBytes(map) {
-    try { return JSON.stringify(map).length; } catch (e) { return 0; }
+    try { return utf8ByteLength(JSON.stringify(map)); } catch (e) { return 0; }
   }
 
   /* 【2.0.15 · P1】按「条数 + 字节」双预算淘汰，并检查 lastError 做一次强淘汰重试。
@@ -228,6 +243,12 @@
    * （manifest 没有 unlimitedStorage：Chrome 114+ 约 10MB，109–113 只有 5MB）。 */
   function saveCache(map) {
     try {
+      const now = Date.now();
+      /* P3：先回收已过期条目，再按条数/真实 UTF-8 字节淘汰；避免只剩过期内容占着配额。 */
+      for (const key of Object.keys(map)) {
+        const ent = map[key];
+        if (!ent || typeof ent !== 'object' || !ent.at || (now - ent.at) > TTL_MS) delete map[key];
+      }
       let keys = Object.keys(map);
       if (keys.length > MAX_ENTRIES) {
         keys.sort((a, b) => (map[a].at || 0) - (map[b].at || 0));
@@ -236,6 +257,10 @@
       /* 字节预算：从最旧的开始扔，至少留 1 条。 */
       keys = Object.keys(map).sort((a, b) => (map[a].at || 0) - (map[b].at || 0));
       for (let i = 0; i < keys.length - 1 && cacheBytes(map) > MAX_CACHE_BYTES; i++) delete map[keys[i]];
+      /* 单条超预算（异常大页面）直接放弃，不能让一条记录突破总预算。 */
+      for (const key of Object.keys(map)) {
+        if (utf8ByteLength(JSON.stringify({ [key]: map[key] })) > MAX_CACHE_BYTES) delete map[key];
+      }
       const commit = (payload) => {
         chrome.storage.local.set({ [CACHE_KEY]: payload }, () => {
           const err = chrome.runtime.lastError;
@@ -388,10 +413,16 @@
       },
       credentials: 'omit',
       cache: 'no-store',
-      redirect: 'follow',
+      /* 【P3 · 安全边界】公网政策页可能 302 到内网/回环地址；扩展后台 fetch 自动跟随会变成
+       * SSRF 跳板。manual 模式下重定向返回 opaqueredirect（status 0），拿不到 Location 也不跟随，
+       * 这里直接拒绝。真实浏览器能力口径见 tests/specs/p3-security.test.js。 */
+      redirect: 'manual',
       signal: ctrl ? ctrl.signal : undefined
     }).then(async (res) => {
       if (timer) clearTimeout(timer);
+      if (res && (res.type === 'opaqueredirect' || res.status === 0)) {
+        throw new Error('安全策略已拒绝：目标地址发生重定向，不能跟随到未校验的地址');
+      }
       if (!res || !res.ok) throw new Error('HTTP ' + (res ? res.status : '?'));
       const type = String((res.headers && res.headers.get && res.headers.get('content-type')) || '').toLowerCase();
       const raw = await readBody(res, type);
@@ -613,6 +644,15 @@
           finish({ ok: false, errorPage: true, reason: '浏览器把链接换成了另一个协议，打开的是错误页' });
           return;
         }
+        /* 【P3】后台标签页是程序化导航的兜底路径：若重定向落到本机/内网，立刻停止读取并关页。 */
+        if (info.url) {
+          let host = '';
+          try { host = new URL(info.url).hostname; } catch (e) { host = ''; }
+          if (!KH.HostNet || KH.HostNet.isPrivateHost(host)) {
+            finish({ ok: false, reason: '安全策略已拒绝：后台标签页重定向到了本机或内网地址' });
+            return;
+          }
+        }
         if (info.status === 'complete') grab();
       };
       try { tabs.onUpdated.addListener(onUpdated); } catch (e) {
@@ -627,6 +667,14 @@
           tabId = tab.id;
           if (tab.url && isErrUrl(tab.url)) {
             finish({ ok: false, errorPage: true, reason: '浏览器把链接换成了另一个协议，打开的是错误页' });
+            return;
+          }
+          if (tab.url) {
+            let host = '';
+            try { host = new URL(tab.url).hostname; } catch (e) { host = ''; }
+            if (!KH.HostNet || KH.HostNet.isPrivateHost(host)) {
+              finish({ ok: false, reason: '安全策略已拒绝：后台标签页落到了本机或内网地址' });
+            }
           }
         }, (e) => finish({ ok: false, reason: '后台标签页没建起来：' + String((e && e.message) || e) }));
       } catch (e) {

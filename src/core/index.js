@@ -639,7 +639,9 @@
         imgLoadFallback: (KH.Scheduler && KH.Scheduler._imgLoadCount) || 0,
         lastVerdict: rel ? rel.verdict : null,
         lastVerdictRecords: rel ? rel.recs : null,
-        imgOcr: (KH.ImgOcr && typeof KH.ImgOcr._debug === 'function') ? KH.ImgOcr._debug() : null,
+        /* 【P3 · 诊断脱敏】聚合性能快照默认只带计数/状态，不带真实规则 id、附件地址或字段标签。
+         * 需要按域名授权时走 `KH.ImgOcr._debug()` 的详细诊断（仅扩展自己的设置/调试入口）。 */
+        imgOcr: (KH.ImgOcr && typeof KH.ImgOcr._debug === 'function') ? KH.ImgOcr._debug({ redact: true }) : null,
         /* 「为什么一个都没命中」自查（K57，只读、按需）。见 selfCheck() 顶部注释。 */
         selfCheck: (typeof this.selfCheck === 'function') ? this.selfCheck() : null
       };
@@ -670,7 +672,7 @@
         animFallback: (KH.Scheduler && KH.Scheduler._animCount) || 0,
         growthFallback: (KH.Scheduler && KH.Scheduler._growthCount) || 0,
         imgLoadFallback: (KH.Scheduler && KH.Scheduler._imgLoadCount) || 0,
-        imgOcr: (KH.ImgOcr && typeof KH.ImgOcr._debug === 'function') ? KH.ImgOcr._debug() : null,
+        imgOcr: (KH.ImgOcr && typeof KH.ImgOcr._debug === 'function') ? KH.ImgOcr._debug({ redact: true }) : null,
         panel: (KH.ImportantNote && typeof KH.ImportantNote.perfSnapshot === 'function') ? KH.ImportantNote.perfSnapshot() : null
       };
     },

@@ -783,4 +783,43 @@ module.exports = async function run() {
     eq(asked, 0, '★ 不是 .pdf 就一次都不该问离屏');
     eq(r.via, 'fetch', '普通网页来源仍是 fetch');
   });
+
+  /* ---------------- 【P3】安全边界与真实字节预算 ---------------- */
+  await test('★ P3 公网抓取遇重定向：redirect=manual，opaqueredirect 必须拒绝不跟随', async () => {
+    let seen = null;
+    const { Policy } = loadPolicy(async (u, opts) => {
+      seen = seen || opts;
+      return { type: 'opaqueredirect', status: 0, ok: false, headers: { get: () => '' }, text: async () => '' };
+    });
+    const r = await Policy.fetchText('https://redirect.test/privacy', { hints: [] });
+    falsy(r.ok, '重定向到未校验地址不能判成功');
+    truthy(/重定向/.test(String(r.reason || '')), '原因要写明重定向被安全策略拒绝：' + r.reason);
+    truthy(seen && seen.redirect === 'manual', '★ 必须禁用自动跟随：' + JSON.stringify(seen));
+  });
+
+  await test('★ P3 政策缓存按真实 UTF-8 字节算：中文一字 3 字节，不再用字符数冒充字节数', async () => {
+    const { Policy } = loadPolicy(async () => { throw new Error('不该联网'); });
+    eq(Policy.cacheBytes({ text: 'abc' }), ('{"text":"abc"}').length, 'ASCII 字节=字符数');
+    eq(Policy.cacheBytes({ text: '中中中' }), ('{"text":"中中中"}').length + 6, '每个中文多 2 字节');
+    eq(Policy.cacheBytes({ text: '😀' }), ('{"text":"😀"}').length + 2, '4 字节 emoji 不被当成 2 个 UTF-16 码元');
+  });
+
+  await test('★ P3 政策缓存保存：超真实字节预算从旧到新淘汰，过期条目先回收', async () => {
+    const { Policy, mem } = loadPolicy(async () => { throw new Error('不该联网'); });
+    const now = Date.now();
+    const old = {};
+    for (let i = 0; i < 5; i++) {
+      old['https://old.test/p' + i] = { ok: true, text: '中'.repeat(150000), len: 150000, reason: '', via: 'fetch', truncated: false, at: now - (10 - i) * 1000 };
+    }
+    old['https://expired.test/p'] = { ok: true, text: '这是早就过期的缓存'.repeat(1000), len: 10000, reason: '', via: 'fetch', truncated: false, at: now - 8 * 24 * 3600 * 1000 };
+    mem.khPolicyCacheV3 = old;
+    const body = '本政策说明我们如何收集与使用个人信息：收集设备信息、日志信息与账号信息，并说明你享有的查询、更正与删除权利。';
+    const w = await Policy.rememberText('https://new.test/privacy', body);
+    truthy(w.ok, '新条目写入成功');
+    const map = mem.khPolicyCacheV3 || {};
+    truthy(!map['https://expired.test/p'], '过期条目应被回收');
+    truthy(Policy.cacheBytes(map) <= 2 * 1024 * 1024, '落盘表必须不超过 2MB 真实 UTF-8 字节：' + Policy.cacheBytes(map));
+    truthy(Object.keys(map).length < 6, '旧算法只数 UTF-16 字符会全留（6条）；真实字节预算必须淘汰最旧条目：' + Object.keys(map).length);
+    truthy(map['https://new.test/privacy'], '刚写入的新条目不能先被淘汰');
+  });
 };

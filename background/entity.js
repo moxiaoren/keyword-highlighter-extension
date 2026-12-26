@@ -101,7 +101,8 @@
         },
         credentials: 'omit',
         cache: 'no-store',
-        redirect: 'follow',
+        /* 【P3 · 安全边界】扩展侧抓取不自动跟随重定向；manual 的 opaqueredirect 拒绝，防止公网入口转内网。 */
+        redirect: 'manual',
         signal: ctrl ? ctrl.signal : undefined
       });
     } catch (err) {
@@ -110,6 +111,9 @@
       throw new Error(aborted ? '请求超时' : ('请求没发出去：' + String((err && err.message) || err)));
     }
     if (timer) clearTimeout(timer);
+    if (res && (res.type === 'opaqueredirect' || res.status === 0)) {
+      throw new Error('安全策略已拒绝：目标地址发生重定向，不跟随未校验地址');
+    }
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const text = await res.text();
     return String(text || '').slice(0, MAX_HTML);

@@ -535,12 +535,16 @@ function pdfMagicIn(u8) {
 async function headIsPdf(u, pageUrl) {
   if (!/^https?:/i.test(String(u == null ? '' : u))) return false;
   let sameOrigin = false;
+  let localTarget = true;
   try {
     const target = new URL(u);
     if (!/^https?:$/.test(target.protocol)) return false;
+    localTarget = !KH.HostNet || KH.HostNet.isPrivateHost(target.hostname);
     const page = pageUrl ? new URL(pageUrl) : null;
     sameOrigin = !!(page && /^https?:$/.test(page.protocol) && page.origin === target.origin);
   } catch (e) { sameOrigin = false; }
+  /* 【P3】公网页面给出的候选 PDF 若直接指向本机/内网，不探；本机/内网页面同源候选保留原能力。 */
+  if (localTarget && !sameOrigin) return false;
   const ctl = (typeof AbortController === 'function') ? new AbortController() : null;
   const timer = setTimeout(() => { try { if (ctl) ctl.abort(); } catch (e) {} }, 3000);
   const isPdfType = (r) => String((r && r.headers && r.headers.get('content-type')) || '').toLowerCase().indexOf('pdf') >= 0;
@@ -548,14 +552,18 @@ async function headIsPdf(u, pageUrl) {
     const heads = sameOrigin ? ['omit', 'include'] : ['omit'];
     for (const creds of heads) {
       try {
-        const r = await fetch(u, { method: 'HEAD', credentials: creds, signal: ctl ? ctl.signal : undefined });
+        const redirectMode = (sameOrigin && localTarget) ? 'follow' : 'manual';
+        const r = await fetch(u, { method: 'HEAD', credentials: creds, redirect: redirectMode, signal: ctl ? ctl.signal : undefined });
+        if (r && (r.type === 'opaqueredirect' || r.status === 0)) return false;
         if (r && r.ok && isPdfType(r)) return true;
       } catch (e) { /* 换下一种验证方式 */ }
     }
     const r = await fetch(u, {
       method: 'GET', credentials: sameOrigin ? 'include' : 'omit',
+      redirect: (sameOrigin && localTarget) ? 'follow' : 'manual',
       headers: { Range: 'bytes=0-1024' }, signal: ctl ? ctl.signal : undefined
     });
+    if (r && (r.type === 'opaqueredirect' || r.status === 0)) return false;
     if (!r || !r.ok) return false;
     if (isPdfType(r)) { try { if (r.body && r.body.cancel) r.body.cancel(); } catch (e) {} return true; }
     const ct = String((r.headers && r.headers.get('content-type')) || '').toLowerCase();
@@ -1119,7 +1127,10 @@ async function pdfBytes(msg, sender) {
   const ctl = (typeof AbortController === 'function') ? new AbortController() : null;
   const timer = ctl ? setTimeout(() => { try { ctl.abort(); } catch (e) { /* ignore */ } }, PDF_INLINE_MS) : null;
   try {
-    const r = await fetch(url, ctl ? { signal: ctl.signal, credentials: creds } : { credentials: creds });
+    const r = await fetch(url, ctl ? { signal: ctl.signal, credentials: creds, redirect: 'manual' } : { credentials: creds, redirect: 'manual' });
+    if (r && (r.type === 'opaqueredirect' || r.status === 0)) {
+      return { ok: false, error: '安全策略已拒绝：这份 PDF 的地址发生重定向，不跟随未校验地址' };
+    }
     if (!r || !r.ok) return { ok: false, error: '取不到这份 PDF（HTTP ' + String(r && r.status) + '）' };
     const buf = await r.arrayBuffer();
     if (!buf || !buf.byteLength) return { ok: false, error: '这份 PDF 是空的' };
@@ -1171,7 +1182,8 @@ async function qrBytes(msg, sender) {
   const ctl = (typeof AbortController === 'function') ? new AbortController() : null;
   const timer = ctl ? setTimeout(() => { try { ctl.abort(); } catch (e) { /* ignore */ } }, QR_INLINE_MS) : null;
   try {
-    const r = await fetch(url, ctl ? { signal: ctl.signal, credentials: sameOrigin ? 'include' : 'omit' } : { credentials: sameOrigin ? 'include' : 'omit' });
+    const r = await fetch(url, ctl ? { signal: ctl.signal, credentials: sameOrigin ? 'include' : 'omit', redirect: 'manual' } : { credentials: sameOrigin ? 'include' : 'omit', redirect: 'manual' });
+    if (r && (r.type === 'opaqueredirect' || r.status === 0)) return { ok: false, error: '安全策略已拒绝：图片地址发生重定向，不跟随未校验地址' };
     if (!r || !r.ok) return { ok: false, error: '取不到图片（HTTP ' + String(r && r.status) + '）' };
     const type = String((r.headers.get('content-type') || '')).split(';')[0].trim().toLowerCase();
     if (type && !/^image\//.test(type)) return { ok: false, error: '返回的不是图片' };
@@ -1261,11 +1273,16 @@ async function imgThumb(msg, sender) {
     if (typeof createImageBitmap !== 'function' || typeof OffscreenCanvas !== 'function') {
       return { ok: false, error: '当前环境不能生成小图' };
     }
+    /* 【P3】本机/内网业务图仍按原能力直取；公网图片不自动跟随重定向（防公网入口 302 到内网）。
+     * manual 下公网重定向是 opaqueredirect，直接拒绝并释放配额。 */
+    const localImg = !!(KH.HostNet && KH.HostNet.isPrivateHost(target.hostname));
     const r = await fetch(url, {
       signal: ctl ? ctl.signal : undefined,
       credentials: sameOrigin ? 'include' : 'omit',
+      redirect: localImg ? 'follow' : 'manual',
       cache: 'force-cache'
     });
+    if (r && (r.type === 'opaqueredirect' || r.status === 0)) return { ok: false, error: '安全策略已拒绝：图片地址发生重定向' };
     if (!r || !r.ok) return { ok: false, error: '取不到图片（HTTP ' + String(r && r.status) + '）' };
     const type = String((r.headers.get('content-type') || '')).split(';')[0].trim().toLowerCase();
     if (type && !/^image\//.test(type)) return { ok: false, error: '返回的不是图片' };
@@ -1560,9 +1577,10 @@ async function regQuery(origin, token, num) {
   try {
     res = await fetch(url, {
       headers: { 'X-Access-Token': token, 'Accept': 'application/json' },
-      credentials: 'omit', cache: 'no-store'
+      credentials: 'omit', cache: 'no-store', redirect: 'manual'
     });
   } catch (e) { return { state: 'error' }; }
+  if (res && (res.type === 'opaqueredirect' || res.status === 0)) return { state: 'error' };
   if (res.status === 401 || res.status === 403) return { state: 'nologin' };
   let text = '';
   try { text = await res.text(); } catch (e) { return { state: 'error' }; }

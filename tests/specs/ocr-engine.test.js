@@ -130,6 +130,7 @@ function loadOffscreen(opts) {
   self.KH = { MSG: MSG };
   const chrome = {
     runtime: {
+      id: 'kh',
       getURL: (rel) => 'chrome-extension://kh/' + rel,
       sendMessage: (m) => posts.push(m),
       onMessage: { addListener: (fn) => listeners.push(fn) }
@@ -254,9 +255,15 @@ function loadOffscreen(opts) {
   )(self, chrome, Tesseract, OffscreenCanvasStub, createImageBitmapStub, fetchStub, fakeIDB(store));
 
   const isResult = (p, id) => p.type === MSG.OCR_RESULT && p.requestId === id;
+  const goodSender = { id: 'kh', url: 'chrome-extension://kh/background/service-worker.js', origin: 'chrome-extension://kh' };
   return {
     self: self, posts: posts, calls: calls,
-    job: (msg) => listeners.forEach((fn) => fn(Object.assign({ to: 'offscreen' }, msg), {}, () => {})),
+    job: (msg) => listeners.forEach((fn) => fn(Object.assign({ to: 'offscreen' }, msg), goodSender, () => {})),
+    sendRaw: (msg, sender) => {
+      const responses = [];
+      const rets = listeners.map((fn) => fn(Object.assign({ to: 'offscreen' }, msg), sender, (r) => responses.push(r)));
+      return { rets: rets, responses: responses };
+    },
     /** 派一条识别任务并等它的终态回执 */
     async run(engine, id) {
       this.job({ type: MSG.OCR_IMAGE, requestId: id, tabId: 3, keyword: '供应商', src: 'data:image/png;base64,x', engine: engine });
@@ -428,6 +435,27 @@ module.exports = async function run() {
     /* 迁移标记是"待告知"而不是"发生过"：设置页写回 false 之后，再读也不许自己翻回 true */
     const after = C.normalize({ imgOcr: { engine: 'auto' }, migrated: { ocrEngine: false } });
     eq(after.config.migrated.ocrEngine, false, '清除后不许自己翻回 true（否则提示关不掉）');
+  });
+
+  await test('★ P3：offscreen 拒绝网页内容脚本冒充 offscreen 消息（不处理、不回执）', () => {
+    const env = loadOffscreen({ models: true });
+    const r = env.sendRaw({ type: KH.MSG.OCR_MODEL_IMPORT, requestId: 'evil1', slot: 'detection', base64: 'AAAA' },
+      { id: 'kh', url: 'https://evil.example/inject.js', origin: 'https://evil.example' });
+    eq(r.rets.every((x) => x === false), true, '非扩展来源必须被监听器拒绝');
+    eq(r.responses.length, 0, '拒绝来源时不得回执/处理');
+    eq(env.posts.length, 0, '拒绝来源时不得触发 OCR_MODEL_IMPORT');
+  });
+
+  await test('★ P3：可信发送者提交超大 base64 也被拒绝（不进入 atob/模型导入）', () => {
+    const env = loadOffscreen({ models: true });
+    const huge = 'A'.repeat(10 * 1024 * 1024 + 1);
+    const r = env.sendRaw({ type: KH.MSG.OCR_MODEL_IMPORT, requestId: 'big1', slot: 'detection', base64: huge },
+      { id: 'kh', url: 'chrome-extension://kh/background/service-worker.js', origin: 'chrome-extension://kh' });
+    eq(r.rets.every((x) => x === false), true);
+    eq(r.responses.length, 1);
+    eq(r.responses[0].ok, false);
+    eq(r.responses[0].code, 'too-large');
+    truthy(env.posts.some((p) => p.type === KH.MSG.OCR_RESULT && p.requestId === 'big1' && p.code === 'too-large'), '要回 OCR_RESULT 让后台 RPC 立即失败而不是超时');
   });
 
 };

@@ -114,6 +114,7 @@ function loadOffscreen(script, opts) {
   };
   const chrome = {
     runtime: {
+      id: 'kh',
       getURL: (rel) => 'chrome-extension://kh/' + rel,
       sendMessage: (m) => posts.push(m),
       onMessage: { addListener: (fn) => listeners.push(fn) }
@@ -189,7 +190,8 @@ function loadOffscreen(script, opts) {
     /** 派发一条消息给 offscreen（`to: 'offscreen'` 是它唯一认的投递标记）。
      *  【S2 起 payload 必须带 `engine`】本装置假的是 Tesseract，所以默认声明 `engine: 'tesseract'`
      *  —— 缺了它 offscreen 会如实回 `missing-engine`（契约如此，见 tests/specs/ocr-engine.test.js）。 */
-    job: (msg) => listeners.forEach((fn) => fn(Object.assign({ to: 'offscreen', engine: 'tesseract' }, msg), {}, () => {})),
+    job: (msg) => listeners.forEach((fn) => fn(Object.assign({ to: 'offscreen', engine: 'tesseract' }, msg),
+      { id: 'kh', url: 'chrome-extension://kh/background/service-worker.js', origin: 'chrome-extension://kh' }, () => {})),
     result: (id) => waitFor(() => posts.find((p) => isResult(p, id))),
     progress: (id) => posts.filter((p) => p.type === MSG.OCR_PROGRESS && p.requestId === id)
   };

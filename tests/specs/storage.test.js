@@ -597,13 +597,13 @@ module.exports = async function run() {
     const s = S.stylesFrom({ styles: { matchSettings: { defaultWholeWord: true } }, matchSettings: { defaultWholeWord: false } });
     truthy(s.matchSettings.defaultWholeWord, 'styles 块应优先于根上的同名键');
   });
-test('CSV 导出：BOM + CRLF（Excel 友好）', () => {
+await test('CSV 导出：BOM + CRLF（Excel 友好）', () => {
   const csv = KH.Store.exportCSV({ groups: [], keywords: [{ id: 'k', text: 'A', note: '' }] });
   eq(csv.charCodeAt(0), 0xFEFF, '应以 UTF-8 BOM 开头（否则 Excel 中文乱码）');
   truthy(csv.indexOf('\r\n') > 0, '应用 CRLF 行尾');
 });
 
-test('Excel 表格导出：含表头与表格，颜色列按真实颜色上色', () => {
+await test('Excel 表格导出：含表头与表格，颜色列按真实颜色上色', () => {
   const xls = KH.Store.exportExcelTable({ groups: [], keywords: [{ id: 'k', text: 'A', bgColor: '#ff9500', textColor: '#ffffff' }] });
   truthy(xls.indexOf('<table>') > 0, '应是一份可被 Excel 识别的 HTML 表格');
   truthy(xls.indexOf('<th>') > 0, '应有表头行');
@@ -611,7 +611,7 @@ test('Excel 表格导出：含表头与表格，颜色列按真实颜色上色',
   truthy(xls.indexOf('color:#ffffff') > 0, '文字色列应按真实颜色上色');
 });
 
-test('CSV 导入：容忍 Excel 另存时插入的 sep=, 首行', async () => {
+await test('CSV 导入：容忍 Excel 另存时插入的 sep=, 首行', async () => {
   const csv = KH.Store.exportCSV({ groups: [], keywords: [{ id: 'k', text: 'A' }] });
   const withSep = 'sep=,\r\n' + csv.replace(/^\uFEFF/, '');
   const r = await KH.Store.importCSV(withSep, { keywords: [], groups: [] });
@@ -693,6 +693,35 @@ await test('★ 读盘失败：有兜底快照就照它写；连快照都没有 
     const back = await S.load();
     truthy(back.keywords.some(k => k.text === '甲词'), '磁盘上的旧词仍在');
     falsy(back.keywords.some(k => k.text === '不该写进去的'), '拒写的那次不得落盘');
+  });
+});
+
+/* 【P3】并发读改写：storage.local.set 是按键原子，但 upsertKeyword/removeGroup 等
+ * “读整表→改→写整表”的复合操作并发会 last-write-wins。Store 用单条 Promise 队列串行化。 */
+suite('storage · P3 写入串行化（并发不丢更新）');
+
+await test('★ 并发保存 8 个关键词：每一个都要落盘，不能被覆盖成只剩最后一个', async () => {
+  await withMem({ globalEnabled: true, keywords: [{ id: 'base1', text: '基线词甲' }] }, async () => {
+    const words = ['并发词1', '并发词2', '并发词3', '并发词4', '并发词5', '并发词6', '并发词7', '并发词8'];
+    await Promise.all(words.map((text) => S.upsertKeyword({ text }, {})));
+    const back = await S.load();
+    const got = back.keywords.map((k) => k.text);
+    eq(got.length, 9, '1 个基线 + 8 个并发新增都要在：' + JSON.stringify(got));
+    for (const w of words) truthy(got.indexOf(w) >= 0, '丢了并发写入的『' + w + '』');
+  });
+});
+
+await test('★ 队首写入失败不能堵死后续写入', async () => {
+  const realLoad = KH.Config.load;
+  await withMem({ globalEnabled: true, keywords: [{ id: 'base1', text: '基线词甲' }] }, async () => {
+    KH.Config.load = () => Promise.reject(new Error('模拟一次读盘失败'));
+    let threw = null;
+    try { await S.upsertKeyword({ text: '注定失败' }, {}); } catch (err) { threw = err; }
+    truthy(threw, '无兜底快照的失败写入应抛错');
+    KH.Config.load = realLoad;
+    await S.upsertKeyword({ text: '失败之后仍可写' }, {});
+    const got = (await S.load()).keywords.map((k) => k.text);
+    truthy(got.indexOf('失败之后仍可写') >= 0, '后续正常写入必须成功：' + JSON.stringify(got));
   });
 });
 };

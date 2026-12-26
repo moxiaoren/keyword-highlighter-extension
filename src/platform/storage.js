@@ -1380,5 +1380,25 @@
     }
   };
 
+  /* 【P3 · 存储写串行化】读-改-写型方法（先 load 整表，再 patch 整表）并发执行会
+   * last-write-wins 丢更新：例如两个页面同时保存关键词，后写者的旧快照会把先写者刚加的项覆盖掉。
+   * storage.local.set 本身原子，但“读快照→改→写”不是；这里只给真正的读改写方法排队，
+   * 纯 patch/load 不排队（不同键 patch 本身可安全并发）。队列尾永远吞错，单个失败不堵后续。 */
+  let _mutationTail = Promise.resolve();
+  function withMutationLock(fn) {
+    const run = _mutationTail.then(fn, fn);
+    _mutationTail = run.then(() => null, () => null);
+    return run;
+  }
+  ['upsertKeyword', 'removeKeywords', 'patchKeywords', 'upsertGroup', 'removeGroup', 'importCSV', 'importJSON', 'reset'].forEach((name) => {
+    const raw = Store[name];
+    if (typeof raw !== 'function') return;
+    Store[name] = function () {
+      const self = this;
+      const args = arguments;
+      return withMutationLock(function () { return raw.apply(self, args); });
+    };
+  });
+
   KH.Store = Store;
 })();

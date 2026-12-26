@@ -379,7 +379,10 @@
     let sameOrigin = false;
     try { sameOrigin = new URL(src, location.href).origin === location.origin; } catch (e) { return { ok: false, why: 'bad-url', src: src }; }
     if (sameOrigin) return { ok: true, src: src };
-    if (img.crossOrigin) return { ok: true, src: src };          // 页面自己声明了 CORS：像素可读
+    /* 【P3 安全】页面给 `<img crossOrigin="anonymous">` 只说明“页面愿意让浏览器按 CORS 读像素”，
+     * 不等于用户授权本扩展去取这个跨域地址。旧代码在查白名单之前直接放行，等于让任意页面用一个
+     * 属性就能借扩展的 host_permissions 把任意外域图片送进后台/离屏 OCR（绕过默认空白名单）。
+     * 跨域一律只认用户显式站点授权；开了白名单的页面/域名仍与旧口径一致。 */
     if (crossOriginAllowed(cfg, src)) return { ok: true, src: src };  // 站点级显式授权（当前站点 或 图片域名）
     /* 未授权时**必须带上图片所在域名**：面板与诊断要能直接告诉用户"把哪个域名加进白名单" */
     return { ok: false, why: 'cross-origin', src: src, host: hostOfSrc(src) };
@@ -2902,15 +2905,22 @@
       return n;
     },
     /** 诊断/回归用 */
-    _debug: () => {
+    _debug: (opts) => {
       /* 「没识别成功」的**原因分布**（K62）：用户现场是「条目=0」，但"条目=0"与
        * "条目都在但全是跨域未授权/懒加载"是两种完全不同的情形，必须能分开看。 */
+      /* 【P3 · 诊断脱敏】默认详细模式保留域名（设置页指导用户加白名单）；传 `{redact:true}`
+       * 时只输出原因分类与状态计数：不返回真实规则 id、图片/PDF 地址、字段标签或原始报错文本。 */
+      const redact = !!(opts && opts.redact);
       const blocked = {};
       for (const it of items.values()) {
         if (it.state === 'blocked' || it.state === 'fail') {
-          let why = it.why || it.errorCode || it.error || 'unknown';
+          let why = it.why || it.errorCode || 'unknown';
+          if (redact) {
+            if (it.why === 'cross-origin') why = 'cross-origin';
+            else if (!/^[a-z0-9_-]+$/i.test(String(why))) why = it.errorCode && /^[a-z0-9_-]+$/i.test(String(it.errorCode)) ? String(it.errorCode) : 'other';
+          }
           /* 跨域必须带上**图片所在域名**：用户的下一步动作就是把它加进白名单 */
-          if (it.why === 'cross-origin' && it.host) why = 'cross-origin:' + it.host;
+          if (!redact && it.why === 'cross-origin' && it.host) why = 'cross-origin:' + it.host;
           blocked[why] = (blocked[why] || 0) + 1;
         }
       }
@@ -2922,7 +2932,7 @@
         /* P0 只读诊断：held 是额度账本，awaitingId 是「已发出、回执尚未回来」的笔数 */
         held: held.size, awaitingId: awaitingId,
         blocked: blocked,
-        states: Array.from(items.values()).map((i) => i.key + ':' + i.state)
+        states: Array.from(items.values()).map((i) => redact ? i.state : (i.key + ':' + i.state))
       };
     },
     /** 【2.0.16.11 · 用户 m23287】排队优先级：诊断/回归用（0=两类证书最先，2=授权书最后） */

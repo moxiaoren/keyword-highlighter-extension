@@ -56,6 +56,13 @@
   const ENGINE_MODES = ['auto', ENGINE_PPOCR, ENGINE_TESSERACT];
   /** 识别前的最长边上限（表格截图通常 <1000px；再大只是白烧 CPU） */
   const MAX_EDGE = 1600;
+  /* 【P3 安全】消息体上限：只接受扩展自己的页面/后台发来的消息，并给大字段设硬上限，
+   * 避免任意来源把超大 base64/PDF 塞进不可见文档造成内存峰值。上限高于现有合法载荷：
+   * 模型最大件 4.46MB（base64≈5.95M）、语言包 1.98MB（base64≈2.64M）、
+   * 后台 PDF 直读上限 24MB（base64≈32M）、兼容旧路径 40MB（base64≈53.4M）。 */
+  const MAX_BASE64_CHARS = 10 * 1024 * 1024;
+  const MAX_DATA_URL_CHARS = 24 * 1024 * 1024;
+  const MAX_PDF_DATA_CHARS = 56 * 1024 * 1024;
   /** 空闲多久销毁引擎（worker 常驻约几十 MB，闲着就该还回去） */
   /* 【2.0.22.9 · P1-1】空闲销毁时长。原来 90 秒，但 offscreen 是**不可见文档**，Chrome 对
    * 不可见文档的定时器按约「1 次/分钟」节流 —— 真机实测空闲 100 秒引擎仍在（定时器还没轮到）。
@@ -3016,6 +3023,27 @@
 
   chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (!msg || msg.to !== 'offscreen') return false;
+    /* 【P3 安全】发送者必须是本扩展自己的可信页面（后台 SW / 设置页 / 弹窗）。
+     * 网页内容脚本的 sender.origin 是页面来源，即使它也带 to:'offscreen' 也不能直接驱动
+     * 离屏 OCR（否则可绕过后台额度/路由直接导入超大模型或提交大载荷）。 */
+    let trusted = false;
+    try {
+      const base = chrome.runtime.getURL('');
+      const origin = base.replace(/\/$/, '');
+      trusted = !!(sender && chrome.runtime.id && sender.id === chrome.runtime.id &&
+        ((typeof sender.url === 'string' && sender.url.indexOf(base) === 0) ||
+         (typeof sender.origin === 'string' && sender.origin === origin)));
+    } catch (e) { trusted = false; }
+    if (!trusted) return false;
+    const tooLarge = (typeof msg.base64 === 'string' && msg.base64.length > MAX_BASE64_CHARS) ||
+      (typeof msg.dataUrl === 'string' && msg.dataUrl.length > MAX_DATA_URL_CHARS) ||
+      (typeof msg.pdfData === 'string' && msg.pdfData.length > MAX_PDF_DATA_CHARS);
+    if (tooLarge) {
+      const payload = { ok: false, code: 'too-large', error: '请求消息体超过上限，已拒绝' };
+      try { sendResponse(payload); } catch (e) { /* ignore */ }
+      try { if (msg.requestId && typeof post === 'function') post(Object.assign({ type: MSG.OCR_RESULT, requestId: msg.requestId, tabId: msg.tabId }, payload)); } catch (e2) { /* ignore */ }
+      return false;
+    }
     const t0 = performance.now();
 
     /* 统一回执：既 post 给 background（它按 requestId 决定"兑现 promise"还是"送回标签页"），

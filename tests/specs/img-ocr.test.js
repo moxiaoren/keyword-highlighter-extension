@@ -175,6 +175,28 @@ module.exports = async function run() {
     eq(items[0].why, 'cross-origin');
     eq(items[0].host, 'cdn.other.test', '必须带上图片所在域名');
     eq(O._debug().blocked['cross-origin:cdn.other.test'], 1, '诊断的原因分布要带域名（照着填就能授权）');
+    /* P3：聚合/导出读出口默认只给理由分类与状态，不带真实附件地址、域名、规则 id 或字段标签。 */
+    const red = O._debug({ redact: true });
+    eq(red.blocked['cross-origin'], 1, '脱敏读数保留原因分类计数');
+    truthy(!Object.keys(red.blocked).some((k) => /cdn|https?:|example/i.test(k)), '脱敏读数不得带域名/URL');
+    truthy(red.states.length >= 1 && red.states.every((s) => /^[a-z_-]+$/i.test(s)), '脱敏状态数组只保留状态词，不带 key/URL');
+    truthy(!JSON.stringify(red).includes('cdn.other.test') && !JSON.stringify(red).includes('https://'), '脱敏 JSON 中不得出现地址或主机');
+  });
+
+  await test('★ P3：页面自己声明 crossOrigin 不能绕过默认空白名单（未授权跨域必须拒绝）', () => {
+    const img = fakeImg({ src: 'https://cdn.other.test/anon.png' });
+    img.crossOrigin = 'anonymous';
+    const r = O.classify(img, { imgOcr: { crossOriginSites: {} } });
+    eq(r.ok, false, '默认空授权时，仅靠页面设置 img.crossOrigin 不得放行扩展去取图');
+    eq(r.why, 'cross-origin');
+    eq(r.host, 'cdn.other.test');
+  });
+
+  await test('★ P3：显式授权图片域名后 crossOrigin 图照旧放行', () => {
+    const img = fakeImg({ src: 'https://cdn.other.test/anon.png' });
+    img.crossOrigin = 'anonymous';
+    const r = O.classify(img, { imgOcr: { crossOriginSites: { 'cdn.other.test': true } } });
+    eq(r.ok, true);
   });
 
   /* ------------------------------------------------------------------
