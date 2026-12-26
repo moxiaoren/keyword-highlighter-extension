@@ -9251,13 +9251,24 @@
       try {
         const lb = typeof document !== 'undefined' ? document.getElementById(LIGHTBOX_ID) : null;
         if (lb) {
+          const lbRoot = lb.shadowRoot || null;
           if (typeof lb._destroy === 'function') lb._destroy();
           else {
             if (typeof lb._close === 'function') lb._close();
             if (lb.parentNode) lb.parentNode.removeChild(lb);
           }
+          if (KH.Scheduler && typeof KH.Scheduler.unobserveShadowRoot === 'function') {
+            if (lbRoot) KH.Scheduler.unobserveShadowRoot(lbRoot);
+          }
         }
       } catch (e) { /* 灯箱清理失败不能阻断面板下线 */ }
+      /* 【P1 压力验收】面板的 ShadowRoot 是调度器为“页面变化”挂上的观察目标；
+       * 销毁后宿主已离场，若不摘掉，观察器与 Scheduler._shadowRoots 会一直保留整棵旧面板 DOM。 */
+      try {
+        if (this.root && KH.Scheduler && typeof KH.Scheduler.unobserveShadowRoot === 'function') {
+          KH.Scheduler.unobserveShadowRoot(this.root);
+        }
+      } catch (e) { /* 清理观察目标失败不能阻断面板下线 */ }
       if (this.host && this.host.parentNode) this.host.parentNode.removeChild(this.host);
       this.host = null;
       this.root = null;

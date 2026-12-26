@@ -386,6 +386,29 @@
       catch (err) { /* 非法 target / 已失效的 root → 忽略 */ }
     },
 
+    /** 【P1 压力验收】从观察器摘掉一个 ShadowRoot，并释放对它的强引用。 */
+    unobserveShadowRoot(sr) {
+      if (!sr) return;
+      if (this._shadowRoots && this._shadowRoots.delete(sr)) {
+        try { if (this._observer) this._observer.unobserve(sr); } catch (err) { /* 已断开的旧 root */ }
+      }
+    },
+
+    /** 【P1 压力验收】宿主已脱离文档的 ShadowRoot 必须摘掉。
+     * MutationObserver 的 observe 是强观察：只 observe 不 unobserve，面板被销毁/换掉后
+     * 旧 ShadowRoot 连同整棵卡片 DOM 仍由 _shadowRoots Set 与观察器持有（真机压力表现为
+     * Memory.getDOMCounters 随重建次数线性增长）。 */
+    pruneShadowRoots() {
+      if (!this._shadowRoots || !this._shadowRoots.size) return 0;
+      let removed = 0;
+      for (const sr of Array.from(this._shadowRoots)) {
+        let host = null;
+        try { host = sr && sr.host; } catch (e) { host = null; }
+        if (!host || !host.isConnected) { this.unobserveShadowRoot(sr); removed++; }
+      }
+      return removed;
+    },
+
     /** 在某个新加入的节点子树里，把新出现的 ShadowRoot（含嵌套）全挂上 */
     mountShadowRootsIn(node) {
       if (!node || !this._observer) return;
@@ -414,6 +437,7 @@
      */
     sweepShadowRoots() {
       if (!this._observer) return;                    // 未启用观察（门禁不通过 / 关掉了自动重建）
+      this.pruneShadowRoots();
       const before = this._shadowRoots ? this._shadowRoots.size : 0;
       this.mountShadowRootsIn(document.body || document.documentElement);
       const after = this._shadowRoots ? this._shadowRoots.size : 0;

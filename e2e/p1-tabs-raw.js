@@ -85,7 +85,14 @@ async function main() {
     const extId = new URL(swTarget.url).host;
     const swSid = (await cdp.send('Target.attachToTarget', { targetId: swTarget.targetId, flatten: true })).sessionId;
     const sw = (expr) => evalS(swSid, expr);
-    await sw('1');
+    /* 刚加载未打包扩展时 target 可能先于 worker 执行环境就绪；等到 chrome.tabs 可用再发命令，
+     * 否则偶发 “chrome is not defined”（台架启动竞态，不是产品问题）。 */
+    let swReady = false;
+    for (let t = 0; t < 100 && !swReady; t++) {
+      try { swReady = !!(await sw('typeof chrome!=="undefined" && !!(chrome.tabs&&chrome.tabs.create)')); } catch (e) { swReady = false; }
+      if (!swReady) await sleep(100);
+    }
+    if (!swReady) throw new Error('扩展 service worker 执行环境未就绪');
     const optTabId = await sw('(async()=>{const t=await chrome.tabs.create({url:"chrome-extension://' + extId + '/options/options.html",active:false});return t.id})()');
     let optTarget = null;
     for (let t = 0; t < 80 && !optTarget; t++) {
