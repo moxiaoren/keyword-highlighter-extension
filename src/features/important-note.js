@@ -4963,10 +4963,13 @@
     renderShellMissing: 0, renderMinimized: 0, renderPinChanged: 0, renderPagedChanged: 0, renderHeadChanged: 0,
     renderMs: 0, renderMaxMs: 0,
     refreshCalls: 0, refreshSkipped: 0, refreshMs: 0, refreshMaxMs: 0,
+    refreshRequests: 0, refreshQueued: 0, refreshCoalesced: 0, refreshFlushes: 0,
+    refreshSuperseded: 0, refreshCancelled: 0, refreshDropped: 0,
     collectCalls: 0, collectMs: 0, collectMaxMs: 0,
     renderContentCalls: 0, renderContentMs: 0, renderContentMaxMs: 0,
     renderImgCalls: 0,
     ocrScheduleCalls: 0, ocrCoalesced: 0, ocrFlushCalls: 0, ocrFlushSkipped: 0,
+    ocrStaleDrops: 0,
     ocrSigChanged: 0, ocrRefreshes: 0, ocrSigMs: 0, ocrSigMaxMs: 0
   };
   const perfNow = () => {
@@ -4979,6 +4982,60 @@
     if (ms > perfCounters[maxKey]) perfCounters[maxKey] = ms;
   };
   const perfSnapshot = () => Object.assign({}, perfCounters);
+
+  /* 【P1 · 单页刷新边界】异步来源只登记一次"需要刷新"，下一帧最多真正刷新一次。
+   * refresh() 仍保持同步语义供 Consume 入口使用；直接 refresh 会取消已排队的同帧刷新。
+   * 面板销毁时同时撤掉排队帧与 reason，旧异步结果不能在重新挂载的新面板上补一次重绘。 */
+  const refreshQueue = { pending: false, handle: 0, kind: '', reason: '' };
+  function cancelPendingRefresh(countAsCancel) {
+    if (!refreshQueue.pending) return false;
+    if (refreshQueue.kind === 'raf' && typeof cancelAnimationFrame === 'function') {
+      try { cancelAnimationFrame(refreshQueue.handle); } catch (e) { /* 已触发 */ }
+    } else if (refreshQueue.kind === 'timer') {
+      clearTimeout(refreshQueue.handle);
+    }
+    refreshQueue.pending = false;
+    refreshQueue.handle = 0;
+    refreshQueue.kind = '';
+    refreshQueue.reason = '';
+    if (countAsCancel) perfCounters.refreshCancelled++;
+    return true;
+  }
+  function flushScheduledRefresh() {
+    if (!refreshQueue.pending) return;
+    const reason = refreshQueue.reason || 'scheduled';
+    refreshQueue.pending = false;
+    refreshQueue.handle = 0;
+    refreshQueue.kind = '';
+    refreshQueue.reason = '';
+    perfCounters.refreshFlushes++;
+    if (!panel.host) { perfCounters.refreshDropped++; return; }
+    panel.refresh(reason);
+  }
+  function requestPanelRefresh(reason) {
+    perfCounters.refreshRequests++;
+    if (!panel.host) { perfCounters.refreshDropped++; return false; }
+    refreshQueue.reason = String(reason || 'refresh');
+    if (refreshQueue.pending) { perfCounters.refreshCoalesced++; return false; }
+    refreshQueue.pending = true;
+    perfCounters.refreshQueued++;
+    if (typeof requestAnimationFrame === 'function') {
+      refreshQueue.kind = 'raf';
+      refreshQueue.handle = requestAnimationFrame(flushScheduledRefresh);
+      if (refreshQueue.handle && refreshQueue.pending) return true;
+      /* 无 rAF 的环境（部分单测/老内核）退回微任务，仍把同一轮的多次通知并成一次。 */
+      refreshQueue.kind = '';
+      refreshQueue.handle = 0;
+    }
+    if (typeof queueMicrotask === 'function') {
+      refreshQueue.kind = 'micro';
+      queueMicrotask(flushScheduledRefresh);
+      return true;
+    }
+    refreshQueue.kind = 'timer';
+    refreshQueue.handle = setTimeout(flushScheduledRefresh, 16);
+    return true;
+  }
 
   const panel = {
     host: null,
@@ -5281,6 +5338,8 @@
     render(items, cfg) {
       const perfT0 = perfNow();
       perfCounters.renderCalls++;
+      /* 新面板/重建已到达：恢复接收异步刷新，右键首次建面板也因此照常工作。 */
+      panelDetached = false;
       const doc = document;
       /* 记住本次配置：`refresh()` / `renderImg()` 是面板自触发的重绘，没有外部 cfg 可传，
        * 旧写法传的是 `KH.config` —— 全仓从未给它赋过值（恒 undefined），于是这两条重绘一律
@@ -5938,6 +5997,7 @@
       const RA = (typeof KH !== 'undefined' && KH && KH.RiskAudit) || null;
       if (this._riskLoading || this._riskMap) return;
       this._riskLoading = true;
+      const epoch = this.epoch || 0;
       const done = (obj) => {
         /* 【2.0.22.4】按 key 合并，不整表替换：读盘这段时间里可能已经写下 pending 占位
          * （本帧刚入队 / 另一帧写的），整表盖掉会让占位失效，下一轮又重发。 */
@@ -5946,8 +6006,10 @@
         try {
           if (RA && typeof RA.trimCache === 'function' && RA.trimCache(this._riskMap).removed > 0) this.saveRiskCache();
         } catch (e) { /* 裁不动就按原样用 */ }
+        /* 旧面板的读盘回调晚到时只并缓存，不清新挂载面板的 loading，也不再触发重绘。 */
+        if (epoch !== (this.epoch || 0)) return;
         this._riskLoading = false;
-        try { this.refresh(); this.decorateRiskAll(); } catch (e) { /* 面板已关 */ }
+        try { this.requestRefresh('risk-cache'); this.decorateRiskAll(); } catch (e) { /* 面板已关 */ }
       };
       try {
         const api = (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) ? chrome.storage.local : null;
@@ -9122,11 +9184,19 @@
       const perfT0 = perfNow();
       perfCounters.refreshCalls++;
       if (!this.host) { perfCounters.refreshSkipped++; return; }
+      /* 同步刷新拿的是最新数据，已排队的异步刷新就是多余的一帧。 */
+      if (refreshQueue.pending) {
+        cancelPendingRefresh(false);
+        perfCounters.refreshSuperseded++;
+      }
       const hits = (KH.registry && typeof KH.registry.all === 'function') ? KH.registry.all() : [];
       const effective = collectEffective(hits);
       this.render(head.build(effective, this.ignored, this.cfg), this.cfg);
       perfAddMs('refreshMs', 'refreshMaxMs', perfT0);
     },
+
+    /** 异步事件（OCR/实体/核验）统一走这里：同一帧只保留一次刷新。 */
+    requestRefresh(reason) { return requestPanelRefresh(reason); },
 
     /* 显隐写成**幂等**的：重复 show/hide 不再写 attribute（少一次 DOM 变更，
      * 也避免把 hidden 属性翻转成"每次重建都抖一下"） */
@@ -9169,6 +9239,13 @@
     emptyKeepShell() { /* 故意留空：重建期间不隐藏 */ },
 
     destroy() {
+      /* 【P1】递增面板代数并撤掉本面板排队的异步刷新；旧回调晚到只能看到代数变化，
+       * 不能对新挂载的面板再触发一次重绘。 */
+      this.epoch = (this.epoch || 0) + 1;
+      panelDetached = true;
+      cancelPendingRefresh(true);
+      cancelPanelAsyncTimers();
+      this._riskLoading = false;
       /* 灯箱是挂在 document.body 上的单例：面板下线时它若还开着，会留下大图、图库引用与
        * document/window 捕获监听。必须连监听一起摘掉并移出 DOM，下次打开重新建干净的宿主。 */
       try {
@@ -9932,10 +10009,25 @@
   let ocrDirty = false;
   let ocrRaf = 0;
   let ocrRafTimer = false;
+  let panelDetached = false;
+  function cancelPanelAsyncTimers() {
+    if (ocrRaf) {
+      try {
+        if (ocrRafTimer) clearTimeout(ocrRaf);
+        else if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(ocrRaf);
+      } catch (e) { /* 已触发 */ }
+      ocrRaf = 0;
+    }
+    ocrRafTimer = false;
+    ocrDirty = false;
+    if (entReadyTimer) { clearTimeout(entReadyTimer); entReadyTimer = 0; }
+    entReadyNames.length = 0;
+  }
   function flushOcrChanges() {
     ocrRaf = 0;
     if (!ocrDirty) { perfCounters.ocrFlushSkipped++; return; }
     ocrDirty = false;
+    if (panelDetached && !panel.host) { perfCounters.ocrFlushSkipped++; perfCounters.ocrStaleDrops++; return; }
     perfCounters.ocrFlushCalls++;
     panel.renderImg();
     const perfSigT0 = perfNow();
@@ -9944,13 +10036,14 @@
     if (sig !== ocrNoteSigSeen) {
       ocrNoteSigSeen = sig;
       perfCounters.ocrSigChanged++;
-      if (panel.host) { perfCounters.ocrRefreshes++; panel.refresh(); }     // OCR 行可能刚补进抓取字段表
+      if (panel.host) { perfCounters.ocrRefreshes++; panel.requestRefresh('ocr'); }     // OCR 行可能刚补进抓取字段表
     }
     const h = document.getElementById(LIGHTBOX_ID);
     if (h && typeof h._apply === 'function') h._apply();
   }
   function scheduleOcrFlush() {
     perfCounters.ocrScheduleCalls++;
+    if (panelDetached && !panel.host) { perfCounters.ocrStaleDrops++; ocrDirty = false; return; }
     ocrDirty = true;
     if (ocrRaf) {
       perfCounters.ocrCoalesced++;
@@ -9984,12 +10077,14 @@
     const rep = String((msg && msg.rep) || '').trim();
     if (!name || !rep) return;
     if (panel._entCache && typeof panel._entCache.set === 'function') panel._entCache.set(name, rep);
+    if (!panel.host) return;
     if (entReadyNames.indexOf(name) < 0) entReadyNames.push(name);
     if (entReadyTimer) return;
+    const epoch = panel.epoch || 0;
     entReadyTimer = setTimeout(() => {
       entReadyTimer = 0;
       entReadyNames.length = 0;
-      if (panel.host) panel.refresh();
+      if (panel.host && (panel.epoch || 0) === epoch) panel.requestRefresh('entity-ready');
     }, 300);
   }
   if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage &&
@@ -10050,7 +10145,7 @@
    * 不再在徽标绘制时直接改某一格 DOM——复用旧卡、重开面板、复制/导出和下游比对都必须看到同一结果。 */
   if (KH.RegVerify && typeof KH.RegVerify.subscribe === 'function') {
     KH.RegVerify.subscribe(function () {
-      try { if (panel.host) panel.refresh(); } catch (e) { /* 面板尚未挂载 */ }
+      try { if (panel.host) panel.requestRefresh('reg-verify'); } catch (e) { /* 面板尚未挂载 */ }
     });
   }
 

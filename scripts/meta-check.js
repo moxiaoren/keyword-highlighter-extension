@@ -1775,7 +1775,7 @@ if (manifest && manifest.version) {
   if (/if \(auto && key && retry && !checking && ready\) this\.riskEnqueue/.test(f)) probs.push('旧的无条件入队又回来了（不看缓存是否读完）');
   if (!/this\._riskMap = this\.mergeRiskMap\(this\._riskMap, obj \|\| \{\}\)/.test(f)) probs.push('读缓存必须是按 key 合并，不许整表替换（会盖掉读盘期间的 pending 占位）');
   if (!/刷新 \/ 新标签页不重发/.test(spec)) probs.push('risk-inflight.test.js 缺「缓存没读回来之前不发」的执行型断言');
-  if (!/this\.refresh\(\); this\.decorateRiskAll\(\);/.test(f)) probs.push('读完缓存没补跑 decorateRiskAll：重画命中「内容没变」时那次入队判定会被整段跳过');
+  if (!/(?:this\.refresh\(\)|this\.requestRefresh\('risk-cache'\)); this\.decorateRiskAll\(\);/.test(f)) probs.push('读完缓存没补跑 decorateRiskAll：重画命中「内容没变」时那次入队判定会被整段跳过');
   if (!/decorateRiskAll\(\) \{/.test(f)) probs.push('decorateRiskAll 方法不见了（补跑判定的唯一入口）');
   if (!/this\._riskLoading \? 1 : 0\]\.join/.test(f)) probs.push('深查签名没含 _riskLoading：读完那一刻签名不变，会被「没变化就返回」提前掐掉');
   if (!/缓存读完必须补跑判定/.test(spec)) probs.push('risk-inflight.test.js 缺「缓存读完补跑判定」的执行型断言');

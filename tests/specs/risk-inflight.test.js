@@ -187,8 +187,9 @@ module.exports = async function run() {
     eq(seen.join(','), '1,2,3', '三张卡都要重跑判定');
     eq(all.call({ root: null }), undefined, '面板没 root 时安静返回');
 
-    /* 接线：读完缓存那一刻要 refresh + 补跑一遍判定。 */
-    truthy(/this\.refresh\(\); this\.decorateRiskAll\(\);/.test(note), 'loadRiskCache 读完必须补跑 decorateRiskAll');
+    /* 接线：读完缓存那一刻要登记一次异步刷新 + 补跑一遍判定（2.0.24 P1 起走统一可取消调度）。 */
+    truthy(/this\.requestRefresh\('risk-cache'\); this\.decorateRiskAll\(\);/.test(note), 'loadRiskCache 读完必须登记刷新并补跑 decorateRiskAll');
+    truthy(/epoch !== \(this\.epoch \|\| 0\)\) return;/.test(note), '旧面板晚到的读盘回调不得重绘新面板');
     /* 签名含 loading：否则「还没读完」与「读完确认没查过」两帧签名相同，会被提前退出掐掉。 */
     truthy(/this\._riskLoading \? 1 : 0\]\.join/.test(note), '深查签名必须包含 _riskLoading');
   });
