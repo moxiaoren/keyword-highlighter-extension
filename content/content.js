@@ -35,6 +35,29 @@
   let reconcileChain = Promise.resolve();
   let pdfStashTried = false;
   let policyCacheTried = false;
+  /* 【P1 · 多标签生命周期】运行态只属于当前可见且未被专注门禁挡住的页面。
+   * 隐藏后留一个很短的宽限（快速切回不必重建）；宽限结束立即完整下线并通知后台
+   * 释放本标签页占用的队列/字节，切回可见时再按最新配置重建。 */
+  const HIDE_SUSPEND_DELAY = 800;
+  let hideSuspendTimer = null;
+  let backgroundSuspended = false;
+  function isHiddenNow() {
+    return document.visibilityState === 'hidden' || document.hidden === true;
+  }
+  function cancelHideSuspend() {
+    if (hideSuspendTimer) { clearTimeout(hideSuspendTimer); hideSuspendTimer = null; }
+  }
+  function releaseTabResources() {
+    try {
+      if (KH.Fetch && typeof KH.Fetch.clearLocalPdfCache === 'function') KH.Fetch.clearLocalPdfCache();
+    } catch (e) { /* ignore */ }
+    try {
+      if (MSG.TAB_SUSPEND && chrome && chrome.runtime && typeof chrome.runtime.sendMessage === 'function') {
+        const p = chrome.runtime.sendMessage({ type: MSG.TAB_SUSPEND });
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+      }
+    } catch (e) { /* 扩展上下文失效时忽略 */ }
+  }
 
   /**
    * 【2.0.7.2 需求⑤】先把"本标签页是否被标签页级临时禁用"对齐，再 boot。
@@ -67,11 +90,26 @@
   function enterFocusDormant() {
     if (focusDormant) return;
     focusDormant = true;
+    backgroundSuspended = false;
+    cancelHideSuspend();
     runtimeStarted = false;
     if (KH.Scheduler && KH.Scheduler.cancelInactiveClear) KH.Scheduler.cancelInactiveClear();
     try {
       if (KH.state && KH.state.booted) KH.destroy();
     } catch (err) { console.error('[KH] 进入专注休眠时下线失败', err); }
+    markState(false);
+  }
+
+  /** 进入后台休眠：不保留高亮 DOM/命中表/识别与面板缓存；只保留轻量消息入口。 */
+  function enterBackgroundSuspend() {
+    cancelHideSuspend();
+    if (backgroundSuspended && !runtimeStarted) return;
+    backgroundSuspended = true;
+    runtimeStarted = false;
+    try {
+      if (KH.state && KH.state.booted) KH.destroy();
+    } catch (err) { console.error('[KH] 进入后台休眠时下线失败', err); }
+    releaseTabResources();
     markState(false);
   }
 
@@ -83,12 +121,19 @@
       enterFocusDormant();
       return false;
     }
+    /* 后台标签页（含专注临时启用后切走的页）一律不占据运行资源；首次在后台加载也不 boot。 */
+    if (isHiddenNow()) {
+      enterBackgroundSuspend();
+      markState(false);
+      return false;
+    }
     /* 已休眠且后台暂时问不到：保守继续睡，等下一次推送/FOCUS_CHANGED 再唤醒。 */
     if (!sync.reachable && focusDormant) {
       markState(false);
       return false;
     }
     if (KH.Scheduler && KH.Scheduler.cancelInactiveClear) KH.Scheduler.cancelInactiveClear();
+    backgroundSuspended = false;
     /* 已经在运行且仍被允许（专注页 / 临时启用页 / 模式已关）：只同步标记，不 boot、不重建。 */
     if (runtimeStarted && !focusDormant) {
       return !!(KH.state && KH.state.siteEnabled);
@@ -159,7 +204,7 @@
     } catch (e) { /* 读不到就下次再说：缓存是加分项，不许影响高亮 */ }
   }
   function runPolicyCache() {
-    if (focusDormant || policyCacheTried) return;
+    if (focusDormant || backgroundSuspended || isHiddenNow() || policyCacheTried) return;
     policyCacheTried = true;
     cachePolicyText();
   }
@@ -167,10 +212,32 @@
   else window.addEventListener('load', () => setTimeout(runPolicyCache, 2000), { once: true });
 
   function runPdfStash() {
-    if (focusDormant || pdfStashTried) return;
+    if (focusDormant || backgroundSuspended || isHiddenNow() || pdfStashTried) return;
     pdfStashTried = true;
     try { if (KH.Fetch && KH.Fetch.applyPdfStash) KH.Fetch.applyPdfStash(); } catch (e) {}
   }
+
+  /* 可见性入口常驻且很轻：隐藏后延迟休眠，快速切回只取消休眠；真正切回再重建。 */
+  document.addEventListener('visibilitychange', () => {
+    if (isHiddenNow()) {
+      if (focusDormant || !runtimeStarted) return;
+      cancelHideSuspend();
+      hideSuspendTimer = setTimeout(() => {
+        hideSuspendTimer = null;
+        if (!isHiddenNow()) return;
+        reconcileTabState('hidden').then((ok) => markState(ok)).catch((err) => {
+          console.error('[KH] 后台休眠失败', err);
+        });
+      }, HIDE_SUSPEND_DELAY);
+      return;
+    }
+    cancelHideSuspend();
+    reconcileTabState('visible').then((ok) => markState(ok)).catch((err) => {
+      markState(false);
+      console.error('[KH] 切回前台恢复失败', err);
+    });
+  });
+  if (KH.Scheduler) KH.Scheduler._externalLifecycle = true;
 
   bootWithTabState().then((ok) => {
     markState(ok);
@@ -226,9 +293,9 @@
         case MSG.GLOBAL_CHANGED:
           /* 全局开关也要过门禁：全局开了但本站被白名单排除 / 被临时禁用时，
            * 实际仍处于失效态 —— 标记与回执都按 applyConfig 的真实结果给。 */
-          if (focusDormant) {
+          if (focusDormant || backgroundSuspended || isHiddenNow()) {
             markState(false);
-            sendResponse({ ok: true, globalEnabled: !!msg.value, siteEnabled: false });
+            sendResponse({ ok: true, globalEnabled: !!msg.value, siteEnabled: false, suspended: true });
             return false;
           }
           KH.applyConfig({ globalEnabled: !!msg.value })
@@ -244,7 +311,7 @@
           /* 【2.0.7.2 需求⑤】后台刚改了本标签页的禁用态：**当场重评、当场上下线**，
            * 不许等下一次 boot —— 用户点了按钮，页面就该立刻变灰（或立刻恢复高亮）。 */
           if (KH.SiteRules && KH.SiteRules.markTabDisabled) KH.SiteRules.markTabDisabled(!!msg.disabled);
-          if (focusDormant) { markState(false); return false; }
+          if (focusDormant || backgroundSuspended || isHiddenNow()) { markState(false); return false; }
           KH.boot().then(ok => markState(ok))
             .catch(e => console.error('[KH] 标签页禁用态热更新失败', e));
           return false;   // 后台推送，不需要回执（它只关心"该页有没有收到"）
@@ -266,6 +333,7 @@
           const changedHost = msg && msg.host;
           if (changedHost && changedHost !== location.hostname) return false;   /* 别的站点，与我无关 */
           if (focusDormant) return false;
+          if (backgroundSuspended || isHiddenNow()) return false;
           KH.boot().then(ok => markState(ok))
             .catch(e => console.error('[KH] 站点级门禁热更新失败', e));
           return false;
@@ -340,8 +408,11 @@
    */
   window.addEventListener('pagehide', (e) => {
     if (e && e.persisted) return;
+    cancelHideSuspend();
+    backgroundSuspended = true;
     runtimeStarted = false;
     try { KH.destroy(); } catch (err) { /* 页面正在销毁，忽略 */ }
+    releaseTabResources();
     markState(false);
   });
 

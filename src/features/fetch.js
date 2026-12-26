@@ -164,6 +164,15 @@
   const localPdfBusy = new Map();
   const localPdfBad = new Map();
   let localPdfBytesTotal = 0;
+  let localPdfEpoch = 0;
+  /* 【P1】标签页隐藏/下线时释放内容脚本内暂存的本地 PDF 字节；代次让在途 fetch 晚到后不再写回。 */
+  function clearLocalPdfCache() {
+    localPdfEpoch++;
+    localPdfStore.clear();
+    localPdfBusy.clear();
+    localPdfBad.clear();
+    localPdfBytesTotal = 0;
+  }
   function localPdfUrlOf(raw) {
     const s = String(raw == null ? '' : raw).trim();
     if (/^blob:.+/i.test(s)) return s;
@@ -201,9 +210,11 @@
     }
     if (localPdfBad.has(u)) return Promise.resolve(false);
     if (localPdfBusy.has(u)) return localPdfBusy.get(u);
+    const myEpoch = localPdfEpoch;
     const task = (async () => {
       try {
         const r = await fetch(u, { credentials: 'omit' });
+        if (myEpoch !== localPdfEpoch) return false;
         if (!r || !r.ok) return false;
         const declared = Number((r.headers && r.headers.get && r.headers.get('content-length')) || 0);
         if (declared > LOCAL_PDF_MAX) return false;
@@ -223,10 +234,11 @@
         localPdfBad.delete(u);
         return true;
       } catch (e) { return false; }
-      finally { localPdfBusy.delete(u); }
+        finally { if (myEpoch === localPdfEpoch) localPdfBusy.delete(u); }
     })();
     localPdfBusy.set(u, task);
     task.then((ok) => {
+      if (myEpoch !== localPdfEpoch) return;
       if (!ok) {
         localPdfBad.set(u, Date.now());
         if (localPdfBad.size > 32) {
@@ -3948,7 +3960,7 @@
     /* 【2026-11-18 用户口径】没有地址的 PDF 控件：只读判据 + 单测注入口（点一次→抓新标签地址） */
     AUTO_PDF_SEL, autoPdfHostOf, autoPdfControlOf, autoPdfOf, autoPdfKeyOf, autoPdfTokenKey, rememberAutoPdf, absPdfUrl, applyPdfStash,
     /* 【2.0.23.38】同页查看器的页面内 PDF：内容侧取字节，供 OCR 任务与灯箱原件共用 */
-    localPdfUrlOf, resolveLocalPdf, localPdfBytesOf,
+    localPdfUrlOf, resolveLocalPdf, localPdfBytesOf, clearLocalPdfCache,
     rowsToTableHtml, blockFor, triggerOk, fakeRightValue, nearestTable, isPlaceholderText,
     /* 图片选项（仅图片 / 前 N 张）：单测直接锁 */
     applyImgPolicy,

@@ -141,6 +141,11 @@
     /* 【第四轮 · 图片内存】笔记悬窗里的小图不常驻原图：内容脚本只把原图地址交给后台，
      * 后台按需取一次、缩成小尺寸 webp data URL 回传；原图解码用的位图与画布在 finally 里释放。 */
     IMG_THUMB: 'kh:img:thumb',
+    /* 【P1 · 多标签回收】面板销毁/标签页隐藏休眠时，通知后台取消该标签页还没开始的缩略图，
+     * 并中止正在 fetch 的缩略图；名额立即让给前台标签页。 */
+    IMG_THUMB_CANCEL: 'kh:img:thumbCancel',
+    /* 【P1 · 多标签回收】标签页进入后台休眠：释放该标签页在后台占用的 PDF 字节/OCR 队列。 */
+    TAB_SUSPEND: 'kh:tab:suspend',
     /* 【2.0.16.4 · 用户 m19483】只留太极AI：网页对话那三条（AI_WEB_OPEN/PROBE/NEW）已删除。
      * 这三条只服务设置页（登录 / 模型清单 / 退出），对话本身走 AI_CHAT，一律不开标签页。 */
     AI_TAIJI_LOGIN: 'kh:ai:taijiLogin',

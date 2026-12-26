@@ -9239,6 +9239,13 @@
       this.ctxSigCache = null;
       if (this._thumbObs) { this._thumbObs.disconnect(); this._thumbObs = null; }
       imgThumbs.clear();
+      /* 【P1】取消本标签页仍在后台排队的缩略图，正在 fetch 的也中止，位置留给前台页。 */
+      try {
+        if (KH.MSG && KH.MSG.IMG_THUMB_CANCEL && typeof chrome !== 'undefined' && chrome.runtime && typeof chrome.runtime.sendMessage === 'function') {
+          const p = chrome.runtime.sendMessage({ type: KH.MSG.IMG_THUMB_CANCEL });
+          if (p && typeof p.catch === 'function') p.catch(() => {});
+        }
+      } catch (e) { /* 扩展上下文失效时忽略 */ }
     }
   };
 

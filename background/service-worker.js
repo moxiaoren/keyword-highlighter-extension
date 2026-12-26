@@ -1198,16 +1198,48 @@ const IMG_THUMB_MS = 12000;
  * 本通道的并发（每张仍在完成/失败/超时后立刻 close 位图）；队列只存 Promise resolver，
  * 不存原图字节，页面关闭后回调自然落空，不跨会话保存任何内容。 */
 const IMG_THUMB_MAX_ACTIVE = 3;
-let imgThumbActive = 0;
+let imgThumbSeq = 0;
+const imgThumbActiveJobs = new Map();
 const imgThumbWaiters = [];
-function imgThumbAcquire() {
-  if (imgThumbActive < IMG_THUMB_MAX_ACTIVE) { imgThumbActive++; return Promise.resolve(); }
-  return new Promise((resolve) => { imgThumbWaiters.push(resolve); });
+function imgThumbAcquire(tabId, ctl) {
+  const id = ++imgThumbSeq;
+  if (imgThumbActiveJobs.size < IMG_THUMB_MAX_ACTIVE) {
+    imgThumbActiveJobs.set(id, { tabId: tabId, ctl: ctl });
+    return Promise.resolve(id);
+  }
+  return new Promise((resolve) => {
+    imgThumbWaiters.push({ id: id, tabId: tabId, ctl: ctl, cancelled: false, resolve: resolve });
+  });
 }
-function imgThumbRelease() {
-  const next = imgThumbWaiters.shift();
-  if (next) next();                 /* 名额直接转交，imgThumbActive 保持不超上限 */
-  else if (imgThumbActive > 0) imgThumbActive--;
+function imgThumbRelease(slot) {
+  imgThumbActiveJobs.delete(slot);
+  while (imgThumbWaiters.length) {
+    const next = imgThumbWaiters.shift();
+    if (next.cancelled) continue;
+    imgThumbActiveJobs.set(next.id, { tabId: next.tabId, ctl: next.ctl });
+    next.resolve(next.id);           /* 名额直接转交，活跃任务数保持不超上限 */
+    return;
+  }
+}
+/* 【P1 · 多标签回收】标签隐藏休眠/关闭/面板销毁时：排队中的直接撤回，正在 fetch 的中止，
+ * 名额立即让给前台标签页；解码中的位图仍由 imgThumb 的 finally close。 */
+function imgThumbCancelTab(tabId) {
+  if (tabId == null) return 0;
+  let n = 0;
+  for (let i = imgThumbWaiters.length - 1; i >= 0; i--) {
+    const w = imgThumbWaiters[i];
+    if (w.tabId !== tabId) continue;
+    imgThumbWaiters.splice(i, 1);
+    w.cancelled = true;
+    w.resolve(false);
+    n++;
+  }
+  for (const job of imgThumbActiveJobs.values()) {
+    if (job.tabId !== tabId) continue;
+    try { if (job.ctl) job.ctl.abort(); } catch (e) { /* ignore */ }
+    n++;
+  }
+  return n;
 }
 async function imgThumb(msg, sender) {
   const url = String((msg && msg.src) || '');
@@ -1219,8 +1251,10 @@ async function imgThumb(msg, sender) {
     const from = (sender && (sender.url || (sender.tab && sender.tab.url))) || '';
     if (from) sameOrigin = new URL(from).origin === target.origin;
   } catch (e) { sameOrigin = false; }
-  await imgThumbAcquire();
   const ctl = (typeof AbortController === 'function') ? new AbortController() : null;
+  const tabId = (sender && sender.tab && sender.tab.id != null) ? sender.tab.id : null;
+  const slot = await imgThumbAcquire(tabId, ctl);
+  if (!slot) return { ok: false, cancelled: true, error: '已取消' };
   const timer = ctl ? setTimeout(() => { try { ctl.abort(); } catch (e) { /* ignore */ } }, IMG_THUMB_MS) : null;
   let bmp = null;
   try {
@@ -1255,11 +1289,12 @@ async function imgThumb(msg, sender) {
     const bytes = new Uint8Array(await out.arrayBuffer());
     return { ok: true, dataUrl: 'data:' + (out.type || 'image/webp') + ';base64,' + b64OfBytes(bytes), w: w, h: h };
   } catch (e) {
+    if (ctl && ctl.signal && ctl.signal.aborted) return { ok: false, cancelled: true, error: '已取消' };
     return { ok: false, error: '生成小图失败：' + String((e && e.message) || e) };
   } finally {
     if (timer) clearTimeout(timer);
     if (bmp && typeof bmp.close === 'function') { try { bmp.close(); } catch (e) { /* ignore */ } }
-    imgThumbRelease();
+    imgThumbRelease(slot);
   }
 }
 /* 【2.0.22.2 · 用户 m04212】深查两道闸的第二道：请求已经发出去了，结果不能在页面刷新时丢。
@@ -1712,6 +1747,17 @@ const HANDLERS = {
   [MSG.PDF_BYTES]: (msg, sender) => pdfBytes(msg, sender),
   [MSG.QR_BYTES]: (msg, sender) => qrBytes(msg, sender),
   [MSG.IMG_THUMB]: (msg, sender) => imgThumb(msg, sender),
+  [MSG.IMG_THUMB_CANCEL]: (msg, sender) => ({
+    ok: true, cancelled: imgThumbCancelTab((sender && sender.tab && sender.tab.id != null) ? sender.tab.id : null)
+  }),
+  [MSG.TAB_SUSPEND]: (msg, sender) => {
+    const tabId = (sender && sender.tab && sender.tab.id != null) ? sender.tab.id : null;
+    if (tabId == null) return { ok: false };
+    try { self.OcrHost.cancelTab(tabId); } catch (e) { /* ignore */ }
+    try { if (self.KH && self.KH.PdfByteCache) self.KH.PdfByteCache.clearTab(tabId); } catch (e) { /* ignore */ }
+    imgThumbCancelTab(tabId);
+    return { ok: true };
+  },
   [MSG.OCR_IMAGE]: (msg, sender) => self.OcrHost.submitImage(msg, sender),
   /* PDF 抽文字：与图片共用一套路由与看门狗，只是 offscreen 那边不跑引擎 */
   [MSG.OCR_PDF]: (msg, sender) => ocrPdfWithSharedBytes(msg, sender),
@@ -1878,6 +1924,7 @@ chrome.runtime.onConnect.addListener((port) => {
 chrome.tabs.onRemoved.addListener((tabId) => {
   try { self.OcrHost.cancelTab(tabId); } catch (e) { /* ignore */ }
   try { if (self.KH && self.KH.PdfByteCache) self.KH.PdfByteCache.clearTab(tabId); } catch (e) { /* ignore */ }
+  try { imgThumbCancelTab(tabId); } catch (e) { /* ignore */ }
   TabDisabled.clearTab(tabId).catch(() => {});
   /* 需求⑦：关掉的若是专注页或临时启用页，清掉对应会话记录并通知其他页重算（焦点外的活动页会重新认领） */
   FocusMode.clearTab(tabId).then((changed) => { if (changed) notifyFocusChanged().catch(() => {}); }).catch(() => {});

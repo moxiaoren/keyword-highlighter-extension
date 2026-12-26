@@ -815,6 +815,10 @@
     setupVisibilityWatcher(cfg) {
       this._config = cfg || this._config;
       if (this._visHandler) document.removeEventListener('visibilitychange', this._visHandler);
+      /* 【P1】真实内容脚本由 content.js 统一管理前后台休眠与重建；调度器不再另挂一份
+       * 只清视觉的可见性回调，避免隐藏标签页被清两次、切回时与内容脚本抢重建。
+       * 单测直接调用本方法（未设置 _externalLifecycle）时仍保留旧口径。 */
+      if (this._externalLifecycle) { this._visHandler = null; return; }
       if (!this._config || this._config.suspendInactiveTab === false) return;
       this._visHandler = () => {
         /* 【2.0.23.35 专注模式】专注页 / 临时启用页在模式开启期间切走保留现场：
