@@ -425,33 +425,61 @@
 
   /* 【2.0.15 · P6】读的时候就清过期条目：原来只在命中判定里看 TTL，
    * 过期条目永远躺在存储里（200 条公司名/法人名），既占配额又长期留着企业标识。 */
-  async function readCache() {
-    try {
-      const o = await chrome.storage.local.get(CACHE_KEY);
-      const map = o && o[CACHE_KEY];
-      if (!map || typeof map !== 'object') return {};
-      const now = Date.now();
-      let dirty = false;
-      for (const k of Object.keys(map)) {
-        const v = map[k];
-        const ttl = v && v.miss ? (v.soft ? SOFT_MISS_TTL_MS : MISS_TTL_MS) : (v.ai ? AI_TTL_MS : TTL_MS);
-        const live = v && (now - (v.at || 0)) < ttl;
-        if (!live) { delete map[k]; dirty = true; }
-      }
-      if (dirty) { try { await chrome.storage.local.set({ [CACHE_KEY]: map }); } catch (e2) {} }
-      return map;
-    } catch (e) { return {}; }
+  /* 缓存读改写必须串行：查询并发时各自 readCache 拿到的旧快照，
+   * 结果回来直接整表写回会互相覆盖（后写的把另一家公司的结论删掉）。 */
+  let entityCacheTail = Promise.resolve();
+  function entityCacheTask(fn) {
+    const run = function () { return Promise.resolve().then(fn); };
+    const p = entityCacheTail.then(run, run);
+    entityCacheTail = p.then(function () {}, function () {});
+    return p;
   }
 
-  async function writeCache(map) {
-    try {
-      const keys = Object.keys(map);
-      if (keys.length > MAX_ENTRIES) {
-        keys.sort((a, b) => (map[a].at || 0) - (map[b].at || 0));
-        for (let i = 0; i < keys.length - MAX_ENTRIES; i++) delete map[keys[i]];
-      }
-      await chrome.storage.local.set({ [CACHE_KEY]: map });
-    } catch (e) { /* 写缓存失败不影响本次结果 */ }
+  function pruneEntityCache(map, now) {
+    let dirty = false;
+    for (const k of Object.keys(map)) {
+      const v = map[k];
+      const ttl = v && v.miss ? (v.soft ? SOFT_MISS_TTL_MS : MISS_TTL_MS) : (v.ai ? AI_TTL_MS : TTL_MS);
+      const live = v && (now - (v.at || 0)) < ttl;
+      if (!live) { delete map[k]; dirty = true; }
+    }
+    return dirty;
+  }
+
+  function trimEntityCache(map) {
+    const keys = Object.keys(map);
+    if (keys.length > MAX_ENTRIES) {
+      keys.sort((a, b) => (map[a].at || 0) - (map[b].at || 0));
+      for (let i = 0; i < keys.length - MAX_ENTRIES; i++) delete map[keys[i]];
+    }
+  }
+
+  async function readCache() {
+    return entityCacheTask(async function () {
+      try {
+        const o = await chrome.storage.local.get(CACHE_KEY);
+        const map = o && o[CACHE_KEY];
+        if (!map || typeof map !== 'object') return {};
+        if (pruneEntityCache(map, Date.now())) {
+          try { await chrome.storage.local.set({ [CACHE_KEY]: map }); } catch (e2) {}
+        }
+        return map;
+      } catch (e) { return {}; }
+    });
+  }
+
+  /* 只把本 key 的新结论并进 storage 当前最新内容，不拿查询开始时的旧快照覆盖别人。 */
+  async function writeCache(key, entry) {
+    return entityCacheTask(async function () {
+      try {
+        const o = await chrome.storage.local.get(CACHE_KEY);
+        const map = (o && o[CACHE_KEY] && typeof o[CACHE_KEY] === 'object') ? o[CACHE_KEY] : {};
+        pruneEntityCache(map, Date.now());
+        map[key] = entry;
+        trimEntityCache(map);
+        await chrome.storage.local.set({ [CACHE_KEY]: map });
+      } catch (e) { /* 写缓存失败不影响本次结果 */ }
+    });
   }
 
   /* 【2.0.19】通道开关只剩两条（搜狗 / 太极AI）：只有明确的 false 算关，缺键/坏值一律按开。
@@ -473,7 +501,9 @@
    * @param {{name:string}} msg
    * @returns {Promise<{ok:true, rep:string, source:string, cached?:boolean}|{ok:false, error:string}>}
    */
-  Entity.lookup = async function (msg) {
+  const ENTITY_INFLIGHT = new Map();
+
+  async function lookupEntity(msg) {
     const name = String((msg && msg.name) || '').trim();
     if (!name) return { ok: false, error: '公司名为空' };
     /* 单测把「搜狗先跑多久」压到毫秒级，否则每条 lookup 用例都要白等 1.5 秒。 */
@@ -537,14 +567,25 @@
       else startLater();
     });
     if (r && r.rep) {
-      cache[key] = { rep: r.rep, source: r.source, at: Date.now(), name: name, ai: r.source === 'ai' };
-      await writeCache(cache);
+      await writeCache(key, { rep: r.rep, source: r.source, at: Date.now(), name: name, ai: r.source === 'ai' });
       return { ok: true, rep: r.rep, source: r.source, name: name };
     }
     const errText = errors.join('；') || '查询失败';
-    cache[key] = { rep: '', miss: true, soft: SOFT_MISS_RE.test(errText), error: errText, at: Date.now(), name: name };
-    await writeCache(cache);
+    await writeCache(key, { rep: '', miss: true, soft: SOFT_MISS_RE.test(errText), error: errText, at: Date.now(), name: name });
     return { ok: false, error: errText, name: name };
+  }
+
+  Entity.lookup = function (msg) {
+    const name = String((msg && msg.name) || '').trim();
+    if (!name) return Promise.resolve({ ok: false, error: '公司名为空' });
+    const key = normName(name);
+    const old = ENTITY_INFLIGHT.get(key);
+    if (old) return old;
+    const p = lookupEntity(msg);
+    ENTITY_INFLIGHT.set(key, p);
+    const clear = function () { if (ENTITY_INFLIGHT.get(key) === p) ENTITY_INFLIGHT.delete(key); };
+    p.then(clear, clear);
+    return p;
   };
 
   /* 新通道也单独暴露：真机排障要看「搜狗这一步到底有没有打开/被拦」。 */
@@ -565,30 +606,49 @@
   };
   Entity.REL_TO_STATE = REL_TO_STATE;
 
-  async function readRelCache() {
-    try {
-      const o = await chrome.storage.local.get(REL_CACHE_KEY);
-      const map = o && o[REL_CACHE_KEY];
-      if (!map || typeof map !== 'object') return {};
-      const now = Date.now();
-      let dirty = false;
-      for (const k of Object.keys(map)) {
-        if (!map[k] || (now - (map[k].at || 0)) >= REL_TTL_MS) { delete map[k]; dirty = true; }
-      }
-      if (dirty) { try { await chrome.storage.local.set({ [REL_CACHE_KEY]: map }); } catch (e2) {} }
-      return map;
-    } catch (e) { return {}; }
+  let relCacheTail = Promise.resolve();
+  function relCacheTask(fn) {
+    const run = function () { return Promise.resolve().then(fn); };
+    const p = relCacheTail.then(run, run);
+    relCacheTail = p.then(function () {}, function () {});
+    return p;
   }
 
-  async function writeRelCache(map) {
-    try {
-      const keys = Object.keys(map);
-      if (keys.length > MAX_ENTRIES) {
-        keys.sort((a, b) => (map[a].at || 0) - (map[b].at || 0));
-        for (let i = 0; i < keys.length - MAX_ENTRIES; i++) delete map[keys[i]];
-      }
-      await chrome.storage.local.set({ [REL_CACHE_KEY]: map });
-    } catch (e) { /* 写缓存失败不影响本次结果 */ }
+  async function readRelCache() {
+    return relCacheTask(async function () {
+      try {
+        const o = await chrome.storage.local.get(REL_CACHE_KEY);
+        const map = o && o[REL_CACHE_KEY];
+        if (!map || typeof map !== 'object') return {};
+        const now = Date.now();
+        let dirty = false;
+        for (const k of Object.keys(map)) {
+          if (!map[k] || (now - (map[k].at || 0)) >= REL_TTL_MS) { delete map[k]; dirty = true; }
+        }
+        if (dirty) { try { await chrome.storage.local.set({ [REL_CACHE_KEY]: map }); } catch (e2) {} }
+        return map;
+      } catch (e) { return {}; }
+    });
+  }
+
+  async function writeRelCache(key, entry) {
+    return relCacheTask(async function () {
+      try {
+        const o = await chrome.storage.local.get(REL_CACHE_KEY);
+        const map = (o && o[REL_CACHE_KEY] && typeof o[REL_CACHE_KEY] === 'object') ? o[REL_CACHE_KEY] : {};
+        const now = Date.now();
+        for (const k of Object.keys(map)) {
+          if (!map[k] || (now - (map[k].at || 0)) >= REL_TTL_MS) delete map[k];
+        }
+        map[key] = entry;
+        const keys = Object.keys(map);
+        if (keys.length > MAX_ENTRIES) {
+          keys.sort((a, b) => (map[a].at || 0) - (map[b].at || 0));
+          for (let i = 0; i < keys.length - MAX_ENTRIES; i++) delete map[keys[i]];
+        }
+        await chrome.storage.local.set({ [REL_CACHE_KEY]: map });
+      } catch (e) { /* 写缓存失败不影响本次结果 */ }
+    });
   }
 
   async function fromAiRelation(a, b) {
@@ -613,7 +673,9 @@
    * 查两家公司的直接控股关联。仅 AI 推断（source:'ai', inferred:true），不是工商登记结果。
    * @param {{a:string,b:string}} msg
    */
-  Entity.relationLookup = async function (msg) {
+  const RELATION_INFLIGHT = new Map();
+
+  async function relationLookupInner(msg) {
     const a = String((msg && msg.a) || '').trim();
     const b = String((msg && msg.b) || '').trim();
     if (!a || !b) return { ok: false, error: '公司名为空' };
@@ -635,10 +697,24 @@
       return { ok: false, error: String((err && err.message) || err) };
     }
     if (out.relation !== 'unknown') {
-      cache[key] = { relation: out.relation, type: out.type, label: out.label, reason: out.reason, source: 'ai', at: Date.now() };
-      await writeRelCache(cache);
+      await writeRelCache(key, { relation: out.relation, type: out.type, label: out.label, reason: out.reason, source: 'ai', at: Date.now() });
     }
     return Object.assign({ ok: true }, out);
+  }
+
+  Entity.relationLookup = function (msg) {
+    const a = String((msg && msg.a) || '').trim();
+    const b = String((msg && msg.b) || '').trim();
+    if (!a || !b) return Promise.resolve({ ok: false, error: '公司名为空' });
+    if (normName(a) === normName(b)) return relationLookupInner(msg);
+    const key = [normName(a), normName(b)].sort().join('\u0001');
+    const old = RELATION_INFLIGHT.get(key);
+    if (old) return old;
+    const p = relationLookupInner(msg);
+    RELATION_INFLIGHT.set(key, p);
+    const clear = function () { if (RELATION_INFLIGHT.get(key) === p) RELATION_INFLIGHT.delete(key); };
+    p.then(clear, clear);
+    return p;
   };
   Entity.fromAiRelation = fromAiRelation;
 

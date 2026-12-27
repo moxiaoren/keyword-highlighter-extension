@@ -5998,9 +5998,22 @@
      */
     applyRiskDisk(next) {
       if (!this._riskMap || !next || typeof next !== 'object') return false;
+      const RA = (typeof KH !== 'undefined' && KH && KH.RiskAudit) || null;
       const before = this._riskMap;
       const merged = this.mergeRiskMap(before, next);
       let changed = false;
+      try {
+        /* 这里只做容量兜底（外部回声里 [at] 可能很旧，单测也用极小 at 模拟同值回声，
+         * 若在这里按 TTL 删会把“没变化的回声”误判成刷新）。过期条目由读盘/入队/落账/发送前裁。 */
+        if (RA) {
+          const cap = Number(RA.CACHE_MAX) > 0 ? Math.floor(RA.CACHE_MAX) : 300;
+          const keys = Object.keys(merged);
+          if (keys.length > cap) {
+            keys.sort((a, b) => (Number(merged[a] && merged[a].at) || 0) - (Number(merged[b] && merged[b].at) || 0));
+            for (let i = 0; i < keys.length - cap; i++) { delete merged[keys[i]]; changed = true; }
+          }
+        }
+      } catch (e) { /* 裁剪失败仍按合并结果刷新 */ }
       Object.keys(next).forEach((k) => { if (merged[k] !== before[k]) changed = true; });
       if (!changed) return false;
       this._riskMap = merged;
@@ -6065,6 +6078,11 @@
        * 每个用到它的方法各自取一次，别再依赖外层的 RA。 */
       const RA = (typeof KH !== 'undefined' && KH && KH.RiskAudit) || null;
       try {
+        /* 页面内存表也必须遵守与后台相同的上限/过期规则：扩展路径只发送不落盘，
+         * 若不在这里裁，长时间不重开面板会只增不减，并且整表 clone 会越来越贵。 */
+        if (this._riskMap && RA && typeof RA.trimCache === 'function') {
+          try { RA.trimCache(this._riskMap); } catch (e) { /* 裁不动按原样发送 */ }
+        }
         const api = (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) ? chrome.storage.local : null;
         if (!api) return;
         /* 扩展运行时：交给后台串行合并写（RISK_CACHE_PUT），页面不再各自 get→整表 set。
@@ -6127,6 +6145,9 @@
       else if (prev && prev.prev) job.prev = prev.prev;
       this._riskMap[key] = { at: Date.now(), pending: true };
       if (job.prev) this._riskMap[key].prev = job.prev;
+      try {
+        if (RA && typeof RA.trimCache === 'function') RA.trimCache(this._riskMap);
+      } catch (e) { /* 裁剪失败不阻断入队 */ }
       this.saveRiskCache();
       if (front) this._riskQueue.unshift(job); else this._riskQueue.push(job);
       if (manual) {
@@ -6224,6 +6245,7 @@
     riskSettle(job, res, late) {
       const key = job && job.key;
       if (!key) return;
+      const RA = (typeof KH !== 'undefined' && KH && KH.RiskAudit) || null;
       /* 面板销毁后旧 job 的迟到回执（含晚到成功）一律不入账，避免给已清空的状态重新排定时器。 */
       if (job.epoch != null && job.epoch !== (this.epoch || 0)) return;
       /* 【2.0.23.36】切走/返回/手动重查可能已开了新代次：旧请求的成功、超时或失败一律丢弃。 */
@@ -6244,6 +6266,9 @@
         this._riskMap[key] = prev || { at: Date.now(), verdict: '', iconRisk: 'unknown', error: String((res && res.error) || '没拿到结论'), text: String((res && res.text) || '').slice(0, 400) };
       }
       if (this._riskPending) delete this._riskPending[key];
+      try {
+        if (RA && typeof RA.trimCache === 'function') RA.trimCache(this._riskMap);
+      } catch (e) { /* 裁剪失败不阻断结论落账 */ }
       this.saveRiskCache();
       this.paintVerdictsAll();
     },
@@ -6628,6 +6653,14 @@
       if (entTr.getAttribute('data-kh-ent-sig') === sig) return;
       entTr.setAttribute('data-kh-ent-sig', sig);
       devTr.setAttribute('data-kh-ent-sig', sig);
+      /* 卡片切到下一页时只是从 body 暂时摘下，并没有销毁：查询回来时 el/table 暂时
+       * disconnected 是正常场景。此时必须把签名一起撤掉，否则切回本页时 renderItems
+       * 重新 paintEntity 会被旧签名挡住，结论永远不显示。 */
+      const entGone = () => !!((el && el.isConnected === false) || (table && table.isConnected === false));
+      const clearEntSig = () => {
+        try { entTr.removeAttribute('data-kh-ent-sig'); } catch (e) { /* 旧节点已移除 */ }
+        try { devTr.removeAttribute('data-kh-ent-sig'); } catch (e) { /* 旧节点已移除 */ }
+      };
       /* 兼容两种回法：字符串（老写法 / 单测打的桩）与 { rep, timedOut }（lookupEntity 现在给这个）。 */
       const asSide = (v) => (v && typeof v === 'object')
         ? { rep: String(v.rep || ''), timedOut: !!v.timedOut, error: String(v.error || ''), source: String(v.source || '') }
@@ -6640,8 +6673,7 @@
         const reps = [sides0[0].rep, sides0[1].rep];
         const timedOut = !!(sides0[0].timedOut || sides0[1].timedOut);
         /* 卡片可能已经被下一次刷新换掉：旧节点不再画（新卡自己会重算）。 */
-        if (el && el.isConnected === false) return;
-        if (table && table.isConnected === false) return;
+        if (entGone()) { clearEntSig(); return; }
         const verdict = KH.Compare.legalRep({ name: dev, rep: reps[0] }, { name: ent, rep: reps[1] }).state;
         /* 查不到法人时把失败原因跟在后面（要登录 / 超时 / 站点改版），面板不再只有一个「未查明」。 */
         const why = (s) => (s.rep ? '' : (s.error ? '（' + s.error + '）' : ''));
@@ -6655,8 +6687,7 @@
           + '\n核准主体「' + ent + '」→ ' + (reps[1] || '未查到法人') + srcMark(sides0[1]) + why(sides0[1]);
 
         const finish = (rel) => {
-          if (el && el.isConnected === false) return;
-          if (table && table.isConnected === false) return;
+          if (entGone()) { clearEntSig(); return; }
           /* 【2026-12-14 · 优化四 + 用户补充】股权关联只能由 AI 推断，不是工商登记事实：
            * 默认关闭；即使用户主动开启，结果也只写进悬停说明，绝不覆盖原判定、颜色、勾叉，
            * 不参与风险计分，不影响任何现有功能。 */
@@ -6707,6 +6738,7 @@
           finish(null);
         }
       }).catch(() => {
+        if (entGone()) { clearEntSig(); return; }
         /* 查询失败 = 无法判断：与一致/不一致不同底色，并留标记与说明（不然失败和「没校验」长得一样）。 */
         /* 走到这里说明 Promise 链自己出错了，拿不到每一侧的结果：不能引用 then 里的 `sides`（越作用域）。 */
         const tip = '同法人校验：暂时判不了（查询失败）\n稍后重新打开这张卡会自动重查。';
@@ -6736,7 +6768,11 @@
         const obj = (hit && typeof hit === 'object') ? hit : { rep: String(hit || '') };
         return Promise.resolve({ rep: String(obj.rep || ''), timedOut: false, source: String(obj.source || '') });
       }
-      return new Promise((resolve) => {
+      /* 同面板内同一公司只保留一趟在途查询：多个挂载点/刷新重叠时不再各自发消息。 */
+      this._entPending = this._entPending || new Map();
+      if (this._entPending.has(key)) return this._entPending.get(key);
+      const epoch = this.epoch || 0;
+      const pending = new Promise((resolve) => {
         /* 【2.0.9 体检·稳定性】后台被回收时回调可能永远不来：20s 后按「未查明」收口，
          * 否则这层 Promise 和 paintEntity 的 .then 会一直挂着。 */
         let settled = false;
@@ -6761,7 +6797,7 @@
             if (api.runtime.lastError) { finish('', false, api.runtime.lastError.message || '后台通道没接通'); return; }
             const rep = (res && res.ok && res.rep) ? String(res.rep) : '';
             const why = rep ? '' : String((res && res.error) || '');
-            if (rep) {
+            if (rep && epoch === (this.epoch || 0)) {
               /*【2.0.8.12 性能】缓存原来无上限：一天里翻几十张网页面，公司名会一条条攒着不释放。
                 留最近 200 条足够（同一张卡内的重复查询都落在最近几十条里），超了就把最早的删掉。*/
               this._entCache.set(key, { rep: rep, source: String((res && res.source) || '') });
@@ -6774,6 +6810,12 @@
           });
         } catch (e) { finish(''); }
       });
+      this._entPending.set(key, pending);
+      const clear = () => {
+        if (this._entPending && this._entPending.get(key) === pending) this._entPending.delete(key);
+      };
+      pending.then(clear, clear);
+      return pending;
     },
 
     /**
@@ -6787,7 +6829,11 @@
       this._relCache = this._relCache || new Map();
       const key = [A, B].sort().join('\u0001');
       if (this._relCache.has(key)) return Promise.resolve(this._relCache.get(key));
-      return new Promise((resolve) => {
+      /* 同一对公司同时只允许一趟 AI 推断在途；换页后旧结果仍由缓存供切回复用。 */
+      this._relPending = this._relPending || new Map();
+      if (this._relPending.has(key)) return this._relPending.get(key);
+      const epoch = this.epoch || 0;
+      const pending = new Promise((resolve) => {
         let settled = false;
         let timer = 0;
         const finish = (v) => {
@@ -6795,7 +6841,7 @@
           settled = true;
           if (timer) { clearTimeout(timer); timer = 0; }
           const out = v && typeof v === 'object' ? v : { ok: false, error: '没有结论' };
-          if (out.ok && out.relation) {
+          if (out.ok && out.relation && epoch === (this.epoch || 0)) {
             this._relCache.set(key, out);
             if (this._relCache.size > 200) {
               const first = this._relCache.keys().next();
@@ -6819,6 +6865,12 @@
           });
         } catch (e) { finish({ ok: false, error: '查询失败' }); }
       });
+      this._relPending.set(key, pending);
+      const clear = () => {
+        if (this._relPending && this._relPending.get(key) === pending) this._relPending.delete(key);
+      };
+      pending.then(clear, clear);
+      return pending;
     },
 
     /**
@@ -9366,6 +9418,8 @@
       /* 面板级实体/关联缓存也随下线清空：它们虽各有 200 条上限，但换页换案例后旧公司数据不再有用。 */
       this._entCache = new Map();
       this._relCache = new Map();
+      this._entPending = new Map();
+      this._relPending = new Map();
       this._defaultSaving = null;
       this.tab = 'note';
       /* 【2.0.8.5】长连接也要断：不断的话后台会在端口上继续推 chunk，面板对象却已经没了。 */
@@ -10140,8 +10194,8 @@
   }
 
   /* 【用户 m07376 问题二】后台查到了晚到的法人结果 ⇒ 先把值塞进面板缓存，再重画一次。
-   * 重画走 `panel.refresh()`：`paintEntity` 的签名守卫要求行是新的，刷新恰好重建行；
-   * 而这一步的查询全打在缓存上，是同步的，不会再发网络请求。
+   * 重画走 `panel.refresh()`：复用卡会再次调用 `paintEntity`；这一步的查询命中面板缓存，
+   * 不会再发网络请求。若卡片暂时在别的页（已摘下 DOM），签名已清掉，切回时同样能画出。
    * 节流 300ms：同一张卡的两个公司名可能先后回来，别连着重画两次。 */
   let entReadyTimer = 0;
   const entReadyNames = [];
@@ -10149,7 +10203,7 @@
     const name = String((msg && msg.name) || '').trim();
     const rep = String((msg && msg.rep) || '').trim();
     if (!name || !rep) return;
-    if (panel._entCache && typeof panel._entCache.set === 'function') panel._entCache.set(name, rep);
+    if (panel._entCache && typeof panel._entCache.set === 'function') panel._entCache.set(name, { rep: rep, source: String((msg && msg.source) || '') });
     if (!panel.host) return;
     if (entReadyNames.indexOf(name) < 0) entReadyNames.push(name);
     if (entReadyTimer) return;

@@ -1781,7 +1781,7 @@ const HANDLERS = {
     if (tabId) {
       p.then((res) => {
         if (!res || !res.ok || !res.rep) return;
-        try { chrome.tabs.sendMessage(tabId, { type: MSG.ENTITY_READY, name: name, rep: String(res.rep) }); } catch (e) { /* 标签页已关 */ }
+        try { chrome.tabs.sendMessage(tabId, { type: MSG.ENTITY_READY, name: name, rep: String(res.rep), source: String(res.source || '') }); } catch (e) { /* 标签页已关 */ }
       }, () => { /* 查询失败：面板自己按未查明收口 */ });
     }
     return p;
