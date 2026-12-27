@@ -1566,12 +1566,13 @@ if (manifest && manifest.version) {
     problems.push('这些文件绕过 Store.patch 直接写 chrome.storage.local：' + rawWriters.join('、')
       + ' —— 配置键必须走 storage.js 的唯一信封；确实写缓存键就登记进 CACHE_WRITERS');
   }
-  /* service-worker 的直写必须只有一处，且写的是 RISK_CACHE_KEY（深查结论缓存），不许写配置键。 */
+  /* service-worker 的直写只允许后台唯一串行事务的两处缓存键：RISK_CACHE_KEY、REG_CACHE_KEY；不许写配置键。 */
   const swRaw = (() => { try { return strip(read('background/service-worker.js')); } catch (err) { return ''; } })();
   if (swRaw) {
     const swSets = (swRaw.match(/chrome\.storage\.local\.set\(/g) || []).length;
-    if (swSets > 1) problems.push('service-worker.js 直接写 storage 有 ' + swSets + ' 处（只允许深查缓存那一处）');
-    if (swSets === 1 && swRaw.indexOf('o[RISK_CACHE_KEY] = cur;') < 0) problems.push('service-worker.js 唯一的直写必须是 RISK_CACHE_KEY 缓存键');
+    if (swSets !== 2) problems.push('service-worker.js 直接写 storage 有 ' + swSets + ' 处（只允许深查、登记核验两处串行事务缓存键）');
+    if (swRaw.indexOf('o[RISK_CACHE_KEY] = cur;') < 0) problems.push('深查缓存事务必须写 RISK_CACHE_KEY 缓存键');
+    if (swRaw.indexOf('chrome.storage.local.set({ [REG_CACHE_KEY]: map }') < 0) problems.push('登记核验缓存事务必须写 REG_CACHE_KEY 缓存键');
   }
   let storage = '';
   try { storage = strip(read('src/platform/storage.js')); } catch (err) { problems.push('storage.js 读不到：' + err.message); }
@@ -1964,7 +1965,7 @@ if (manifest && manifest.version) {
   if (!/encodeMs: \(lastEncode && lastEncode\.ms\) \|\| 0/.test(IMG)) probs.push('编码耗时没进请求（卡在哪一步查不到）');
   /* ④ 监听不涨 + 表有上限 */
   if (!/listeners\.splice\(i, 1\)/.test(IMG)) probs.push('onChange 不返回注销函数（重载面板后旧回调还在被叫）');
-  if (!/const MANUAL_MAX = 100;/.test(IMG)) probs.push('manual 表没有上限（长会话只涨不降）');
+  if (!/const MANUAL_MAX = 200;/.test(IMG)) probs.push('manual 表上限未与统一缓存口径 200 对齐（长会话只涨不降）');
   if (!/if \(manual\.size > MANUAL_MAX\) \{/.test(IMG)) probs.push('manual 超限没淘汰');
   /* ⑤ 诊断读数与面板合并 */
   if (!/queueMax: QUEUE_MAX/.test(OC) || !/resultCacheSize: resultCache\.size/.test(OC)) probs.push('诊断口缺队列/缓存读数');

@@ -14,7 +14,8 @@
  *
  * 缓存形状（chrome.storage.local，键 = 编号本身）：
  *   { "2026SR0635345": { at: 1765…, state: "hit", owners: "…", softwareFullName: "…", … } }
- *   命中缓存 30 天、查不到 7 天；nologin / error 一律不写（否则一次掉线会把「查不到」钉住 7 天）。
+ *   命中与查不到统一最多 14 天、每类缓存独立最多 200 条；nologin / error 一律不写。
+ *   后台在返回前持久化结果，页面提交本地缓存条目；后台按键与时间串行合并落盘，页面监听 storage.onChanged 增量刷新。
  * ========================================================================= */
 (function () {
   'use strict';
@@ -22,12 +23,13 @@
   const V = (KH.OcrCopy && KH.OcrCopy.VIEW) || {};
   /* 协议里取（缺键会 throw，正是要它炸：别用 `|| 'kh:…'` 兜底把自己写成第二份真源）。 */
   const MSG = KH.needMsg ? KH.needMsg('REG_VERIFY') : 'kh:reg:verify';
+  const MSG_PUT = KH.needMsg ? KH.needMsg('REG_CACHE_PUT') : 'kh:reg:cachePut';
 
   const CACHE_KEY = 'khRegVerifyV1';
-  const TTL_HIT_MS = 30 * 864e5;   // 查到公开信息：30 天
-  const TTL_MISS_MS = 7 * 864e5;   // 站点明确说查不到：7 天
-  /* 核验缓存跨案例长期累积：过期项清掉，最多保留最近 600 条，避免本地存储无限膨胀。 */
-  const STORE_MAX_ENTRIES = 600;
+  const TTL_HIT_MS = 14 * 864e5;   // 查到公开信息：最多 14 天
+  const TTL_MISS_MS = 14 * 864e5;  // 站点明确说查不到：同样最多 14 天
+  /* 每类缓存独立上限：超过 14 天或 200 条任一条件即裁剪，避免本地存储无限膨胀。 */
+  const STORE_MAX_ENTRIES = 200;
   /* 站点自己的编号校验（前端正则）：软著登记号 20xxSR…、APP 认证号 20xxSA…。
    * 形状不对的编号一律不发请求 —— 发了也是 400，白白消耗一次配额。 */
   const RE_SR = /^2\d{3}SR[A-Z0-9]{4,9}$/;
@@ -107,7 +109,7 @@
     const keys = Object.keys((src && typeof src === 'object') ? src : {});
     for (let i = 0; i < keys.length; i++) {
       const e = src[keys[i]];
-      if (!e || !e.at || !isFresh(e, now)) continue;
+      if (!e || !e.at || !cacheable(e.state) || (e.state === 'hit' && !e.changeAware) || !isFresh(e, now)) continue;
       rows.push({ k: keys[i], e: e, at: e.at });
     }
     rows.sort(function (a, b) { return (b.at || 0) - (a.at || 0); });
@@ -141,11 +143,27 @@
   function saveCache() {
     try {
       store = pruneStore(store, Date.now());
-      const o = {};
-      o[CACHE_KEY] = store;
-      chrome.storage.local.set(o);
+      const entries = Object.assign({}, store);
+      if (chrome.runtime && typeof chrome.runtime.sendMessage === 'function') {
+        chrome.runtime.sendMessage({ type: MSG_PUT, entries: entries }, function () {
+          void ((chrome.runtime && chrome.runtime.lastError) || null);
+        });
+      }
     } catch (e) { /* 存不下就只留内存：下次重查，不影响正确性 */ }
   }
+  /* 其他标签页/后台落盘后只合并变化，不整页重绘；这里订阅一次，模块随扩展上下文释放。 */
+  try {
+    if (chrome.storage && chrome.storage.onChanged && typeof chrome.storage.onChanged.addListener === 'function') {
+      chrome.storage.onChanged.addListener(function (changes, area) {
+        if (area !== 'local' || !changes || !changes[CACHE_KEY]) return;
+        const disk = changes[CACHE_KEY].newValue || {};
+        const merged = mergeStore(store, disk);
+        store = pruneStore(merged, Date.now());
+        loaded = true;
+        notify();
+      });
+    }
+  } catch (e) { /* 旧内核无事件 API 时仍按点击/渲染时读盘回退 */ }
 
   /* ---------------- 官方主体（不是比对） ---------------- */
   /* 主体名归一只用于「官方名单是否已经完整落到卡片」的事实状态判断，不参与评分或判定。 */

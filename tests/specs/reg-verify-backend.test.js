@@ -17,11 +17,24 @@ function makeBackend(opts) {
   const start = sw.indexOf('const REG_VERIFY_INFLIGHT');
   const end = sw.indexOf('const HANDLERS = {', start);
   truthy(start > 0 && end > start, '必须从真实 service-worker 截取核验段');
-  const calls = { fetch: [], create: [], remove: [], get: [], query: [], exec: [] };
+  const calls = { fetch: [], create: [], remove: [], get: [], query: [], exec: [], cacheGet: 0, cacheSet: 0 };
   let nextId = 50;
   const listeners = [];
   const tabs = (opts.tabs || []).map(t => Object.assign({}, t));
+  const mem = opts.mem || {};
+  const clone = (v) => v === undefined ? undefined : JSON.parse(JSON.stringify(v));
+  const cacheDelay = Number(opts.storageDelay) || 0;
   const chrome = {
+    storage: { local: {
+      get: (key, cb) => {
+        calls.cacheGet += 1;
+        setTimeout(() => cb({ [key]: clone(mem[key]) }), cacheDelay);
+      },
+      set: (obj, cb) => {
+        calls.cacheSet += 1;
+        setTimeout(() => { for (const k of Object.keys(obj)) mem[k] = clone(obj[k]); cb(); }, cacheDelay);
+      }
+    } },
     tabs: {
       query: async (q) => { calls.query.push(q); const origin = String(q.url || '').replace(/\/\*$/, ''); return tabs.filter(t => String(t.url || '').startsWith(origin)); },
       create: async (o) => { calls.create.push(o); const t = Object.assign({ id: ++nextId, active: false, status: opts.newTabStatus || 'loading', url: o.url }, opts.createdTab || {}); tabs.push(t); return t; },
@@ -55,9 +68,9 @@ function makeBackend(opts) {
     }
   };
   vm.createContext(ctx);
-  vm.runInContext(sw.slice(start, end) + '\nthis.__api = { regVerify, regQuery, regParse, regBase, REG_VERIFY_INFLIGHT };', ctx, { filename: 'service-worker.js#reg-verify' });
+  vm.runInContext(sw.slice(start, end) + '\nthis.__api = { regVerify, regQuery, regParse, regBase, REG_VERIFY_INFLIGHT, regCachePersist, regCacheMerge, regCacheTrim };', ctx, { filename: 'service-worker.js#reg-verify' });
   const cleanup = () => { for (const t of timers) clearTimeout(t); timers.clear(); };
-  return { api: ctx.__api, calls, chrome, cleanup };
+  return { api: ctx.__api, calls, chrome, cleanup, mem };
 }
 
 module.exports = async function run() {
@@ -188,5 +201,40 @@ module.exports = async function run() {
     /* 只有 R41、没有 R11（换发/补发场景）：拿 R41 当底仍能给出新名称 */
     const only = b.api.regParse([Object.assign({}, r41, { softwareFullName: '旧应用名称', owners: '' })]);
     eq(only.state, 'hit'); eq(only.softwareFullName, '新应用名称');
+  });
+
+  await test('★ 登记核验缓存并发：两个编号同时落盘不互相覆盖，不同键都保留', async () => {
+    const b = makeBackend({ tabs: [{ id: 7, url: ORIGIN, status: 'complete' }], storageDelay: 4 });
+    try {
+      const [a, c] = await Promise.all([
+        b.api.regVerify({ num: NUM, base: ORIGIN }),
+        b.api.regVerify({ num: '2025SR0239675', base: ORIGIN })
+      ]);
+      eq(a.data.state, 'hit'); eq(c.data.state, 'hit');
+      eq(b.calls.fetch.length, 2);
+      const map = b.mem.khRegVerifyV1 || {};
+      truthy(map[ORIGIN + '#' + NUM], '第一个编号的核验结论必须落盘');
+      truthy(map[ORIGIN + '#2025SR0239675'], '第二个编号的核验结论不能被旧快照覆盖');
+      eq(Object.keys(map).length, 2);
+    } finally { b.cleanup(); }
+  });
+
+  await test('★ 登记核验缓存统一14天/200条：过期和超出上限的最旧条目都清理', async () => {
+    const now = Date.now();
+    const seed = {};
+    for (let i = 0; i < 205; i++) seed['seed#' + i] = { state: 'miss', at: now - i * 1000 };
+    seed['seed#expired'] = { state: 'hit', changeAware: 1, at: now - 15 * 24 * 3600 * 1000 };
+    const b = makeBackend({ mem: { khRegVerifyV1: seed }, storageDelay: 1 });
+    try {
+      await b.api.regCachePersist('new#key', { state: 'miss' });
+      const map = b.mem.khRegVerifyV1;
+      eq(Object.keys(map).length, 200, '超过200条必须裁到200');
+      truthy(!map['seed#expired'], '超过14天的条目必须清理');
+      truthy(!map['seed#204'], '最旧的超限条目必须清理');
+      truthy(map['new#key'], '新写入条目保留');
+      /* 同键旧版本回写不得覆盖更新的结论 */
+      await b.api.regCacheMerge({ entries: { 'new#key': { state: 'hit', changeAware: 1, at: now - 1000 } } });
+      eq(b.mem.khRegVerifyV1['new#key'].state, 'miss', '较旧的同键结论不得覆盖较新的结论');
+    } finally { b.cleanup(); }
   });
 };

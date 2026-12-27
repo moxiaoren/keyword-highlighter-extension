@@ -16,7 +16,8 @@
   const KH = (window.KH = window.KH || {});
 
   const MAX_EDGE = 1024;   // 解码前缩边上限：图标本就小，这条只为防超大图拖慢主线程
-  const CACHE_MAX = 64;    // 认过的图按 src 记忆（'' = 认过、不是二维码），避免每次重建都重算
+  const CACHE_MAX = 200;   // 与扩展内缓存统一：每类独立 14 天 / 200 条（'' = 认过、不是二维码）
+  const CACHE_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 
   const cache = new Map();
   const notes = new Map();  // src → 读不到像素/解码失败时的具体说明（不缓存「跨域失败」，下轮可重试）
@@ -155,12 +156,25 @@
 
   function remember(src, text, note) {
     if (!src) return;
-    if (cache.size >= CACHE_MAX) {
+    const now = Date.now();
+    for (const [k, v] of Array.from(cache)) {
+      if (!v || !v.at || (now - v.at) > CACHE_TTL_MS) { cache.delete(k); notes.delete(k); }
+    }
+    cache.delete(src);
+    while (cache.size >= CACHE_MAX) {
       const first = cache.keys().next();
       if (first && !first.done) { cache.delete(first.value); notes.delete(first.value); }
     }
-    cache.set(src, String(text || ''));
+    cache.set(src, { text: String(text || ''), at: now });
     if (note) notes.set(src, String(note)); else notes.delete(src);
+  }
+  function cacheGet(src) {
+    const rec = cache.get(src);
+    if (!rec) return undefined;
+    if (!rec.at || (Date.now() - rec.at) > CACHE_TTL_MS) { cache.delete(src); notes.delete(src); return undefined; }
+    cache.delete(src);
+    cache.set(src, rec);
+    return rec.text;
   }
 
   /* ---------------- 徽标与浮层 ---------------- */
@@ -209,7 +223,7 @@
     const doc = cell.ownerDocument || document;
     const open = cell.querySelector && cell.querySelector('.kh-qr-pop');
     if (open) { closePop(open); return; }
-    const text = String(cache.get(src) || '');
+    const text = String(cacheGet(src) || '');
     const note = String(notes.get(src) || '');
     const scanning = !!(cell.querySelector && cell.querySelector('.kh-qr-badge[data-scanning]'));
     /* 【2.0.20.9 · 用户 m18532】结果常显：不再「认出才挂徽标」，没扫出也照样能点开，写明「未扫到」。 */
@@ -409,7 +423,7 @@
   }
 
   function schedule(img, src, cell, badge) {
-    const hit = cache.get(src);
+    const hit = cacheGet(src);
     if (hit !== undefined) {
       /* 认过（含「不是二维码」）：成功就直接还原成展开子项，避免卡片重建后只留一个已识别角标。 */
       if (hit) { if (cell && typeof cell.querySelector === 'function') renderSuccess(cell, hit); return; }

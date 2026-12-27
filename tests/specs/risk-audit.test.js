@@ -229,7 +229,8 @@ module.exports = async function run() {
   });
 
   await test('★ 2.0.19 风险缓存剔除：过期直接删、超上限删最旧，页脚写回前也裁（体检）', () => {
-    eq(R.CACHE_MAX, 300, '条数上限是常量，便于以后按数据调');
+    eq(R.CACHE_MAX, 200, '每个缓存独立 200 条上限');
+    eq(R.AI_TTL, 14 * 24 * 60 * 60 * 1000, '每个缓存独立 14 天过期');
     const now = Date.now();
     const cache = {
       fresh1: { at: now - 1000, verdict: 'safe' },

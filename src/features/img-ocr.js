@@ -60,6 +60,7 @@
   const MIN_EDGE = 24;
   /** 按图片地址缓存识别文本（跨重建复用）；上限防止长会话里无限增长 */
   const CACHE_MAX = 200;
+  const CACHE_TTL_MS = 14 * 24 * 60 * 60 * 1000;
   /** 同时最多提交几张（引擎侧本来就是串行的，这里只是别把消息队列灌爆） */
   const MAX_INFLIGHT = 4;
   /* 【2.0.12.10 性能·旧页拖累】这一"页"的身份。
@@ -112,8 +113,9 @@
    */
   const manual = new Map();
   /** 【2.0.22.9 · P2-2】右键识别的结果表也必须有上限：旧实现一页里右键几十上百张就只进不出，
-   *  每多一条面板就多画一张卡。100 条足够覆盖真实使用，超了丢最旧的（Map 天然保序）。 */
-  const MANUAL_MAX = 100;
+   *  每多一条面板就多画一张卡。与统一缓存口径一致为 200 条，超了丢最旧的（Map 天然保序）；
+   *  它属于当前页面会话的显式操作结果，随面板/页面销毁清空，不跨页面持久化。 */
+  const MANUAL_MAX = 200;
   /**
    * 【2.0.6.1 需求⑨】失败备忘：src → 失败时刻。引擎报错 / 超时后，同一张图在本会话里
    * 不再自动重排（`FAIL_MEMO_MS` 后放行一次）。没有这张表时，页面每次重扫都会把它当新条目
@@ -125,10 +127,10 @@
   /**
    * 【2.0.10 性能体检】这张表原来**没有上限**：长会话里一批图逐个失败（引擎报错 / 超时 /
    * 图里没字）就会一直往里堆，虽然每条只有几十字节，但它是"只进不出"的。
-   * 现在给硬上限 300：超了先清已过期的，再按插入顺序丢最旧的（Map 天然保序）。
+   * 现在给硬上限 200：超了先清已过期的，再按插入顺序丢最旧的（Map 天然保序）。
    * 丢掉的代价只是"再失败一次"，不会影响正确性。
    */
-  const FAIL_MAX = 300;
+  const FAIL_MAX = 200;
   /**
    * 【2.0.19.26 · 用户 m13012】失败**原因**表：src → `{ at, code, error }`。
    * `failSrc` 只记「什么时候失败的」，而面板重建条目时只拿得到这个时刻 ⇒ 只能说
@@ -222,19 +224,27 @@
 
   function cachePut(src, rec) {
     /* 真 LRU：重写已有键也要先删再插，否则它仍停在"最旧"位置，下一个新图会把它挤掉。 */
+    const now = Date.now();
+    const val = Object.assign({}, rec || {}, { at: (rec && rec.at) || now });
+    for (const [k, v] of Array.from(textCache)) {
+      if (!v || !v.at || (now - v.at) > CACHE_TTL_MS) textCache.delete(k);
+    }
     textCache.delete(src);
-    textCache.set(src, rec);
-    if (textCache.size > CACHE_MAX) {
+    textCache.set(src, val);
+    while (textCache.size > CACHE_MAX) {
       const oldest = textCache.keys().next();
-      if (!oldest.done) textCache.delete(oldest.value);
+      if (oldest.done) break;
+      textCache.delete(oldest.value);
     }
   }
   function cacheGet(src) {
     const c = textCache.get(src);
-    if (c !== undefined) { textCache.delete(src); textCache.set(src, c); }
+    if (c === undefined) return undefined;
+    if (!c.at || (Date.now() - c.at) > CACHE_TTL_MS) { textCache.delete(src); return undefined; }
+    textCache.delete(src); textCache.set(src, c);
     return c;
   }
-  /* 【P0 只读估算】LRU 只限制条数（200）；这里遍历当前条目估算文本与记录的大致体积，
+  /* 【P0 只读估算】LRU 限制条数（200）且每条最长留 14 天；这里遍历当前条目估算文本与记录的大致体积，
    * 仅供浸泡读数判断缓存是否会随长会话增长。不改 LRU 顺序、不保存副本。 */
   function cacheEstimate() {
     let chars = 0; let bytes = 0;

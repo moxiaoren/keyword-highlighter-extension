@@ -113,7 +113,7 @@ module.exports = async function run() {
     eq(typeof off1, 'function', '★ onChange 必须返回注销函数（旧实现只 push 不 pop，面板重载后旧回调还在被叫）');
     truthy(/listeners\.splice\(i, 1\)/.test(img), '注销必须真的从 listeners 里摘掉');
     off1();
-    truthy(/const MANUAL_MAX = 100;/.test(img), 'manual（右键条目）必须有上限，否则长会话里只涨不降');
+    truthy(/const MANUAL_MAX = 200;/.test(img), 'manual（右键条目）必须有上限且不超过统一口径 200');
     truthy(/if \(manual\.size > MANUAL_MAX\) \{/.test(img), '超限就要淘汰（否则只涨不降）');
     truthy(/const oldest = manual\.keys\(\)\.next\(\);/.test(img), '淘汰顺序按插入序：取 Map 的第一条（天然有序）');
     truthy(/if \(!oldest\.done && oldest\.value !== key\) manual\.delete\(oldest\.value\);/.test(img), '不许把刚写进去的那条自己删掉');

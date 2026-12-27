@@ -97,7 +97,7 @@ module.exports = async function run() {
 
   await test('★ 图片失败表有硬上限，且所有写入都走 noteFail', () => {
     const s = read('src/features/img-ocr.js');
-    truthy(/const FAIL_MAX = 300;/.test(s), '失败表要有硬上限 300');
+    truthy(/const FAIL_MAX = 200;/.test(s), '失败表与统一缓存口径一致：硬上限 200');
     truthy(/function noteFail\(src, at\)/.test(s), '写失败表要走 noteFail');
     truthy(/failSrc\.delete\(first\.value\)/.test(s), '超上限要按插入顺序丢最旧的');
     truthy(/noteFail\(rec\.src, t\)/.test(s), '超时路径要走 noteFail');

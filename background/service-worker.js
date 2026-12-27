@@ -1324,26 +1324,28 @@ const RISK_EPOCH = new Map();
 const RISK_CACHE_KEY = 'khRiskAuditV1';
 /* 与 src/features/risk-audit.js 的 AI_TTL / CACHE_MAX 一致；后台没有加载 risk-audit，
  * 在串行写入口做同一道过期与上限裁剪，避免后台回写把缓存变成只增不减。 */
-const RISK_CACHE_TTL = 30 * 24 * 60 * 60 * 1000;
-const RISK_CACHE_MAX = 300;
+const RISK_CACHE_TTL = 14 * 24 * 60 * 60 * 1000;
+const RISK_CACHE_MAX = 200;
 /* 后台是深查缓存的唯一合并写者：页面 pending/结论、后台 AI 回执全部串到这一条 Promise 链。
  * 串行化后每个事务都在上一个事务 set 完成后再 get，跨帧/跨上下文不会互相覆盖。 */
 let riskCacheTail = Promise.resolve();
 
 function trimRiskCache(cache, now) {
-  if (!cache || typeof cache !== 'object') return;
+  if (!cache || typeof cache !== 'object') return false;
+  let changed = false;
   const t = Number(now) > 0 ? Number(now) : Date.now();
   const keys = Object.keys(cache);
   for (let i = 0; i < keys.length; i++) {
     const it = cache[keys[i]];
     const at = (it && typeof it === 'object') ? Number(it.at) || 0 : 0;
-    if (!at || t - at > RISK_CACHE_TTL) delete cache[keys[i]];
+    if (!at || t - at > RISK_CACHE_TTL) { delete cache[keys[i]]; changed = true; }
   }
   const left = Object.keys(cache);
   if (left.length > RISK_CACHE_MAX) {
     left.sort((a, b) => (Number(cache[a] && cache[a].at) || 0) - (Number(cache[b] && cache[b].at) || 0));
-    for (let i = 0; i < left.length - RISK_CACHE_MAX; i++) delete cache[left[i]];
+    for (let i = 0; i < left.length - RISK_CACHE_MAX; i++) { delete cache[left[i]]; changed = true; }
   }
+  return changed;
 }
 
 function riskCacheTransact(mutate) {
@@ -1360,8 +1362,8 @@ function riskCacheTransact(mutate) {
           const cur = (v && v[RISK_CACHE_KEY] && typeof v[RISK_CACHE_KEY] === 'object') ? v[RISK_CACHE_KEY] : {};
           let changed = false;
           try { changed = mutate(cur) === true; } catch (e) { finish(false); return; }
-          if (!changed) { finish(true); return; }
-          trimRiskCache(cur);
+          const trimmed = trimRiskCache(cur);
+          if (!changed && !trimmed) { finish(true); return; }
           const o = {};
           o[RISK_CACHE_KEY] = cur;
           try {
@@ -1454,6 +1456,85 @@ function riskScan(msg, sender) {
  * 就关；关前先 `tabs.get`，用户正看着它就不关。绝不动用户自己的标签。
  * ========================================================================= */
 const REG_VERIFY_INFLIGHT = new Map();
+const REG_CACHE_KEY = 'khRegVerifyV1';
+const REG_CACHE_TTL_HIT = 14 * 24 * 3600 * 1000;
+const REG_CACHE_TTL_MISS = 14 * 24 * 3600 * 1000;
+const REG_CACHE_MAX = 200;
+let regCacheTail = Promise.resolve();
+function regCacheTask(fn) {
+  const run = () => Promise.resolve().then(fn);
+  const next = regCacheTail.then(run, run);
+  regCacheTail = next.then(() => undefined, () => undefined);
+  return next;
+}
+function regCacheRead() {
+  return new Promise((resolve) => {
+    try {
+      if (!chrome.storage || !chrome.storage.local) { resolve({}); return; }
+      chrome.storage.local.get(REG_CACHE_KEY, (res) => {
+        const map = (res && res[REG_CACHE_KEY]) || {};
+        resolve(map && typeof map === 'object' ? map : {});
+      });
+    } catch (e) { resolve({}); }
+  });
+}
+function regCacheTrim(cache, now) {
+  now = now || Date.now();
+  for (const key of Object.keys(cache)) {
+    const e = cache[key];
+    if (!e || typeof e !== 'object' || !e.at) { delete cache[key]; continue; }
+    const ttl = e.state === 'hit' ? REG_CACHE_TTL_HIT : (e.state === 'miss' ? REG_CACHE_TTL_MISS : -1);
+    if (ttl < 0 || (e.state === 'hit' && !e.changeAware) || (now - e.at) > ttl) delete cache[key];
+  }
+  const keys = Object.keys(cache).sort((a, b) => (cache[b].at || 0) - (cache[a].at || 0));
+  for (let i = REG_CACHE_MAX; i < keys.length; i++) delete cache[keys[i]];
+  return cache;
+}
+function regCacheWrite(map) {
+  return new Promise((resolve) => {
+    try {
+      if (!chrome.storage || !chrome.storage.local) { resolve(); return; }
+      chrome.storage.local.set({ [REG_CACHE_KEY]: map }, () => {
+        void ((chrome.runtime && chrome.runtime.lastError) || null);
+        resolve();
+      });
+    } catch (e) { resolve(); }
+  });
+}
+/* 后台是登记核验缓存的唯一落盘者：两个标签同时得到结果时，后完成者不能拿旧快照盖掉先完成者。 */
+function regCacheTransact(mutate) {
+  return regCacheTask(async () => {
+    const map = await regCacheRead();
+    regCacheTrim(map, Date.now());
+    if (typeof mutate === 'function') mutate(map);
+    regCacheTrim(map, Date.now());
+    await regCacheWrite(map);
+    return map;
+  });
+}
+function regMergeEntries(map, entries) {
+  if (!entries || typeof entries !== 'object') return;
+  for (const key of Object.keys(entries)) {
+    const e = entries[key];
+    if (!e || typeof e !== 'object' || !Number.isFinite(Number(e.at))) continue;
+    if (e.state !== 'hit' && e.state !== 'miss') continue;
+    if (e.state === 'hit' && !e.changeAware) continue;
+    const prev = map[key];
+    if (!prev || Number(e.at) >= Number(prev.at || 0)) map[key] = Object.assign({}, e, { at: Number(e.at) });
+  }
+}
+async function regCachePersist(key, data) {
+  if (!data || (data.state !== 'hit' && data.state !== 'miss')) return;
+  const entry = Object.assign({}, data, { at: Date.now() });
+  if (entry.state === 'hit' && !entry.changeAware) entry.changeAware = 1;
+  await regCacheTransact((map) => { regMergeEntries(map, { [key]: entry }); });
+}
+async function regCacheMerge(msg) {
+  const entries = msg && msg.entries;
+  if (!entries || typeof entries !== 'object') return { ok: false };
+  const map = await regCacheTransact((m) => { regMergeEntries(m, entries); });
+  return { ok: true, kept: Object.keys(map).length };
+}
 const REG_SITE_DEFAULT = 'http://118.186.244.183:7280';
 const REG_TAB_WAIT_MS = 12000;
 const REG_NUM_RE = /^(?:2\d{3}SR[A-Z0-9]{4,9}|20(?:2[2-9]|[3-9]\d)SA\d{7})$/;
@@ -1685,7 +1766,10 @@ async function regVerify(msg) {
     try {
       const token = await regTokenFrom(tabId);
       if (!token) return { ok: true, data: { state: 'nologin' } };
-      return { ok: true, data: await regQuery(origin, token, num) };
+      const data = await regQuery(origin, token, num);
+      /* 先由后台持久化再回包：内容页关闭/切走不会把已查到的结论一起丢掉。 */
+      await regCachePersist(key, data);
+      return { ok: true, data: data };
     } finally {
       if (owned) await regDropOwnedTab(tabId);
     }
@@ -1791,7 +1875,7 @@ const HANDLERS = {
   [MSG.RELATION_LOOKUP]: (msg) => self.KH.Entity.relationLookup(msg || {}),
 
   /* ---- 【2.0.8.15 需求①】隐私政策链接正文（用户口径：打开链接明明有，判定却说没有）----
-   * 内容脚本里的 fetch 按页面来源走 CORS，政策站点不会放行；这里用扩展来源抓 + 7 天缓存，
+   * 内容脚本里的 fetch 按页面来源走 CORS，政策站点不会放行；这里用扩展来源抓 + 最长 14 天 / 200 条缓存，
    * 只回 HTML 正文文字，抓不到就 `{ok:false, reason}`，面板退回卡片抓取值并写明原因。 */
   [MSG.POLICY_TEXT]: (msg) => self.KH.Policy.fetchText((msg && msg.url) || '', { hints: (msg && msg.hints) || [] }),
   /* 【2.0.14.6 · A 档】机会式缓存：用户自己打开过的政策页，内容脚本把正文送回后台存缓存。只读、无网络。 */
@@ -1872,6 +1956,7 @@ const HANDLERS = {
   [MSG.OCR_WARM]: () => self.OcrHost.warm(),
   /* 登记号核验：内容脚本只发编号，这里读站点登录态 + 发一次综合查询（见文件上方的 regVerify）。 */
   [MSG.REG_VERIFY]: (msg) => regVerify(msg),
+  [MSG.REG_CACHE_PUT]: async (msg) => regCacheMerge(msg || {}),
 };
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {

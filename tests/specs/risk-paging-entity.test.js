@@ -102,7 +102,7 @@ module.exports = async function run() {
 
   suite('2.0.24.9 · 跨页与并发：AI 深查 / 法人核验闭环');
 
-  await test('★ AI 深查：页面内存表在入队、合并、发送前都守住 300 条上限，pending 不被误裁', () => {
+  await test('★ AI 深查：页面内存表在入队、合并、发送前都守住 200 条上限，pending 不被误裁', () => {
     const now = Date.now();
     const p = freshPanel();
     p._riskMap = {};
@@ -114,7 +114,7 @@ module.exports = async function run() {
     for (let i = 0; i < 305; i++) p._riskMap['old' + i] = { at: now - 100000 - i, verdict: 'safe' };
     p.riskEnqueue('fresh', '测试应用', '', '测试开发者', 'com.example.app', false);
     truthy(p._riskMap.fresh && p._riskMap.fresh.pending, '新入队 pending 不能被裁掉');
-    truthy(Object.keys(p._riskMap).length <= 300, '入队后内存表不超过 300 条');
+      truthy(Object.keys(p._riskMap).length <= 200, '入队后内存表不超过 200 条');
 
     const p2 = freshPanel();
     p2._riskMap = {};
@@ -122,7 +122,7 @@ module.exports = async function run() {
     const incoming = {};
     for (let i = 0; i < 20; i++) incoming['new' + i] = { at: now + 10 + i, verdict: 'risky' };
     eq(p2.applyRiskDisk(incoming), true);
-    truthy(Object.keys(p2._riskMap).length <= 300, '外部合并后内存表不超过 300 条');
+      truthy(Object.keys(p2._riskMap).length <= 200, '外部合并后内存表不超过 200 条');
     truthy(p2._riskMap.new19 && p2._riskMap.new19.verdict === 'risky', '较新的外部结论保留');
 
     let sent = null;
@@ -136,8 +136,8 @@ module.exports = async function run() {
       for (let i = 0; i < 305; i++) p3._riskMap['s' + i] = { at: now - i * 1000, verdict: 'safe' };
       p3.riskFlush();
       truthy(sent && sent.type === KH.MSG.RISK_CACHE_PUT, '发送前应走 RISK_CACHE_PUT');
-      truthy(Object.keys(sent.entries).length <= 300, '发往后台的整表快照也必须 ≤300 条，不能把溢出风险丢给消息通道');
-      truthy(Object.keys(p3._riskMap).length <= 300, '发送后本页内存表也已裁剪');
+      truthy(Object.keys(sent.entries).length <= 200, '发往后台的整表快照也必须 ≤200 条，不能把溢出风险丢给消息通道');
+      truthy(Object.keys(p3._riskMap).length <= 200, '发送后本页内存表也已裁剪');
     } finally {
       global.chrome = originalChrome;
     }
@@ -292,6 +292,26 @@ module.exports = async function run() {
     } finally { /* 无后台定时器需清 */ }
   });
 
+  await test('★ 后台法人缓存统一14天/200条：读时裁剪过期与最旧条目，命中结论仍可复用', async () => {
+    const box = loadEntity();
+    const E = box.Entity;
+    const now = Date.now();
+    const seed = { '甲公司': { rep: '张三', source: 'sogou', at: now + 1000, name: '甲公司' } };
+    for (let i = 0; i < 205; i++) seed['seed' + i] = { rep: '法人' + i, source: 'sogou', at: now - i * 1000 };
+    seed['expiredHit'] = { rep: '旧法人', source: 'sogou', at: now - 15 * 24 * 3600 * 1000 };
+    seed['expiredMiss'] = { rep: '', miss: true, error: '未查到', at: now - 15 * 24 * 3600 * 1000 };
+    seed['expiredAi'] = { rep: '旧推断', source: 'ai', ai: true, at: now - 15 * 24 * 3600 * 1000 };
+    box.mem.khEntityCacheV2 = seed;
+    const got = await E.lookup({ name: '甲公司' });
+    truthy(got && got.ok && got.rep === '张三' && got.cached === true, '裁剪时不能丢掉仍新鲜的命中结论');
+    const map = box.mem.khEntityCacheV2;
+    eq(Object.keys(map).length, 200, '超过200条的法人缓存必须裁到200');
+    truthy(map['甲公司'], '本次命中的较新条目保留');
+    truthy(!map['seed204'], '超过上限的最旧条目必须清理');
+    truthy(!map.expiredHit && !map.expiredMiss && !map.expiredAi, '超过14天的命中/查无/AI结论必须清理');
+    eq(box.calls.rep.length, 0, '缓存命中不得触发AI查询');
+  });
+
   await test('★ 后台关联核验：同公司对并发只问一次 AI，结果落盘后复用；不同公司对结果串行合并', async () => {
     const box = loadEntity();
     const E = box.Entity;
@@ -315,6 +335,26 @@ module.exports = async function run() {
     const again = await E.relationLookup({ a: '乙公司', b: '甲公司' });
     truthy(again && again.cached === true && again.relation === 'related', '再次查询应命中关系缓存');
     eq(box.calls.rel.length, 2, '缓存命中不得重复调用 AI');
+  });
+
+  await test('★ 后台关联缓存统一14天/200条：读时裁剪过期与最旧条目，命中关系仍可复用', async () => {
+    const box = loadEntity();
+    const E = box.Entity;
+    const now = Date.now();
+    const pairKey = ['甲公司', '乙公司'].sort().join('\u0001');
+    const seed = {};
+    seed[pairKey] = { relation: 'related', type: 'mutual', label: '相互持股', reason: '测试', source: 'ai', at: now + 1000 };
+    for (let i = 0; i < 205; i++) seed['seed' + i] = { relation: 'none', type: 'none', source: 'ai', at: now - i * 1000 };
+    seed.expired = { relation: 'related', type: 'mutual', source: 'ai', at: now - 15 * 24 * 3600 * 1000 };
+    box.mem.khEntityRelationCacheV1 = seed;
+    const got = await E.relationLookup({ a: '甲公司', b: '乙公司' });
+    truthy(got && got.ok && got.relation === 'related' && got.cached === true, '裁剪时不能丢掉仍新鲜的关系结论');
+    const map = box.mem.khEntityRelationCacheV1;
+    eq(Object.keys(map).length, 200, '超过200条的关联缓存必须裁到200');
+    truthy(map[pairKey], '本次命中的较新关系保留');
+    truthy(!map['seed204'], '超过上限的最旧关系条目必须清理');
+    truthy(!map.expired, '超过14天的关系结论必须清理');
+    eq(box.calls.rel.length, 0, '关系缓存命中不得触发AI查询');
   });
 
   await test('★ 面板关联核验：在途 Promise 复用、销毁后清在途表，迟到回执不写缓存', async () => {

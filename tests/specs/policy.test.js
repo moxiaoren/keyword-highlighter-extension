@@ -811,7 +811,7 @@ module.exports = async function run() {
     for (let i = 0; i < 5; i++) {
       old['https://old.test/p' + i] = { ok: true, text: '中'.repeat(150000), len: 150000, reason: '', via: 'fetch', truncated: false, at: now - (10 - i) * 1000 };
     }
-    old['https://expired.test/p'] = { ok: true, text: '这是早就过期的缓存'.repeat(1000), len: 10000, reason: '', via: 'fetch', truncated: false, at: now - 8 * 24 * 3600 * 1000 };
+    old['https://expired.test/p'] = { ok: true, text: '这是早就过期的缓存'.repeat(1000), len: 10000, reason: '', via: 'fetch', truncated: false, at: now - 15 * 24 * 3600 * 1000 };
     mem.khPolicyCacheV3 = old;
     const body = '本政策说明我们如何收集与使用个人信息：收集设备信息、日志信息与账号信息，并说明你享有的查询、更正与删除权利。';
     const w = await Policy.rememberText('https://new.test/privacy', body);
@@ -821,5 +821,59 @@ module.exports = async function run() {
     truthy(Policy.cacheBytes(map) <= 2 * 1024 * 1024, '落盘表必须不超过 2MB 真实 UTF-8 字节：' + Policy.cacheBytes(map));
     truthy(Object.keys(map).length < 6, '旧算法只数 UTF-16 字符会全留（6条）；真实字节预算必须淘汰最旧条目：' + Object.keys(map).length);
     truthy(map['https://new.test/privacy'], '刚写入的新条目不能先被淘汰');
+  });
+
+  await test('★ 政策机会式缓存并发写入不丢条目，且每条独立按14天/200条清理', async () => {
+    const { Policy, mem } = loadPolicy(async () => { throw new Error('不该联网'); });
+    const body = '本政策说明我们如何收集与使用个人信息：收集设备信息、日志信息与账号信息，并说明你享有的查询、更正与删除权利。';
+    const list = Array.from({ length: 12 }, (_, i) => 'https://open.test/privacy/' + i);
+    const got = await Promise.all(list.map((u) => Policy.rememberText(u, body)));
+    truthy(got.every((r) => r && r.ok), '12 条并发机会式写入都应成功');
+    const map = mem.khPolicyCacheV3 || {};
+    eq(list.filter((u) => map[u]).length, 12, '并发事务不得互相覆盖或丢条目');
+
+    const now = Date.now();
+    const bulk = {};
+    for (let i = 0; i < 205; i++) {
+      bulk['https://bulk.test/' + i] = { ok: true, text: '旧政策正文', len: 5, reason: '', via: 'fetch', truncated: false, at: now - i * 1000 };
+    }
+    bulk['https://bulk.test/expired'] = { ok: true, text: '过期政策正文', len: 6, reason: '', via: 'fetch', truncated: false, at: now - 15 * 24 * 3600 * 1000 };
+    mem.khPolicyCacheV3 = bulk;
+    const w = await Policy.rememberText('https://bulk.test/new', body);
+    truthy(w.ok);
+    const trim = mem.khPolicyCacheV3;
+    eq(Object.keys(trim).length, 200, '超过200条或14天的旧条目都应独立清理');
+    truthy(!trim['https://bulk.test/expired'], '过期条目必须清理');
+    truthy(!trim['https://bulk.test/204'], '最旧的超限条目必须清理');
+    truthy(trim['https://bulk.test/new'], '新写入的条目必须保留');
+  });
+
+  await test('★ 清空政策缓存后在途抓取不得回写旧结果', async () => {
+    let release;
+    let startedResolve;
+    const gate = new Promise((r) => { release = r; });
+    const started = new Promise((r) => { startedResolve = r; });
+    let first = true;
+    const { Policy, mem } = loadPolicy(async () => {
+      if (first) {
+        first = false;
+        startedResolve();
+        await gate;
+      }
+      return {
+        ok: true, status: 200, headers: { get: () => 'text/html; charset=utf-8' },
+        text: async () => '<html><body><h1>隐私政策</h1><p>本政策说明我们如何收集、保存与使用个人信息，并说明查询、更正和删除权利及保存期限。</p></body></html>'
+      };
+    });
+    const p = Policy.fetchText('https://race.test/privacy', { hints: [] });
+    await started;
+    await Policy.clearCache();
+    release();
+    const r = await p;
+    truthy(r.ok, JSON.stringify(r).slice(0, 160));
+    truthy(!(mem.khPolicyCacheV3 && mem.khPolicyCacheV3['https://race.test/privacy']), '清空前发起的旧抓取不能回写');
+    const r2 = await Policy.fetchText('https://after.test/privacy', { hints: [] });
+    truthy(r2.ok);
+    truthy(mem.khPolicyCacheV3 && mem.khPolicyCacheV3['https://after.test/privacy'], '清空之后新发起的抓取应恢复正常落盘');
   });
 };

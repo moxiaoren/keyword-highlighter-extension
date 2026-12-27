@@ -1860,18 +1860,33 @@
    * 【为什么引擎与语言包还进键】语言包决定模型（`pickLangs`，同一脚本的词取同一组包）、
    * 引擎决定识别路径（PP-OCR / Tesseract），结果不可互换。vendor 的 `globalImageCache`
    * 只认图像字节、不认语言 —— **不能**靠它跨档，只能自己按档隔离。
-   * 【上限】FIFO 64 张：一页里同一字段的图通常个位数，且每笔只是一段文本。
+   * 【上限】与扩展内缓存统一口径：每类独立 14 天 / 200 条，LRU，越线即清。
    * 【票 #53】放行只认 `denseRescaled`（空帧整帧放大重采，与关键词无关，换任何词都受益）；
    * `denseBanded` 是给**当时那个词**挑的档，只作诊断记录，不给别的词当放行证。 */
-  const RESULT_CACHE_MAX = 64;
+  const RESULT_CACHE_MAX = 200;
+  const RESULT_CACHE_TTL_MS = 14 * 24 * 60 * 60 * 1000;
   const resultCache = new Map();
 
   function resultCachePut(key, payload) {
     if (!key) return;
-    if (resultCache.size >= RESULT_CACHE_MAX) resultCache.delete(resultCache.keys().next().value);
-    resultCache.set(key, payload);
+    const now = Date.now();
+    for (const [k, v] of Array.from(resultCache)) {
+      if (!v || !v.at || (now - v.at) > RESULT_CACHE_TTL_MS) resultCache.delete(k);
+    }
+    resultCache.delete(key);
+    while (resultCache.size >= RESULT_CACHE_MAX) resultCache.delete(resultCache.keys().next().value);
+    resultCache.set(key, Object.assign({}, payload, { at: now }));
   }
-  /* 【P0 只读估算】结果缓存按条数封顶（64），但每条含全文、行与单元格文本，体积差异很大。
+  function resultCacheGet(key) {
+    if (!key) return null;
+    const hit = resultCache.get(key);
+    if (!hit) return null;
+    if (!hit.at || (Date.now() - hit.at) > RESULT_CACHE_TTL_MS) { resultCache.delete(key); return null; }
+    resultCache.delete(key);
+    resultCache.set(key, hit);
+    return hit;
+  }
+  /* 【P0 只读估算】结果缓存按条数封顶（200），但每条含全文、行与单元格文本，体积差异很大。
    * 诊断时按 JSON 字符串估算（约等于 UTF-8 字节，不含 JS 对象开销），只读不改缓存。 */
   function resultCacheEstimate() {
     let chars = 0; let bytes = 0;
@@ -2165,7 +2180,7 @@
       const imgHash = await bytesHashOf(got.blob);
       /* 键 = 字节 + 引擎 + 语言包（**不含关键词**，票 #33） */
       const cacheKey = imgHash ? [imgHash, kind, langs.join('+')].join('|') : '';
-      const cachedEntry = cacheKey ? resultCache.get(cacheKey) : null;
+      const cachedEntry = resultCacheGet(cacheKey);
       /* 【2.0.14 需求一】缓存放宽到「关键词无关」的那一档：只有这一遍已经把该试的都试完、
        * 仍然一个命中都没有（exhaustedAll）才允许换词复用 —— 那时换任何词都只会走同一条零命中
        * 路径（试转 / 密排切带都按「零命中」触发），结果必然与重跑一致。缓存那遍若命中了，

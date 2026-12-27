@@ -27,20 +27,17 @@
   const Entity = {};
   /* 【2.0.20.7 · 用户 m18262】缓存键升版：旧缓存里可能存着「已注销公司的法人」，不能继续命中。 */
   const CACHE_KEY = 'khEntityCacheV2';
-  /* 【2.0.15 · P6】7 天 → 24 小时：企业信息是「法人在不在」的瞬时判断，
-   * 留一天够用；留一周只是让企业名与法人名长期躺在本地。 */
-  const TTL_MS = 24 * 3600 * 1000;
-  /* 查不到的结论只留 6 小时：法人在公示系统里会变，也不该让一次站点抽风
-   * 判「永远查不到」。 */
-  const MISS_TTL_MS = 6 * 3600 * 1000;
+  /* 每类缓存独立 14 天 / 200 条，与扩展其余缓存统一；过期或超条数都会在读写时裁剪。 */
+  const TTL_MS = 14 * 24 * 3600 * 1000;
+  /* 确定性的查无结论与命中同样最多留 14 天；暂时性失败用下面的短冷却，不占长期结论。 */
+  const MISS_TTL_MS = 14 * 24 * 3600 * 1000;
   /* 【2026-11-22】被拦 / 没登录 / 超时是**暂时性**失败，只记 2 分钟：以前一律记 6 小时，
    * 一次验证码就把这家公司锁半天，用户按提示重试也只能看到同一个「无法核实」。 */
   const SOFT_MISS_TTL_MS = 2 * 60 * 1000;
   /* AI 兜底这一次请求的上限：和本地三家并发，超时就当它没答。 */
   const AI_FALLBACK_MS = 8000;
-  /* 【2.0.16】太极AI 兜底给出的法人只是「模型推断」，不该和站点抓来的同样信任一天；
-   * 单独压到 6 小时，过期后重新问一次。 */
-  const AI_TTL_MS = 6 * 3600 * 1000;
+  /* 模型推断仍是缓存条目，与其他企业缓存一样最多 14 天，并继续带 ai 标记供界面区分来源。 */
+  const AI_TTL_MS = 14 * 24 * 3600 * 1000;
   const SOFT_MISS_RE = /验证|没登录|被拦|拦截|超时/;
   const MAX_ENTRIES = 200;
   const TIMEOUT_MS = 12000;
@@ -385,7 +382,7 @@
     }
     /* 【2026-11-22】连打几次后搜狗会改给一个 5 KB 的拦截页（200，但正文只有「IP：… 访问时间：…」）。
      * 真实结果页 200+ KB，所以「太短」本身就是强信号 —— 比抠关键词稳，也避免把拦截页当成「这家公司不存在」
-     * 记进 6 小时硬负缓存。 */
+     * 记进硬负缓存（现在与其余核验缓存统一上限为 14 天 / 200 条）。 */
     if (html.length < 20000) {
       throw new Error('搜狗返回的是拦截页（' + html.length + ' 字节，过几分钟再试）');
     }
@@ -443,15 +440,18 @@
       const live = v && (now - (v.at || 0)) < ttl;
       if (!live) { delete map[k]; dirty = true; }
     }
+    if (trimEntityCache(map)) dirty = true;
     return dirty;
   }
 
   function trimEntityCache(map) {
+    let dirty = false;
     const keys = Object.keys(map);
     if (keys.length > MAX_ENTRIES) {
       keys.sort((a, b) => (map[a].at || 0) - (map[b].at || 0));
-      for (let i = 0; i < keys.length - MAX_ENTRIES; i++) delete map[keys[i]];
+      for (let i = 0; i < keys.length - MAX_ENTRIES; i++) { delete map[keys[i]]; dirty = true; }
     }
+    return dirty;
   }
 
   async function readCache() {
@@ -595,7 +595,7 @@
 
   /* ---------------- 【2026-12-14 · 优化四】股权直接关联（仅太极AI推断） ---------------- */
   const REL_CACHE_KEY = 'khEntityRelationCacheV1';
-  const REL_TTL_MS = 24 * 3600 * 1000;
+  const REL_TTL_MS = 14 * 24 * 3600 * 1000;
   const REL_TO_STATE = {
     mutual: { relation: 'related', label: '双方相互持股 / 互相控股' },
     'same-controller': { relation: 'related', label: '双方被同一家公司或同一实际控制人控股' },
@@ -620,15 +620,23 @@
         const o = await chrome.storage.local.get(REL_CACHE_KEY);
         const map = o && o[REL_CACHE_KEY];
         if (!map || typeof map !== 'object') return {};
-        const now = Date.now();
-        let dirty = false;
-        for (const k of Object.keys(map)) {
-          if (!map[k] || (now - (map[k].at || 0)) >= REL_TTL_MS) { delete map[k]; dirty = true; }
-        }
-        if (dirty) { try { await chrome.storage.local.set({ [REL_CACHE_KEY]: map }); } catch (e2) {} }
+        if (pruneRelCache(map, Date.now())) { try { await chrome.storage.local.set({ [REL_CACHE_KEY]: map }); } catch (e2) {} }
         return map;
       } catch (e) { return {}; }
     });
+  }
+
+  function pruneRelCache(map, now) {
+    let dirty = false;
+    for (const k of Object.keys(map)) {
+      if (!map[k] || (now - (map[k].at || 0)) >= REL_TTL_MS) { delete map[k]; dirty = true; }
+    }
+    const keys = Object.keys(map);
+    if (keys.length > MAX_ENTRIES) {
+      keys.sort((a, b) => (map[a].at || 0) - (map[b].at || 0));
+      for (let i = 0; i < keys.length - MAX_ENTRIES; i++) { delete map[keys[i]]; dirty = true; }
+    }
+    return dirty;
   }
 
   async function writeRelCache(key, entry) {
@@ -636,16 +644,9 @@
       try {
         const o = await chrome.storage.local.get(REL_CACHE_KEY);
         const map = (o && o[REL_CACHE_KEY] && typeof o[REL_CACHE_KEY] === 'object') ? o[REL_CACHE_KEY] : {};
-        const now = Date.now();
-        for (const k of Object.keys(map)) {
-          if (!map[k] || (now - (map[k].at || 0)) >= REL_TTL_MS) delete map[k];
-        }
+        pruneRelCache(map, Date.now());
         map[key] = entry;
-        const keys = Object.keys(map);
-        if (keys.length > MAX_ENTRIES) {
-          keys.sort((a, b) => (map[a].at || 0) - (map[b].at || 0));
-          for (let i = 0; i < keys.length - MAX_ENTRIES; i++) delete map[keys[i]];
-        }
+        pruneRelCache(map, Date.now());
         await chrome.storage.local.set({ [REL_CACHE_KEY]: map });
       } catch (e) { /* 写缓存失败不影响本次结果 */ }
     });

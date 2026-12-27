@@ -2,7 +2,7 @@
  * ----------------------------------------------------------------------------
  * 锁四件事：
  *   ① 后台把页面 pending/结论与 AI 回执串到同一条写队列，不再各自 get→整表 set 互相覆盖；
- *   ② 后台合并也做 30 天过期 + 300 条上限裁剪，旧代次回执不得落盘；
+ *   ② 后台合并也做 14 天过期 + 200 条上限裁剪，旧代次回执不得落盘；
  *   ③ 扩展环境的 riskFlush 走 RISK_CACHE_PUT 增量合并，不直接整表写 storage；
  *   ④ 面板销毁/换新代后迟到回执不入账；缓存读回已直接刷新徽标时不再多排一次 refresh。
  */
@@ -93,13 +93,34 @@ module.exports = async function run() {
     falsy(cache.a, '旧代次回执不得落盘');
     const now = Date.now();
     const bulk = {};
-    bulk.ttl = { at: now - 31 * 24 * 60 * 60 * 1000, verdict: 'old' };
-    for (let i = 0; i < 305; i++) bulk['k' + i] = { at: now - i * 1000, verdict: 'ok' };
+    bulk.ttl = { at: now - 15 * 24 * 60 * 60 * 1000, verdict: 'old' };
+    for (let i = 0; i < 205; i++) bulk['k' + i] = { at: now - i * 1000, verdict: 'ok' };
     await B.riskCacheMerge({ entries: bulk });
     cache = s.snapshot().khRiskAuditV1;
-    falsy(cache.ttl, '超过 30 天的条目应被裁掉');
-    eq(Object.keys(cache).length, 300, '缓存总条数不得超过 300');
-    truthy(!cache.k304 && cache.k0, '超限时裁掉 at 最旧的条目');
+    falsy(cache.ttl, '超过 14 天的条目应被裁掉');
+    eq(Object.keys(cache).length, 200, '缓存总条数不得超过 200');
+    truthy(!cache.k204 && cache.k0, '超限时裁掉 at 最旧的条目');
+  });
+
+  await test('★ 磁盘存量超限/过期但本次没有新条目时也要裁剪落盘，裁净后无变化不再写', async () => {
+    const s = mockStorage(1);
+    const B = makeBackground(sw)(s.chrome, 'khRiskAuditV1', new Map());
+    const now = Date.now();
+    const bulk = { expired: { at: now - 15 * 24 * 60 * 60 * 1000, verdict: 'old' } };
+    for (let i = 0; i < 205; i++) bulk['k' + i] = { at: now - i * 1000, verdict: 'safe' };
+    await new Promise((resolve) => s.chrome.storage.local.set({ khRiskAuditV1: bulk }, resolve));
+    const before = s.sets();
+    /* 与磁盘等值的最新条目不会让 mutate 返回 true，唯一写盘理由只能是 trim。 */
+    const r = await B.riskCacheMerge({ entries: { k0: { at: now, verdict: 'safe' } } });
+    eq(r.ok, true);
+    const cache = s.snapshot().khRiskAuditV1;
+    falsy(cache.expired, '本次无新条目也不能让过期缓存永久留在磁盘');
+    eq(Object.keys(cache).length, 200, '本次无新条目也不能让磁盘缓存超过 200 条');
+    truthy(!cache.k204 && cache.k0, '裁剪保留 at 最新的条目');
+    truthy(s.sets() > before, '裁剪后的表要落盘');
+    const afterTrim = s.sets();
+    await B.riskCacheMerge({ entries: { k0: { at: now, verdict: 'safe' } } });
+    eq(s.sets(), afterTrim, '已干净且无变化时不应重复写盘');
   });
 
   await test('★ riskFlush 走后台增量合并；缓存读回已刷徽标时不再多排 refresh', () => {

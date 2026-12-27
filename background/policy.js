@@ -31,21 +31,22 @@
 
 (function () {
   const Policy = {};
-  /* 缓存键升版：旧键里可能存着「模板正文/空壳」且 TTL 7 天，换了抓取策略也不能被它粘住。 */
+  /* 缓存键升版：旧键里可能存着「模板正文/空壳」，换了抓取策略也不能被它粘住；旧版历史 TTL 不再沿用。 */
   /* V3（2.0.12.2）：抓取策略改了（够长的模板页也要读渲染结果），旧缓存里可能粘着「模板正文」。 */
   const CACHE_KEY = 'khPolicyCacheV3';
-  const TTL_MS = 7 * 24 * 3600 * 1000;
-  /* 失败只记 1 小时：站点临时抽风/证书恢复后不该锁用户 7 天。 */
+  /* 全扩展缓存统一上限：每类缓存独立 14 天 / 200 条；字节与 QPS 保护是额外的安全阀。 */
+  const TTL_MS = 14 * 24 * 3600 * 1000;
+  /* 失败使用比正常条目更短的专用 TTL：站点临时抽风/证书恢复后不该让用户久等。 */
   /* 【2026-11-11】失败缓存从 1 小时缩到 10 分钟：协议/证书这类失败多半是瞬时的，
    * 修好后用户不该再等一小时才看到「其实能抓到」（sknow 案例里失败缓存正是「怎么改都没好」的一部分）。 */
   const TTL_FAIL_MS = 10 * 60 * 1000;
   /* 缓存正文没覆盖这次的目标词（页面可能更新了）时，10 分钟内不重复升级重抓，避免刷屏打站点。 */
   const RETRY_MS = 10 * 60 * 1000;
-  const MAX_ENTRIES = 80;
+  const MAX_ENTRIES = 200;
   const MAX_HTML = 400000;
-  /* 【2.0.15 · P1】单条正文上限 12 万字 → 4 万字：判定政策正文 4 万字足够，
-   * 80 条 × 12 万字 ≈ 9.6MB 会顶到 storage 配额，一旦写不进去，
-   * 同一个 storage.local 里的**用户配置**也会跟着写失败。 */
+  /* 【2.0.15 · P1】单条正文曾从 12 万字收紧到 4 万字；
+   * 整表仍由 MAX_ENTRIES=200、MAX_CACHE_BYTES=2MB 兜底，避免顶到 storage 配额，
+   * 同一个 storage.local 里的**用户配置**也不会跟着写失败。 */
   /* 【2.0.22.9 · 用户 m08372】4 万字 → 12 万字：政策正文常常 3–8 万字，4 万字会把
    * 「生效日期/开发者名称」这类靠后的段落截掉，判成「正文里没有」。缓存总量仍由
    * MAX_CACHE_BYTES(2MB) 兜底淘汰，单条上限放宽不会顶爆 storage。 */
@@ -208,7 +209,18 @@
 
   /* ---------------- 缓存 ---------------- */
 
-  function loadCache() {
+  /* 后台是隐私政策缓存的唯一写者：每次落盘都在同一串行队列里重读最新存储、合并本 key、
+   * 裁剪后写回。不能把「网络前读到的旧整表」在结束时覆盖回去，否则两个并发的抓取后写者
+   * 会抹掉先写者的结果。clearCache 同步递增 epoch，使清空前发起的在途抓取不能写回。 */
+  let cacheTail = Promise.resolve();
+  let cacheEpoch = 0;
+  function cacheTask(fn) {
+    const run = () => Promise.resolve().then(fn);
+    const next = cacheTail.then(run, run);
+    cacheTail = next.then(() => undefined, () => undefined);
+    return next;
+  }
+  function readRawCache() {
     return new Promise((resolve) => {
       try {
         chrome.storage.local.get(CACHE_KEY, (res) => {
@@ -216,6 +228,13 @@
           resolve(map && typeof map === 'object' ? map : {});
         });
       } catch (e) { resolve({}); }
+    });
+  }
+  function loadCache() {
+    return cacheTask(async () => {
+      const map = await readRawCache();
+      if (prunePolicyCache(map, Date.now())) await writeRawCache(map);
+      return map;
     });
   }
 
@@ -241,30 +260,35 @@
    * 原来只限条数、整表 set 且不看 lastError：配额顶满后缓存**静默**失效，
    * 更糟的是 storage.local 是共用的 —— 缓存写爆会把用户的关键词配置一起顶掉
    * （manifest 没有 unlimitedStorage：Chrome 114+ 约 10MB，109–113 只有 5MB）。 */
-  function saveCache(map) {
-    try {
-      const now = Date.now();
-      /* P3：先回收已过期条目，再按条数/真实 UTF-8 字节淘汰；避免只剩过期内容占着配额。 */
-      for (const key of Object.keys(map)) {
-        const ent = map[key];
-        if (!ent || typeof ent !== 'object' || !ent.at || (now - ent.at) > TTL_MS) delete map[key];
-      }
-      let keys = Object.keys(map);
-      if (keys.length > MAX_ENTRIES) {
-        keys.sort((a, b) => (map[a].at || 0) - (map[b].at || 0));
-        for (let i = 0; i < keys.length - MAX_ENTRIES; i++) delete map[keys[i]];
-      }
-      /* 字节预算：从最旧的开始扔，至少留 1 条。 */
-      keys = Object.keys(map).sort((a, b) => (map[a].at || 0) - (map[b].at || 0));
-      for (let i = 0; i < keys.length - 1 && cacheBytes(map) > MAX_CACHE_BYTES; i++) delete map[keys[i]];
-      /* 单条超预算（异常大页面）直接放弃，不能让一条记录突破总预算。 */
-      for (const key of Object.keys(map)) {
-        if (utf8ByteLength(JSON.stringify({ [key]: map[key] })) > MAX_CACHE_BYTES) delete map[key];
-      }
-      const commit = (payload) => {
+  function prunePolicyCache(map, now) {
+    let changed = false;
+    /* P3：先回收已过期条目，再按条数/真实 UTF-8 字节淘汰；避免只剩过期内容占着配额。 */
+    for (const key of Object.keys(map)) {
+      const ent = map[key];
+      if (!ent || typeof ent !== 'object' || !ent.at || (now - ent.at) > TTL_MS) { delete map[key]; changed = true; }
+    }
+    let keys = Object.keys(map);
+    if (keys.length > MAX_ENTRIES) {
+      keys.sort((a, b) => (map[a].at || 0) - (map[b].at || 0));
+      for (let i = 0; i < keys.length - MAX_ENTRIES; i++) { delete map[keys[i]]; changed = true; }
+    }
+    /* 字节预算：从最旧的开始扔，至少留 1 条。 */
+    keys = Object.keys(map).sort((a, b) => (map[a].at || 0) - (map[b].at || 0));
+    for (let i = 0; i < keys.length - 1 && cacheBytes(map) > MAX_CACHE_BYTES; i++) { delete map[keys[i]]; changed = true; }
+    /* 单条超预算（异常大页面）直接放弃，不能让一条记录突破总预算。 */
+    for (const key of Object.keys(map)) {
+      if (utf8ByteLength(JSON.stringify({ [key]: map[key] })) > MAX_CACHE_BYTES) { delete map[key]; changed = true; }
+    }
+    return changed;
+  }
+
+  function writeRawCache(payload) {
+    return new Promise((resolve) => {
+      const finish = (ok) => resolve(ok);
+      try {
         chrome.storage.local.set({ [CACHE_KEY]: payload }, () => {
-          const err = chrome.runtime.lastError;
-          if (!err) return;
+          const err = (chrome.runtime && chrome.runtime.lastError) || null;
+          if (!err) { finish(true); return; }
           /* 写失败（多半是配额满）：压到「最近 8 条、每条 8000 字」再试一次。
            * 宁可少留历史，也不能让缓存把配置挤掉。 */
           const slim = {};
@@ -278,11 +302,26 @@
             }
             slim[k] = v;
           }
-          try { chrome.storage.local.set({ [CACHE_KEY]: slim }, () => { void chrome.runtime.lastError; }); } catch (e2) {}
+          try {
+            chrome.storage.local.set({ [CACHE_KEY]: slim }, () => {
+              void ((chrome.runtime && chrome.runtime.lastError) || null);
+              finish(true);
+            });
+          } catch (e2) { finish(false); }
         });
-      };
-      commit(map);
-    } catch (e) { /* 缓存写失败不影响本次结果 */ }
+      } catch (e) { finish(false); }
+    });
+  }
+
+  function policyCacheTransact(mutate) {
+    return cacheTask(async () => {
+      const map = await readRawCache();
+      prunePolicyCache(map, Date.now());
+      const result = mutate(map);
+      prunePolicyCache(map, Date.now());
+      await writeRawCache(map);
+      return result;
+    });
   }
 
   /**
@@ -315,29 +354,33 @@
     const body = String(text == null ? '' : text).replace(/\r\n?/g, '\n').trim();
     if (flatLite(body).length < MIN_TEXT) return { ok: false, reason: '正文太短，不像政策页' };
     if (looksPersonal(body)) return { ok: false, reason: '正文像是账单/明细（含证件号或金额流水），不缓存' };
-    const map = await loadCache();
-    const prev = map[u];
-    /* 已有更新鲜的网络抓取结果就别让「用户浏览过的正文」把它盖掉：抓取可能拿到页面没渲染的部分。 */
-    if (prev && prev.ok && prev.via !== 'open' && prev.at && (Date.now() - prev.at) < TTL_MS) {
-      return { ok: false, reason: '已有更新的缓存' };
-    }
     const cut = body.slice(0, MAX_TEXT);
-    map[u] = { ok: true, text: cut, len: flatLite(cut).length, via: 'open', at: Date.now() };
-    saveCache(map);
-    return { ok: true, len: cut.length };
+    return policyCacheTransact((map) => {
+      const prev = map[u];
+      const now = Date.now();
+      /* 已有更新鲜的网络抓取结果就别让「用户浏览过的正文」把它盖掉：抓取可能拿到页面没渲染的部分。 */
+      if (prev && prev.ok && prev.via !== 'open' && prev.at && (now - prev.at) < TTL_MS) {
+        return { ok: false, reason: '已有更新的缓存' };
+      }
+      map[u] = { ok: true, text: cut, len: flatLite(cut).length, via: 'open', at: now };
+      return { ok: true, len: cut.length };
+    });
   };
 
   /* 【2.0.15】隐私说明里承诺「可随时在设置页清空」—— 给它一个真的能按的入口。
    * 这条缓存不在配置里（键是 khPolicyCacheV3），所以由设置页发消息、这里负责删。 */
   Policy.clearCache = async function () {
-    const map = await loadCache();
-    const removed = Object.keys(map).length;
-    try {
-      await new Promise((resolve) => {
-        chrome.storage.local.remove(CACHE_KEY, () => { void chrome.runtime.lastError; resolve(); });
-      });
-    } catch (e) { /* 删不掉也不该把设置页卡住 */ }
-    return { ok: true, removed: removed };
+    cacheEpoch += 1;
+    return cacheTask(async () => {
+      const map = await readRawCache();
+      const removed = Object.keys(map).length;
+      try {
+        await new Promise((resolve) => {
+          chrome.storage.local.remove(CACHE_KEY, () => { void ((chrome.runtime && chrome.runtime.lastError) || null); resolve(); });
+        });
+      } catch (e) { /* 删不掉也不该把设置页卡住 */ }
+      return { ok: true, removed: removed };
+    });
   };
 
   /* ---------------- 编码：GBK 站按 UTF-8 解会整片乱码 ---------------- */
@@ -1016,6 +1059,7 @@
     const hints = ((opts && opts.hints) || []).map((x) => String(x || '').trim()).filter(Boolean).slice(0, 4);
 
     const cache = await loadCache();
+    const fetchEpoch = cacheEpoch;
     const hit = cache[u];
     const now = Date.now();
     /* 【2.0.15 · P5】via='open' 是用户浏览时顺手抄的页面快照，只认 24 小时（TTL_OPEN_MS）；
@@ -1243,9 +1287,16 @@
 
     /* 成功时两个协议键都写：卡里链接这次写 http、下次写 https 时不必再抓一遍。 */
     const entry = { at: Date.now(), ok: !!out.ok, text: out.text || '', len: out.len || 0, reason: out.reason || '', via: via, truncated: !!out.truncated };
-    cache[u] = entry;
-    if (out.ok && alt && alt !== u) cache[alt] = Object.assign({}, entry);
-    saveCache(cache);
+    if (fetchEpoch === cacheEpoch) {
+      await policyCacheTransact((latest) => {
+        const put = (k) => {
+          const prev = latest[k];
+          if (!prev || !prev.at || entry.at >= prev.at) latest[k] = Object.assign({}, entry);
+        };
+        put(u);
+        if (out.ok && alt && alt !== u) put(alt);
+      });
+    }
     return Object.assign({ url: u, cached: false, via: via, tried: tried.slice() }, out);
   };
 

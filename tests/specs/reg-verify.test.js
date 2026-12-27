@@ -4,7 +4,7 @@
  * 只走综合查询一路（不许出现证书编号 / verifySingle）。
  * 这里锁四件事：
  *   ① 编号识别：SR / SA 两种形状、从一段文字里抠、证书号不算；
- *   ② 缓存：合并保 pending、hit 30 天 / miss 7 天、nologin 与 error 不写；
+ *   ② 缓存：合并保 pending、hit / miss 均 14 天（每类独立 200 条）、nologin 与 error 不写；
  *   ③ 比对：全角括号/空格/大小写、多主体集合比、缺一方要有不同结论；
  *   ④ 接线：单通道、自动只查第一条、无站点标签才开、关之前看 active。
  */
@@ -56,16 +56,16 @@ module.exports = async function run() {
     truthy(legacy.NEW && legacy.MISS, '新版 hit 与 miss 保留');
   });
 
-  await test('★ 缓存有效期：hit 30 天、miss 7 天，nologin / error 根本不写', () => {
+  await test('★ 缓存有效期：hit / miss 均 14 天、独立 200 条，nologin / error 根本不写', () => {
     const now = Date.now();
-    truthy(R.isFresh({ at: now - 29 * 864e5, state: 'hit' }, now));
-    falsy(R.isFresh({ at: now - 31 * 864e5, state: 'hit' }, now));
-    truthy(R.isFresh({ at: now - 6 * 864e5, state: 'miss' }, now));
-    falsy(R.isFresh({ at: now - 8 * 864e5, state: 'miss' }, now));
+    truthy(R.isFresh({ at: now - 13 * 864e5, state: 'hit' }, now));
+    falsy(R.isFresh({ at: now - 15 * 864e5, state: 'hit' }, now));
+    truthy(R.isFresh({ at: now - 13 * 864e5, state: 'miss' }, now));
+    falsy(R.isFresh({ at: now - 15 * 864e5, state: 'miss' }, now));
     falsy(R.isFresh(null, now));
     truthy(R.cacheable('hit'));
     truthy(R.cacheable('miss'));
-    falsy(R.cacheable('nologin'), '掉线一次不许把「未查明」钉住 7 天');
+    falsy(R.cacheable('nologin'), '掉线一次不许把「未查明」钉住 14 天');
     falsy(R.cacheable('error'));
   });
 
@@ -149,10 +149,16 @@ module.exports = async function run() {
     const calls = [];
     const real = chrome.runtime.sendMessage;
     chrome.runtime.sendMessage = (msg, cb) => {
+      if (msg.type === 'kh:reg:cachePut') {
+        chrome.storage.local.set({ khRegVerifyV1: msg.entries }, () => {
+          if (cb) cb({ ok: true });
+        });
+        return;
+      }
       calls.push(msg.num);
       setTimeout(() => cb(msg.num === '2026SR0999999'
         ? { ok: false, state: 'nologin' }
-        : { ok: true, state: 'hit', owners: 'A公司', softwareFullName: 'X' }), 0);
+        : { ok: true, state: 'hit', changeAware: 1, owners: 'A公司', softwareFullName: 'X' }), 0);
     };
     try {
       const [a, b] = await Promise.all([R.check('2026SR0111111', ''), R.check('2026SR0111111', '')]);

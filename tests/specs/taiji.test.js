@@ -502,7 +502,7 @@ module.exports = async function run() {
     truthy(src.indexOf('opened >= total') >= 0, '已启用的通道都放出去才收口（少一家就会过早判失败）');
     truthy(src.indexOf("finish(aiOut)") >= 0, '只有本地全空手才退到 AI');
     truthy(src.indexOf("source: 'ai'") >= 0, 'AI 结果带来源标记');
-    truthy(src.indexOf('AI_TTL_MS') >= 0 && src.indexOf('6 * 3600 * 1000') >= 0, '模型推断只信 6 小时，不该和站点值一样存一天');
+    truthy(src.indexOf('AI_TTL_MS') >= 0 && src.indexOf('14 * 24 * 3600 * 1000') >= 0, '所有核验缓存统一口径：模型推断最长保留 14 天');
   });
 
   /* ==================== ③ 接线 ==================== */

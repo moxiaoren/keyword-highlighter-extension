@@ -37,6 +37,10 @@
 
 (function () {
   'use strict';
+  /* 扩展内所有缓存统一：每类缓存独立 14 天 / 200 条，任何一条越线即裁剪。
+   * 页面内存缓存与后台持久缓存同口径；用户配置、关键词、笔记正文不属于缓存，永不在这里清理。 */
+  const CACHE_TTL_MS = 14 * 24 * 60 * 60 * 1000;
+  const CACHE_MAX_ENTRIES = 200;
 
   const KH = (typeof window !== 'undefined' ? (window.KH = window.KH || {}) : (globalThis.KH = globalThis.KH || {}));
   /** 面板里的图标一律走统一 SVG 层（2.0.21.3）；Shadow DOM 不继承页面样式，尺寸内联。 */
@@ -2228,7 +2232,7 @@
    *   · 原图只有灯箱（点击看大图）或 OCR 自己按需取图时才完整存在，关灯箱即 removeAttribute('src')。
    * 单测/jsdom 没有后台通道或后台失败时，回退到原图 src，行为与旧版一致。 */
   const IMG_THUMB_PX = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
-  const IMG_THUMB_CACHE_MAX = 80;
+  const IMG_THUMB_CACHE_MAX = CACHE_MAX_ENTRIES;
   const imgThumbs = new Map();
 
   /** 图片的身份：优先原图地址（小图模式下 src 是占位/小图，不能拿来配对）。 */
@@ -2240,13 +2244,18 @@
   /** 向后台要一张小图：同 src 只发一次（存 Promise，成功结果有限复用；失败立即清掉可重试）。 */
   function imgThumbRequest(src) {
     if (!src) return Promise.resolve(null);
+    const now = Date.now();
+    for (const [k, v] of Array.from(imgThumbs)) {
+      if (!v || !v.at || (now - v.at) > CACHE_TTL_MS) imgThumbs.delete(k);
+    }
     const have = imgThumbs.get(src);
-    if (have) {
+    if (have && have.p && (Date.now() - (have.at || 0)) <= CACHE_TTL_MS) {
       /* 命中即移到队尾（真 LRU）：正在看的图不会被刚扫过的旧图挤掉。 */
       imgThumbs.delete(src);
       imgThumbs.set(src, have);
-      return have;
+      return have.p;
     }
+    if (have) imgThumbs.delete(src);
     const type = KH.MSG && KH.MSG.IMG_THUMB;
     const p = new Promise((resolve) => {
       if (!type || typeof chrome === 'undefined' || !chrome.runtime || typeof chrome.runtime.sendMessage !== 'function') {
@@ -2274,8 +2283,9 @@
       } catch (e) { finish(null); }
     }).then((data) => {
       /* 只清理自己这一项：destroy/重开后的新请求可能已缓存了新 Promise，旧失败不许误删。 */
-      if (!data) { if (imgThumbs.get(src) === p) imgThumbs.delete(src); return null; }
-      if (imgThumbs.get(src) === p) { imgThumbs.delete(src); imgThumbs.set(src, p); }
+      if (!data) { if (imgThumbs.get(src) && imgThumbs.get(src).p === p) imgThumbs.delete(src); return null; }
+      const cur = imgThumbs.get(src);
+      if (cur && cur.p === p) { imgThumbs.delete(src); imgThumbs.set(src, { p: p, at: Date.now() }); }
       while (imgThumbs.size > IMG_THUMB_CACHE_MAX) {
         const oldest = imgThumbs.keys().next().value;
         if (oldest === undefined) break;
@@ -2283,7 +2293,12 @@
       }
       return data;
     });
-    imgThumbs.set(src, p);
+    while (imgThumbs.size >= IMG_THUMB_CACHE_MAX) {
+      const oldest = imgThumbs.keys().next().value;
+      if (oldest === undefined || oldest === src) break;
+      imgThumbs.delete(oldest);
+    }
+    imgThumbs.set(src, { p: p, at: Date.now() });
     return p;
   }
 
@@ -6006,7 +6021,7 @@
         /* 这里只做容量兜底（外部回声里 [at] 可能很旧，单测也用极小 at 模拟同值回声，
          * 若在这里按 TTL 删会把“没变化的回声”误判成刷新）。过期条目由读盘/入队/落账/发送前裁。 */
         if (RA) {
-          const cap = Number(RA.CACHE_MAX) > 0 ? Math.floor(RA.CACHE_MAX) : 300;
+          const cap = Number(RA.CACHE_MAX) > 0 ? Math.floor(RA.CACHE_MAX) : 200;
           const keys = Object.keys(merged);
           if (keys.length > cap) {
             keys.sort((a, b) => (Number(merged[a] && merged[a].at) || 0) - (Number(merged[b] && merged[b].at) || 0));
@@ -6058,7 +6073,7 @@
     },
 
     /* 【2.0.19 体检】落盘改成「防抖 + 先并再写」：
-     *   · 深查每张卡回写一次整表（300 条约 100–250KB），50 张卡就是 50 次全量序列化；
+     *   · 深查每张卡回写一次整表（上限 200 条），50 张卡就是 50 次全量序列化；
      *   · 内容脚本 all_frames=true，每个 frame 各持一份内存表，整表覆盖会丢掉别的 frame 刚写下的结论，
      *     丢掉下次还得重查 = 把主标题+开发者重复发给站点，与「每张卡只查一次」对不上。
      * 所以先 400ms 合帧，落盘前把磁盘现值按 key 并进来（同 key 取 at 新的），再裁到上限写回。 */
@@ -6383,7 +6398,8 @@
       /* 链接正文缓存：同一份政策很多卡共用，抓一次就够（url → {ok,text,len,reason,at,cached}）。 */
       const cache = this._policyCache || (this._policyCache = new Map());
       const src = (typeof KH.Compare.Sources.policySource === 'function') ? KH.Compare.Sources.policySource(fields) : null;
-      const got = src ? cache.get(src.url) : null;
+      let got = src ? cache.get(src.url) : null;
+      if (got && got.at && (Date.now() - got.at) > CACHE_TTL_MS) { cache.delete(src.url); got = null; }
       const cardBody = String(fields.policy || '');
       const flatLen = (t) => String(t || '').replace(/\s+/g, '').length;
       /* 【2.0.8.15】判定优先用「链接抓回来的正文」：卡片那一格常常只有链接 / 按钮文字 / 摘要，
@@ -6576,9 +6592,13 @@
           : { ok: false, text: '', len: 0, reason: String((res && res.reason) || '后台没有回执'),
               via: String((res && res.via) || 'fetch'), truncated: !!(res && res.truncated), url: String((res && res.url) || url), at: Date.now() };
         cache.set(url, r);
-        /* 【2.0.20.8 · 稳定性体检】正文最长 40000 字/条，Map 原来无上限 ⇒ 几十张卡的页面常驻几 MB。
-         * 只留最近 20 条（Map 迭代顺序就是插入顺序，超了删最早的那条）。 */
-        while (cache.size > 20) { const oldest = cache.keys().next().value; cache.delete(oldest); }
+        /* 页面内存也只按统一上限 14 天 / 200 条保留；过期先删，超条数删最早。 */
+        const nowCache = Date.now();
+        for (const k of Array.from(cache.keys())) {
+          const e = cache.get(k);
+          if (!e || !e.at || (nowCache - e.at) > CACHE_TTL_MS) cache.delete(k);
+        }
+        while (cache.size > CACHE_MAX_ENTRIES) { const oldest = cache.keys().next().value; cache.delete(oldest); }
         /* 【2.0.20.7 · 用户 m18169②】证书拦截这类失败，照提示手动打开一次就好了：
          * 页面打开后后台能读到那一页，所以这里自己再试几轮（8 秒一次、最多 6 次），
          * 用户不用回来点「重试」。成功一次就把计数清掉。 */
@@ -6752,7 +6772,7 @@
     },
 
     /**
-     * 查一家公司的法定代表人（走 background，结果本身在后台按 7 天缓存）。
+     * 查一家公司的法定代表人（走 background，结果本身在后台按 14 天 / 200 条缓存）。
      * 面板层再存一层内存缓存：同一张卡反复重建时不要再发消息。
      */
     lookupEntity(name) {
@@ -6765,8 +6785,13 @@
         /* 【2.0.16】缓存里放 { rep, source }（老数据可能还是字符串，兼容读出）：
          * 面板要能区分「官方站点查到的」和「太极AI 推断的」。 */
         const hit = this._entCache.get(key);
+        const entTtl = Number(this._entCacheTTL) > 0 ? Number(this._entCacheTTL) : CACHE_TTL_MS;
+        if (hit && typeof hit === 'object' && hit.at && (Date.now() - hit.at) > entTtl) {
+          this._entCache.delete(key);
+        } else {
         const obj = (hit && typeof hit === 'object') ? hit : { rep: String(hit || '') };
         return Promise.resolve({ rep: String(obj.rep || ''), timedOut: false, source: String(obj.source || '') });
+        }
       }
       /* 同面板内同一公司只保留一趟在途查询：多个挂载点/刷新重叠时不再各自发消息。 */
       this._entPending = this._entPending || new Map();
@@ -6800,7 +6825,7 @@
             if (rep && epoch === (this.epoch || 0)) {
               /*【2.0.8.12 性能】缓存原来无上限：一天里翻几十张网页面，公司名会一条条攒着不释放。
                 留最近 200 条足够（同一张卡内的重复查询都落在最近几十条里），超了就把最早的删掉。*/
-              this._entCache.set(key, { rep: rep, source: String((res && res.source) || '') });
+              this._entCache.set(key, { rep: rep, source: String((res && res.source) || ''), at: Date.now() });
               if (this._entCache.size > 200) {
                 const first = this._entCache.keys().next();
                 if (!first.done) this._entCache.delete(first.value);
@@ -6828,7 +6853,12 @@
       if (!A || !B) return Promise.resolve({ ok: false, error: '公司名为空' });
       this._relCache = this._relCache || new Map();
       const key = [A, B].sort().join('\u0001');
-      if (this._relCache.has(key)) return Promise.resolve(this._relCache.get(key));
+      const relTtl = Number(this._relCacheTTL) > 0 ? Number(this._relCacheTTL) : CACHE_TTL_MS;
+      if (this._relCache.has(key)) {
+        const hit = this._relCache.get(key);
+        if (hit && hit.at && (Date.now() - hit.at) > relTtl) this._relCache.delete(key);
+        else return Promise.resolve(hit);
+      }
       /* 同一对公司同时只允许一趟 AI 推断在途；换页后旧结果仍由缓存供切回复用。 */
       this._relPending = this._relPending || new Map();
       if (this._relPending.has(key)) return this._relPending.get(key);
@@ -6842,7 +6872,7 @@
           if (timer) { clearTimeout(timer); timer = 0; }
           const out = v && typeof v === 'object' ? v : { ok: false, error: '没有结论' };
           if (out.ok && out.relation && epoch === (this.epoch || 0)) {
-            this._relCache.set(key, out);
+            this._relCache.set(key, Object.assign({}, out, { at: Date.now() }));
             if (this._relCache.size > 200) {
               const first = this._relCache.keys().next();
               if (!first.done) this._relCache.delete(first.value);
@@ -9469,7 +9499,7 @@
    */
   /* 【2.0.8.6 需求③】OCR 进表正则的模块级缓存（见 ocrExtraRows 里的 matchersFor）。 */
   const MATCHER_MEMO = new Map();
-  const MATCHER_MEMO_MAX = 400;
+  const MATCHER_MEMO_MAX = 200;
   const squashWs = (s) => String(s == null ? '' : s).replace(/\s+/g, '');
   /** 键值行：命中词 + 分隔符 + 值。`{也` 之外的标点不算分隔符（`一对一时间范围11:30` 因此不会误拆）。 */
   const KV_LEAD_SEP = /^(?:\s*[：:｜|＝=]\s*|\s+)(\S[\s\S]*)$/;
@@ -10203,7 +10233,13 @@
     const name = String((msg && msg.name) || '').trim();
     const rep = String((msg && msg.rep) || '').trim();
     if (!name || !rep) return;
-    if (panel._entCache && typeof panel._entCache.set === 'function') panel._entCache.set(name, { rep: rep, source: String((msg && msg.source) || '') });
+    if (panel._entCache && typeof panel._entCache.set === 'function') {
+      panel._entCache.set(name, { rep: rep, source: String((msg && msg.source) || ''), at: Date.now() });
+      if (panel._entCache.size > CACHE_MAX_ENTRIES) {
+        const first = panel._entCache.keys().next();
+        if (!first.done) panel._entCache.delete(first.value);
+      }
+    }
     if (!panel.host) return;
     if (entReadyNames.indexOf(name) < 0) entReadyNames.push(name);
     if (entReadyTimer) return;
