@@ -1322,26 +1322,97 @@ const RISK_INFLIGHT = new Map();
 /* 【2.0.23.36】每次强制重查递增；旧代次的在途回执不得再写回缓存覆盖新结论。 */
 const RISK_EPOCH = new Map();
 const RISK_CACHE_KEY = 'khRiskAuditV1';
+/* 与 src/features/risk-audit.js 的 AI_TTL / CACHE_MAX 一致；后台没有加载 risk-audit，
+ * 在串行写入口做同一道过期与上限裁剪，避免后台回写把缓存变成只增不减。 */
+const RISK_CACHE_TTL = 30 * 24 * 60 * 60 * 1000;
+const RISK_CACHE_MAX = 300;
+/* 后台是深查缓存的唯一合并写者：页面 pending/结论、后台 AI 回执全部串到这一条 Promise 链。
+ * 串行化后每个事务都在上一个事务 set 完成后再 get，跨帧/跨上下文不会互相覆盖。 */
+let riskCacheTail = Promise.resolve();
+
+function trimRiskCache(cache, now) {
+  if (!cache || typeof cache !== 'object') return;
+  const t = Number(now) > 0 ? Number(now) : Date.now();
+  const keys = Object.keys(cache);
+  for (let i = 0; i < keys.length; i++) {
+    const it = cache[keys[i]];
+    const at = (it && typeof it === 'object') ? Number(it.at) || 0 : 0;
+    if (!at || t - at > RISK_CACHE_TTL) delete cache[keys[i]];
+  }
+  const left = Object.keys(cache);
+  if (left.length > RISK_CACHE_MAX) {
+    left.sort((a, b) => (Number(cache[a] && cache[a].at) || 0) - (Number(cache[b] && cache[b].at) || 0));
+    for (let i = 0; i < left.length - RISK_CACHE_MAX; i++) delete cache[left[i]];
+  }
+}
+
+function riskCacheTransact(mutate) {
+  const run = () => new Promise((resolve) => {
+    let settled = false;
+    const finish = (ok) => {
+      if (settled) return;
+      settled = true;
+      resolve(!!ok);
+    };
+    try {
+      chrome.storage.local.get(RISK_CACHE_KEY, (v) => {
+        try {
+          const cur = (v && v[RISK_CACHE_KEY] && typeof v[RISK_CACHE_KEY] === 'object') ? v[RISK_CACHE_KEY] : {};
+          let changed = false;
+          try { changed = mutate(cur) === true; } catch (e) { finish(false); return; }
+          if (!changed) { finish(true); return; }
+          trimRiskCache(cur);
+          const o = {};
+          o[RISK_CACHE_KEY] = cur;
+          try {
+            chrome.storage.local.set(o, () => {
+              try { void (chrome.runtime && chrome.runtime.lastError); } catch (e) { /* 通道已失效 */ }
+              finish(true);
+            });
+          } catch (e) { finish(false); }
+        } catch (e) { finish(false); }
+      });
+    } catch (e) { finish(false); }
+  });
+  riskCacheTail = riskCacheTail.then(run, run);
+  return riskCacheTail;
+}
 
 function persistRiskResult(key, res) {
-  if (!key || !res || !res.ok || !res.data) return;
+  if (!key || !res || !res.ok || !res.data) return Promise.resolve(false);
   try {
-    chrome.storage.local.get(RISK_CACHE_KEY, (v) => {
-      try {
-        const cur = (v && v[RISK_CACHE_KEY] && typeof v[RISK_CACHE_KEY] === 'object') ? v[RISK_CACHE_KEY] : {};
-        const resultSeq = (res && res.__riskSeq != null) ? res.__riskSeq : null;
-        if (resultSeq != null && (RISK_EPOCH.get(key) || 0) !== resultSeq) return;
-        const entry = Object.assign({ at: Date.now(), text: String((res && res.text) || '').slice(0, 400) }, res.data);
-        const old = cur[key];
-        /* 已有更新的结论就不覆盖（另一处先写成功了）。 */
-        if (old && !old.pending && (Number(old.at) || 0) > (Number(entry.at) || 0)) return;
-        cur[key] = entry;
-        const o = {};
-        o[RISK_CACHE_KEY] = cur;
-        chrome.storage.local.set(o);
-      } catch (e) { /* 合并失败就少回填一次 */ }
+    return riskCacheTransact((cur) => {
+      const resultSeq = (res && res.__riskSeq != null) ? res.__riskSeq : null;
+      if (resultSeq != null && (RISK_EPOCH.get(key) || 0) !== resultSeq) return false;
+      const entry = Object.assign({ at: Date.now(), text: String((res && res.text) || '').slice(0, 400) }, res.data);
+      const old = cur[key];
+      /* 已有更新的非 pending 结论就不覆盖（另一处先写成功了）；pending 可被同一代次结果覆盖。 */
+      if (old && !old.pending && (Number(old.at) || 0) > (Number(entry.at) || 0)) return false;
+      cur[key] = entry;
+      return true;
     });
-  } catch (e) { /* 落盘失败不影响本次回执 */ }
+  } catch (e) { return Promise.resolve(false); /* 落盘失败不影响本次回执 */ }
+}
+
+/* 页面侧 pending / 超时占位 / 本地回执的合并写入口：每个 key 取 at 更新的那条，等值保留旧值，
+ * 防止迟到的 pending 快照盖掉已落盘的结论。入口只接受普通对象，上限由 trimRiskCache 统一裁剪。 */
+function riskCacheMerge(msg) {
+  const entries = (msg && msg.entries && typeof msg.entries === 'object') ? msg.entries : null;
+  if (!entries) return Promise.resolve({ ok: false, error: '没有要合并的深查缓存' });
+  return riskCacheTransact((cur) => {
+    let changed = false;
+    const keys = Object.keys(entries);
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
+      const s = entries[k];
+      if (!s || typeof s !== 'object' || Array.isArray(s)) continue;
+      const at = Number(s.at) || 0;
+      if (!at) continue;
+      const old = cur[k];
+      if (!old || at > (Number(old.at) || 0)) { cur[k] = s; changed = true; }
+    }
+    return changed;
+  }).then((ok) => ({ ok: !!ok }));
 }
 
 /** 深查入口：按 key 去重 + 完成后落盘。key 为空（老页面）时退化成直接透传。 */
@@ -1362,8 +1433,8 @@ function riskScan(msg, sender) {
   if (!key) return p;
   const job = Promise.resolve(p).then((res) => {
     const tagged = (res && typeof res === 'object') ? Object.assign({}, res, { __riskSeq: seq }) : res;
-    persistRiskResult(key, tagged);
-    return res;
+    /* 等合并写真正落盘后再把回执交给页面：页面此时关掉也能从缓存读到结果。 */
+    return persistRiskResult(key, tagged).then(() => res, () => res);
   });
   RISK_INFLIGHT.set(key, job);
   const clear = () => { if (RISK_INFLIGHT.get(key) === job) RISK_INFLIGHT.delete(key); };
@@ -1735,6 +1806,7 @@ const HANDLERS = {
   /* 【2.0.17.3 · 用户 m25410】自动深查：一次问一张卡（不用长连接，面板随时关都不影响已发出的那条）。
    * 面板侧串行排队、结果落 chrome.storage.local；这里只负责取图标字节 + 走太极AI 联网核验。 */
   [MSG.RISK_SCAN]: (msg, sender) => riskScan(msg || {}, sender),
+  [MSG.RISK_CACHE_PUT]: (msg) => riskCacheMerge(msg || {}),
   /* 【2.0.20 · 九问】设置页的「测试连接 / 端点探测」与「导出诊断」。
    * 一律读本机保存的配置，不接受页面传进来的地址（防被别的页面借去探测任意主机）。 */
   [MSG.JIUWEN_PROBE]: async () => {

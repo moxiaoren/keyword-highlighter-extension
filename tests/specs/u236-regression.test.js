@@ -82,7 +82,7 @@ module.exports = async function run() {
     const sw = read('background/service-worker.js');
     truthy(/const RISK_EPOCH = new Map\(\)/.test(sw));
     truthy(/if \(force && key\) \{[\s\S]{0,160}RISK_EPOCH\.set\(key, \(RISK_EPOCH\.get\(key\) \|\| 0\) \+ 1\);[\s\S]{0,80}RISK_INFLIGHT\.delete\(key\)/.test(sw), 'force 作废旧在飞');
-    truthy(/__riskSeq: seq/.test(sw) && /RISK_EPOCH\.get\(key\) \|\| 0\) !== resultSeq\) return;/.test(sw), '旧代次结果不得写回缓存');
+    truthy(/__riskSeq: seq/.test(sw) && /RISK_EPOCH\.get\(key\) \|\| 0\) !== resultSeq\) return false;/.test(sw), '旧代次结果不得写回缓存');
     truthy(/force: !!job\.force/.test(read('src/features/important-note.js')), '请求把 force 传给后台');
     const ai = read('background/ai.js');
     truthy(/r && !r\.ok && r\.code === 'EMPTY'[\s\S]{0,180}r = await self\.KhJiuwen\.ask/.test(ai), '仅空流自动重试一次');

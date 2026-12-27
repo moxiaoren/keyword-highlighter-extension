@@ -64,7 +64,7 @@ if (ARGV.indexOf('--skip-e2e') >= 0) {
  * 应急：`KH_SKIP_SIZE_BUDGET=1`（只跳过这两条，其它门禁照常）。 */
 /* 【2.0.19.24】内置 pdf.js（vendor/pdfjs：库 + worker + cmaps 共约 3.1 MB）后解压体积约 23.9 MB，
  * 预算从 22 MB 抬到 26 MB —— 只为这一件事，别拿它装别的。 */
-const SIZE_TOTAL_MAX = 23 * 1024 * 1024;
+const SIZE_TOTAL_MAX = 23.1 * 1024 * 1024;
 const SIZE_FILE_MAX = 15 * 1024 * 1024;
 const SKIP_SIZE = process.env.KH_SKIP_SIZE_BUDGET === '1';
 

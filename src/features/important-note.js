@@ -5951,8 +5951,8 @@
     /**
      * 【2.0.22.4 · 用户 m05024】自动深查该不该为这张卡入队（纯判定，单测可直接真跑）。
      * 关键一条：缓存异步读回来之前（loading=true）一律不发 —— 否则 cached 为空、retry 恒真，
-     * 明明查过的案例在刷新 / 另开标签页时又发一次。读完 loadRiskCache 的 done 会 refresh 重画，
-     * 那时再判一次：命中缓存就一个请求都不发。
+     * 明明查过的案例在刷新 / 另开标签页时又发一次。读完 loadRiskCache 的 done 会补跑一遍
+     * 卡片判定（decorateRiskAll；没覆盖到卡才退回 refresh），那时再判一次：命中缓存就一个请求都不发。
      */
     riskShouldAutoSend(o) {
       o = o || {};
@@ -5984,9 +5984,28 @@
       const root = this.root;
       if (!root || !root.querySelectorAll) return;
       const cards = root.querySelectorAll('.khin-item');
+      let painted = 0;
       for (let i = 0; i < cards.length; i++) {
-        try { this.decorateRisk(cards[i]); } catch (e) { /* 单卡失败不影响其它卡 */ }
+        try { this.decorateRisk(cards[i]); painted++; } catch (e) { /* 单卡失败不影响其它卡 */ }
       }
+      return painted;
+    },
+
+    /**
+     * 后台把深查结论写回 khRiskAuditV1 后，其它帧/当前帧的面板都能收到 storage 变更：
+     * 按 key 取 at 更新的并进内存表，只有真的变了才重刷卡内深查徽标，不整页重绘、不重新入队。
+     * 自己的写入回声因 at 相同不会替换原对象，因此不会自触发刷新循环。
+     */
+    applyRiskDisk(next) {
+      if (!this._riskMap || !next || typeof next !== 'object') return false;
+      const before = this._riskMap;
+      const merged = this.mergeRiskMap(before, next);
+      let changed = false;
+      Object.keys(next).forEach((k) => { if (merged[k] !== before[k]) changed = true; });
+      if (!changed) return false;
+      this._riskMap = merged;
+      try { this.decorateRiskAll(); } catch (e) { /* 面板已关 */ }
+      return true;
     },
 
     /** 首次渲染时惰性读缓存；读完重画一遍卡（此时本地结论已在，AI 结论随后补）。 */
@@ -5999,6 +6018,8 @@
       this._riskLoading = true;
       const epoch = this.epoch || 0;
       const done = (obj) => {
+        /* 面板已销毁/换新代：旧读盘回调只丢弃，不写已清空的内存表，也不触发任何刷新。 */
+        if (epoch !== (this.epoch || 0)) return;
         /* 【2.0.22.4】按 key 合并，不整表替换：读盘这段时间里可能已经写下 pending 占位
          * （本帧刚入队 / 另一帧写的），整表盖掉会让占位失效，下一轮又重发。 */
         this._riskMap = this.mergeRiskMap(this._riskMap, obj || {});
@@ -6009,7 +6030,12 @@
         /* 旧面板的读盘回调晚到时只并缓存，不清新挂载面板的 loading，也不再触发重绘。 */
         if (epoch !== (this.epoch || 0)) return;
         this._riskLoading = false;
-        try { this.requestRefresh('risk-cache'); this.decorateRiskAll(); } catch (e) { /* 面板已关 */ }
+        /* decorateRisk 已直接更新每张卡的深查徽标，不必再排一次 rAF 全量 refresh。
+         * 只有在没有任何卡被覆盖到时才退回补刷一次，保证缓存读回后 pending→结论仍能显示。 */
+        try {
+          const painted = this.decorateRiskAll();
+          if (!painted) this.requestRefresh('risk-cache');
+        } catch (e) { /* 面板已关 */ }
       };
       try {
         const api = (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) ? chrome.storage.local : null;
@@ -6041,6 +6067,18 @@
       try {
         const api = (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) ? chrome.storage.local : null;
         if (!api) return;
+        /* 扩展运行时：交给后台串行合并写（RISK_CACHE_PUT），页面不再各自 get→整表 set。
+         * 消息结构化克隆在调用时同步完成，所以 destroy 前调用也能把最后一批 pending/结论交出去。 */
+        const rt = (typeof chrome !== 'undefined' && chrome.runtime && typeof chrome.runtime.sendMessage === 'function') ? chrome.runtime : null;
+        const MSG = (typeof KH !== 'undefined' && KH && KH.MSG) || null;
+        if (rt && MSG && MSG.RISK_CACHE_PUT && this._riskMap) {
+          try {
+            rt.sendMessage({ type: KH.needMsg('RISK_CACHE_PUT'), entries: this._riskMap }, () => {
+              void (chrome.runtime && chrome.runtime.lastError);
+            });
+            return;
+          } catch (e) { /* 没有后台接收方时退回下面的直接写 */ }
+        }
         api.get('khRiskAuditV1', (v) => {
           try {
             const disk = (v && v.khRiskAuditV1 && typeof v.khRiskAuditV1 === 'object') ? v.khRiskAuditV1 : {};
@@ -6081,7 +6119,7 @@
       /* 旧结论留在 prev 里：重查失败时还能退回上一次的判断（不缩水原来的承诺）。 */
       const prev = this._riskMap[key];
       this._riskSeq = (this._riskSeq || 0) + 1;
-      const job = { key: key, title: String(title || ''), icon: String(icon || ''), dev: String(dev || ''), pkg: String(pkg || ''), seq: this._riskSeq, force: manual };
+      const job = { key: key, title: String(title || ''), icon: String(icon || ''), dev: String(dev || ''), pkg: String(pkg || ''), seq: this._riskSeq, force: manual, epoch: this.epoch || 0 };
       /* 同一张卡旧请求作废：即使它之后回执，也不得再写状态（切走再返回/晚到回执不能覆盖新结论）。 */
       this._riskJobs[key] = job;
       if (manual && this._riskQueue.length) this._riskQueue = this._riskQueue.filter((q) => !q || q.key !== key);
@@ -6151,8 +6189,20 @@
         const type = KH.needMsg('RISK_SCAN');
         try {
           let done = false;
-          const finish = (v) => { if (done) return; done = true; clearTimeout(timer); resolve(v); };
-          const timer = setTimeout(() => finish({ ok: false, timeout: true, error: '后台还没回执（可能仍在算），结果到了会自动补上' }), RISK_ASK_MS);
+          let timer = null;
+          let cancel = null;
+          const finish = (v) => {
+            if (done) return;
+            done = true;
+            if (timer) clearTimeout(timer);
+            if (cancel && this._riskAsks) this._riskAsks.delete(cancel);
+            resolve(v);
+          };
+          /* 面板销毁时主动结束等待并释放 90s 定时器；后台仍会把结果落盘，下次打开从缓存读。 */
+          if (!this._riskAsks || typeof this._riskAsks.add !== 'function') this._riskAsks = new Set();
+          cancel = () => finish({ ok: false, cancelled: true, error: '面板已关闭' });
+          this._riskAsks.add(cancel);
+          timer = setTimeout(() => finish({ ok: false, timeout: true, error: '后台还没回执（可能仍在算），结果到了会自动补上' }), RISK_ASK_MS);
           api.sendMessage({ type: type, key: job.key || '', title: job.title, icon: job.icon, dev: job.dev || '', pkg: job.pkg || '', force: !!job.force, seq: job.seq || 0 }, (res) => {
             void (chrome.runtime && chrome.runtime.lastError);
             const v = res || { ok: false, error: '后台没有回执' };
@@ -6174,6 +6224,8 @@
     riskSettle(job, res, late) {
       const key = job && job.key;
       if (!key) return;
+      /* 面板销毁后旧 job 的迟到回执（含晚到成功）一律不入账，避免给已清空的状态重新排定时器。 */
+      if (job.epoch != null && job.epoch !== (this.epoch || 0)) return;
       /* 【2.0.23.36】切走/返回/手动重查可能已开了新代次：旧请求的成功、超时或失败一律丢弃。 */
       const curJob = this._riskJobs && this._riskJobs[key];
       if (job.seq && curJob && curJob !== job && curJob.seq !== job.seq) return;
@@ -9291,11 +9343,21 @@
       /* 【2.0.17.3 · 用户 m25410】自动深查的队列与在飞表：面板下线就作废（结论已落缓存，下次重排）。
        * 【2.0.22.2 · 用户 m04212】但磁盘里那条 pending 占位**刻意留着**：重开时靠它显示
        * 「核验中」而不是重发；后台算完仍会把结论写回 khRiskAuditV1，刷新也不丢。 */
+      /* 销毁前把防抖里最后一批 pending/结论交出去，不能直接 clearTimeout 丢掉；
+       * 再取消等待定时器、作废在途 job 与内存缓存，重开时重新读盘（后台回写的结果才不会被旧占位挡住）。 */
+      try {
+        if (this._riskSaveTimer) { clearTimeout(this._riskSaveTimer); this._riskSaveTimer = 0; this.riskFlush(); }
+      } catch (e) { /* 清理失败不影响下线 */ }
+      if (this._riskAsks && this._riskAsks.size) {
+        try { Array.from(this._riskAsks).forEach((fn) => { try { fn(); } catch (e) { /* 单个等待已结束 */ } }); } catch (e) { /* 忽略 */ }
+        this._riskAsks.clear();
+      }
       this._riskQueue = [];
       this._riskPending = {};
+      this._riskJobs = {};
       this._riskRunning = false;
       this._riskNow = '';
-      if (this._riskSaveTimer) { clearTimeout(this._riskSaveTimer); this._riskSaveTimer = 0; }
+      this._riskMap = null;
       /* 【2.0.20.8 · 稳定性体检】政策正文缓存/重试表随面板一起清：原来只有整页刷新才释放。 */
       this._policyCache = new Map();
       this._policyRetry = null;
@@ -10186,4 +10248,15 @@
     _noteCopySafeNode: noteCopySafeNode,
 
   };
+
+  /* 深查结论可能由后台或另一个 frame 写入 storage：监听 khRiskAuditV1 的增量变更并只刷相关徽标。
+   * 监听器挂在模块单例上一次，随内容脚本卸载自动释放，不为每次面板打开累积。 */
+  function onRiskStorageChanged(changes, area) {
+    if (area !== 'local' || !changes || !changes.khRiskAuditV1) return;
+    if (!panel || !panel.host || !panel._riskMap || typeof panel.applyRiskDisk !== 'function') return;
+    try { panel.applyRiskDisk(changes.khRiskAuditV1.newValue); } catch (e) { /* 面板正在关闭 */ }
+  }
+  if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.onChanged && typeof chrome.storage.onChanged.addListener === 'function') {
+    chrome.storage.onChanged.addListener(onRiskStorageChanged);
+  }
 })();

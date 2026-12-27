@@ -70,7 +70,7 @@ module.exports = async function run() {
       'destroy 必须递增代数并撤销排队刷新、OCR 帧与实体定时器');
     truthy(/function cancelPanelAsyncTimers\(\) \{[\s\S]{0,700}clearTimeout\(ocrRaf\)[\s\S]{0,240}cancelAnimationFrame\(ocrRaf\)[\s\S]{0,300}clearTimeout\(entReadyTimer\)/.test(src),
       '撤销需同时覆盖 rAF / 兜底 timer 与实体 300ms 定时器');
-    truthy(/epoch !== \(this\.epoch \|\| 0\)\) return;[\s\S]{0,180}this\.requestRefresh\('risk-cache'\)/.test(src),
+    truthy(/const done = \(obj\) => \{[\s\S]{0,220}if \(epoch !== \(this\.epoch \|\| 0\)\) return;[\s\S]{0,1300}this\.requestRefresh\('risk-cache'\)/.test(src),
       '读缓存回调只刷新同一代面板');
     truthy(/const epoch = panel\.epoch \|\| 0;[\s\S]{0,260}panel\.host && \(panel\.epoch \|\| 0\) === epoch\) panel\.requestRefresh\('entity-ready'\)/.test(src),
       '实体定时器回调需核对面板代数');
