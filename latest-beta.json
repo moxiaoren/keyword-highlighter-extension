@@ -1,9 +1,9 @@
 {
-  "version": "2.0.24.7",
+  "version": "2.0.24.8",
   "channel": "beta",
-  "zip": "https://moxiaoren.github.io/keyword-highlighter-extension/keyword-highlighter-beta-v2.0.24.7.zip",
-  "sha256": "91384F6F18FDEE6BA5C017252882BC8073D8ACE22E44436B409A37426D39E95C",
-  "notes": "测试版 2.0.24.7",
+  "zip": "https://moxiaoren.github.io/keyword-highlighter-extension/keyword-highlighter-beta-v2.0.24.8.zip",
+  "sha256": "EE2B543659DE2F6E149469A8EC83F9C93CDC14EBF538BAA73AF6D1B3BC8529A2",
+  "notes": "测试版 2.0.24.8",
   "publishedAt": "2026-12-27",
   "htmlUrl": "https://github.com/moxiaoren/keyword-highlighter-extension/releases"
 }
