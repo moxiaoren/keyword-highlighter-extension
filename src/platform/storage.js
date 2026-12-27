@@ -337,6 +337,10 @@
     throw new Error('读取本地配置失败，无法安全保存（请重试，或刷新页面后再存）');
   }
 
+  /* 锁包装后保留未包装的原始方法引用：已持锁的复合写入（importPicked → importJSON）
+   * 必须调用原始版，不能再进同一个串行队列等自己。 */
+  const _rawMutation = Object.create(null);
+
   const Store = {
     CSV_HEADERS,
     RARE_KEYWORD,
@@ -1152,9 +1156,13 @@
       return { data: data, keywords: keywords, groups: groups, siteRules: siteRules, hasStyles: !!(data.styles || data.highlightStyle || data.noteCardStyle || data.matchSettings) };
     },
 
-    /** 按勾选导入分享码。pick = { keywords:[idx], groups:[idx], siteRules:[idx], styles:true } */
-    async importPicked(code, pick, config) {
-      const cfg = config || await this.load();
+    /** 按勾选导入分享码。pick = { keywords:[idx], groups:[idx], siteRules:[idx], styles:true }
+     * 【并发边界】本方法自身会被 Store 底部的写入锁包装；配置必须在锁内重新读取。
+     * 调用方（选项页）手里那份 cfg 只是打开选择框时的快照：若拿它算 plan/patch，
+     * 期间别的页面刚保存的关键词会被整表旧快照覆盖。第三个旧 config 参数不再使用，
+     * 保留函数签名兼容旧调用。 */
+    async importPicked(code, pick) {
+      const cfg = await this.load();
       const plan = await this.planShare(code, cfg);
       const data = plan.data || {};
       const sel = pick || {};
@@ -1203,7 +1211,7 @@
       /* 样式 / 图片识别档位不是逐条数据，勾了「连带样式」就整块按合并口径导入（复用 importJSON 的同一段逻辑） */
       if (sel.styles !== false && plan.hasStyles) {
         const only = { keywords: false, siteRules: false, siteDisabled: false, styles: true };
-        await this.importJSON(JSON.stringify({ styles: data.styles, meta: data.meta }), { include: only, mode: 'merge' }, cfg);
+        await _rawMutation.importJSON.call(this, JSON.stringify({ styles: data.styles, meta: data.meta }), { include: only, mode: 'merge' }, cfg);
       }
       return stats;
     },
@@ -1390,9 +1398,10 @@
     _mutationTail = run.then(() => null, () => null);
     return run;
   }
-  ['upsertKeyword', 'removeKeywords', 'patchKeywords', 'upsertGroup', 'removeGroup', 'importCSV', 'importJSON', 'reset'].forEach((name) => {
+  ['upsertKeyword', 'removeKeywords', 'patchKeywords', 'upsertGroup', 'removeGroup', 'importCSV', 'importJSON', 'importPicked', 'reset'].forEach((name) => {
     const raw = Store[name];
     if (typeof raw !== 'function') return;
+    _rawMutation[name] = raw;
     Store[name] = function () {
       const self = this;
       const args = arguments;

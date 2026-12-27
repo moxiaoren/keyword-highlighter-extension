@@ -536,8 +536,8 @@ module.exports = async function run() {
     /* 默认勾选口径：options 只勾 !dup 的（这里直接验 plan 提供判据，UI 层另有契约） */
     eq(plan.keywords.filter((r) => !r.dup).length, 1, '默认只会勾 1 条新的');
     let patched = null;
-    const S2 = Object.assign({}, S, { patch: async (o) => { patched = o; } });
-    const st1 = await S2.importPicked(res.code, { keywords: [1], groups: [], siteRules: [], styles: false }, cfg);
+    const S2 = Object.assign({}, S, { load: async () => cfg, patch: async (o) => { patched = o; } });
+    const st1 = await S2.importPicked(res.code, { keywords: [1], groups: [], siteRules: [], styles: false });
     eq(st1.keywords, 1, '只导勾中的那条');
     const kws = (patched || {}).keywords || [];
     eq(kws.length, 2, '本机原有的 1 条 + 新增 1 条');
@@ -545,7 +545,7 @@ module.exports = async function run() {
     eq(kws.find((k) => k.id === 'k1').text, '交友', '没勾的那条不能被改');
     /* 勾上重复项 = 覆盖本机那条，而不是跳过 */
     patched = null;
-    const st2 = await S2.importPicked(res.code, { keywords: [0], groups: [0], siteRules: [0], styles: false }, cfg);
+    const st2 = await S2.importPicked(res.code, { keywords: [0], groups: [0], siteRules: [0], styles: false });
     eq(st2.replaced, 3, '三处命中都算覆盖：关键词/分组/站点规则');
     const kws2 = (patched || {}).keywords || [];
     eq(kws2.length, 1, '覆盖不新增条目');
@@ -708,6 +708,30 @@ await test('★ 并发保存 8 个关键词：每一个都要落盘，不能被�
     const got = back.keywords.map((k) => k.text);
     eq(got.length, 9, '1 个基线 + 8 个并发新增都要在：' + JSON.stringify(got));
     for (const w of words) truthy(got.indexOf(w) >= 0, '丢了并发写入的『' + w + '』');
+  });
+});
+
+await test('★ importPicked 读取到写入全程持锁：并发新词不被旧快照覆盖，样式块也不二次进锁死锁', async () => {
+  await withMem({ globalEnabled: true, keywords: [{ id: 'base1', text: '基线词甲' }] }, async () => {
+    const res = await S.exportShare({
+      keywords: [{ id: 'share1', text: '分享新增词' }], groups: [], siteRules: [], siteDisabledMap: {},
+      imgOcr: { defaultMax: 7, engine: 'tesseract' }
+    });
+    truthy(res.ok, res.error);
+    /* 给 decodeShare 人为加一段异步延迟：旧实现会在等它时让另一个写入插进来，
+     * 然后拿延迟前读到的旧 cfg 整表 patch，把刚保存的新词覆盖掉。 */
+    const S2 = Object.assign({}, S, {
+      decodeShare: async (code) => { await new Promise((r) => setTimeout(r, 30)); return S.decodeShare(code); }
+    });
+    const [stats] = await Promise.all([
+      S2.importPicked(res.code, { keywords: [0], groups: [], siteRules: [], styles: true }),
+      S.upsertKeyword({ text: '并发保存词乙' }, {})
+    ]);
+    eq(stats.keywords, 1, '勾中的分享词应导入');
+    const back = await S.load();
+    deepEq(back.keywords.map((k) => k.text).sort(), ['基线词甲', '分享新增词', '并发保存词乙'].sort(),
+      '分享导入与并发保存的关键词都要在（不能被旧快照覆盖）');
+    eq((back.imgOcr || {}).defaultMax, 7, '连带样式/图片识别档位也要成功写入（内部原始 importJSON 不得再进锁）');
   });
 });
 

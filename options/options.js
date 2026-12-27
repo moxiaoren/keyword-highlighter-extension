@@ -1888,7 +1888,7 @@
       siteRules: Array.from(state.siteRules), styles: state.styles !== false
     };
     let stats = null;
-    const wrote = await mutate(async () => { stats = await KH.Store.importPicked(code, pick, cfg); });
+    const wrote = await mutate(async () => { stats = await KH.Store.importPicked(code, pick); });
     if (!wrote) return;
     const parts = ['新增关键词 ' + stats.keywords + ' 条'];
     if (stats.groups) parts.push('分组 ' + stats.groups + ' 个');
