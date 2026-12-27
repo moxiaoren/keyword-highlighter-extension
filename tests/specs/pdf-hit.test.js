@@ -489,6 +489,33 @@ module.exports = async function run() {
     eq(rows[0].value, '2025SR0456628', '值不许把下一行（著作权人）吞进来');
   });
 
+  await test('★ P4：PDF 缓存命中重建后，页数/空结果原因/警告等元数据不许丢', () => {
+    KH.features.get('img-ocr').clear(null, { reason: 'destroy' });
+    const a = pdfRow([link('https://x.test/meta.pdf')]);
+    O.build({}, {}, [hitOf(a)]);
+    const it = O.items()[0];
+    const text = '证书\n登记号：2025SR0456628';
+    O._onResult({
+      requestId: sent()[sent().length - 1].requestId, ok: true, via: 'pdf',
+      src: 'https://x.test/meta.pdf', text: text, lines: text.split('\n'),
+      pages: 3, confidence: 0, ocrMs: 12, reason: 'partial', warnings: ['第二页方向可疑', '仅取前两页']
+    });
+    eq(it.pages, 3, '首次结果页数落下来');
+    eq(it.emptyReason, 'partial', '首次结果空结果原因落下来');
+    eq(it.warnings.length, 2, '首次结果警告落下来');
+
+    const sentBefore = sent().length;
+    O.build({}, {}, [hitOf(a)]);
+    const rebuilt = O.items()[0];
+    eq(sent().length, sentBefore, '命中缓存，不重新 OCR');
+    eq(rebuilt.state, 'done', '重建后保持完成态');
+    eq(rebuilt.pages, 3, '★ 重建后页数仍在（否则面板/诊断看到 0 页）');
+    eq(rebuilt.emptyReason, 'partial', '★ 重建后空结果原因仍在');
+    eq(rebuilt.warnings.join('|'), '第二页方向可疑|仅取前两页', '★ 重建后警告仍在');
+    eq(rebuilt.text, text, '正文当然也要在');
+    eq(rebuilt.lineList.length, 2, '行文本缓存也保持原样');
+  });
+
   await test('★ m12710：PDF 认不出证书标题时，#比 只取登记号；著作权人已不 OCR 提取', () => {
     KH.features.get('img-ocr').clear(null, { reason: 'destroy' });
     const a = pdfRow([link('https://x.test/plain.pdf')],

@@ -2161,9 +2161,15 @@
       .map((t) => ({ t: String(t == null ? '' : t) }))
       .filter((l) => l.t);
     if (msg.ok && src) {
+      /* 【P4】PDF 的页数/空结果原因/警告也是识别结果的一部分：重建面板时常靠缓存还原，
+       * 这些元数据若只活在当时那个条目对象上，翻页/重建后就会丢（pages 变 0、原因变空）。 */
+      const isPdf = msg.via === 'pdf';
       cachePut(src, {
         text: text, conf: msg.confidence || 0, at: Date.now(), ocrMs: msg.ocrMs || msg.ms,
-        lineList: msg.via === 'pdf' ? pdfLineList : (msg.lineList || [])
+        lineList: isPdf ? pdfLineList : (msg.lineList || []),
+        pages: isPdf ? (msg.pages | 0) : 0,
+        emptyReason: isPdf ? String(msg.reason || '') : '',
+        warnings: isPdf && Array.isArray(msg.warnings) ? msg.warnings.slice() : []
       });
     }
 
@@ -2496,6 +2502,9 @@
         item.cmp = cmpJudge(rule, cached.text, label, creq);
         item.lineList = cached.lineList || [];
         item.ocrMs = cached.ocrMs;
+        item.pages = cached.pages | 0;
+        item.emptyReason = cached.emptyReason || '';
+        item.warnings = Array.isArray(cached.warnings) ? cached.warnings.slice() : [];
       } else if (failSrc.has(src) && Date.now() - failSrc.get(src) < FAIL_MEMO_MS) {
         item.state = 'fail';
         item.why = 'retry-later';
