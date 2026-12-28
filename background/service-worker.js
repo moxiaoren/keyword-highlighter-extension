@@ -1190,7 +1190,9 @@ function rejectPrivate(urlObj) {
   return KH.HostNet.isPrivateHost(h) ? KH.HostNet.privateText(h) : '';
 }
 
-async function pdfBytes(msg, sender) {
+async function pdfBytes(msg, sender, opts) {
+  const extra = opts || {};
+  if (extra.signal && extra.signal.aborted) return { ok: false, cancelled: true, error: '已取消' };
   const url = String((msg && msg.url) || '');
   if (!/^https?:/i.test(url)) return { ok: false, error: '地址不可用' };
   let target = null;
@@ -1212,6 +1214,8 @@ async function pdfBytes(msg, sender) {
   }
   const ctl = (typeof AbortController === 'function') ? new AbortController() : null;
   const timer = ctl ? setTimeout(() => { try { ctl.abort(); } catch (e) { /* ignore */ } }, PDF_INLINE_MS) : null;
+  const onAbort = () => { try { if (ctl) ctl.abort(); } catch (e) { /* ignore */ } };
+  try { if (ctl && extra.signal) extra.signal.addEventListener('abort', onAbort, { once: true }); } catch (e) { /* ignore */ }
   try {
     const r = await fetch(url, ctl ? { signal: ctl.signal, credentials: creds, redirect: 'manual' } : { credentials: creds, redirect: 'manual' });
     if (r && (r.type === 'opaqueredirect' || r.status === 0)) {
@@ -1229,24 +1233,62 @@ async function pdfBytes(msg, sender) {
     return { ok: false, error: '取不到这份 PDF：' + String((e && e.message) || e) };
   } finally {
     if (timer) clearTimeout(timer);
+    try { if (extra.signal) extra.signal.removeEventListener('abort', onAbort); } catch (e) { /* ignore */ }
   }
 }
 /* 【P2 · PDF 字节复用】自动 OCR 的公开 http(s) PDF：后台先走带作用域缓存的 pdfBytes，
  * 取到的 base64 直接随 OCR_PDF 任务交给离屏，离屏不再重复 fetch；随后用户点击/重开同一份 PDF
  * 时，pdfBytes 直接命中这份缓存。内网/本机、本地 blob/data（内容脚本已带 pdfData）、拿不到文档作用域
  * 或后台取失败时，都原样交给离屏按旧路径处理，不改变原有能力与安全边界。 */
+/* PDF OCR 在转交离屏之前可能先做同源预取；旧页取消时若预取还没结束，任务尚未登记
+ * 到 OcrHost，单靠 cancelTab 撤不到。这里在后台按 tab/page 登记预取令牌，取消时先
+ * abort 预取并标 cancelled，submit 前再次核对；进入 OcrHost 后由其代次与显式队列继续兜底。 */
+const PDF_PREFETCH = new Map();
+function cancelPdfPrefetch(tabId, pageId) {
+  if (tabId == null) return;
+  const pid = pageId ? String(pageId) : '';
+  const set = PDF_PREFETCH.get(tabId);
+  if (!set) return;
+  for (const token of Array.from(set)) {
+    if (pid && token.pageId && token.pageId !== pid) continue;
+    token.cancelled = true;
+    try { if (token.ctl) token.ctl.abort(); } catch (e) { /* ignore */ }
+  }
+}
+function cancelOcrForTab(tabId, pageId) {
+  cancelPdfPrefetch(tabId, pageId);
+  try { self.OcrHost.cancelTab(tabId, pageId); } catch (e) { /* ignore */ }
+}
 async function ocrPdfWithSharedBytes(msg, sender) {
   const cache = (self.KH && self.KH.PdfByteCache) || null;
   const src = String((msg && msg.src) || '');
   if (!cache || !msg || msg.pdfData || !cache.canScope(sender) || !/^https?:/i.test(src)) {
     return self.OcrHost.submitPdf(msg, sender);
   }
+  const tabId = (sender && sender.tab && sender.tab.id != null) ? sender.tab.id : null;
+  const token = {
+    tabId: tabId, pageId: (msg && msg.pageId) ? String(msg.pageId) : '', cancelled: false,
+    ctl: (typeof AbortController === 'function') ? new AbortController() : null
+  };
+  if (tabId != null) {
+    if (!PDF_PREFETCH.has(tabId)) PDF_PREFETCH.set(tabId, new Set());
+    PDF_PREFETCH.get(tabId).add(token);
+  }
   let next = msg;
   try {
-    const got = await pdfBytes({ url: src }, sender);
-    if (got && got.ok && got.b64) next = Object.assign({}, msg, { pdfData: got.b64 });
-  } catch (e) { /* 预取失败：交给离屏走旧路径，不丢 OCR 结果 */ }
-  return self.OcrHost.submitPdf(next, sender);
+    try {
+      const got = await pdfBytes({ url: src }, sender, { signal: token.ctl ? token.ctl.signal : null });
+      if (got && got.ok && got.b64) next = Object.assign({}, msg, { pdfData: got.b64 });
+    } catch (e) { /* 预取失败：交给离屏走旧路径，不丢 OCR 结果 */ }
+    if (token.cancelled) return { ok: false, code: 'cancelled' };
+    return await self.OcrHost.submitPdf(next, sender);
+  } finally {
+    if (tabId != null && PDF_PREFETCH.has(tabId)) {
+      const set = PDF_PREFETCH.get(tabId);
+      set.delete(token);
+      if (!set.size) PDF_PREFETCH.delete(tabId);
+    }
+  }
 }
 const QR_INLINE_MAX = 8 * 1024 * 1024;     // 图标一般几十 KB；8MB 只防畸形图撑爆消息通道
 const QR_INLINE_MS = 15000;
@@ -1424,7 +1466,12 @@ function trimRiskCache(cache, now) {
   for (let i = 0; i < keys.length; i++) {
     const it = cache[keys[i]];
     const at = (it && typeof it === 'object') ? Number(it.at) || 0 : 0;
-    if (!at || t - at > RISK_CACHE_TTL) { delete cache[keys[i]]; changed = true; }
+    const badError = !!(it && typeof it === 'object' && it.error && !it.verdict && !it.pending);
+    const badShape = !it || typeof it !== 'object' || Array.isArray(it) ||
+      (!it.pending && ['safe', 'suspect', 'risky'].indexOf(String(it.verdict || '')) < 0);
+    if (!at || t - at > RISK_CACHE_TTL || badError || badShape) { delete cache[keys[i]]; changed = true; continue; }
+    /* 成功结论与错误标记不能共存：旧版本或跨页合并残留的 error 不得压过有效 verdict。 */
+    if (it.verdict && it.error) { delete it.error; changed = true; }
   }
   const left = Object.keys(cache);
   if (left.length > RISK_CACHE_MAX) {
@@ -1473,9 +1520,12 @@ function persistRiskResult(key, res) {
       const resultSeq = (res && res.__riskSeq != null) ? res.__riskSeq : null;
       if (resultSeq != null && (RISK_EPOCH.get(key) || 0) !== resultSeq) return false;
       const entry = Object.assign({ at: Date.now(), text: String((res && res.text) || '').slice(0, 400) }, res.data);
+      if (['safe', 'suspect', 'risky'].indexOf(String(entry.verdict || '')) < 0) return false;
+      delete entry.error;
+      delete entry.pending;
       const old = cur[key];
       /* 已有更新的非 pending 结论就不覆盖（另一处先写成功了）；pending 可被同一代次结果覆盖。 */
-      if (old && !old.pending && (Number(old.at) || 0) > (Number(entry.at) || 0)) return false;
+      if (old && !old.pending && old.verdict && !old.error && (Number(old.at) || 0) > (Number(entry.at) || 0)) return false;
       cur[key] = entry;
       return true;
     });
@@ -1497,7 +1547,20 @@ function riskCacheMerge(msg) {
       const at = Number(s.at) || 0;
       if (!at) continue;
       const old = cur[k];
-      if (!old || at > (Number(old.at) || 0)) { cur[k] = s; changed = true; }
+      /* 页面传来的临时失败（未查明）只用于本页即时反馈，绝不进入持久缓存；
+       * 同一时刻旧版本留下的 error 条目也按“无效旧值”处理，允许结论直接恢复。 */
+      if (s.error && !s.verdict && !s.pending) continue;
+      const clean = Object.assign({}, s);
+      delete clean.error;
+      if (clean.pending) {
+        /* 在飞占位不能盖掉已经存在的有效结论：别的帧重开先看到旧结论，真正的成功回执随后原子覆盖。 */
+        if (!old || (old.pending && at > (Number(old.at) || 0))) { cur[k] = clean; changed = true; }
+        continue;
+      }
+      if (['safe', 'suspect', 'risky'].indexOf(String(clean.verdict || '')) < 0) continue;
+      delete clean.pending;
+      const oldValid = !!(old && !old.pending && !old.error && String(old.verdict || ''));
+      if (!old || !oldValid || at > (Number(old.at) || 0)) { cur[k] = clean; changed = true; }
     }
     return changed;
   }).then((ok) => ({ ok: !!ok }));
@@ -2013,7 +2076,7 @@ const HANDLERS = {
   [MSG.TAB_SUSPEND]: (msg, sender) => {
     const tabId = (sender && sender.tab && sender.tab.id != null) ? sender.tab.id : null;
     if (tabId == null) return { ok: false };
-    try { self.OcrHost.cancelTab(tabId); } catch (e) { /* ignore */ }
+    try { cancelOcrForTab(tabId); } catch (e) { /* ignore */ }
     try { if (self.KH && self.KH.PdfByteCache) self.KH.PdfByteCache.clearTab(tabId); } catch (e) { /* ignore */ }
     imgThumbCancelTab(tabId);
     return { ok: true };
@@ -2037,7 +2100,7 @@ const HANDLERS = {
   /* PDF 抽文字：与图片共用一套路由与看门狗，只是 offscreen 那边不跑引擎 */
   [MSG.OCR_PDF]: (msg, sender) => ocrPdfWithSharedBytes(msg, sender),
 
-  [MSG.OCR_CANCEL]: (msg, sender) => self.OcrHost.cancelTab(
+  [MSG.OCR_CANCEL]: (msg, sender) => cancelOcrForTab(
     (sender && sender.tab && sender.tab.id != null) ? sender.tab.id : msg.tabId,
     msg.pageId
   ),
@@ -2198,7 +2261,7 @@ chrome.runtime.onConnect.addListener((port) => {
  * 顺手清掉它的标签页级禁用记录（【2.0.7.2 需求⑤】"关掉标签页就自动取消"的硬保证：
  * 靠"页面没了自然不高亮"是不够的，tabId 会被浏览器复用，残留记录会让新标签页一开就是灰的） */
 chrome.tabs.onRemoved.addListener((tabId) => {
-  try { self.OcrHost.cancelTab(tabId); } catch (e) { /* ignore */ }
+  try { cancelOcrForTab(tabId); } catch (e) { /* ignore */ }
   try { if (self.KH && self.KH.PdfByteCache) self.KH.PdfByteCache.clearTab(tabId); } catch (e) { /* ignore */ }
   try { imgThumbCancelTab(tabId); } catch (e) { /* ignore */ }
   TabDisabled.clearTab(tabId).catch(() => {});

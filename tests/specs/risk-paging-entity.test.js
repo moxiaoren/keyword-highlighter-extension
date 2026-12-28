@@ -437,4 +437,73 @@ module.exports = async function run() {
       eq(sent.length, before, '同关系再次请求命中面板缓存，不再发后台');
     } finally { global.chrome = originalChrome; }
   });
+
+  await test('★ AI 深查：带有效结论的旧条目即使残留 error 也显示结论；纯临时 error 不持久化', async () => {
+    global.chrome = originalChrome;
+    const p = freshPanel();
+    p._riskMap = {};
+    p._riskLoading = false;
+    p._riskPending = {};
+    p._riskQueue = [];
+    p.riskEnqueue = () => { throw new Error('已有新鲜结论时不得再入队'); };
+    const card = makeCard(H, KH, '测试应用', '测试开发者');
+    const key = KH.RiskAudit.cacheKey('测试应用', 'https://example.com/icon.png', '测试开发者');
+    p._riskMap[key] = { at: Date.now(), verdict: 'risky', iconRisk: 'high', summary: '真实风险结论', error: '旧版本残留错误' };
+    document.body.appendChild(card);
+    try {
+      p.decorateRisk(card);
+      const line = card.querySelector('.khin-ai-line');
+      truthy(/is-bad/.test(line.className), '有效 risky 结论不能被残留 error 降级成未查明');
+      eq(line.querySelector('.khin-ai-hdt').textContent, KH.OcrCopy.VIEW.riskHdBad || '发现风险');
+      truthy(!/is-unknown/.test(line.className));
+      eq(Object.keys(p.riskOutgoing(p._riskMap)).length, 1, '成功结论允许持久化');
+      falsy(p.riskOutgoing(p._riskMap)[key].error, '发送/写盘前应剥掉成功结论上的残留 error');
+      p._riskMap[key] = { at: Date.now() + 10, error: '后来一次请求失败' };
+      eq(Object.keys(p.riskOutgoing(p._riskMap)).length, 0, '纯临时 error 不得写盘');
+      const merged = p.mergeRiskMap({ [key]: { at: Date.now() + 20, error: '更新的临时失败' } }, { [key]: { at: Date.now(), verdict: 'safe', iconRisk: 'none' } });
+      eq(merged[key].verdict, 'safe', '其他页面较新的临时 error 不能盖掉已有有效结论');
+      falsy(merged[key].error);
+    } finally {
+      try { card.remove(); } catch (e) {}
+    }
+  });
+
+  await test('★ AI 深查：只有 error 时不伪造结论；自动深查关闭显示未查明，开启则自动重试一次', async () => {
+    global.chrome = originalChrome;
+    const p = freshPanel();
+    p._riskMap = {};
+    p._riskLoading = false;
+    p._riskPending = {};
+    p._riskQueue = [];
+    p._riskJobs = {};
+    p.cfg = Object.assign({}, p.cfg, { importantNote: Object.assign({}, p.cfg && p.cfg.importantNote, { riskAuto: false }) });
+    p.riskPump = () => {};
+    p.saveRiskCache = () => {};
+    const card = makeCard(H, KH, '失败应用', '失败开发者');
+    const key = KH.RiskAudit.cacheKey('失败应用', 'https://example.com/icon.png', '失败开发者');
+    p._riskMap[key] = { at: Date.now() - 2 * 3600 * 1000, error: '本次查不到' };
+    document.body.appendChild(card);
+    try {
+      p.decorateRisk(card);
+      eq(card.querySelector('.khin-ai-hdt').textContent, KH.OcrCopy.VIEW.riskHdUnknown || '未查明');
+      card.remove();
+      const c = freshPanel();
+      c._riskMap = { [key]: { at: Date.now() - 2 * 3600 * 1000, error: '本次查不到' } };
+      c._riskLoading = false;
+      c._riskPending = {};
+      c._riskQueue = [];
+      c._riskJobs = {};
+      let enqueued = 0;
+      c.riskEnqueue = () => { enqueued++; };
+      c.riskPump = () => {};
+      c.saveRiskCache = () => {};
+      const card2 = makeCard(H, KH, '失败应用', '失败开发者');
+      document.body.appendChild(card2);
+      c.decorateRisk(card2);
+      eq(enqueued, 1, '自动深查开启且已过重试窗口应重试一次');
+      card2.remove();
+    } finally {
+      try { card.remove(); } catch (e) {}
+    }
+  });
 };

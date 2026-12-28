@@ -134,7 +134,8 @@ module.exports = async function run() {
     truthy(/\[MSG\.OCR_PDF\]: \(msg, sender\) => ocrPdfWithSharedBytes\(msg, sender\)/.test(sw), 'OCR_PDF 路由要接共享预取');
     const helper = sw.slice(sw.indexOf('async function ocrPdfWithSharedBytes('), sw.indexOf('const QR_INLINE_MAX', sw.indexOf('async function ocrPdfWithSharedBytes(')));
     truthy(/cache\.canScope\(sender\)/.test(helper) && /\/\^https\?:\/i\.test\(src\)/.test(helper) && /msg\.pdfData/.test(helper), '只对可缓存作用域的公开 http(s) 且未带本地 pdfData 的任务预取');
-    truthy(/pdfBytes\(\{ url: src \}, sender\)/.test(helper) && /Object\.assign\(\{\}, msg, \{ pdfData: got\.b64 \}\)/.test(helper), '预取成功把 base64 交给离屏，避免第二次 fetch');
+    truthy(/pdfBytes\(\{ url: src \}, sender, \{ signal: token\.ctl \? token\.ctl\.signal : null \}\)/.test(helper) && /Object\.assign\(\{\}, msg, \{ pdfData: got\.b64 \}\)/.test(helper), '预取成功把 base64 交给离屏，避免第二次 fetch');
+    truthy(/if \(token\.cancelled\) return \{ ok: false, code: 'cancelled' \}/.test(helper), '旧页预取被取消后不能继续派发 OCR，必须回 cancelled');
     truthy(/self\.OcrHost\.submitPdf\(next, sender\)/.test(helper) && /self\.OcrHost\.submitPdf\(msg, sender\)/.test(helper), '失败/不适用要回退旧路径');
     truthy(/PdfByteCache\.clearTab\(tabId\)/.test(sw), '标签换址/关闭要释放该标签的 PDF 字节');
     const clearAt = sw.indexOf('【P2 · PDF 字节复用】只在标签真实换了地址或关闭时清');

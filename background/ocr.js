@@ -88,6 +88,11 @@ const JOB_ABS_MAX_MS = 240000;      // 绝对上限：进度也救不回来的�
   /* 一次只允许一轮回收：期间新提交的 OCR 在 submitJob 里等 recovery.promise，不往旧文档里塞。 */
   let recovery = null;
   let offscreenResets = 0;
+  /* 取消发生在 submitJob 的异步阶段（等 offscreen / 读配置）时，任务还没登记进 imageJobs；
+   * 用代次记下取消，恢复后重新检查，避免已取消旧页在异步 await 之后“复活”注册并派发。 */
+  const tabCancelGen = new Map();
+  const pageCancelGen = new Map();
+  function pageCancelKey(tabId, pageId) { return String(tabId) + '\u0000' + String(pageId); }
 
   /** 建文档的唯一入口（reasons 按浏览器能力选，见 `ensureOffscreen` 的注释） */
   function createOffscreen(reasons) {
@@ -192,7 +197,7 @@ const JOB_ABS_MAX_MS = 240000;      // 绝对上限：进度也救不回来的�
     if (!r) {
       r = {
         ids: new Set(), doneIds: new Set(), promise: null, resolve: null,
-        timer: null, activeId: '', phase: 'ack', finished: false, monitoring: false
+        timer: null, activeId: '', activeIds: new Set(), phase: 'ack', finished: false, monitoring: false
       };
       r.promise = new Promise((resolve) => { r.resolve = resolve; });
       recovery = r;
@@ -214,11 +219,17 @@ const JOB_ABS_MAX_MS = 240000;      // 绝对上限：进度也救不回来的�
          * 直接重建回收，否则旧引擎会一直占着串行槽。 */
         if (!gate) { forceRecovery(r); return; }
         const ack = gate.v;
-        const activeId = ack.activeRequestId ? String(ack.activeRequestId) : '';
-        if (!activeId || !r.ids.has(activeId)) { finishRecovery(r); return; }
-        r.activeId = activeId;
+        const listed = (acl) => (Array.isArray(acl) ? acl : (acl ? [acl] : []));
+        const rawActive = listed(ack && ack.activeRequestIds);
+        if (ack && ack.activeRequestId && rawActive.indexOf(ack.activeRequestId) < 0) rawActive.push(ack.activeRequestId);
+        for (const one of rawActive) {
+          const id = String(one || '');
+          if (id && r.ids.has(id)) r.activeIds.add(id);
+        }
+        if (!r.activeIds.size) { finishRecovery(r); return; }
+        r.activeId = Array.from(r.activeIds)[0] || '';
         r.phase = 'grace';
-        if (r.doneIds.has(activeId)) { finishRecovery(r); return; }
+        if (Array.from(r.activeIds).every((id) => r.doneIds.has(id))) { finishRecovery(r); return; }
         r.timer = setTimeout(() => { forceRecovery(r); }, CANCEL_GRACE_MS);
       })();
     }
@@ -375,6 +386,10 @@ const JOB_ABS_MAX_MS = 240000;      // 绝对上限：进度也救不回来的�
       return { ok: false, code: 'src-rejected' };
     }
     _sweep();                                    // 顺手清一遍（SW 睡过一觉时也能自愈）
+    const earlyTabId = sender && sender.tab ? sender.tab.id : null;
+    const earlyPageId = (msg && msg.pageId) ? String(msg.pageId) : '';
+    const tabGen0 = earlyTabId != null ? (tabCancelGen.get(earlyTabId) || 0) : 0;
+    const pageGen0 = (earlyTabId != null && earlyPageId) ? (pageCancelGen.get(pageCancelKey(earlyTabId, earlyPageId)) || 0) : 0;
     await ensureOffscreen();
     const requestId = nextId(kind === 'pdf' ? 'pdf' : 'img');
     const tabId = sender && sender.tab ? sender.tab.id : null;
@@ -386,6 +401,12 @@ const JOB_ABS_MAX_MS = 240000;      // 绝对上限：进度也救不回来的�
      * 保证本任务不会被塞进即将被关闭的旧文档，也不会被强回收漏掉。 */
     if (recovery) {
       try { await recovery.promise; } catch (e) { /* ignore */ }
+    }
+    /* 等待期间旧页已经取消：不登记、不派发、不占额度。 */
+    if (earlyTabId != null) {
+      const tabCancelled = (tabCancelGen.get(earlyTabId) || 0) !== tabGen0;
+      const pageCancelled = !!earlyPageId && (pageCancelGen.get(pageCancelKey(earlyTabId, earlyPageId)) || 0) !== pageGen0;
+      if (tabCancelled || pageCancelled) return { ok: false, code: 'cancelled' };
     }
     const now = Date.now();
     const outbound = kind === 'pdf'
@@ -475,7 +496,8 @@ const JOB_ABS_MAX_MS = 240000;      // 绝对上限：进度也救不回来的�
       /* 旧页被取消的在跑任务真正收口了：结束回收等待（结果不发回任何页面，后台 job 已注销）。 */
       if (recovery && recovery.ids && recovery.ids.has(msg.requestId)) {
         recovery.doneIds.add(msg.requestId);
-        if (recovery.phase === 'ack' || (recovery.phase === 'grace' && recovery.activeId === msg.requestId)) {
+        if (recovery.phase === 'grace' && recovery.activeIds &&
+            Array.from(recovery.activeIds).every((id) => recovery.doneIds.has(id))) {
           finishRecovery(recovery);
         }
       }
@@ -517,6 +539,20 @@ const JOB_ABS_MAX_MS = 240000;      // 绝对上限：进度也救不回来的�
    */
   function cancelTab(tabId, pageId) {
     const pid = pageId ? String(pageId) : '';
+    if (tabId != null) {
+      if (pid) {
+        const key = pageCancelKey(tabId, pid);
+        pageCancelGen.set(key, (pageCancelGen.get(key) || 0) + 1);
+        if (pageCancelGen.size > 512) {
+          const first = pageCancelGen.keys().next().value;
+          if (first !== key) pageCancelGen.delete(first);
+        }
+      } else {
+        tabCancelGen.set(tabId, (tabCancelGen.get(tabId) || 0) + 1);
+        const prefix = String(tabId) + '\u0000';
+        for (const k of Array.from(pageCancelGen.keys())) if (k.indexOf(prefix) === 0) pageCancelGen.delete(k);
+      }
+    }
     const ids = [];
     for (const [id, job] of Array.from(imageJobs.entries())) {
       if (job.tabId !== tabId) continue;

@@ -2783,28 +2783,43 @@
   const PDF_BEAT_MS = 5000;
   let pdfChain = Promise.resolve();
   let pdfWorkerSeq = 0;
-  /* 【2.0.23.32 需求②·换页先做新页】旧实现把每份 PDF 直接挂到 pdfChain 上：
-   *   · OCR_CANCEL 只撤图片队列，旧页排队的 PDF 一份不少地继续解析，新页只能排在后面干等；
-   *   · 现改成显式串行队列：取消时把还没开跑的旧页 PDF 直接摘掉；正在解析的那一份让它自然做完，
-   *     结果丢弃（后台路由已注销），随后立刻开始新页面的 PDF。 */
+  /* PDF 显式串行队列：入队即回执，最终结果单独投递。取消时排队项直接摘除，运行项
+   * abort fetch / terminate 解析 Worker，立刻轮到下一份；不再让旧页 PDF 占住串行槽。 */
   const pdfQueue = [];
   let pdfDraining = false;
   let pdfCurrent = null;
-  const PDF_DROP = new Set();
   function pdfCancelledErr() { return pdfErr('cancelled', '识别已取消（页面已离开）'); }
 
-  function enqueuePdf(msg, resolve, reject) {
-    pdfQueue.push({
-      msg: msg, resolve: resolve, reject: reject,
+  function enqueuePdf(msg) {
+    const entry = {
+      msg: msg, cancelled: false, abortFetch: null, abortParse: null, at: Date.now(),
       requestId: (msg && msg.requestId) || '', tabId: msg ? msg.tabId : undefined,
       pageId: (msg && msg.pageId) ? String(msg.pageId) : ''
-    });
+    };
+    pdfQueue.push(entry);
     drainPdf();
+    return entry;
   }
 
-  /** 在跑的这份：只标记丢弃，让它把手里这一份处理完（不中断当前内容） */
+  function postPdfSettled(entry, payload) {
+    post(Object.assign({ requestId: entry.requestId, tabId: entry.tabId, ms: Date.now() - entry.at }, payload));
+  }
+
+  function failPdfEntry(entry, err) {
+    const e = err || pdfCancelledErr();
+    postPdfSettled(entry, {
+      ok: false, code: (e && e.code) || 'pdf-extract-failed',
+      error: String((e && e.message) || e)
+    });
+  }
+
+  /** 在跑的这份：中止正在等待的 fetch 或正在计算的解析 Worker，让它立刻以 cancelled 收口。 */
   function dropRunningPdf(entry) {
-    if (entry && entry.requestId) PDF_DROP.add(entry.requestId);
+    if (!entry || entry.cancelled) return false;
+    entry.cancelled = true;
+    try { if (entry.abortFetch) entry.abortFetch(); } catch (e) { /* ignore */ }
+    try { if (entry.abortParse) entry.abortParse(); } catch (e) { /* ignore */ }
+    return true;
   }
 
   function cancelPdfForTab(tabId, pageId) {
@@ -2815,13 +2830,13 @@
       const e = pdfQueue[i];
       if (e.tabId === tabId && ofPage(e)) {
         pdfQueue.splice(i, 1);
+        e.cancelled = true;
         n += 1;
-        try { e.reject(pdfCancelledErr()); } catch (err) { /* ignore */ }
+        failPdfEntry(e, pdfCancelledErr());
       }
     }
     if (pdfCurrent && pdfCurrent.tabId === tabId && ofPage(pdfCurrent)) {
-      dropRunningPdf(pdfCurrent);
-      n += 1;
+      if (dropRunningPdf(pdfCurrent)) n += 1;
     }
     return n;
   }
@@ -2831,13 +2846,13 @@
     for (let i = pdfQueue.length - 1; i >= 0; i--) {
       if (pdfQueue[i].requestId === requestId) {
         const e = pdfQueue.splice(i, 1)[0];
+        e.cancelled = true;
         n += 1;
-        try { e.reject(pdfCancelledErr()); } catch (err) { /* ignore */ }
+        failPdfEntry(e, pdfCancelledErr());
       }
     }
     if (pdfCurrent && pdfCurrent.requestId === requestId) {
-      dropRunningPdf(pdfCurrent);
-      n += 1;
+      if (dropRunningPdf(pdfCurrent)) n += 1;
     }
     return n;
   }
@@ -2851,18 +2866,15 @@
           const entry = pdfQueue.shift();
           pdfCurrent = entry;
           try {
-            const out = await extractPdf(entry.msg);
-            if (entry.requestId && PDF_DROP.has(entry.requestId)) {
-              PDF_DROP.delete(entry.requestId);
-              entry.reject(pdfCancelledErr());
-            } else {
-              entry.resolve(out);
-            }
+            const out = await extractPdf(entry.msg, entry);
+            if (entry.cancelled) failPdfEntry(entry, pdfCancelledErr());
+            else postPdfSettled(entry, Object.assign({ ok: true }, out));
           } catch (e) {
-            if (entry.requestId) PDF_DROP.delete(entry.requestId);
-            entry.reject(e);
+            failPdfEntry(entry, entry.cancelled ? pdfCancelledErr() : e);
           } finally {
-            pdfCurrent = null;
+            entry.abortFetch = null;
+            entry.abortParse = null;
+            if (pdfCurrent === entry) pdfCurrent = null;
           }
         }
       } finally {
@@ -2885,16 +2897,18 @@
    * @param {ArrayBuffer} buf 已经取回来的字节
    * @param {string} [requestId] 只用于发进度（后台按它续命）
    */
-  function pdfParseInWorker(buf, requestId) {
+  function pdfParseInWorker(buf, requestId, entry) {
     return new Promise(function (resolve, reject) {
       let w = null;
       let timer = null;
       let beat = null;
       let settled = false;
+      let abortParse = null;
       const rid = requestId || '';
       const done = function (fn, arg) {
         if (settled) return;
         settled = true;
+        if (entry && entry.abortParse === abortParse) entry.abortParse = null;
         if (timer) { clearTimeout(timer); timer = null; }
         if (beat) { clearInterval(beat); beat = null; }
         const dead = w;
@@ -2902,6 +2916,11 @@
         if (dead) { try { dead.terminate(); } catch (e) { /* ignore */ } }
         fn(arg);
       };
+      abortParse = function () { done(reject, pdfCancelledErr()); };
+      if (entry) {
+        if (entry.cancelled) { done(reject, pdfCancelledErr()); return; }
+        entry.abortParse = abortParse;
+      }
       try {
         w = new Worker(chrome.runtime.getURL('offscreen/pdf.worker.js'));
       } catch (e) {
@@ -2937,7 +2956,7 @@
     });
   }
 
-  async function extractPdf(msg) {
+  async function extractPdf(msg, entry) {
     const P = self.KHPdfText;
     const useWorker = (typeof Worker === 'function');
     if (!useWorker && (!P || typeof P.extractText !== 'function')) {
@@ -2962,6 +2981,11 @@
     } else {
       const ctl = (typeof AbortController === 'function') ? new AbortController() : null;
       const timer = ctl ? setTimeout(() => { try { ctl.abort(); } catch (e) { /* ignore */ } }, PDF_FETCH_MS) : null;
+      const abortFetch = () => { try { if (ctl) ctl.abort(); } catch (e) { /* ignore */ } };
+      if (entry) {
+        if (entry.cancelled) throw pdfCancelledErr();
+        entry.abortFetch = abortFetch;
+      }
       try {
         const r = await fetch(src, ctl ? { signal: ctl.signal } : undefined);
         if (!r || !r.ok) throw pdfErr('pdf-fetch-failed', '取不到这份 PDF（HTTP ' + String(r && r.status) + '）');
@@ -2971,6 +2995,7 @@
         throw pdfErr('pdf-fetch-failed', '取不到这份 PDF：' + String((e && e.message) || e));
       } finally {
         if (timer) clearTimeout(timer);
+        if (entry && entry.abortFetch === abortFetch) entry.abortFetch = null;
       }
     }
     if (!buf || !buf.byteLength) throw pdfErr('pdf-empty', '这份 PDF 是空的');
@@ -2979,9 +3004,11 @@
     }
 
     /* 【2.0.19.28】优先在 worker 里解：同步解析卡死也能 terminate()，队列不会一起堵。 */
+    if (entry && entry.cancelled) throw pdfCancelledErr();
     const out = (useWorker
-      ? await pdfParseInWorker(buf, msg && msg.requestId)
+      ? await pdfParseInWorker(buf, msg && msg.requestId, entry)
       : (await P.extractText(new Uint8Array(buf)))) || {};
+    if (entry && entry.cancelled) throw pdfCancelledErr();
     const warnings = Array.isArray(out.warnings) ? out.warnings.slice() : [];
     let lines = (Array.isArray(out.lines) ? out.lines : []).map((s) => String(s)).filter(Boolean);
     let text = lines.join('\n');
@@ -3119,8 +3146,9 @@
       return true;
     }
     if (msg.type === MSG.OCR_PDF) {
-      /* 串行（显式队列，可取消旧页未开跑的任务）：解析是纯 CPU 活，并发只会互相拖慢（也不占 OCR 队列的额度） */
-      return settle(new Promise(function (resolve, reject) { enqueuePdf(msg, resolve, reject); }));
+      /* 入队即回执，最终 OCR_RESULT 由 drainPdf 单独投递；后台不用一直等到整份 PDF 解析完。 */
+      enqueuePdf(msg);
+      return settle(Promise.resolve({ queued: pdfQueue.length + (pdfCurrent ? 1 : 0) }), true);
     }
     if (msg.type === MSG.OCR_CANCEL) {
       /* 【必须按字段分别撤】旧实现无条件调 `cancelForTab(msg.tabId)`：
@@ -3128,15 +3156,23 @@
        * 而设置页自检的 job 正好**没有 tabId** ⇒ 会把自检那条误撤掉（潜在 bug，S1-b 一并修）。 */
       let cancelled = 0;
       const before = currentJob;
+      const pdfBefore = pdfCurrent;
+      const pdfWasActive = !!(pdfBefore && !pdfBefore.cancelled);
       if (msg.requestId) cancelled += cancelForRequest(msg.requestId);
       if (msg.tabId != null) cancelled += cancelForTab(msg.tabId, msg.pageId);
-      /* 【2.0.23.32 需求②】PDF 队列同样按 pageId 撤：旧页没开跑的直接摘掉，在跑的那份做完丢弃 */
+      /* PDF：排队项直接摘除并回 cancelled；运行项直接中止 fetch/worker。 */
       if (msg.requestId) cancelled += cancelPdfForRequest(msg.requestId);
       if (msg.tabId != null) cancelled += cancelPdfForTab(msg.tabId, msg.pageId);
       /* activeRequestId 只在“本次取消把正在跑的图片标成了中止”时回填。
        * 后台据此在宽限期内等 cancelled 结果；等不到就硬回收 offscreen，防 WASM 单线程不返回取消事件。 */
-      const activeRequestId = (before && currentJob === before && isAborted(before.requestId)) ? before.requestId : '';
-      return settle(Promise.resolve({ cancelled: cancelled, activeRequestId: activeRequestId }));
+      const activeIds = [];
+      if (before && currentJob === before && isAborted(before.requestId)) activeIds.push(before.requestId);
+      if (pdfBefore && pdfWasActive && pdfBefore.cancelled) activeIds.push(pdfBefore.requestId);
+      return settle(Promise.resolve({
+        cancelled: cancelled,
+        activeRequestId: activeIds[0] || '',
+        activeRequestIds: activeIds
+      }));
     }
     /* 语言包只服务**兼容引擎**（主引擎自带中英能力，没有"包"这个维度）。
      * 老设置页仍会带 `quality` 字段过来 —— 一律忽略（档位在 S2 已被 `imgOcr.engine` 取代）。 */

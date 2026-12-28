@@ -5660,6 +5660,9 @@
       if (!this._riskMap && key) this.loadRiskCache();
       const cached = (key && this._riskMap && this._riskMap[key]) || null;
       const aiSt = RA.aiState(cached);
+      /* 有效结论优先于历史错误标记：旧版本可能把 {verdict,error} 一起存下/合并，不能让残留 error 把真实结论显示成「未查明」。 */
+      const cachedVerdict = !!(cached && ['safe', 'suspect', 'risky'].indexOf(String(cached.verdict || '')) >= 0);
+      const hardError = !!(cached && !cachedVerdict && cached.error);
       const checking = !!(key && this._riskPending && this._riskPending[key]);
       /* 【2.0.22.2 · 用户 m04212】缓存里那条「在飞占位」还在有效期内：说明是这张卡先前的请求
        * （面板重开 / 页面刷新），这里只显示「核验中」，绝不重发。 */
@@ -5668,7 +5671,7 @@
       const queuePos = (checking && this._riskNow !== key) ? this.riskQueuePos(key) : 0;
       const auto = !(this.cfg && this.cfg.importantNote && this.cfg.importantNote.riskAuto === false);
       /* 缓存过期 / 失败（1 小时后重试）都要重新排队；排队中不重复排。 */
-      const retry = !cached || aiSt.stale || (cached.error && (Date.now() - (cached.at || 0) > 3600 * 1000));
+      const retry = !cached || aiSt.stale || (hardError && (Date.now() - (cached.at || 0) > 3600 * 1000));
       /* 【2.0.20.3 · 用户 m16794 ①】深查必须拿到「主标题 / 包名 / 图标 / 开发者」四件套再发：
        * 缺一样模型只能猜，同名不同主体还会共用或漂移缓存键 —— 用户看到的就是「反复发送」。
        * 副标题不算必需（它只拼进名称）。缺项既阻止入队，也让徽标停在「待补」而不是「…」。 */
@@ -5761,7 +5764,7 @@
         if (h.tag === '同名') return withNote(String(V.riskSame || '').replace('{w}', h.word), h);
         return withNote(String(V.riskBrand || '').replace('{w}', h.word), h);
       }).join('；');
-      const aiWhy = cached && !cached.error
+      const aiWhy = cachedVerdict
         ? [String(cached.why || ''), cached.ref ? String(V.riskLike || '与「{ref}」高度相似').replace('{ref}', cached.ref) : '',
           cached.brand ? String(V.riskBrandShort || '蹭「{w}」').replace('{w}', cached.brand) : '',
           cached.iconSkip ? String(V.riskIconSkip || '') : '',
@@ -5816,7 +5819,7 @@
           + '<button type="button" class="khin-ai-more"></button>';
         el.appendChild(line);
       }
-      const lineCls = (cached && !cached.error && cached.verdict)
+      const lineCls = cachedVerdict
         ? (cached.verdict === 'risky' ? 'is-bad' : (cached.verdict === 'safe' ? 'is-ok' : 'is-warn'))
         : (scanning ? 'is-scan' : 'is-unknown');
       if (line.className !== 'khin-ai-line ' + lineCls) line.className = 'khin-ai-line ' + lineCls;
@@ -5838,10 +5841,10 @@
         } else if (queuePos > 0) {
           bodyTxt = String(V.riskQueuePos || '排队第 {n} 位').replace('{n}', String(queuePos));
         }
-      } else if (cached && cached.error) {
+      } else if (hardError) {
         headTxt = V.riskHdUnknown || '未查明';
         bodyTxt = String(cached.error || '');
-      } else if (cached && cached.verdict) {
+      } else if (cachedVerdict) {
         headTxt = cached.verdict === 'risky' ? (V.riskHdBad || '发现风险')
           : cached.verdict === 'suspect' ? (V.riskHdWarn || '存疑') : (V.riskHdOk || '未发现风险');
         bodyTxt = aiWhy || '';
@@ -5938,7 +5941,7 @@
        * 但结论可能来自旧版提示词 —— 点这里强制重跑一次。旧结论先留着（下面的 pending 分支
        * 会先把它盖成「正在核验」），新结论回来再覆盖；请求失败时用户至少还能看到上一次的判断。 */
       if (recheck) {
-        if (cached && (cached.verdict || cached.error)) {
+        if (cached && (cachedVerdict || hardError)) {
           recheck.textContent = V.riskRecheck || '重查';
           recheck.title = V.riskRecheckTip || '重新核验这一张（会重新消耗额度）';
           recheck.style.display = '';
@@ -5985,7 +5988,32 @@
         const s = src[k];
         if (!s || typeof s !== 'object') return;
         const has = out[k];
-        if (!has || (Number(s.at) || 0) > (Number(has.at) || 0)) out[k] = s;
+        const sBad = !!(s.error && !s.verdict && !s.pending);
+        const hBad = !!(has && has.error && !has.verdict && !has.pending);
+        if (sBad) return;
+        const hValid = !!(has && !has.pending && !hBad && ['safe', 'suspect', 'risky'].indexOf(String(has.verdict || '')) >= 0);
+        if (hValid && s.pending) return;
+        if (!has || hBad || (Number(s.at) || 0) > (Number(has.at) || 0)) {
+          const clean = Object.assign({}, s);
+          if (clean.verdict) delete clean.error;
+          out[k] = clean;
+        }
+      });
+      return out;
+    },
+
+    /** 只挑允许持久化的深查条目：临时 error 仅在本页显示，成功结论不携带残留 error。 */
+    riskOutgoing(map) {
+      const out = {};
+      const src = (map && typeof map === 'object') ? map : {};
+      Object.keys(src).forEach((k) => {
+        const s = src[k];
+        if (!s || typeof s !== 'object' || Array.isArray(s)) return;
+        if (s.error && !s.verdict && !s.pending) return;
+        const clean = Object.assign({}, s);
+        if (clean.verdict) delete clean.error;
+        if (!clean.pending && ['safe', 'suspect', 'risky'].indexOf(String(clean.verdict || '')) < 0) return;
+        out[k] = clean;
       });
       return out;
     },
@@ -6032,7 +6060,12 @@
       }
       const RA = (typeof KH !== 'undefined' && KH && KH.RiskAudit) || null;
       const before = this._riskMap;
-      const merged = this.mergeRiskMap(before, next);
+      const cleanDisk = {};
+      Object.keys(next).forEach((k) => {
+        const s = next[k];
+        if (s && typeof s === 'object' && !(s.error && !s.verdict && !s.pending)) cleanDisk[k] = s;
+      });
+      const merged = this.mergeRiskMap(before, cleanDisk);
       let changed = false;
       try {
         /* 这里只做容量兜底（外部回声里 [at] 可能很旧，单测也用极小 at 模拟同值回声，
@@ -6046,7 +6079,7 @@
           }
         }
       } catch (e) { /* 裁剪失败仍按合并结果刷新 */ }
-      Object.keys(next).forEach((k) => { if (merged[k] !== before[k]) changed = true; });
+      Object.keys(cleanDisk).forEach((k) => { if (merged[k] !== before[k]) changed = true; });
       if (!changed) return false;
       this._riskMap = merged;
       try { this.decorateRiskAll(); } catch (e) { /* 面板已关 */ }
@@ -6072,6 +6105,11 @@
         /* 【2.0.22.4】按 key 合并，不整表替换：读盘这段时间里可能已经写下 pending 占位
          * （本帧刚入队 / 另一帧写的），整表盖掉会让占位失效，下一轮又重发。 */
         this._riskMap = this.mergeRiskMap(this._riskMap, obj || {});
+        /* 磁盘上的历史「未查明」异常条目不是结论，读到即丢弃，避免重建后把真实缓存遮住。 */
+        Object.keys(this._riskMap).forEach((k) => {
+          const s = this._riskMap[k];
+          if (s && s.error && !s.verdict && !s.pending) delete this._riskMap[k];
+        });
         /* 【2.0.19 体检】读出来先裁一遍：过期条目本来就会重查，留着只让这个键只增不减。 */
         try {
           if (RA && typeof RA.trimCache === 'function' && RA.trimCache(this._riskMap).removed > 0) this.saveRiskCache();
@@ -6127,7 +6165,7 @@
         const MSG = (typeof KH !== 'undefined' && KH && KH.MSG) || null;
         if (rt && MSG && MSG.RISK_CACHE_PUT && this._riskMap) {
           try {
-            rt.sendMessage({ type: KH.needMsg('RISK_CACHE_PUT'), entries: this._riskMap }, () => {
+            rt.sendMessage({ type: KH.needMsg('RISK_CACHE_PUT'), entries: this.riskOutgoing(this._riskMap) }, () => {
               void (chrome.runtime && chrome.runtime.lastError);
             });
             return;
@@ -6142,7 +6180,7 @@
               if (RA && typeof RA.trimCache === 'function') RA.trimCache(this._riskMap);
             } catch (e) { /* 裁不动就整表写 */ }
             const o = {};
-            o.khRiskAuditV1 = this._riskMap;
+            o.khRiskAuditV1 = this.riskOutgoing(this._riskMap);
             api.set(o);
           } catch (e) { /* 合并失败就少回填一次 */ }
         });
@@ -6289,9 +6327,12 @@
       if (job.seq && curJob && curJob !== job && curJob.seq !== job.seq) return;
       if (!this._riskMap) this._riskMap = {};
       const prev = (this._riskMap[key] && this._riskMap[key].prev) || job.prev || null;
-      if (res && res.ok && res.data) {
+      if (res && res.ok && res.data && ['safe', 'suspect', 'risky'].indexOf(String(res.data.verdict || '')) >= 0) {
         /* 原始回执一起存：卡片的「依据」就是它，解析失败时用户也能自己看模型说了什么。 */
-        this._riskMap[key] = Object.assign({ at: Date.now(), text: String((res && res.text) || '').slice(0, 400) }, res.data);
+        const clean = Object.assign({ at: Date.now(), text: String((res && res.text) || '').slice(0, 400) }, res.data);
+        delete clean.error;
+        delete clean.pending;
+        this._riskMap[key] = clean;
       } else if (res && res.timeout) {
         this._riskMap[key] = { at: Date.now(), pending: true };
         if (prev) this._riskMap[key].prev = prev;

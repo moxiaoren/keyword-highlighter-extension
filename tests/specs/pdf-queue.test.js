@@ -53,13 +53,16 @@ module.exports = async function run() {
     truthy(fe.indexOf("const staleMs = (rec.kind === 'pdf') ? PDF_STALE_MS : JOB_STALE_MS;") >= 0, 'PDF 与图片用不同阈值');
   });
 
-  await test('★ 换页后旧页排队任务直接摘除；当前在跑的任务标中止，由后台回收避免挡住新页', () => {
+  await test('★ 换页后旧页排队任务立即取消；当前在跑的任务直接中止，由后台回收避免挡住新页', () => {
     const ocr = read('offscreen/ocr.js');
-    /* PDF：显式串行队列，取消按 pageId 摘掉排队中的旧页任务；在跑的那份不中断，只标丢弃，做完后结果不投 */
+    /* PDF：显式串行队列，旧页排队任务摘除即回 cancelled；在跑的那份中止 fetch / 解析 Worker，不再做完才丢。 */
     truthy(ocr.indexOf('const pdfQueue = [];') >= 0, 'PDF 要进可取消的显式队列');
-    truthy(/function cancelPdfForTab\(tabId, pageId\) \{[\s\S]*?pdfQueue\.splice\(i, 1\);[\s\S]*?dropRunningPdf\(pdfCurrent\);/.test(ocr),
-      'OCR_CANCEL 要按 pageId 摘掉旧页排队的 PDF，并给在跑的那份标丢弃');
-    truthy(ocr.indexOf('if (entry.requestId && PDF_DROP.has(entry.requestId)) {') >= 0, '在跑的 PDF 做完后结果丢弃（不投给旧页）');
+    truthy(/function cancelPdfForTab\(tabId, pageId\) \{[\s\S]*?pdfQueue\.splice\(i, 1\);[\s\S]*?failPdfEntry\(e, pdfCancelledErr\(\)\);[\s\S]*?dropRunningPdf\(pdfCurrent\)/.test(ocr),
+      'OCR_CANCEL 要按 pageId 摘掉旧页排队的 PDF 并立即回 cancelled，在跑的那份直接中止');
+    truthy(/function dropRunningPdf\(entry\) \{[\s\S]*?entry\.abortFetch\(\)[\s\S]*?entry\.abortParse\(\)/.test(ocr),
+      '在跑的 PDF 要中止 fetch 与解析 Worker，不能继续占串行队列');
+    eq(ocr.indexOf('PDF_DROP'), -1, '不再保留“做完再丢弃”的旧队列标记');
+    truthy(/enqueuePdf\(msg\);\s*return settle\(Promise\.resolve\(\{ queued:/.test(ocr), 'PDF 入队即回执，后台不把解析耗时当作提交响应');
     truthy(/if \(msg\.type === MSG\.OCR_CANCEL\) \{[\s\S]*?cancelled \+= cancelPdfForTab\(msg\.tabId, msg\.pageId\);/.test(ocr),
       'OCR_CANCEL 必须真正撤 PDF 队列（旧实现只撤图片队列）');
     /* 图片：换页取消摘掉排队中的，同时把正在跑的旧页图片标 ABORTED，让它在检查点收口。 */
