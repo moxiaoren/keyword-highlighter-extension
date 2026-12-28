@@ -143,14 +143,15 @@ module.exports = async function run() {
     truthy(/importScripts\([^)]*tab-disabled\.js/.test(sw), '标签页禁用模块要 importScripts 进来');
   });
 
-  await test('★ 内容脚本：启动先问后台、收到推送当场重评；不再自己写 siteDisabledMap', () => {
+  await test('★ 内容脚本：启动先问后台、收到推送立即串行重评；不再自己写 siteDisabledMap', () => {
     const c = readSrc('content/content.js');
     const cCode = code(c);
     truthy(/TAB_DISABLED_QUERY/.test(cCode), '★ 启动阶段要问后台"我这个标签页是否被禁用"');
     truthy(/bootWithTabState\(\)/.test(cCode), '启动必须走 bootWithTabState（先对齐禁用态再 boot，顺序不能反）');
     const hot = cCode.slice(cCode.indexOf('case MSG.TAB_DISABLED_CHANGED'));
     truthy(/markTabDisabled\(!!msg\.disabled\)/.test(hot), '★ 收到推送必须立刻更新标记');
-    truthy(/KH\.boot\(\)/.test(hot.slice(0, 700)), '★ 收到推送必须当场重评上下线（不许等刷新）');
+    truthy(/reconcileTabState\('tab-disabled'\)\.then\(ok => markState\(ok\)\)/.test(hot.slice(0, 700)),
+      '★ 收到推送必须立即走串行重对齐并当场更新页面状态（不许等刷新）');
     falsy(/siteDisabledMap/.test(cCode),
       '★ 内容脚本不得再读写 siteDisabledMap（那正是审计 F-30 说的"三份内联写者"之一）');
     truthy(/tabDisabled:/.test(cCode), 'STATE_QUERY 要回 tabDisabled（弹窗据此把按钮显示成"恢复"）');

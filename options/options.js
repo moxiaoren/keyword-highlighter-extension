@@ -1291,7 +1291,7 @@
     // 嵌套配置必须整体写（storage 侧只做一层合并，写半截会丢兄弟键）
     const next = {};
     for (const k of Object.keys(patch)) next[k] = Object.assign({}, cfg[k] || {}, patch[k]);
-    await mutate(() => KH.Store.patch(next));
+    return mutate(() => KH.Store.patch(next));
   }
 
   /* ===================== 【2.0.8.4 需求④】AI 助手（重要笔记面板） =====================
@@ -2797,13 +2797,14 @@
   $('pf-noteEquityCheck').addEventListener('change', async () => {
     await saveNested({ importantNote: { equityCheck: $('pf-noteEquityCheck').checked === true } });
   });
-  /* A-05：自动预热 / 登记号自动外发均为显式 opt-in（默认关）；开关落 importantNote 子键。 */
+  /* 2026-12-28 用户口径：自动预热 / 登记号自动核验默认开、可独立关闭；开关落 importantNote 子键。 */
   $('pf-ocrWarm').addEventListener('change', async () => {
-    await saveNested({ importantNote: { ocrWarm: $('pf-ocrWarm').checked === true } });
+    const ok = await saveNested({ importantNote: { ocrWarm: $('pf-ocrWarm').checked === true } });
+    if (ok) D.toast('已保存：' + ($('pf-ocrWarm').checked ? '已开启图片 OCR 预热（本机计算）' : '已关闭图片 OCR 预热'), 'ok');
   });
   $('pf-regVerifyAuto').addEventListener('change', async () => {
-    await saveNested({ importantNote: { regVerifyAuto: $('pf-regVerifyAuto').checked === true } });
-    D.toast('已保存：' + ($('pf-regVerifyAuto').checked ? '首条编号会自动发往站点核验' : '不会自动外发编号，仍可手动核验'), 'ok');
+    const ok = await saveNested({ importantNote: { regVerifyAuto: $('pf-regVerifyAuto').checked === true } });
+    if (ok) D.toast('已保存：' + ($('pf-regVerifyAuto').checked ? '首条编号会自动发往站点核验' : '不会自动外发编号，仍可手动核验'), 'ok');
   });
 
   /* 【2.0.19】两条法人通道单独开关：关掉的通道后台不发请求、也不计入「等齐」。

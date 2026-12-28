@@ -81,7 +81,7 @@ module.exports = async function run() {
     truthy(/if \(msg\.type === MSG\.OCR_WARM\) return settle\(warmPpocr\(\)\);/.test(off), '消息必须有人接');
     truthy(/warm: \(\) => ask\(\{ type: MSG\.OCR_WARM \}\)/.test(bg), 'background 的 OcrHost 必须转一手（内容脚本不直连 offscreen）');
     truthy(/\[MSG\.OCR_WARM\]: \(\) => self\.OcrHost\.warm\(\)/.test(sw), 'service worker 必须登记处理器');
-    truthy(/ocrWarm: false,/.test(cfg), 'A-05：预热默认关（用户在设置页显式开启后才提前建引擎）');
+    truthy(/ocrWarm: true,/.test(cfg), '2026-12-28 用户口径：预热默认开（仍可在设置页显式关闭）');
     truthy(/_ocrWarmSent/.test(note) && /MSG\.OCR_WARM/.test(note),
       '面板必须真的发一次预热（每个实例一次，别每次重画都发）');
   });

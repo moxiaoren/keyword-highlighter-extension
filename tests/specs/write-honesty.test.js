@@ -166,8 +166,9 @@ module.exports = async function run() {
     truthy(/chrome\.tabs\.sendMessage\(tab\.id, \{ type: MSG\.STATE_QUERY \}\)/.test(helper), '★ 必须问内容脚本要 siteEnabled');
     falsy(/siteDisabledMap/.test(helper), 'helper 不该再摸 siteDisabledMap（判据与按钮文案分离）');
 
-    const renderBody = code(between(src, 'async function render() {', '/* ---------------- 事件绑定'));
-    truthy(/const eff = await contentSiteEnabled\(tab\)/.test(renderBody), 'render() 必须取真值');
+    const renderBody = code(between(src, 'function render() {', '/* ---------------- 事件绑定'));
+    truthy(/renderChain\.then\(\(\) => renderOnce\(seq\)/.test(renderBody), 'render() 必须把画面重绘排入单飞串行链');
+    truthy(/const eff = await contentSiteEnabled\(tab\)/.test(renderBody), 'render()/renderOnce 必须取真值');
     truthy(/await renderSite\(eff, globalOn\)/.test(renderBody), '★ 真值必须传进 renderSite（旧写法是无参 renderSite()）');
   });
 

@@ -97,6 +97,9 @@
     try {
       if (KH.state && KH.state.booted) KH.destroy();
     } catch (err) { console.error('[KH] 进入专注休眠时下线失败', err); }
+    /* 专注外休眠与后台休眠承担同样的资源责任：页面仍开着但不再执行，
+     * 本地 PDF 缓存与后台为该标签页排队的任务也必须一起释放，不能等到标签关闭。 */
+    releaseTabResources();
     markState(false);
   }
 
@@ -135,7 +138,7 @@
     if (KH.Scheduler && KH.Scheduler.cancelInactiveClear) KH.Scheduler.cancelInactiveClear();
     backgroundSuspended = false;
     /* 已经在运行且仍被允许（专注页 / 临时启用页 / 模式已关）：只同步标记，不 boot、不重建。 */
-    if (runtimeStarted && !focusDormant) {
+    if (runtimeStarted && !focusDormant && kind !== 'tab-disabled' && kind !== 'site') {
       return !!(KH.state && KH.state.siteEnabled);
     }
     focusDormant = false;
@@ -154,10 +157,15 @@
     return ok;
   }
 
-  function reconcileTabState(kind) {
-    const job = reconcileChain.then(() => reconcileNow(kind), () => reconcileNow(kind));
+  /** 生命周期/门禁任务共用一条串行链：配置热更新与专注、禁用、站点变更不能互相反超。 */
+  function enqueueReconcile(task) {
+    const job = reconcileChain.then(task, task);
     reconcileChain = job.then(() => {}, () => {});
     return job;
+  }
+
+  function reconcileTabState(kind) {
+    return enqueueReconcile(() => reconcileNow(kind));
   }
 
   /** 先对齐标签页状态、再按需启动（第一次 / 从专注休眠唤醒才 boot） */
@@ -293,26 +301,23 @@
         case MSG.GLOBAL_CHANGED:
           /* 全局开关也要过门禁：全局开了但本站被白名单排除 / 被临时禁用时，
            * 实际仍处于失效态 —— 标记与回执都按 applyConfig 的真实结果给。 */
-          if (focusDormant || backgroundSuspended || isHiddenNow()) {
-            markState(false);
-            sendResponse({ ok: true, globalEnabled: !!msg.value, siteEnabled: false, suspended: true });
-            return false;
-          }
-          KH.applyConfig({ globalEnabled: !!msg.value })
-            .then((res) => {
-              const on = !!(res && res.siteEnabled);
-              markState(on);
-              sendResponse({ ok: true, globalEnabled: !!msg.value, siteEnabled: on });
-            })
-            .catch(e => sendResponse({ ok: false, error: String(e) }));
+          enqueueReconcile(async () => {
+            if (focusDormant || backgroundSuspended || isHiddenNow()) {
+              markState(false);
+              return { ok: true, globalEnabled: !!msg.value, siteEnabled: false, suspended: true };
+            }
+            const res = await KH.applyConfig({ globalEnabled: !!msg.value });
+            const on = !!(res && res.siteEnabled);
+            markState(on);
+            return { ok: true, globalEnabled: !!msg.value, siteEnabled: on };
+          }).then(sendResponse).catch(e => sendResponse({ ok: false, error: String(e) }));
           return true;
 
         case MSG.TAB_DISABLED_CHANGED: {
           /* 【2.0.7.2 需求⑤】后台刚改了本标签页的禁用态：**当场重评、当场上下线**，
            * 不许等下一次 boot —— 用户点了按钮，页面就该立刻变灰（或立刻恢复高亮）。 */
           if (KH.SiteRules && KH.SiteRules.markTabDisabled) KH.SiteRules.markTabDisabled(!!msg.disabled);
-          if (focusDormant || backgroundSuspended || isHiddenNow()) { markState(false); return false; }
-          KH.boot().then(ok => markState(ok))
+          reconcileTabState('tab-disabled').then(ok => markState(ok))
             .catch(e => console.error('[KH] 标签页禁用态热更新失败', e));
           return false;   // 后台推送，不需要回执（它只关心"该页有没有收到"）
         }
@@ -332,9 +337,7 @@
            * SiteRules 那份真值表给，不在消息里传结论。 */
           const changedHost = msg && msg.host;
           if (changedHost && changedHost !== location.hostname) return false;   /* 别的站点，与我无关 */
-          if (focusDormant) return false;
-          if (backgroundSuspended || isHiddenNow()) return false;
-          KH.boot().then(ok => markState(ok))
+          reconcileTabState('site').then(ok => markState(ok))
             .catch(e => console.error('[KH] 站点级门禁热更新失败', e));
           return false;
         }

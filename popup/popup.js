@@ -39,6 +39,13 @@
   /* 【2.0.23.32 需求⑦】专注模式：curFocusMode=开关是否开启；curFocusRole='off'|'owner'|'temp'|'other'（后台判定） */
   let curFocusMode = false;
   let curFocusRole = 'off';
+  /* 专注区异步请求的界面状态：pending 期间只认用户的乐观选择，不许后台广播触发的 render 把勾提前抹掉、
+   * 也不许把一个请求回来后的旧 render 快照写回界面。 */
+  let focusTogglePending = false;
+  let focusToggleValue = false;
+  let focusTempPending = false;
+  let renderSeq = 0;
+  let renderChain = Promise.resolve();
 
   /* ---------------- 通用小工具 ---------------- */
 
@@ -459,12 +466,16 @@
     const box = $('pop-focus');
     const lbl = $('lbl-focus');
     if (!chk || !cap) return;
-    chk.disabled = false;
-    chk.checked = !!curFocusMode;
-    if (lbl) lbl.setAttribute('aria-busy', 'false');
-    if (box) box.classList.toggle('is-on', !!curFocusMode);
+    const busy = focusTogglePending || focusTempPending;
+    const shownMode = focusTogglePending ? !!focusToggleValue : !!curFocusMode;
+    chk.disabled = busy;
+    chk.checked = shownMode;
+    if (lbl) lbl.setAttribute('aria-busy', busy ? 'true' : 'false');
+    if (box) box.classList.toggle('is-on', shownMode);
     let text = '未开启 · 所有标签页正常执行';
-    if (curFocusMode) {
+    if (focusTogglePending) {
+      text = focusToggleValue ? '正在开启专注模式…' : '正在关闭专注模式…';
+    } else if (curFocusMode) {
       if (curFocusRole === 'owner') text = '已开启 · 本标签页是专注页';
       else if (curFocusRole === 'temp') text = '已开启 · 本标签页已临时启用';
       else if (curFocusRole === 'other') text = '已开启 · 本标签页不执行（可临时启用）';
@@ -481,25 +492,35 @@
     if (!btn) return;
     const show = !!hostname && !curTabDisabled && curFocusMode && (curFocusRole === 'other' || curFocusRole === 'temp');
     btn.hidden = !show;
-    btn.disabled = !show;
-    btn.textContent = curFocusRole === 'temp' ? '取消临时启用' : '临时启用本标签页';
+    btn.disabled = !show || focusTogglePending || focusTempPending;
+    btn.textContent = focusTempPending ? '正在切换…' : (curFocusRole === 'temp' ? '取消临时启用' : '临时启用本标签页');
     btn.title = curFocusRole === 'temp'
       ? '本标签页已在专注模式下临时启用；点此取消（仅本次会话生效）'
       : '专注模式已开启：本标签页默认不执行。点此只为这个标签页临时启用（仅本次会话生效）';
   }
 
   async function toggleFocusTemp() {
-    const tab = await activeTab();
-    if (!tab || tab.id == null) { toast('拿不到当前标签页，无法临时启用', 'error'); return; }
+    if (focusTempPending || focusTogglePending) return;
+    focusTempPending = true;
+    const prevRole = curFocusRole;
     const want = curFocusRole !== 'temp';
-    const res = await askBackground({ type: MSG.FOCUS_TEMP_SET, tabId: tab.id, on: want });
-    if (!res || res.ok === false || res.timedOut) {
-      toast('保存失败：' + ((res && res.error) || '后台未响应，本次改动未生效'), 'error');
-      return;
+    curFocusRole = want ? 'temp' : 'other';
+    renderFocus();
+    try {
+      const tab = await activeTab();
+      if (!tab || tab.id == null) { toast('拿不到当前标签页，无法临时启用', 'error'); return; }
+      const res = await askBackground({ type: MSG.FOCUS_TEMP_SET, tabId: tab.id, on: want });
+      if (!res || res.ok === false || res.timedOut) {
+        curFocusRole = prevRole;
+        toast('保存失败：' + ((res && res.error) || '后台未响应，本次改动未生效'), 'error');
+        return;
+      }
+      toast(want ? '已临时启用本标签页（仅本次会话生效）' : '已取消临时启用', 'ok');
+      await new Promise((r) => setTimeout(r, 120));
+    } finally {
+      focusTempPending = false;
+      try { await render(); } catch (e) { /* 重画失败不影响后台已生效的改动 */ }
     }
-    toast(want ? '已临时启用本标签页（仅本次会话生效）' : '已取消临时启用', 'ok');
-    await new Promise((r) => setTimeout(r, 120));
-    try { await render(); } catch (e) { /* 重画失败不影响后台已生效的改动 */ }
   }
 
   /* ---------------- 渲染：关键词数（配置项计数，与命中统计无关） ---------------- */
@@ -599,17 +620,28 @@
 
   /* ---------------- 总刷新 ---------------- */
 
-  async function render() {
+  function render() {
+    const seq = ++renderSeq;
+    const job = renderChain.then(() => renderOnce(seq), () => renderOnce(seq));
+    renderChain = job.then(() => {}, () => {});
+    return job;
+  }
+
+  async function renderOnce(seq) {
+    if (seq !== renderSeq) return;
     let version = '';
     try { version = chrome.runtime.getManifest().version || ''; } catch (e) { version = ''; }
     $('version').textContent = 'v' + (version || '—');
     $('version').title = '当前版本 ' + (version || '未知');
 
-    cfg = await KH.Store.load();
+    const loadedCfg = await KH.Store.load();
+    if (seq !== renderSeq) return;
+    cfg = loadedCfg;
 
     // 当前站点 hostname：只有 http(s) 页面才有"站点"语义
     // （chrome:// / edge:// / about: 等 new URL() 也能解析出 hostname，但不是可管理站点）
     const tab = await activeTab();
+    if (seq !== renderSeq) return;
     hostname = '';
     if (tab && tab.url) {
       try {
@@ -620,15 +652,19 @@
 
     // 全局开关：storage 为准（background 落盘），background 不在也能显示正确
     const { globalEnabled } = await read(['globalEnabled']);
+    if (seq !== renderSeq) return;
     const bg = await askBackground({ type: MSG.STATE_QUERY });
+    if (seq !== renderSeq) return;
     const globalOn = bg && bg.globalEnabled !== undefined ? bg.globalEnabled : (globalEnabled !== false);
     renderGlobalState(globalOn);
 
     // 站点卡判据：向内容脚本要**真值**（它回报 siteEnabled 与本标签页禁用态，
     // siteDisabledMap 只在 renderSite 里当"历史存量"读一次，不参与本按钮的写）
     const eff = await contentSiteEnabled(tab);
+    if (seq !== renderSeq) return;
     /* 【2.0.23.32 需求⑦】专注态：角色（专注页 / 临时启用 / 专注外）以后台判定为准 */
     const fi = await askBackground({ type: MSG.FOCUS_QUERY, tabId: (tab && tab.id != null) ? tab.id : undefined });
+    if (seq !== renderSeq) return;
     if (fi && fi.ok && typeof fi.focusMode === 'boolean') {
       curFocusMode = !!fi.focusMode;
       curFocusRole = fi.focusRole || 'off';
@@ -643,6 +679,7 @@
     curTabDisabled = !!(eff && eff.tabDisabled);
     renderFocus();
     await renderSite(eff, globalOn);
+    if (seq !== renderSeq) return;
     renderKeywordCount();
   }
 
@@ -718,18 +755,32 @@
   /* 【2.0.23.32 需求⑦】专注模式开关：写 local focusMode 并重置会话状态（专注页 = 当前标签页） */
   $('chk-focus').addEventListener('change', async (e) => {
     const value = !!e.target.checked;
-    $('chk-focus').disabled = true;
-    const tab = await activeTab();
-    const res = await askBackground({ type: MSG.FOCUS_TOGGLE, value, tabId: (tab && tab.id != null) ? tab.id : undefined });
-    if (!res || res.ok === false || res.timedOut) {
-      $('chk-focus').disabled = false;
-      $('chk-focus').checked = !value;
-      toast('保存失败：' + ((res && res.error) || '后台未响应，本次改动未生效'), 'error');
+    if (focusTogglePending || focusTempPending) {
+      e.target.checked = focusTogglePending ? !!focusToggleValue : !!curFocusMode;
       return;
     }
-    toast(value ? '已开启专注模式：只在当前标签页生效' : '已关闭专注模式', 'ok');
-    await new Promise((r) => setTimeout(r, 150));
-    try { await render(); } catch (err) { /* 下一次打开弹窗会按后台真值重画 */ }
+    const prevMode = curFocusMode;
+    const prevRole = curFocusRole;
+    focusTogglePending = true;
+    focusToggleValue = value;
+    curFocusMode = value;
+    curFocusRole = value ? 'owner' : 'off';
+    renderFocus();
+    try {
+      const tab = await activeTab();
+      const res = await askBackground({ type: MSG.FOCUS_TOGGLE, value, tabId: (tab && tab.id != null) ? tab.id : undefined });
+      if (!res || res.ok === false || res.timedOut) {
+        curFocusMode = prevMode;
+        curFocusRole = prevRole;
+        toast('保存失败：' + ((res && res.error) || '后台未响应，本次改动未生效'), 'error');
+        return;
+      }
+      toast(value ? '已开启专注模式：只在当前标签页生效' : '已关闭专注模式', 'ok');
+      await new Promise((r) => setTimeout(r, 150));
+    } finally {
+      focusTogglePending = false;
+      try { await render(); } catch (err) { /* 下一次打开弹窗会按后台真值重画 */ }
+    }
   });
 
   /* 更新通道切换：稳定版 ←→ 测试版（只写本机设置；读写实现都在 src/core/channel.js）。

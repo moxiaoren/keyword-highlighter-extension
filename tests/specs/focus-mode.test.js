@@ -45,8 +45,8 @@ function fakeSession() {
 }
 
 /** 在独立命名空间里加载 focus-mode.js，返回 { FocusMode, session } */
-function loadFocus() {
-  const session = fakeSession();
+function loadFocus(session) {
+  session = session || fakeSession();
   const fakeSelf = {};
   const chrome = { storage: { get session() { return session; } } };
   const FM = new Function('self', 'chrome', readSrc('background/focus-mode.js') + '; return self.KH.FocusMode;')(fakeSelf, chrome);
@@ -140,6 +140,26 @@ module.exports = async function run() {
     eq((await FM.claim(11)).owner, 11, '新的活动页重新认领');
   });
 
+  await test('★ 并发写入不互相覆盖：开启 / 临时票 / 关闭专注页按队列逐笔落盘', async () => {
+    const session = fakeSession();
+    const rawGet = session.get.bind(session);
+    const rawSet = session.set.bind(session);
+    session.get = async (key) => { await new Promise((r) => setTimeout(r, 5)); return rawGet(key); };
+    session.set = async (obj) => { await new Promise((r) => setTimeout(r, 5)); return rawSet(obj); };
+    const { FM } = loadFocus(session);
+    await Promise.all([FM.enable(5), FM.setTemp(7, true), FM.setTemp(9, true), FM.claim(8)]);
+    let s = await FM.read();
+    eq(s.owner, 5, '已有专注页后并发 claim 不能抢走');
+    eq(s.tempOn['7'], true, '先到的临时票不能被后写覆盖');
+    eq(s.tempOn['9'], true, '后到的临时票也要保留');
+    await Promise.all([FM.setTemp(7, false), FM.clearTab(5), FM.setTemp(11, true)]);
+    s = await FM.read();
+    eq(s.owner, null, '专注页关闭后 owner 置空');
+    eq(s.tempOn['7'], undefined, '取消临时票不得被并发写入抹回');
+    eq(s.tempOn['9'], true, '无关临时票保留');
+    eq(s.tempOn['11'], true, '并发的另一张临时票保留');
+  });
+
   suite('2.0.23.32 需求⑦ · 专注模式（站点门禁与徽标表）');
 
   await test('★ SiteRules：专注外的页面 explain 判 focus-off；临时启用 / 专注页照常按站点规则判定', async () => {
@@ -221,6 +241,21 @@ module.exports = async function run() {
     truthy(/FocusMode\.clearTab\(tabId\)/.test(sw), '关标签页要清会话专注记录');
     truthy(/changes\.globalEnabled \|\| changes\.siteRules \|\| changes\.siteDisabledMap \|\| changes\.focusMode/.test(sw), 'focusMode 变更也要重画全部徽标');
     truthy(/TAB_DISABLED_QUERY\]:[\s\S]{0,400}focusInfoForTab\(/.test(sw), '内容脚本自检回执要带专注态');
+    truthy(/function withFocusLock\(task\)/.test(sw), '后台专注状态变更必须有统一串行锁');
+    truthy(/function isForegroundTab\(tab\)/.test(sw) && /getLastFocused/.test(sw),
+      '认领专注页必须校验标签页活动且位于最后聚焦窗口，跨窗口后台页不能抢');
+    truthy(/if \(cfg\.focusMode === true && st\.owner === null && tabId != null && mayClaim\)[\s\S]{0,220}isForegroundTab\(await liveTab\(tabId\)\)/.test(sw),
+      '缺省 owner 只允许当前前台页认领');
+    truthy(/if \(!opts \|\| opts\.requireForeground !== false\) foreground = await isForegroundTab/.test(sw),
+      '认领默认必须走前台校验，不能被缺省参数绕过');
+    for (const fn of ['setFocusMode', 'setFocusTemp']) {
+      truthy(new RegExp('function ' + fn + '[\\s\\S]{0,180}withFocusLock').test(sw), fn + ' 必须在统一锁内');
+    }
+    truthy(/withFocusLock\(async \(\) => \{[\s\S]{0,280}FocusMode\.clearTab\(tabId\)/.test(sw),
+      '关闭标签页清理也要与认领/开关串行');
+    truthy(/windows\.onFocusChanged\.addListener/.test(sw) && /claimForegroundOwner/.test(sw),
+      '窗口焦点变化后要重新认领活动页');
+    truthy(/lastFocusedWindow/.test(sw) || /windowId: win\.id/.test(sw), '查询活动页必须绑定最后聚焦窗口');
   });
 
   await test('★ 内容脚本：同步专注标记、FOCUS_CHANGED 串行对齐角色，休眠不 boot、STATE_QUERY 带回专注态', async () => {
@@ -229,11 +264,18 @@ module.exports = async function run() {
     truthy(/case MSG\.FOCUS_CHANGED:/.test(ct), '内容脚本要处理 FOCUS_CHANGED');
     truthy(/reconcileTabState\('focus'\)/.test(ct), 'FOCUS_CHANGED 后要走串行角色对齐');
     truthy(/reconcileChain\s*=\s*job\.then/.test(ct), '角色对齐必须串行，防止在途 boot 反超后到的休眠');
-    truthy(/function enterFocusDormant/.test(ct) && /KH\.destroy\(\)/.test(ct), '专注外页面要真正下线');
+    truthy(/function enterFocusDormant/.test(ct) && /KH\.destroy\(\)[\s\S]{0,400}releaseTabResources\(\)/.test(ct),
+      '专注外页面要真正下线并释放该标签的缓存/后台任务');
     truthy(/if \(f\.mode && f\.allowed === false\)\s*\{\s*enterFocusDormant\(\);/.test(ct), '专注外判定必须先于任何 boot');
-    truthy(/if \(runtimeStarted && !focusDormant\)/.test(ct), '允许页重复收到 FOCUS_CHANGED 时不得重新 boot');
+    truthy(/if \(runtimeStarted && !focusDormant && kind !== 'tab-disabled' && kind !== 'site'\)/.test(ct),
+      '允许页重复收到 FOCUS_CHANGED 时不得重新 boot；门禁变更仍要重评');
     truthy(/if \(area !== 'local' \|\| focusDormant \|\| !runtimeStarted\) return;/.test(ct), '休眠页忽略配置热更新');
-    truthy(/if \(focusDormant\) return false;/.test(ct), '休眠页忽略站点门禁热更新');
+    truthy(/if \(focusDormant \|\| backgroundSuspended \|\| isHiddenNow\(\)\)/.test(ct),
+      '全局配置热更新不得把休眠页唤醒');
+    truthy(/function enqueueReconcile\(task\)/.test(ct) && /reconcileTabState\('tab-disabled'\)/.test(ct)
+      && /reconcileTabState\('site'\)/.test(ct), '标签禁用 / 站点门禁 / 专注态 must 同走一条串行链');
+    truthy(/enqueueReconcile\(async \(\) => \{[\s\S]{0,320}KH\.applyConfig/.test(ct),
+      '全局配置热更新也要串行，防止在途旧任务覆盖');
     truthy(/focusMode:\s*!!\(KH\.SiteRules && KH\.SiteRules\.focusInfo/.test(ct), 'STATE_QUERY 回执要带 focusMode');
     truthy(/focusAllowed:/.test(ct), 'STATE_QUERY 回执要带 focusAllowed');
   });
@@ -249,6 +291,16 @@ module.exports = async function run() {
     truthy(/function renderFocus\(\)/.test(p));
     truthy(/chk-focus'\)\.addEventListener\('change'/.test(p));
     truthy(/保存失败：[\s\S]{0,200}本次改动未生效/.test(p), '失败时要如实 toast 并回滚');
+    truthy(/let focusTogglePending = false/.test(p) && /let focusTempPending = false/.test(p),
+      '弹窗开关/临时启用要有 pending 状态，保存期间不能被广播触发的渲染抹掉勾');
+    truthy(/const shownMode = focusTogglePending \? !!focusToggleValue : !!curFocusMode/.test(p),
+      'pending 期间只显示用户刚选中的目标值');
+    truthy(/let renderSeq = 0/.test(p) && /if \(seq !== renderSeq\) return/.test(p),
+      '旧 render 的任务不能在 await 回来后覆盖新的界面快照');
+    truthy(/async function toggleFocusTemp\(\)[\s\S]{0,500}if \(focusTempPending \|\| focusTogglePending\) return/.test(p),
+      '临时启用开关要有防重入');
+    truthy(/chk-focus'\)\.addEventListener\('change', async \(e\) => \{[\s\S]{0,500}if \(focusTogglePending \|\| focusTempPending\)/.test(p),
+      '专注开关要有防并发提交');
     const css = code(readSrc('popup/popup.css'));
     truthy(/\.kh-pop-focus\s*\{/.test(css), '专注模式区要有样式（与弹窗令牌一致）');
   });

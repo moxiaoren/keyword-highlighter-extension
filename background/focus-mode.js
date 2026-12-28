@@ -36,7 +36,19 @@
     return { owner: owner, tempOn: tempOn };
   }
 
-  async function read() {
+  /**
+   * `storage.session` 没有原子事务：两个消息各自 get→改→set 时，后写者会拿旧快照覆盖前写者。
+   * 所有读写都排进同一条 Promise 链；链本身永不 reject，单次失败不会卡死后续操作。
+   */
+  let tail = Promise.resolve();
+  function enqueue(task) {
+    const run = () => Promise.resolve().then(task);
+    const job = tail.then(run, run);
+    tail = job.then(() => undefined, () => undefined);
+    return job;
+  }
+
+  async function readRaw() {
     const a = area();
     if (!a) return EMPTY();
     try {
@@ -47,10 +59,23 @@
     }
   }
 
-  async function write(state) {
+  async function writeRaw(state) {
     const a = area();
     if (!a) return;
     try { await a.set({ [KEY]: norm(state) }); } catch (e) { /* 会话存储不可用：按无专注页处理，不抛给 UI */ }
+  }
+
+  /** 只读也等正在排队的写入落盘，避免读到「写了一半」的旧快照。 */
+  function read() {
+    return tail.then(readRaw, readRaw);
+  }
+
+  function write(state) {
+    return enqueue(async () => {
+      const st = norm(state);
+      await writeRaw(st);
+      return st;
+    });
   }
 
   function keyOf(tabId) {
@@ -71,52 +96,62 @@
   }
 
   /** 开启并把当前标签页立为专注页（清空旧临时票）。 */
-  async function enable(tabId) {
-    const owner = (tabId === null || tabId === undefined) ? null : Number(tabId);
-    const st = { owner: Number.isFinite(owner) ? owner : null, tempOn: {} };
-    await write(st);
-    return st;
+  function enable(tabId) {
+    return enqueue(async () => {
+      const owner = (tabId === null || tabId === undefined) ? null : Number(tabId);
+      const st = { owner: Number.isFinite(owner) ? owner : null, tempOn: {} };
+      await writeRaw(st);
+      return st;
+    });
   }
 
   /** 关闭：会话状态整组清空（之后重新开启时以当时活动页为新专注页）。 */
-  async function disable() {
-    const a = area();
-    if (a) { try { await a.remove(KEY); } catch (e) { /* 同上 */ } }
-    return EMPTY();
+  function disable() {
+    return enqueue(async () => {
+      const a = area();
+      if (a) { try { await a.remove(KEY); } catch (e) { /* 同上 */ } }
+      return EMPTY();
+    });
   }
 
   /** 专注页缺省时由活动标签页认领；已有 owner 不动。返回最新状态。 */
-  async function claim(tabId) {
-    const k = keyOf(tabId);
-    const st = await read();
-    if (!k || st.owner !== null) return st;
-    const owner = Number(tabId);
-    if (!Number.isFinite(owner)) return st;
-    st.owner = owner;
-    await write(st);
-    return st;
+  function claim(tabId) {
+    return enqueue(async () => {
+      const k = keyOf(tabId);
+      const st = await readRaw();
+      if (!k || st.owner !== null) return st;
+      const owner = Number(tabId);
+      if (!Number.isFinite(owner)) return st;
+      st.owner = owner;
+      await writeRaw(st);
+      return st;
+    });
   }
 
   /** 临时启用 / 取消临时启用某个标签页；返回最终是否处于临时启用。 */
-  async function setTemp(tabId, on) {
-    const k = keyOf(tabId);
-    const st = await read();
-    if (!k) return false;
-    if (on === false) delete st.tempOn[k]; else st.tempOn[k] = true;
-    await write(st);
-    return !!st.tempOn[k];
+  function setTemp(tabId, on) {
+    return enqueue(async () => {
+      const k = keyOf(tabId);
+      const st = await readRaw();
+      if (!k) return false;
+      if (on === false) delete st.tempOn[k]; else st.tempOn[k] = true;
+      await writeRaw(st);
+      return !!st.tempOn[k];
+    });
   }
 
   /** 标签页关闭：清掉它的临时票；若它是专注页，owner 置空（由剩下的活动页重新认领）。返回是否变了。 */
-  async function clearTab(tabId) {
-    const k = keyOf(tabId);
-    if (!k) return false;
-    const st = await read();
-    let changed = false;
-    if (st.owner !== null && String(st.owner) === k) { st.owner = null; changed = true; }
-    if (st.tempOn[k]) { delete st.tempOn[k]; changed = true; }
-    if (changed) await write(st);
-    return changed;
+  function clearTab(tabId) {
+    return enqueue(async () => {
+      const k = keyOf(tabId);
+      if (!k) return false;
+      const st = await readRaw();
+      let changed = false;
+      if (st.owner !== null && String(st.owner) === k) { st.owner = null; changed = true; }
+      if (st.tempOn[k]) { delete st.tempOn[k]; changed = true; }
+      if (changed) await writeRaw(st);
+      return changed;
+    });
   }
 
   KH.FocusMode = { KEY, read, write, enable, disable, claim, setTemp, clearTab, stateFor };

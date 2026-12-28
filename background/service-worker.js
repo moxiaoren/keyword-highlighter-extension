@@ -208,18 +208,27 @@ chrome.tabs.onActivated.addListener(async (info) => {
     /* 拿不到 url（chrome:// 等内部页、无 host 权限的页）= 不可高亮，正好由内容脚本按空串处理 */
     url = (t && t.url) || '';
   } catch (e) { url = ''; }
-  /* 【2.0.23.32 需求⑦】专注模式下切到了新的标签页：若原来的专注页已不在（owner 为空）由它认领；
-   * 已有专注页时不动，新页属于「专注外」，内容脚本收到 FOCUS_CHANGED 后重新判定并下线。 */
+  /* 【2.0.23.32 需求⑦】专注模式下切到了新的标签页：若原来的专注页已不在（owner 为空），
+   * 只有「最后聚焦窗口的活动页」才认领；已有专注页时不动，新页属于「专注外」，
+   * 内容脚本收到 FOCUS_CHANGED 后重新判定并下线。 */
   try {
-    const cfg = await Store.load();
-    if (cfg.focusMode === true) {
-      const st = await FocusMode.read();
-      if (st.owner === null) { await FocusMode.claim(info.tabId); await notifyFocusChanged(); }
-    }
+    await claimForegroundOwner(info.tabId);
   } catch (e) { /* 会话存储暂不可用时按原判定 */ }
   await broadcast(MSG.TAB_SWITCH, { url: url, tabId: info.tabId });
   syncTabBadge(info.tabId, url).catch(() => {});
 });
+
+/* 切换/唤回窗口不会触发目标页的 tabs.onActivated（它早就 active），所以还要监听窗口聚焦；
+ * 只有一个窗口的场景该事件与 onActivated 可能先后到，claim 串行且幂等，已有 owner 不重复改。 */
+if (chrome.windows && chrome.windows.onFocusChanged) {
+  chrome.windows.onFocusChanged.addListener(async (windowId) => {
+    if (windowId === chrome.windows.WINDOW_ID_NONE) return;
+    try {
+      const tabs = await chrome.tabs.query({ active: true, windowId: windowId });
+      if (tabs && tabs[0] && tabs[0].id != null) await claimForegroundOwner(tabs[0].id);
+    } catch (e) { /* 窗口可能刚关闭；下一次切页/聚焦会再认领 */ }
+  });
+}
 
 /* ---------------- 安装 / 更新 ---------------- */
 
@@ -392,22 +401,59 @@ async function setTabDisabled(tabId, value) {
 /* ---------------- 【2.0.23.32 需求⑦】专注模式 ----------------
  * 开关 focusMode 是本地持久配置；「专注页 owner / 临时启用清单 tempOn」是会话状态。
  * 本页是专注页时不受自己影响；其他页默认 focus-off，可在弹窗里对本标签页手动临时启用。 */
+/* 配置写入、会话认领、临时票、标签关闭清理共用一条后台串行链：
+ * 否则「开专注 → 立刻切页/关页/点临时启用」时，各操作会拿着彼此的旧快照互相覆盖。 */
+let focusOpTail = Promise.resolve();
+function withFocusLock(task) {
+  const run = () => Promise.resolve().then(task);
+  const job = focusOpTail.then(run, run);
+  focusOpTail = job.then(() => undefined, () => undefined);
+  return job;
+}
+
+async function liveTab(tabId) {
+  if (tabId == null || !chrome.tabs || typeof chrome.tabs.get !== 'function') return null;
+  try { return await chrome.tabs.get(tabId); } catch (e) { return null; }
+}
+
+/** 只有「当前最后一聚焦窗口里的活动标签页」才有资格认领缺省专注页。
+ * 仅看 tab.active 不够：另一个窗口里的 active 页在用户没看它时也会向后台自检，
+ * 若不比较最后聚焦窗口，关掉原专注页后会被一个后台窗口抢走 owner。 */
+async function isForegroundTab(tab) {
+  if (!tab || tab.id == null || tab.active !== true) return false;
+  if (chrome.windows && typeof chrome.windows.getLastFocused === 'function') {
+    try {
+      const win = await chrome.windows.getLastFocused({ populate: false });
+      if (!win || win.id == null || win.id !== tab.windowId) return false;
+    } catch (e) { return false; }
+  }
+  return true;
+}
+
 async function focusInfoForTab(tabId, opts) {
-  const cfg = await Store.load();
-  let st = await FocusMode.read();
-  let claimed = false;
-  /* 专注页缺省（刚开启 / 原专注页已关）时，由**活动**标签页认领（opts.claim 为真才认领） */
-  if (cfg.focusMode === true && st.owner === null && tabId != null && (!opts || opts.claim !== false)) {
-    const before = st.owner;
-    st = await FocusMode.claim(tabId);
-    claimed = (before === null && st.owner === Number(tabId));
-  }
-  const f = FocusMode.stateFor(cfg, st, tabId);
-  if (claimed) {
-    notifyFocusChanged().catch(() => {});
-    syncTabBadge(tabId).catch(() => {});
-  }
-  return { ok: true, tabId, focusMode: f.mode, focusAllowed: f.allowed, focusRole: f.role, owner: st.owner };
+  return withFocusLock(async () => {
+    const cfg = await Store.load();
+    let st = await FocusMode.read();
+    let claimed = false;
+    /* 专注页缺省（刚开启 / 原专注页已关）时，由**最后聚焦窗口里的活动**标签页认领。
+     * 默认必须校验前台身份；仅当调用方明确 requireForeground:false 才跳过（当前无此调用方）。 */
+    const mayClaim = !opts || opts.claim !== false;
+    if (cfg.focusMode === true && st.owner === null && tabId != null && mayClaim) {
+      let foreground = true;
+      if (!opts || opts.requireForeground !== false) foreground = await isForegroundTab(await liveTab(tabId));
+      if (foreground) {
+        const before = st.owner;
+        st = await FocusMode.claim(tabId);
+        claimed = (before === null && st.owner === Number(tabId));
+      }
+    }
+    const f = FocusMode.stateFor(cfg, st, tabId);
+    if (claimed) {
+      notifyFocusChanged().catch(() => {});
+      syncTabBadge(tabId).catch(() => {});
+    }
+    return { ok: true, tabId, focusMode: f.mode, focusAllowed: f.allowed, focusRole: f.role, owner: st.owner };
+  });
 }
 
 async function notifyFocusChanged() {
@@ -421,37 +467,77 @@ async function notifyFocusChanged() {
   await broadcast(MSG.FOCUS_CHANGED, { focusMode: focusMode, owner: owner });
 }
 
-async function setFocusMode(tabId, value) {
-  const cfg = await Store.load();
-  const next = (value === undefined) ? (cfg.focusMode !== true) : !!value;
-  if (next) {
-    if (tabId == null) return { ok: false, error: '缺少 tabId' };
-    await Store.patch({ focusMode: true });
-    await FocusMode.enable(tabId);
-    /* 开启专注模式的这一页之前若被手动禁用过：清掉那条，保证「当前标签页生效」与开关语义一致 */
-    if (await TabDisabled.isDisabled(tabId)) {
-      await TabDisabled.setDisabled(tabId, false);
-      await notifyTabDisabled(tabId, false);
+function setFocusMode(tabId, value) {
+  return withFocusLock(async () => {
+    const cfg = await Store.load();
+    const next = (value === undefined) ? (cfg.focusMode !== true) : !!value;
+    if (next) {
+      if (tabId == null) return { ok: false, error: '缺少 tabId' };
+      const tab = await liveTab(tabId);
+      if (!tab) return { ok: false, error: '标签页不存在' };
+      await Store.patch({ focusMode: true });
+      await FocusMode.enable(tabId);
+      /* 开启专注模式的这一页之前若被手动禁用过：清掉那条，保证「当前标签页生效」与开关语义一致 */
+      if (await TabDisabled.isDisabled(tabId)) {
+        await TabDisabled.setDisabled(tabId, false);
+        await notifyTabDisabled(tabId, false);
+      }
+    } else {
+      await Store.patch({ focusMode: false });
+      await FocusMode.disable();
     }
-  } else {
-    await Store.patch({ focusMode: false });
-    await FocusMode.disable();
-  }
-  await notifyFocusChanged();
-  await syncAllTabBadges();
-  return { ok: true, focusMode: next };
+    await notifyFocusChanged();
+    await syncAllTabBadges();
+    return { ok: true, focusMode: next };
+  });
 }
 
-async function setFocusTemp(tabId, on) {
-  if (tabId == null) return { ok: false, error: '缺少 tabId' };
-  const cfg = await Store.load();
-  if (cfg.focusMode !== true) return { ok: false, error: '专注模式未开启' };
-  const st = await FocusMode.read();
-  const next = (on === undefined) ? !(st.tempOn && st.tempOn[String(tabId)]) : !!on;
-  const temp = await FocusMode.setTemp(tabId, next);
-  await notifyFocusChanged();
-  await syncTabBadge(tabId);
-  return { ok: true, tabId: tabId, temp: temp };
+function setFocusTemp(tabId, on) {
+  return withFocusLock(async () => {
+    if (tabId == null) return { ok: false, error: '缺少 tabId' };
+    const tab = await liveTab(tabId);
+    if (!tab) return { ok: false, error: '标签页不存在' };
+    const cfg = await Store.load();
+    if (cfg.focusMode !== true) return { ok: false, error: '专注模式未开启' };
+    const st = await FocusMode.read();
+    const next = (on === undefined) ? !(st.tempOn && st.tempOn[String(tabId)]) : !!on;
+    const temp = await FocusMode.setTemp(tabId, next);
+    await notifyFocusChanged();
+    await syncTabBadge(tabId);
+    return { ok: true, tabId: tabId, temp: temp };
+  });
+}
+
+/** 仅由最后一聚焦窗口的活动页认领缺省专注页；已有 owner / 模式关闭时什么也不做。 */
+function claimForegroundOwner(tabId) {
+  return withFocusLock(async () => {
+    const cfg = await Store.load();
+    if (cfg.focusMode !== true) return false;
+    const st = await FocusMode.read();
+    if (st.owner !== null) return false;
+    const tab = await liveTab(tabId);
+    if (!tab || !(await isForegroundTab(tab))) return false;
+    const next = await FocusMode.claim(tab.id);
+    const changed = next.owner === Number(tab.id);
+    if (changed) {
+      await notifyFocusChanged();
+      await syncTabBadge(tab.id).catch(() => {});
+    }
+    return changed;
+  }).catch(() => false);
+}
+
+async function claimLastFocusedActive() {
+  try {
+    let win = null;
+    if (chrome.windows && typeof chrome.windows.getLastFocused === 'function') {
+      win = await chrome.windows.getLastFocused({ populate: false });
+    }
+    const q = (win && win.id != null) ? { active: true, windowId: win.id } : { active: true, lastFocusedWindow: true };
+    const tabs = await chrome.tabs.query(q);
+    if (tabs && tabs[0] && tabs[0].id != null) return claimForegroundOwner(tabs[0].id);
+  } catch (e) { /* 没有可用窗口时保持 owner 为空，等下一次切页/聚焦 */ }
+  return false;
 }
 
 /* ---------------- 消息路由（统一协议） ---------------- */
@@ -2101,8 +2187,15 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   try { if (self.KH && self.KH.PdfByteCache) self.KH.PdfByteCache.clearTab(tabId); } catch (e) { /* ignore */ }
   try { imgThumbCancelTab(tabId); } catch (e) { /* ignore */ }
   TabDisabled.clearTab(tabId).catch(() => {});
-  /* 需求⑦：关掉的若是专注页或临时启用页，清掉对应会话记录并通知其他页重算（焦点外的活动页会重新认领） */
-  FocusMode.clearTab(tabId).then((changed) => { if (changed) notifyFocusChanged().catch(() => {}); }).catch(() => {});
+  /* 需求⑦：关掉的若是专注页或临时启用页，清掉对应会话记录并通知其他页重算；
+   * owner 被清空后主动让最后一聚焦窗口的活动页认领，不能等下一次切页才恢复。 */
+  withFocusLock(async () => {
+    const changed = await FocusMode.clearTab(tabId);
+    if (changed) await notifyFocusChanged().catch(() => {});
+    return changed;
+  }).then((changed) => {
+    if (changed) claimLastFocusedActive().catch(() => {});
+  }).catch(() => {});
   /* 【2.0.18.3 · m28516】关掉标签页 = 下次新对话，不带上文：会话缓存也一起清（深查那条单独一把键）。 */
   try {
     if (self.KhTaiji && self.KhTaiji.resetSession) {

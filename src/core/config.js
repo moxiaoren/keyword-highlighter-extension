@@ -490,13 +490,13 @@
          * 关掉后不自动发请求，卡上只保留本地词库的结论。 */
         riskAuto: true,
         /* 【2.0.22.9 · P1-2】面板一打开就预热图片 OCR 引擎（只建引擎、不识别图），首张图省掉 6–10 秒。
-         * 模型没就位时预热会自己跳过、不会顺手下载 6.27MB。A-05：改为默认关（显式 opt-in），
-         * 设置页「重要笔记 → 自动核对」可打开；存量未授权默认值也迁移为关。 */
-        ocrWarm: false,
+         * 模型没就位时预热会自己跳过、不会顺手下载 6.27MB。
+         * 2026-12-28 用户明确要求默认开；设置页仍可单独关闭，显式 false 会保留。 */
+        ocrWarm: true,
         /* 【2.0.22.7 · 用户 m06574】登记号核验：卡片里的「登记号 / 认证号」去版权监测站点查公开登记信息。
-         * A-05：默认关（显式 opt-in）；打开后自动查每张卡第一条，其余给手动按钮（每次扣 1 次配额）。
-         * 设置页「重要笔记 → 自动核对」有独立开关；关着时一条都不自动查，手动按钮仍在。 */
-        regVerifyAuto: false,
+         * 2026-12-28 用户明确要求默认开：自动查每张卡第一条，其余给手动按钮（每次扣 1 次配额）。
+         * 设置页「重要笔记 → 自动核对」有独立开关；显式关闭时一条都不自动查，手动按钮仍在。 */
+        regVerifyAuto: true,
         /* 站点根地址（换内网 IP 只改这一处）。 */
         regVerifyBase: 'http://118.186.244.183:7280'
       },
@@ -785,18 +785,14 @@
         }
       }
 
-      /* ②e2b2 A-05：自动预热 / 登记号自动外发过去没有设置入口，默认开不等于用户同意。
-       * 升级或首次读取：旧版本存下的 true（历史默认值）没有授权标记，一律降为关；
-       * 用户在设置页显式打开后标记 autoNetworkOptIn=true，之后 true/false 按其选择保留。 */
+      /* 自动预热 / 登记号自动外发：2026-12-28 用户决定默认开；缺键由默认值补 true，
+       * 用户明确保存的布尔 false 原样保留；非布尔脏值回到默认 true 并记账。 */
       if (cfg.importantNote) {
-        const optedIn = !!(raw && raw.migrated && raw.migrated.autoNetworkOptIn === true);
         for (const k of ['ocrWarm', 'regVerifyAuto']) {
-          const want = optedIn ? cfg.importantNote[k] === true : false;
-          if (cfg.importantNote[k] !== want) cfg.importantNote[k] = want;
-        }
-        if (!optedIn) {
-          cfg.migrated = Object.assign({}, cfg.migrated, { autoNetworkOptIn: true });
-          changed.invalid.push('migrated.autoNetworkOptIn');
+          if (typeof cfg.importantNote[k] !== 'boolean') {
+            cfg.importantNote[k] = true;
+            if (raw && raw.importantNote && raw.importantNote[k] !== undefined) changed.invalid.push('importantNote.' + k);
+          }
         }
       }
 
@@ -889,8 +885,11 @@
       const result = this.normalize(raw || {});
       /* 旧 ai.apiKey 等字段不能等用户点保存才消失：读到存量旧字段时立即写回归一后的 ai 与迁移标记。
        * migrated.aiCleanup 保留到设置页知情确认；ai 里只留现行字段，不触碰 jiuwen.apiKey。 */
-      if (legacyAiKeys(raw && raw.ai).length && typeof store.set === 'function') {
-        try { await store.set({ ai: result.config.ai, migrated: Object.assign({}, result.config.migrated) }); } catch (_) {}
+      const legacyAi = legacyAiKeys(raw && raw.ai).length > 0;
+      if (legacyAi && typeof store.set === 'function') {
+        const patch = { migrated: Object.assign({}, result.config.migrated) };
+        if (legacyAi) patch.ai = result.config.ai;
+        try { await store.set(patch); } catch (_) {}
       }
       return result;
     },

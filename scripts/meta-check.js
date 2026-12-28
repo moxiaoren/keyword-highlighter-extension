@@ -1907,10 +1907,10 @@ if (manifest && manifest.version) {
   if (!/skipped: 'models-missing'/.test(OC)) probs.push('模型没齐时没如实回 skipped（假装预热成功会误导排查）');
   if (!/if \(msg\.type === MSG\.OCR_WARM\) return settle\(warmPpocr\(\)\);/.test(OC)) probs.push('OCR_WARM 没有 offscreen 分支');
   if (!/\[MSG\.OCR_WARM\]: \(\) => self\.OcrHost\.warm\(\)/.test(SW)) probs.push('service worker 没登记 OCR_WARM');
-  if (!/ocrWarm: false,/.test(CFG)) probs.push('A-05：ocrWarm 必须默认关（过去默认开且无授权入口）');
-  if (!/id="pf-ocrWarm"/.test(read('options/options.html'))) probs.push('设置页没有 OCR 预热开关（默认关必须可显式开启）');
-  if (!/regVerifyAuto: false,/.test(CFG)) probs.push('A-05：regVerifyAuto 必须默认关（编号自动外发需显式 opt-in）');
-  if (!/id="pf-regVerifyAuto"/.test(read('options/options.html'))) probs.push('设置页没有登记号自动核验开关（默认关必须可显式开启）');
+  if (!/ocrWarm: true,/.test(CFG)) probs.push('2026-12-28 用户口径：ocrWarm 必须默认开（设置页仍可显式关闭）');
+  if (!/id="pf-ocrWarm"/.test(read('options/options.html'))) probs.push('设置页没有 OCR 预热开关（默认开必须可显式关闭）');
+  if (!/regVerifyAuto: true,/.test(CFG)) probs.push('2026-12-28 用户口径：regVerifyAuto 必须默认开（设置页仍可显式关闭）');
+  if (!/id="pf-regVerifyAuto"/.test(read('options/options.html'))) probs.push('设置页没有登记号自动核验开关（默认开必须可显式关闭）');
   if (!/_ocrWarmSent/.test(NOTE) || !/MSG\.OCR_WARM/.test(NOTE)) probs.push('面板没真的发预热（写了方法没人调用）');
   /* ④ 进度与取消 */
   if (!/progress\(\) \{/.test(IMG)) probs.push('ImgOcr 没有 progress()（面板无法显示"完成 n/共 N"）');
