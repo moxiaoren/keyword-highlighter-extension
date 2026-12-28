@@ -213,6 +213,39 @@ module.exports = async function run() {
     } finally { detach(card); }
   });
 
+  await test('★ AI 深查：重建读盘在飞时先到的新结论不被随后旧快照(pending)盖掉', () => {
+    const p = freshPanel();
+    p.epoch = 1;
+    p._riskLoading = false;
+    p._riskMap = null;
+    p.decorateRiskAll = () => 1;
+    p.requestRefresh = () => {};
+    p.saveRiskCache = () => {};
+    let getCb = null;
+    global.chrome = {
+      storage: {
+        local: {
+          get(key, cb) { getCb = cb; }
+        }
+      }
+    };
+    try {
+      p.loadRiskCache();
+      truthy(p._riskMap && typeof p._riskMap === 'object', '发起异步读盘前先占住内存表，供 storage 事件合并');
+      const now = Date.now();
+      const key = 'race-key';
+      const pending = { at: now - 1000, pending: true };
+      const done = { at: now, verdict: 'safe', iconRisk: 'none', summary: '后台刚写入的真实结论' };
+      eq(p.applyRiskDisk({ [key]: done }), true, '读盘中先到的新结论必须并入并触发显影');
+      getCb({ khRiskAuditV1: { [key]: pending } });
+      eq(p._riskLoading, false, '旧快照回调最终完成加载');
+      eq(p._riskMap[key] && p._riskMap[key].verdict, 'safe', '旧 pending 快照按 at 合并，不能覆盖已完成结论');
+      truthy(!p._riskMap[key].pending, '不能停在核验中/未查明状态');
+    } finally {
+      global.chrome = originalChrome;
+    }
+  });
+
   await test('★ 法人核验：同公司在途复用同一次请求；结果回来时卡片已翻走会清签名，切回命中缓存落色、不重发', async () => {
     const p = freshPanel();
     p._entCache = new Map();

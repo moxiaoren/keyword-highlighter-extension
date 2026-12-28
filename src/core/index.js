@@ -172,6 +172,11 @@
     markState(ok) {
       try { document.documentElement.setAttribute('data-kh-state', ok ? 'on' : 'off'); }
       catch (err) { /* documentElement 不可写时忽略 */ }
+      /* 通知内容脚本“本页真的进入/退出高亮态”，供标签生命周期上报使用；内核仍不直接碰后台。
+       * 回调异常不得影响 markState 本身（诊断标记只是副作用）。 */
+      try {
+        if (typeof KH.onHighlightState === 'function') KH.onHighlightState(!!ok);
+      } catch (err) { /* ignore */ }
     },
 
     /**

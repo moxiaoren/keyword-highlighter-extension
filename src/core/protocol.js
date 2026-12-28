@@ -46,6 +46,11 @@
      * 由**内容脚本自己**用本地配置判定新页可不可高亮（判定只有一份实现：`SiteRules.shouldHighlight`）。
      * payload: { url, tabId } */
     TAB_SWITCH: 'kh:tab:switch',
+    /* 【标签生命周期收紧】内容脚本在**真正启动高亮后**上报，后台核实它仍是
+     * 最后聚焦窗口的活动页，再广播给其它标签页；只有收到这条真实激活信号的隐藏页才销毁。
+     * 不再按「切走 / 新页 URL 是否可高亮」预测销毁。 */
+    TAB_HIGHLIGHT_ACTIVE: 'kh:tab:highlightActive',
+    TAB_OTHER_HIGHLIGHTED: 'kh:tab:otherHighlighted',
 
     /* 【2.0.7.2 需求⑤】标签页级临时禁用的三条（新增，不动上面的 site 域：SITE_TOGGLE 与
      * SITE_CHANGED 仍归"历史站点级禁用"（siteDisabledMap 存量）那条老路径）。

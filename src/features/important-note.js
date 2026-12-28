@@ -5997,8 +5997,21 @@
      */
     decorateRiskAll() {
       const root = this.root;
-      if (!root || !root.querySelectorAll) return;
-      const cards = root.querySelectorAll('.khin-item');
+      const cards = [];
+      const seen = typeof Set === 'function' ? new Set() : null;
+      const add = (el) => {
+        if (!el) return;
+        if (seen) { if (seen.has(el)) return; seen.add(el); }
+        cards.push(el);
+      };
+      /* 分页时未挂载页的卡片仍在 `cardEls`，不在 root DOM 里；一起重绘，
+       * 否则新结论已到、切回那一页之前卡片 DOM 一直是旧的「未查明」。 */
+      if (Array.isArray(this.cardEls)) for (let i = 0; i < this.cardEls.length; i++) add(this.cardEls[i]);
+      if (root && root.querySelectorAll) {
+        const domCards = root.querySelectorAll('.khin-item');
+        for (let i = 0; i < domCards.length; i++) add(domCards[i]);
+      }
+      if (!cards.length) return; // 没 root 且没有已渲染卡片时保持旧返回 undefined
       let painted = 0;
       for (let i = 0; i < cards.length; i++) {
         try { this.decorateRisk(cards[i]); painted++; } catch (e) { /* 单卡失败不影响其它卡 */ }
@@ -6012,7 +6025,11 @@
      * 自己的写入回声因 at 相同不会替换原对象，因此不会自触发刷新循环。
      */
     applyRiskDisk(next) {
-      if (!this._riskMap || !next || typeof next !== 'object') return false;
+      if (!next || typeof next !== 'object') return false;
+      if (!this._riskMap) {
+        if (!this._riskLoading) return false;
+        this._riskMap = {};
+      }
       const RA = (typeof KH !== 'undefined' && KH && KH.RiskAudit) || null;
       const before = this._riskMap;
       const merged = this.mergeRiskMap(before, next);
@@ -6043,6 +6060,10 @@
        * 每个用到它的方法各自取一次，别再依赖外层的 RA。 */
       const RA = (typeof KH !== 'undefined' && KH && KH.RiskAudit) || null;
       if (this._riskLoading || this._riskMap) return;
+      /* 先占住内存表再异步读盘：读盘在飞期间 storage.onChanged 可能先送来后台刚写入的
+       * 新结论，若这里还是 null，模块监听会直接丢弃事件，而随后旧快照 get 回调只带 pending，
+       * 表现就是「实际已有结果却一直显示未查明」。占位 {} 让事件先并入，再按 at 合并旧快照。 */
+      this._riskMap = {};
       this._riskLoading = true;
       const epoch = this.epoch || 0;
       const done = (obj) => {

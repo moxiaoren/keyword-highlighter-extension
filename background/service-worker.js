@@ -2018,6 +2018,21 @@ const HANDLERS = {
     imgThumbCancelTab(tabId);
     return { ok: true };
   },
+  /* 【标签生命周期收紧】内容脚本真正进入高亮态后上报。只认最后聚焦窗口的活动页，再广播给其它标签页；
+   * 隐藏旧页收到才销毁，从根上避免切到不亮高亮的页面也误销毁旧页。 */
+  [MSG.TAB_HIGHLIGHT_ACTIVE]: async (msg, sender) => {
+    const tabId = (sender && sender.tab && sender.tab.id != null) ? sender.tab.id : null;
+    if (tabId == null) return { ok: false };
+    const tab = await liveTab(tabId);
+    if (!tab || !(await isForegroundTab(tab))) return { ok: false, ignored: true };
+    try {
+      const tabs = await chrome.tabs.query({});
+      await Promise.all((tabs || []).filter((t) => t && t.id != null && t.id !== tabId).map((t) =>
+        chrome.tabs.sendMessage(t.id, { type: MSG.TAB_OTHER_HIGHLIGHTED, tabId: tabId }).catch(() => {})
+      ));
+    } catch (e) { /* 其它标签不可达时忽略 */ }
+    return { ok: true };
+  },
   [MSG.OCR_IMAGE]: (msg, sender) => self.OcrHost.submitImage(msg, sender),
   /* PDF 抽文字：与图片共用一套路由与看门狗，只是 offscreen 那边不跑引擎 */
   [MSG.OCR_PDF]: (msg, sender) => ocrPdfWithSharedBytes(msg, sender),

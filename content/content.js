@@ -35,10 +35,10 @@
   let reconcileChain = Promise.resolve();
   let pdfStashTried = false;
   let policyCacheTried = false;
-  /* 【P1 · 多标签生命周期】运行态只属于当前可见且未被专注门禁挡住的页面。
-   * 隐藏后留一个很短的宽限（快速切回不必重建）；宽限结束立即完整下线并通知后台
-   * 释放本标签页占用的队列/字节，切回可见时再按最新配置重建。 */
-  const HIDE_SUSPEND_DELAY = 800;
+  /* 【标签生命周期收紧】隐藏不再是销毁条件：旧页切走后保留运行态，只有
+   * 新标签页**真的启动高亮**（内核 markState(true) → 上报 TAB_HIGHLIGHT_ACTIVE →
+   * 后台核实前景后广播 TAB_OTHER_HIGHLIGHTED）才让隐藏旧页销毁。切到黑名单/非白名单/
+   * 临时禁用/专注外等不触发高亮的页面时旧页原样保留，切回零 boot/零重建。 */
   let hideSuspendTimer = null;
   let backgroundSuspended = false;
   function isHiddenNow() {
@@ -57,6 +57,17 @@
         if (p && typeof p.catch === 'function') p.catch(() => {});
       }
     } catch (e) { /* 扩展上下文失效时忽略 */ }
+  }
+
+  /** 真正进入高亮态才向后台报告；是否销毁别的标签页由后台核实前景后决定。 */
+  function notifyHighlightActive() {
+    if (focusDormant || backgroundSuspended || isHiddenNow()) return;
+    if (!runtimeStarted || !(KH.state && KH.state.siteEnabled)) return;
+    try {
+      if (!MSG.TAB_HIGHLIGHT_ACTIVE || !chrome || !chrome.runtime || typeof chrome.runtime.sendMessage !== 'function') return;
+      const p = chrome.runtime.sendMessage({ type: MSG.TAB_HIGHLIGHT_ACTIVE });
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+    } catch (err) { /* 后台没醒/扩展上下文失效：下次状态变化再报 */ }
   }
 
   /**
@@ -135,14 +146,14 @@
       enterFocusDormant();
       return false;
     }
-    /* 普通页、临时启用页与首次在后台加载的页都不占据后台资源；
-     * 但专注标签页（owner）切走后只是不可见，回来仍应是同一个运行态，
-     * 不能先销毁再 boot —— 那正是「每次切回都重建」的根因。
-     * 若隐藏期间专注被关闭、失去 owner 身份或站点/禁用态变更，则仍然正常回收。 */
+    /* 已运行的页面隐藏后保留现场（不限专注 owner）：只有新页真的触发高亮的广播、
+     * 或隐藏期间失去专注资格/被站点禁用，才回收。初始就在后台的页仍不 boot。 */
     if (isHiddenNow()) {
-      const keepOwner = runtimeStarted && !focusDormant
-        && kind !== 'tab-disabled' && kind !== 'site' && isFocusOwner(f);
-      if (!keepOwner) {
+      const keepRunning = runtimeStarted && !focusDormant
+        && kind !== 'tab-disabled' && kind !== 'site'
+        /* 专注模式关闭/身份失效的配置变更仍要清掉后台运行态；普通切页不在此列。 */
+        && (kind !== 'focus' || (f.mode === true && f.allowed !== false));
+      if (!keepRunning) {
         enterBackgroundSuspend();
         markState(false);
         return false;
@@ -244,24 +255,9 @@
     try { if (KH.Fetch && KH.Fetch.applyPdfStash) KH.Fetch.applyPdfStash(); } catch (e) {}
   }
 
-  /* 可见性入口常驻且很轻：隐藏后延迟休眠，快速切回只取消休眠；真正切回再重建。 */
+  /* 可见性入口常驻且很轻：隐藏只保留现场，不排销毁；切回若仍在运行只同步状态。 */
   document.addEventListener('visibilitychange', () => {
-    if (isHiddenNow()) {
-      if (focusDormant || !runtimeStarted) return;
-      cancelHideSuspend();
-      /* owner 不进入后台休眠候选，连 800ms 定时器都不必排；
-       * 后台状态若在隐藏期间变化，仍由 FOCUS_CHANGED / SITE_CHANGED 等推送来回收。 */
-      const fi = KH.SiteRules && KH.SiteRules.focusInfo ? KH.SiteRules.focusInfo() : null;
-      if (isFocusOwner(fi)) return;
-      hideSuspendTimer = setTimeout(() => {
-        hideSuspendTimer = null;
-        if (!isHiddenNow()) return;
-        reconcileTabState('hidden').then((ok) => markState(ok)).catch((err) => {
-          console.error('[KH] 后台休眠失败', err);
-        });
-      }, HIDE_SUSPEND_DELAY);
-      return;
-    }
+    if (isHiddenNow()) return;
     cancelHideSuspend();
     reconcileTabState('visible').then((ok) => markState(ok)).catch((err) => {
       markState(false);
@@ -269,6 +265,8 @@
     });
   });
   if (KH.Scheduler) KH.Scheduler._externalLifecycle = true;
+  /* 内核 boot/applyConfig/URL 重评真正进入高亮态时统一经此回调上报（含 SPA 路由切换）。 */
+  KH.onHighlightState = function (on) { if (on) notifyHighlightActive(); };
 
   bootWithTabState().then((ok) => {
     markState(ok);
@@ -373,6 +371,17 @@
             KH.Scheduler.noteTabSwitch(msg && msg.url);
           }
           return false;
+
+        case MSG.TAB_OTHER_HIGHLIGHTED: {
+          /* 另一个标签页真的启动高亮了：只回收当前已隐藏的运行态；可见页/休眠页不动。
+           * 放进串行链，避免与正在进行的 FOCUS_CHANGED/配置热更新互相反超。 */
+          enqueueReconcile(async () => {
+            if (!isHiddenNow() || !runtimeStarted || focusDormant) return;
+            enterBackgroundSuspend();
+            markState(false);
+          }).catch((err) => console.error('[KH] 切换高亮页回收失败', err));
+          return false;
+        }
 
 
         case MSG.STATE_QUERY: {

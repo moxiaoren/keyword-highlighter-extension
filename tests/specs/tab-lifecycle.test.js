@@ -36,7 +36,8 @@ function mountContent(initialHidden) {
     MSG: {
       TAB_DISABLED_QUERY: 'q', POLICY_CACHE: 'p', GLOBAL_CHANGED: 'g',
       TAB_DISABLED_CHANGED: 'd', FOCUS_CHANGED: 'f', SITE_CHANGED: 's',
-      TAB_SWITCH: 't', TAB_SUSPEND: 'suspend', STATE_QUERY: 'state'
+      TAB_SWITCH: 't', TAB_SUSPEND: 'suspend', STATE_QUERY: 'state',
+      TAB_HIGHLIGHT_ACTIVE: 'highlightActive', TAB_OTHER_HIGHLIGHTED: 'otherHighlighted'
     },
     state: { booted: false, siteEnabled: false },
     SiteRules: {
@@ -48,7 +49,10 @@ function mountContent(initialHidden) {
     },
     Scheduler: { cancelInactiveClear() { calls.push('cancel'); }, noteTabSwitch() {} },
     Fetch: { applyPdfStash() { calls.push('pdfStash'); }, clearLocalPdfCache() { calls.push('clearPdf'); } },
-    markState(on) { attrs['data-kh-state'] = on ? 'on' : 'off'; },
+    markState(on) {
+      attrs['data-kh-state'] = on ? 'on' : 'off';
+      if (typeof KH.onHighlightState === 'function') KH.onHighlightState(!!on);
+    },
     async boot() { calls.push('boot'); KH.state.booted = true; KH.state.siteEnabled = true; return true; },
     destroy() { calls.push('destroy'); KH.state.booted = false; KH.state.siteEnabled = false; }
   };
@@ -105,7 +109,7 @@ const hideTimers = (m) => Array.from(m.timers.values()).filter((t) => t.ms === 8
 
 module.exports = async function run() {
   suite('P1 · 多标签页隐藏回收与前台恢复');
-  await test('★ 后台标签页启动不 boot；快速切回不重建；隐藏宽限后释放并通知后台；可见再恢复', async () => {
+  await test('★ 后台标签不 boot；隐藏本身不销毁；只有另一页真实高亮才回收，切回重建', async () => {
     const m = mountContent(true);
     await flush();
     eq(m.calls.filter((c) => c === 'boot').length, 0, '初始就在后台的标签页不得启动');
@@ -114,25 +118,27 @@ module.exports = async function run() {
     await flush();
     eq(m.calls.filter((c) => c === 'boot').length, 1, '切回可见后启动一次');
     eq(m.attrs['data-kh-state'], 'on');
+    truthy(m.sent.includes('highlightActive'), '真正启动高亮后要上报前台高亮激活');
     m.fireVisibility(true);
     m.fireVisibility(false);
     await flush();
-    eq(m.calls.filter((c) => c === 'destroy').length, 0, '宽限内切回不销毁现场');
-    eq(m.calls.filter((c) => c === 'boot').length, 1, '宽限内切回不重建');
-    m.fireVisibility(true);
-    m.runTimers(800);
+    eq(m.calls.filter((c) => c === 'destroy').length, 0, '隐藏不销毁现场');
+    eq(m.calls.filter((c) => c === 'boot').length, 1, '切回不重建');
+    eq(hideTimers(m), 0, '隐藏不再安排旧版 800ms 自动销毁定时');
+    m.fireVisibility(true);   /* 真实后台标签此时不可见；前面只是验证快速来回不重建 */
+    m.fireMessage({ type: m.KH.MSG.TAB_OTHER_HIGHLIGHTED, tabId: 2 });
     await flush();
-    eq(m.calls.filter((c) => c === 'destroy').length, 1, '隐藏宽限结束完整下线');
+    eq(m.calls.filter((c) => c === 'destroy').length, 1, '另一个标签页真的高亮后才完整下线');
     truthy(m.calls.includes('clearPdf'), '释放内容侧 PDF 字节缓存');
     truthy(m.sent.includes('suspend'), '通知后台释放该标签页资源');
     eq(m.KH.state.booted, false);
     eq(m.attrs['data-kh-state'], 'off');
     m.fireVisibility(false);
     await flush();
-    eq(m.calls.filter((c) => c === 'boot').length, 2, '切回可见按最新配置重建一次');
+    eq(m.calls.filter((c) => c === 'boot').length, 2, '被真实高亮页回收后切回按最新配置重建一次');
     eq(m.attrs['data-kh-state'], 'on');
   });
-  await test('★ 专注 owner 切到后台保留同一运行态：不销毁、不排休眠定时器、切回零 boot/rebuild', async () => {
+  await test('★ 专注 owner 切到非专注页保留同一运行态：不销毁、不排定时器、切回零 boot/rebuild', async () => {
     const m = mountContent(false);
     m.setFocus({ mode: true, allowed: true, role: 'owner' });
     await flush();
@@ -140,9 +146,9 @@ module.exports = async function run() {
     eq(hideTimers(m), 0, '启动完成后没有遗留的休眠定时器');
     m.fireVisibility(true);
     eq(hideTimers(m), 0, 'owner 隐藏不安排后台休眠定时器');
-    m.runTimers(800);
+    m.fireMessage({ type: m.KH.MSG.TAB_SWITCH, url: 'https://non-focus.example.test/' });
     await flush();
-    eq(m.calls.filter((c) => c === 'destroy').length, 0, 'owner 隐藏宽限结束不销毁');
+    eq(m.calls.filter((c) => c === 'destroy').length, 0, '新页未产生真实高亮信号时不销毁旧页');
     eq(m.calls.filter((c) => c === 'boot').length, 1, 'owner 隐藏期间不重建');
     eq(m.attrs['data-kh-state'], 'on', 'owner 后台仍保持原运行态');
     truthy(!m.sent.includes('suspend'), 'owner 未被当作后台休眠页释放运行态');
@@ -152,16 +158,18 @@ module.exports = async function run() {
     eq(m.calls.filter((c) => c === 'destroy').length, 0, '切回专注 owner 不先销毁');
     eq(m.attrs['data-kh-state'], 'on');
   });
-  await test('★ 临时启用页仍按后台休眠回收；即使 allowed=true 也不能冒用 owner 保留运行态', async () => {
+  await test('★ 临时启用页隐藏也保留运行态；只有另一页真实高亮才回收', async () => {
     const m = mountContent(false);
     m.setFocus({ mode: true, allowed: true, role: 'temp' });
     await flush();
     eq(m.calls.filter((c) => c === 'boot').length, 1, '前台临时启用页正常启动');
     m.fireVisibility(true);
-    eq(hideTimers(m), 1, '临时启用页隐藏后仍安排800ms休眠');
-    m.runTimers(800);
     await flush();
-    eq(m.calls.filter((c) => c === 'destroy').length, 1, '临时启用页隐藏宽限结束完整下线');
+    eq(hideTimers(m), 0, '隐藏后不再安排自动销毁');
+    eq(m.calls.filter((c) => c === 'destroy').length, 0, '仅隐藏不销毁');
+    m.fireMessage({ type: m.KH.MSG.TAB_OTHER_HIGHLIGHTED, tabId: 3 });
+    await flush();
+    eq(m.calls.filter((c) => c === 'destroy').length, 1, '另一页真实高亮后完整下线');
     truthy(m.sent.includes('suspend'), '临时启用页隐藏释放后台占用与后台标签页缓存');
     eq(m.attrs['data-kh-state'], 'off');
     m.fireVisibility(false);
@@ -192,6 +200,8 @@ module.exports = async function run() {
     const note = readSrc('src/features/important-note.js');
     const sched = readSrc('src/core/scheduler.js');
     truthy(/IMG_THUMB_CANCEL\s*:/.test(proto) && /TAB_SUSPEND\s*:/.test(proto), '协议要有取消缩略图与标签休眠消息');
+    truthy(/TAB_HIGHLIGHT_ACTIVE\s*:/.test(proto) && /TAB_OTHER_HIGHLIGHTED\s*:/.test(proto), '协议要有真实高亮激活与其它页高亮广播消息');
+    truthy(/\[MSG\.TAB_HIGHLIGHT_ACTIVE\]/.test(sw) && /TAB_OTHER_HIGHLIGHTED/.test(sw), '后台要核实前景并广播其它页高亮');
     truthy(/function imgThumbCancelTab\(/.test(sw) && /\[MSG\.IMG_THUMB_CANCEL\]/.test(sw), '后台要按标签取消缩略图');
     truthy(/\[MSG\.TAB_SUSPEND\]/.test(sw) && /imgThumbCancelTab\(tabId\)/.test(sw), '标签休眠与关闭都要回收缩略图队列');
     truthy(/KH\.MSG\.IMG_THUMB_CANCEL/.test(note) && /clearLocalPdfCache/.test(readSrc('src/features/fetch.js')), '销毁/休眠要撤销未完成的小图与本地 PDF 字节');
