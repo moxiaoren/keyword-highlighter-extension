@@ -1,7 +1,8 @@
 /* tests/specs/tab-lifecycle.test.js — 【P1 · 多标签生命周期】
  * 可见标签页独占运行态：隐藏先给很短的宽限，快速切回不重建；宽限结束完整下线，
  * 并通知后台释放本标签页的 PDF 字节/缩略图/OCR 队列；切回可见时重建。
- * 专注模式下被允许的 owner/temp 页也遵守同一条隐藏回收规则。 */
+ * 专注模式区分角色：普通页与临时启用页（temp）隐藏后仍回收；
+ * 专注标签页本身（owner）隐藏保留同一运行态，切回不 boot/rebuild，失去身份则仍回收。 */
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -13,7 +14,7 @@ const readSrc = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 function mountContent(initialHidden) {
   const src = readSrc('content/content.js');
   const calls = [];
-  let focus = { mode: false, allowed: true };
+  let focus = { mode: false, allowed: true, role: 'off' };
   const responses = { focus: focus };
   let onMessage = null;
   let visHandler = null;
@@ -40,8 +41,10 @@ function mountContent(initialHidden) {
     state: { booted: false, siteEnabled: false },
     SiteRules: {
       markTabDisabled() {},
-      markFocus(v) { focus = { mode: v.mode === true, allowed: v.allowed !== false }; },
-      focusInfo() { return { mode: focus.mode, gated: focus.mode && focus.allowed === false }; }
+      markFocus(v) {
+        focus = { mode: v.mode === true, allowed: v.allowed !== false, role: v.role || 'off' };
+      },
+      focusInfo() { return { mode: focus.mode, gated: focus.mode && focus.allowed === false, role: focus.role }; }
     },
     Scheduler: { cancelInactiveClear() { calls.push('cancel'); }, noteTabSwitch() {} },
     Fetch: { applyPdfStash() { calls.push('pdfStash'); }, clearLocalPdfCache() { calls.push('clearPdf'); } },
@@ -53,7 +56,11 @@ function mountContent(initialHidden) {
     sendMessage(msg) {
       sent.push(msg && msg.type);
       if (msg && msg.type === KH.MSG.TAB_DISABLED_QUERY) {
-        return Promise.resolve({ ok: true, disabled: false, focusMode: responses.focus.mode, focusAllowed: responses.focus.allowed });
+        return Promise.resolve({
+          ok: true, disabled: false,
+          focusMode: responses.focus.mode, focusAllowed: responses.focus.allowed,
+          focusRole: responses.focus.role
+        });
       }
       return Promise.resolve({ ok: true });
     },
@@ -76,6 +83,9 @@ function mountContent(initialHidden) {
   return {
     KH, calls, responses, attrs, sent, doc, timers,
     setFocus(v) { focus = v; responses.focus = v; },
+    fireMessage(msg) {
+      if (onMessage) onMessage(msg, {}, () => {});
+    },
     fireVisibility(hidden) {
       doc.hidden = !!hidden;
       doc.visibilityState = hidden ? 'hidden' : 'visible';
@@ -91,6 +101,7 @@ function mountContent(initialHidden) {
   };
 }
 const flush = async () => { for (let i = 0; i < 12; i++) await new Promise((r) => setImmediate(r)); };
+const hideTimers = (m) => Array.from(m.timers.values()).filter((t) => t.ms === 800).length;
 
 module.exports = async function run() {
   suite('P1 · 多标签页隐藏回收与前台恢复');
@@ -121,17 +132,59 @@ module.exports = async function run() {
     eq(m.calls.filter((c) => c === 'boot').length, 2, '切回可见按最新配置重建一次');
     eq(m.attrs['data-kh-state'], 'on');
   });
-  await test('★ 专注模式允许的临时/owner 页切到后台也休眠，不在后台保留完整运行态', async () => {
+  await test('★ 专注 owner 切到后台保留同一运行态：不销毁、不排休眠定时器、切回零 boot/rebuild', async () => {
     const m = mountContent(false);
+    m.setFocus({ mode: true, allowed: true, role: 'owner' });
     await flush();
-    eq(m.calls.filter((c) => c === 'boot').length, 1, '前台允许页正常启动');
-    m.setFocus({ mode: true, allowed: true });
+    eq(m.calls.filter((c) => c === 'boot').length, 1, '专注 owner 前台正常启动一次');
+    eq(hideTimers(m), 0, '启动完成后没有遗留的休眠定时器');
     m.fireVisibility(true);
+    eq(hideTimers(m), 0, 'owner 隐藏不安排后台休眠定时器');
     m.runTimers(800);
     await flush();
-    eq(m.calls.filter((c) => c === 'destroy').length, 1, '允许页隐藏宽限结束也完整下线');
-    truthy(m.sent.includes('suspend'), '允许页隐藏也要释放后台占用');
+    eq(m.calls.filter((c) => c === 'destroy').length, 0, 'owner 隐藏宽限结束不销毁');
+    eq(m.calls.filter((c) => c === 'boot').length, 1, 'owner 隐藏期间不重建');
+    eq(m.attrs['data-kh-state'], 'on', 'owner 后台仍保持原运行态');
+    truthy(!m.sent.includes('suspend'), 'owner 未被当作后台休眠页释放运行态');
+    m.fireVisibility(false);
+    await flush();
+    eq(m.calls.filter((c) => c === 'boot').length, 1, '切回专注 owner 不重新 boot');
+    eq(m.calls.filter((c) => c === 'destroy').length, 0, '切回专注 owner 不先销毁');
+    eq(m.attrs['data-kh-state'], 'on');
+  });
+  await test('★ 临时启用页仍按后台休眠回收；即使 allowed=true 也不能冒用 owner 保留运行态', async () => {
+    const m = mountContent(false);
+    m.setFocus({ mode: true, allowed: true, role: 'temp' });
+    await flush();
+    eq(m.calls.filter((c) => c === 'boot').length, 1, '前台临时启用页正常启动');
+    m.fireVisibility(true);
+    eq(hideTimers(m), 1, '临时启用页隐藏后仍安排800ms休眠');
+    m.runTimers(800);
+    await flush();
+    eq(m.calls.filter((c) => c === 'destroy').length, 1, '临时启用页隐藏宽限结束完整下线');
+    truthy(m.sent.includes('suspend'), '临时启用页隐藏释放后台占用与后台标签页缓存');
     eq(m.attrs['data-kh-state'], 'off');
+    m.fireVisibility(false);
+    await flush();
+    eq(m.calls.filter((c) => c === 'boot').length, 2, '临时启用页切回可见重建一次');
+  });
+  await test('★ owner 隐藏期间专注关闭或失去角色：仍会被推送回收，不把后台页永久留在运行态', async () => {
+    const m = mountContent(false);
+    m.setFocus({ mode: true, allowed: true, role: 'owner' });
+    await flush();
+    m.fireVisibility(true);
+    await flush();
+    eq(m.calls.filter((c) => c === 'destroy').length, 0, 'owner 刚隐藏时仍在运行');
+    m.setFocus({ mode: false, allowed: true, role: 'off' });
+    m.fireMessage({ type: m.KH.MSG.FOCUS_CHANGED });
+    await flush();
+    eq(m.calls.filter((c) => c === 'destroy').length, 1, '隐藏 owner 失去专注身份后正常销毁');
+    truthy(m.sent.includes('suspend'), '失去 owner 身份后释放该标签页资源');
+    eq(m.attrs['data-kh-state'], 'off');
+    m.setFocus({ mode: true, allowed: true, role: 'owner' });
+    m.fireVisibility(false);
+    await flush();
+    eq(m.calls.filter((c) => c === 'boot').length, 2, '重新获得可见 owner 身份后只启动一次');
   });
   await test('★ 后台协议与接线：缩略图按标签取消、标签关闭清理、内容销毁发送取消', async () => {
     const proto = readSrc('src/core/protocol.js');

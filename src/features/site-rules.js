@@ -33,23 +33,32 @@
    * focusMode 专注开关是否开启；focusGated 本页是否属于「专注外且未被临时启用」。 */
   let focusMode = false;
   let focusGated = false;
+  /* 后台判定的角色：off / owner / temp / other。只有 owner 是「专注标签页」，
+   * 临时启用页切走后仍应释放资源；不能因为 allowed=true 就把两者混为一谈。 */
+  let focusRole = 'off';
 
   const SiteRules = {
     /** 本页是否被标签页级临时禁用（内容脚本启动时问 background、以及后台推送变更时写进来） */
     markTabDisabled(on) { tabDisabled = !!on; },
     isTabDisabled() { return tabDisabled; },
-    /** 记录专注态：{ mode, allowed }（后台 FOCUS_QUERY / TAB_DISABLED_QUERY 的结论）；也兼容直接传布尔 gated */
+    /** 记录专注态：{ mode, allowed, role }（后台 FOCUS_QUERY / TAB_DISABLED_QUERY 的结论）；也兼容直接传布尔 gated */
     markFocus(v) {
       if (v && typeof v === 'object') {
         focusMode = v.mode === true;
         focusGated = focusMode && v.allowed === false;
+        const known = v.role === 'off' || v.role === 'owner' || v.role === 'temp' || v.role === 'other';
+        focusRole = focusMode
+          ? (known ? v.role : (focusGated ? 'other' : 'temp'))
+          : 'off';
       } else {
         focusGated = !!v;
         focusMode = focusGated;
+        focusRole = focusMode ? 'other' : 'off';
       }
     },
     isFocusGated() { return focusGated; },
-    focusInfo() { return { mode: focusMode, gated: focusGated }; },
+    isFocusOwner() { return focusMode && !focusGated && focusRole === 'owner'; },
+    focusInfo() { return { mode: focusMode, gated: focusGated, role: focusRole }; },
 
     /** 单条规则匹配（字段名与存储完全一致，防串位） */
     match(hostname, rule, url) {

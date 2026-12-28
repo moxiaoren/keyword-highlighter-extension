@@ -69,16 +69,21 @@
    */
   async function syncTabDisabled() {
     let off = false;
-    let focus = { mode: false, allowed: true };
+    let focus = { mode: false, allowed: true, role: 'off' };
     let reachable = true;
     try {
       const r = await chrome.runtime.sendMessage({ type: MSG.TAB_DISABLED_QUERY });
       off = !!(r && r.ok && r.disabled);
       /* 【2.0.23.32 需求⑦】专注态与禁用态同一条回执带回：只有专注页 / 被临时启用的标签页 allowed=true */
-      if (r && r.ok && typeof r.focusMode === 'boolean') focus = { mode: r.focusMode, allowed: r.focusAllowed !== false };
+      if (r && r.ok && typeof r.focusMode === 'boolean') {
+        const role = typeof r.focusRole === 'string'
+          ? r.focusRole
+          : (r.focusMode ? (r.focusAllowed !== false ? 'temp' : 'other') : 'off');
+        focus = { mode: r.focusMode, allowed: r.focusAllowed !== false, role: role };
+      }
     } catch (e) {
       off = false;
-      focus = { mode: false, allowed: true };   // 通信失败按放行处理（与上面 off=false 的取舍一致）
+      focus = { mode: false, allowed: true, role: 'off' };   // 通信失败按放行处理（与上面 off=false 的取舍一致）
       reachable = false;
     }
     if (KH.SiteRules && KH.SiteRules.markTabDisabled) KH.SiteRules.markTabDisabled(off);
@@ -116,19 +121,33 @@
     markState(false);
   }
 
+  /** 只有后台认领的「专注标签页」本身（owner）才保留；临时启用页和普通页不算。 */
+  function isFocusOwner(info) {
+    return !!(info && info.mode === true && info.allowed !== false
+      && info.gated !== true && info.role === 'owner');
+  }
+
   /** 真正启动一次；先对齐标签页禁用态与专注态，专注外的页面绝不 boot。 */
   async function reconcileNow(kind) {
     const sync = await syncTabDisabled();
-    const f = sync.focus || { mode: false, allowed: true };
+    const f = sync.focus || { mode: false, allowed: true, role: 'off' };
     if (f.mode && f.allowed === false) {
       enterFocusDormant();
       return false;
     }
-    /* 后台标签页（含专注临时启用后切走的页）一律不占据运行资源；首次在后台加载也不 boot。 */
+    /* 普通页、临时启用页与首次在后台加载的页都不占据后台资源；
+     * 但专注标签页（owner）切走后只是不可见，回来仍应是同一个运行态，
+     * 不能先销毁再 boot —— 那正是「每次切回都重建」的根因。
+     * 若隐藏期间专注被关闭、失去 owner 身份或站点/禁用态变更，则仍然正常回收。 */
     if (isHiddenNow()) {
-      enterBackgroundSuspend();
-      markState(false);
-      return false;
+      const keepOwner = runtimeStarted && !focusDormant
+        && kind !== 'tab-disabled' && kind !== 'site' && isFocusOwner(f);
+      if (!keepOwner) {
+        enterBackgroundSuspend();
+        markState(false);
+        return false;
+      }
+      return !!(KH.state && KH.state.siteEnabled);
     }
     /* 已休眠且后台暂时问不到：保守继续睡，等下一次推送/FOCUS_CHANGED 再唤醒。 */
     if (!sync.reachable && focusDormant) {
@@ -230,6 +249,10 @@
     if (isHiddenNow()) {
       if (focusDormant || !runtimeStarted) return;
       cancelHideSuspend();
+      /* owner 不进入后台休眠候选，连 800ms 定时器都不必排；
+       * 后台状态若在隐藏期间变化，仍由 FOCUS_CHANGED / SITE_CHANGED 等推送来回收。 */
+      const fi = KH.SiteRules && KH.SiteRules.focusInfo ? KH.SiteRules.focusInfo() : null;
+      if (isFocusOwner(fi)) return;
       hideSuspendTimer = setTimeout(() => {
         hideSuspendTimer = null;
         if (!isHiddenNow()) return;
