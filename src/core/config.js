@@ -225,11 +225,11 @@
   function pinRanks(item, pins) { return pinRankOf(item, pins); }
 
   /* ---- 法人查询的联网通道开关（2.0.16.7 · 用户 m20763：「这种链路可以选择打开和关闭」）----
-   * 两条通道各自能关：搜狗移动版企业卡 / 太极AI 兜底。
+   * 三条通道各自能关：搜狗移动版企业卡 / 水滴信用企业信息 / 太极AI 兜底。
    * 口径：**只有明确的 false 算关**，缺键与坏值一律按开 —— 关通道是用户主动的动作，
    * 不该被一个脏值静默打开或静默关掉；全关也是合法配置（面板会如实写「所有通道都已关闭」）。 */
-  const ENTITY_CHANNEL_KEYS = ['sogou', 'ai'];
-  const ENTITY_CHANNEL_DEFAULT = { sogou: true, ai: true };
+  const ENTITY_CHANNEL_KEYS = ['sogou', 'shuidi', 'ai'];
+  const ENTITY_CHANNEL_DEFAULT = { sogou: true, shuidi: true, ai: true };
   function normalizeEntityChannels(raw) {
     const src = (raw && typeof raw === 'object' && !Array.isArray(raw)) ? raw : {};
     const out = {};
@@ -482,9 +482,9 @@
       /* 【2026-12-14 · 用户补充】股权关联只能由 AI 推断，不是工商登记事实：
        * 默认关闭，用户主动开启后才查询，且结果不参与、不改写原有同法人校验判定。 */
       equityCheck: false,
-        /* 【2.0.16.7 · 用户 m20763】联网通道各自能关（2.0.19 起只剩搜狗 / 太极AI，默认全开）：
+        /* 【2.0.16.7 · 用户 m20763】联网通道各自能关（2.0.19 起搜狗 / 太极AI，2026-12-28 增水滴信用，默认全开）：
          * 关掉的通道一个请求都不发；全关时面板写「法人通道都已关闭」。 */
-        entityChannels: { sogou: true, ai: true },
+        entityChannels: { sogou: true, shuidi: true, ai: true },
         /* 【2.0.17.3 · 用户 m25410】主标题 / 图标的 AI 深查**固定自动做**，不用手动点。
          * 默认开；每条卡只查一次、结果按「名称 + 图标指纹」缓存最长 14 天（`Risk.cacheKey`）。
          * 关掉后不自动发请求，卡上只保留本地词库的结论。 */

@@ -446,7 +446,7 @@
       <div class="kh-sub-card">
         <h3 class="kh-sub">自动核对（可选，涉及联网）</h3>
         <label class="kh-check"><input type="checkbox" id="pf-noteEntityCheck"> 同法人校验（开发者与核准主体的法定代表人是否一致）</label>
-        <p class="kh-muted">这是<strong>总闸</strong>：关着时下面两条渠道都不跑，也不联网；打开后才去查两边的法定代表人，并在面板标「同法人 / 不同法人 / 未查明」。</p>
+        <p class="kh-muted">这是<strong>总闸</strong>：关着时下面三条渠道都不跑，也不联网；打开后才去查两边的法定代表人，并在面板标「同法人 / 不同法人 / 未查明」。</p>
           <label class="kh-check"><input type="checkbox" id="pf-noteEquityCheck"> 股权关联参考（默认关闭；开启后仅在法人不同时用太极AI 推断是否互相控股或同受一家公司控股。纯 AI 推断、非工商登记，只作附加提示，不改变同法人校验的结论与颜色）</label>
         <p class="kh-muted">股权关联<strong>仅由太极AI 推断，不是工商登记查询</strong>，面板会明确标注「AI 推断，仅供参考」；拿不准时标「未查明」，不改底色。需要在下面开启太极AI 渠道。</p>
 
@@ -457,8 +457,8 @@
             <button class="kh-mini-btn" id="btn-ent-all-off" type="button">全部关闭</button>
           </div>
         </div>
-        <p class="kh-muted">搜狗先跑；还没结论时才用太极AI 推断。关掉的渠道<strong>不发请求</strong>，也不计入等待。</p>
-        <!-- 2.0.19：爱企查/360 已下线，只留「快」的搜狗与「兜底」的太极AI。 -->
+        <p class="kh-muted">搜狗与水滴信用同时查公开企业信息；本地两条都没有精确结论时，才按开关用太极AI 推断。关掉的渠道<strong>不发请求</strong>，也不计入等待。</p>
+        <!-- 2.0.19：爱企查/360 已下线；2026-12-28 按用户口径新增水滴信用，同时保留搜狗，AI 兜底。 -->
         <ul class="kh-ent-list" id="pf-entity-channels">
           <li class="kh-ent-row">
             <label class="kh-check"><input type="checkbox" id="pf-ent-sogou" checked> 搜狗企业卡</label>
@@ -467,13 +467,19 @@
             <span class="kh-ent-cost">联网</span>
           </li>
           <li class="kh-ent-row">
+            <label class="kh-check"><input type="checkbox" id="pf-ent-shuidi" checked> 水滴信用</label>
+            <span class="kh-ent-tag">新增</span>
+            <span class="kh-ent-desc">查公开企业信息：按公司全名精确匹配后读取法定代表人，通常几百毫秒出结果。</span>
+            <span class="kh-ent-cost">联网</span>
+          </li>
+          <li class="kh-ent-row">
             <label class="kh-check"><input type="checkbox" id="pf-ent-ai" checked> 太极AI 推断</label>
             <span class="kh-ent-tag">兜底</span>
-            <span class="kh-ent-desc">搜狗查不到时才用；面板里会标「太极AI 推断」，仅供参考。</span>
+            <span class="kh-ent-desc">搜狗和水滴信用都没有结论时才用；面板里会标「太极AI 推断」，仅供参考。</span>
             <span class="kh-ent-cost">公司名发到站点</span>
           </li>
         </ul>
-        <p class="kh-muted">两条全关时面板只会说一句「所有法人通道都已关闭」，不会联网。</p>
+        <p class="kh-muted">三条全关时面板只会说一句「所有法人通道都已关闭」，不会联网。</p>
       </div>
 
       <div class="kh-sub-card">

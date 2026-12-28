@@ -23,7 +23,7 @@ module.exports = function run() {
   test('原控件 id 全部保留：AI / 重要笔记 / 图片识别', () => {
     const groups = {
       ai: ['ai-enabled', 'btn-ai-migrate-ok', 'ai-taiji-account', 'ai-taiji-password', 'ai-taiji-login', 'ai-taiji-test', 'ai-taiji-model', 'ai-taiji-refresh', 'ai-taiji-base', 'ai-taiji-logout', 'ai-channel', 'ai-jw-base', 'ai-jw-key', 'ai-jw-model', 'ai-jw-test', 'ai-jw-save', 'ai-jw-clear', 'ai-jw-diag'],
-      note: ['pf-imgSize', 'pf-noteFontSize', 'pf-notePanelWidth', 'pf-notePinOrder', 'pf-notePaged', 'pf-noteEntityCheck', 'pf-noteEquityCheck', 'btn-ent-all-on', 'btn-ent-all-off', 'pf-ent-sogou', 'pf-ent-ai', 'pf-ocrWarm', 'pf-regVerifyAuto', 'pf-policyRenderTab', 'pf-riskAuto', 'btn-risk-clear', 'btn-risk-lex-export', 'btn-risk-lex-import', 'risk-lex-file', 'risk-lex-word', 'risk-lex-note', 'risk-lex-cat', 'btn-risk-lex-add'],
+      note: ['pf-imgSize', 'pf-noteFontSize', 'pf-notePanelWidth', 'pf-notePinOrder', 'pf-notePaged', 'pf-noteEntityCheck', 'pf-noteEquityCheck', 'btn-ent-all-on', 'btn-ent-all-off', 'pf-ent-sogou', 'pf-ent-shuidi', 'pf-ent-ai', 'pf-ocrWarm', 'pf-regVerifyAuto', 'pf-policyRenderTab', 'pf-riskAuto', 'btn-risk-clear', 'btn-risk-lex-export', 'btn-risk-lex-import', 'risk-lex-file', 'risk-lex-word', 'risk-lex-note', 'risk-lex-cat', 'btn-risk-lex-add'],
       ocr: ['ocr-adv-engine', 'btn-ocr-migrate-ok', 'ocr-engine', 'ocr-adv-model', 'ocr-model-import-file', 'ocr-adv-lang', 'btn-ocr-selftest', 'ocr-import-file', 'ocr-site-input', 'btn-ocr-site-add', 'ocr-adv', 'btn-ocr-adv-copy', 'ocr-adv-merge', 'merge-add', 'ocr-adv-checkcenter']
     };
     for (const [tab, ids] of Object.entries(groups)) for (const id of ids) truthy(new RegExp('id="' + id + '"').test(html), tab + ' 缺少原控件 #' + id);

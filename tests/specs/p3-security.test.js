@@ -16,7 +16,7 @@ module.exports = async function run() {
     truthy(/function getPage\(url\)[\s\S]{0,1800}redirect: 'manual'/.test(p), 'policy.getPage 不得自动跟随重定向');
     truthy(/res\.type === 'opaqueredirect' \|\| res\.status === 0/.test(p), 'policy 必须识别 manual 下的不透明重定向并拒绝');
     truthy(/function readNewTabOnce[\s\S]{0,9000}isPrivateHost\(host\)/.test(p), '政策后台标签页兜底必须检查最终 URL 是否落到本机/内网');
-    truthy(/async function getHtml\(url, ua\)[\s\S]{0,1200}redirect: 'manual'/.test(e), 'entity.getHtml 不得自动跟随重定向');
+    truthy(/async function getHtml\(url, ua(?:, extraHeaders)?\)[\s\S]{0,1400}redirect: 'manual'/.test(e), 'entity.getHtml 不得自动跟随重定向');
     truthy(/res\.type === 'opaqueredirect' \|\| res\.status === 0/.test(e), 'entity 必须拒绝不透明重定向');
   });
 

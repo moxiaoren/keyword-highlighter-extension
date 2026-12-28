@@ -2351,9 +2351,9 @@
     $('pf-ocrWarm').checked = (cfg.importantNote || {}).ocrWarm === true;
     $('pf-regVerifyAuto').checked = (cfg.importantNote || {}).regVerifyAuto === true;
         $('pf-noteEquityCheck').checked = (cfg.importantNote || {}).equityCheck === true;
-    /* 【2.0.19】两条通道开关回显：只有明确的 false 算关，缺键按开。 */
+    /* 【2.0.19】通道开关回显：只有明确的 false 算关，缺键按开；2026-12-28 新增水滴信用。 */
     const ech = (cfg.importantNote || {}).entityChannels || {};
-    [['sogou', 'pf-ent-sogou'], ['ai', 'pf-ent-ai']].forEach((pair) => {
+    [['sogou', 'pf-ent-sogou'], ['shuidi', 'pf-ent-shuidi'], ['ai', 'pf-ent-ai']].forEach((pair) => {
       const box = $(pair[1]);
       if (box) box.checked = ech[pair[0]] !== false;
     });
@@ -2807,20 +2807,20 @@
     if (ok) D.toast('已保存：' + ($('pf-regVerifyAuto').checked ? '首条编号会自动发往站点核验' : '不会自动外发编号，仍可手动核验'), 'ok');
   });
 
-  /* 【2.0.19】两条法人通道单独开关：关掉的通道后台不发请求、也不计入「等齐」。
-   * 存储侧只做一层合并 ⇒ entityChannels 必须整份写（两把开关一起带上）。
-   * 界面口径：总闸关着时整张清单置灰（还能改，只是不生效），标题旁一直显示「已开 n/2」。 */
-  const ENT_CHANNEL_BOXES = [['sogou', 'pf-ent-sogou', '搜狗企业卡'], ['ai', 'pf-ent-ai', '太极AI 推断']];
-  const ENT_CHANNEL_ALL_ON = { sogou: true, ai: true };
+  /* 【2.0.19】法人通道单独开关：关掉的通道后台不发请求、也不计入「等齐」；2026-12-28 新增水滴信用。
+   * 存储侧只做一层合并 ⇒ entityChannels 必须整份写（三把开关一起带上）。
+   * 界面口径：总闸关着时整张清单置灰（还能改，只是不生效），标题旁一直显示「已开 n/3」。 */
+  const ENT_CHANNEL_BOXES = [['sogou', 'pf-ent-sogou', '搜狗企业卡'], ['shuidi', 'pf-ent-shuidi', '水滴信用'], ['ai', 'pf-ent-ai', '太极AI 推断']];
+  const ENT_CHANNEL_ALL_ON = { sogou: true, shuidi: true, ai: true };
 
-  /** 读当前界面上的四把开关（缺键按开，与 config.normalizeEntityChannels 同口径）。 */
+  /** 读当前界面上的三把开关（缺键按开，与 config.normalizeEntityChannels 同口径）。 */
   function entChannelsNow() {
     const cur = Object.assign({}, ENT_CHANNEL_ALL_ON, (cfg.importantNote || {}).entityChannels || {});
     ENT_CHANNEL_BOXES.forEach((pair) => { const box = $(pair[1]); if (box) cur[pair[0]] = box.checked === true; });
     return cur;
   }
 
-  /** 总闸 → 清单可编辑性 + 批量按钮可用性 + 「已开 n/2」摘要。回显与每次改动后都调它。 */
+  /** 总闸 → 清单可编辑性 + 批量按钮可用性 + 「已开 n/3」摘要。回显与每次改动后都调它。 */
   function syncEntityChannelBoxes() {
     const on = $('pf-noteEntityCheck') && $('pf-noteEntityCheck').checked === true;
     let n = 0;
@@ -2834,7 +2834,7 @@
     if (list) list.classList.toggle('is-disabled', !on);
     ['btn-ent-all-on', 'btn-ent-all-off'].forEach((id) => { const b = $(id); if (b) b.disabled = !on; });
     const sum = $('ent-ch-summary');
-    if (sum) sum.textContent = on ? '已开 ' + n + ' / 2' : '总闸关着（已开 ' + n + ' / 2，暂不查询）';
+    if (sum) sum.textContent = on ? '已开 ' + n + ' / 3' : '总闸关着（已开 ' + n + ' / 3，暂不查询）';
   }
 
   /** 整份写回（storage 一层合并：少一个键就会把兄弟开关打回默认）。 */
@@ -2857,11 +2857,11 @@
   /* 批量：全部打开 / 全部关闭（一眼能改完，不用逐个点两次）。 */
   $('btn-ent-all-on').addEventListener('click', async () => {
     ENT_CHANNEL_BOXES.forEach((pair) => { const b = $(pair[1]); if (b) b.checked = true; });
-    await saveEntityChannels(Object.assign({}, ENT_CHANNEL_ALL_ON), '已保存：两条渠道全部打开');
+    await saveEntityChannels(Object.assign({}, ENT_CHANNEL_ALL_ON), '已保存：三条渠道全部打开');
   });
   $('btn-ent-all-off').addEventListener('click', async () => {
     ENT_CHANNEL_BOXES.forEach((pair) => { const b = $(pair[1]); if (b) b.checked = false; });
-    await saveEntityChannels({ sogou: false, ai: false }, '已保存：两条渠道全部关闭');
+    await saveEntityChannels({ sogou: false, shuidi: false, ai: false }, '已保存：三条渠道全部关闭');
   });
 
   /* ---- 【2.0.16.4 · m19483】只剩太极AI：改了任一项都清掉上一次的结论，免得"刚才通了"被当成本次结果。 ---- */

@@ -52,7 +52,7 @@ function loadEntity() {
     Config: {
       load: async () => ({
         config: {
-          importantNote: { entityChannels: { sogou: false, ai: true } },
+          importantNote: { entityChannels: { sogou: false, shuidi: false, ai: true } },
           ai: { channel: 'taiji' }
         }
       })

@@ -6703,7 +6703,7 @@
     /* 【2.0.16.7 · m20763】把后台回的评价渠道翻成用户看得懂的名字；认不出就返回空串（宁可不标，也不编）。 */
     entSourceLabel(src) {
       const V = (KH && KH.OcrCopy && KH.OcrCopy.VIEW) || {};
-      const map = { sogou: V.entSrcSogou, aiqicha: V.entSrcAiqicha, so360: V.entSrcSo360, ai: V.entSrcAi, cache: V.entSrcCache };
+      const map = { sogou: V.entSrcSogou, shuidi: V.entSrcShuidi, aiqicha: V.entSrcAiqicha, so360: V.entSrcSo360, ai: V.entSrcAi, cache: V.entSrcCache };
       const hit = map[String(src || '')];
       return hit ? String(hit) : '';
     },

@@ -2,10 +2,12 @@
  * background/entity.js · 【2.0.8.8 需求③】免费免登陆查「法定代表人」
  * ----------------------------------------------------------------------------
  * 用户口径：「在免费免登陆渠道搜索这两个公司是否同法人」。
- * 通道（2.0.19 起只剩两条）：
+ * 通道（2026-12-28 起三条）：
  *   ① 搜狗移动版企业卡：m.sogou.com/web/searchList.jsp 的 HTML 里直接内联企业卡，
  *      纯 fetch、免登录、约 1 秒（见 parseCard / fromSogouM）；桌面版会 302 到验证码，别用；
- *   ② 太极AI 兜底（可选开关）：前一条查不到时问模型，source 标 ai，面板上显示成推断值；
+ *   ② 水滴信用公开企业信息：shuidi.cn 搜索接口返回企业列表，按公司全名精确匹配后取法定代表人
+ *      （source 标 shuidi；模糊项绝不采用）；
+ *   ③ 太极AI 兜底（可选开关）：前两条本地公开数据都没结论时问模型，source 标 ai，面板上显示成推断值；
  *   · 爱企查与 360 两条通道已于 2.0.19 下线（用户口径「这两太不稳定」）：前者要登录态、
  *     经常撞人机验证；后者对冷门公司常把别家的法人安过来。
  *   · 解析必须「公司名紧贴法定代表人」（nearName 的 45 字 / 无公司名间隔口径），
@@ -84,18 +86,18 @@
     return run;
   }
 
-  async function getHtml(url, ua) {
+  async function getHtml(url, ua, extraHeaders) {
     const ctrl = (typeof AbortController === 'function') ? new AbortController() : null;
     const timer = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch (e) { /* ignore */ } }, TIMEOUT_MS) : 0;
     let res;
     try {
       res = await fetch(url, {
         method: 'GET',
-        headers: {
+        headers: Object.assign({
           'User-Agent': ua || UA,
           'Accept': 'text/html,application/xhtml+xml,application/json;q=0.8',
           'Accept-Language': 'zh-CN,zh;q=0.9'
-        },
+        }, extraHeaders || {}),
         credentials: 'omit',
         cache: 'no-store',
         /* 【P3 · 安全边界】扩展侧抓取不自动跟随重定向；manual 的 opaqueredirect 拒绝，防止公网入口转内网。 */
@@ -398,6 +400,47 @@
     return { rep: rep, source: 'sogou', url: url };
   }
 
+  /* ---------------- 水滴信用公开企业信息（2026-12-28 新增，保留搜狗） ----------------
+   * 站点返回 JSON 列表：只接受 company_name 与查询公司全名逐字（忽略空白/大小写/全半角）相同的行。
+   * 列表里常有大量名称相近的模糊项，绝不能退而求其次取第一行；没精确命中就如实报查不到。 */
+  const SHUIDI_URL = 'https://shuidi.cn/?action=search&keywords=';
+
+  function exactCompanyName(s) {
+    return String(s == null ? '' : s).normalize('NFKC').replace(/\s+/g, '').toLowerCase();
+  }
+
+  async function fromShuidi(name) {
+    const url = SHUIDI_URL + encodeURIComponent(name) + '&page=1';
+    let text;
+    try {
+      text = await getHtml(url, UA, {
+        'Accept': 'application/json, text/javascript, */*; q=0.01',
+        'X-Requested-With': 'XMLHttpRequest',
+        'Referer': 'https://shuidi.cn/search?key=' + encodeURIComponent(name)
+      });
+    } catch (err) {
+      const why = String((err && err.message) || err);
+      throw new Error('水滴信用暂时无法查询：' + why);
+    }
+    let j;
+    try { j = JSON.parse(text); } catch (e) { j = null; }
+    if (!j || Number(j.status) !== 0 || !j.data || !Array.isArray(j.data.list)) {
+      const msg = j && j.message ? '：' + String(j.message) : '';
+      throw new Error('水滴信用返回异常（可能要求验证或接口已变更，请稍后再试）' + msg);
+    }
+    const want = exactCompanyName(name);
+    const exact = j.data.list.filter(function (row) {
+      return row && exactCompanyName(row.company_name) === want;
+    });
+    if (!exact.length) throw new Error('水滴信用没有精确匹配到这家公司');
+    /* 同名旧公司已注销/新公司存续时优先存续；但绝不接受名称只有前缀相同的模糊项。 */
+    const alive = exact.filter(function (row) { return !DEAD_RE.test(String(row.company_status || '')); });
+    const row = alive[0] || exact[0];
+    const rep = String(row.legal_person || '').trim();
+    if (!personOk(rep, name)) throw new Error('水滴信用精确命中的公司没有可用的法定代表人');
+    return { rep: rep, source: 'shuidi', url: url };
+  }
+
   /**
    * 【2.0.16】第四条通道：太极AI 补法人。只在搜狗这条主通道没结论时才有意义。
    * 模型会「猜」，所以结果必须过 personOk 再交出去，source 标成 'ai' —— 面板上一眼能看出这是推断值。
@@ -486,16 +529,16 @@
     });
   }
 
-  /* 【2.0.19】通道开关只剩两条（搜狗 / 太极AI）：只有明确的 false 算关，缺键/坏值一律按开。
+  /* 【2026-12-28】通道开关三条（搜狗 / 水滴信用 / 太极AI）：只有明确的 false 算关，缺键/坏值一律按开。
    * 老配置里的 aiqicha / so360 键直接忽略（那两条已经下线）。 */
   async function readChannels() {
-    const DEF = { sogou: true, ai: true };
+    const DEF = { sogou: true, shuidi: true, ai: true };
     try {
       const C = (typeof self !== 'undefined' && self.KH && self.KH.Config) || null;
       if (!C || typeof C.load !== 'function') return DEF;
       const got = await C.load();
       const ch = (got && got.config && got.config.importantNote && got.config.importantNote.entityChannels) || {};
-      return { sogou: ch.sogou !== false, ai: ch.ai !== false };
+      return { sogou: ch.sogou !== false, shuidi: ch.shuidi !== false, ai: ch.ai !== false };
     } catch (e) { return DEF; }
   }
   Entity.readChannels = readChannels;
@@ -525,13 +568,12 @@
     }
     /* 只查单位：个人当主体时，面板那边直接按「本人就是法人」处理，不该来打网络。 */
     const errors = [];
-    /* 【2.0.19】只剩两条通道：
-     *   ① 搜狗移动版企业卡（纯 fetch、约 1 秒、免登录）先跑，见下面 run(fromSogouM)；
-     *   ② 太极AI 兜底（可选开关，结果标 source:ai）。
-     * 搜狗失败**不提前收工**：等两条都放出去且都没有结论才返回失败。 */
+    /* 三条通道：搜狗移动版企业卡 / 水滴信用公开企业信息同时跑（都是本地公开数据），
+     * 都失败时太极AI 才按用户开关兜底（结果标 source:ai）。
+     * 任何本地通道先给出法定代表人就以本地为准；全失败不提前收工，等都放出去且都没有结论才返回失败。 */
     /* 【2.0.16.7 · m20763】关掉的通道既不跑、也不计入「等齐」，所以全关要在起跑前就说清楚。 */
     const chans = await readChannels();
-    const enabled = [chans.sogou, chans.ai].filter(Boolean);
+    const enabled = [chans.sogou, chans.shuidi, chans.ai].filter(Boolean);
     if (!enabled.length) return { ok: false, error: '所有法人通道都已关闭（在设置页「同法人校验」里打开）', name: name };
     const r = await new Promise(function (resolve) {
       let done = false;
@@ -562,12 +604,13 @@
         });
       };
       if (chans.sogou) { pending += 1; opened += 1; run(fromSogouM, true); }
-      /* 太极AI 等搜狗先手（搜狗关掉就没必要白等）；关掉的直接跳过。 */
+      if (chans.shuidi) { pending += 1; opened += 1; run(fromShuidi, true); }
+      /* 太极AI 等本地通道先手（本地都关掉就没必要白等）；关掉的直接跳过。 */
       const startLater = function () {
         if (done) return;
         if (chans.ai) { pending += 1; opened += 1; run(fromAi, false); }
       };
-      if (chans.sogou && headstartMs > 0) setTimeout(startLater, headstartMs);
+      if ((chans.sogou || chans.shuidi) && headstartMs > 0) setTimeout(startLater, headstartMs);
       else startLater();
     });
     if (r && r.rep) {
@@ -592,8 +635,9 @@
     return p;
   };
 
-  /* 新通道也单独暴露：真机排障要看「搜狗这一步到底有没有打开/被拦」。 */
+  /* 本地通道也单独暴露：真机排障要看「搜狗/水滴信用这一步到底有没有打开/被拦」。 */
   Entity.fromSogouM = fromSogouM;
+  Entity.fromShuidi = fromShuidi;
   /* AI 兜底同样单测要直接打（不必真连站点）。 */
   Entity.fromAi = fromAi;
 

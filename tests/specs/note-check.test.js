@@ -461,7 +461,7 @@ module.exports = async function run() {
     const cached = mem.khEntityCacheV2[Object.keys(mem.khEntityCacheV2)[0]];
     truthy(cached && cached.miss === true, '失败仍记录，不伪造法人结论');
     truthy(cached && cached.soft === true, '被验证页拦住必须标成软失败，只短锁 2 分钟、允许重查');
-    eq(calls, 2, 'fromSogouM 与 lookup 各发一次搜狗请求，不额外重试或并发重复');
+    eq(calls, 3, 'fromSogouM 一次 + lookup 的搜狗与水滴信用各一次，不额外重试或并发重复');
   });
 
   await test('★ 负缓存分级：被拦/验证码只锁 2 分钟，硬失败仍记 6 小时', async () => {
@@ -485,12 +485,14 @@ module.exports = async function run() {
    * 【2.0.16.7 · m20763】法人通道可以单独关（2.0.19 起两条）；关掉的不发请求、不计入「等齐」。
    * 口径：只有明确的 false 算关，缺键/坏值一律按开（老配置照旧全开）。 */
 
-  suite('entity · 2.0.16.7 通道开关（用户 m20763）');
+  suite('entity · 2.0.28 三条通道开关（搜狗 + 水滴信用 + 太极AI）');
 
   await test('★ 通道归一：缺键按开、只有明确的 false 才关', () => {
-    deepEq(KH.Config.normalizeEntityChannels({}), { sogou: true, ai: true }, '缺键一律按开');
+    deepEq(KH.Config.normalizeEntityChannels({}), { sogou: true, shuidi: true, ai: true }, '缺键一律按开');
     deepEq(KH.Config.normalizeEntityChannels({ ai: false, so360: 'no', sogou: 0 }),
-      { sogou: true, ai: false }, '只有布尔 false 算关，坏值按开；老键忽略');
+      { sogou: true, shuidi: true, ai: false }, '只有布尔 false 算关，坏值按开；老键忽略');
+    deepEq(KH.Config.normalizeEntityChannels({ sogou: false, shuidi: false, ai: false }),
+      { sogou: false, shuidi: false, ai: false }, '三条明确写 false 才全关');
     /* 跨 realm：vm 沙盒里的函数 `instanceof Function` 恒 false，只能看 typeof。 */
     eq(typeof Entity.readChannels, 'function', 'readChannels 要暴露给单测');
   });
@@ -498,7 +500,7 @@ module.exports = async function run() {
   await test('★ 全关时一条请求都不发，如实说「所有法人通道都已关闭」', async () => {
     let hits = 0;
     const E = loadEntity({
-      kh: { Config: { load: async () => ({ config: { importantNote: { entityChannels: { sogou: false, ai: false } } } }) } },
+      kh: { Config: { load: async () => ({ config: { importantNote: { entityChannels: { sogou: false, shuidi: false, ai: false } } } }) } },
       fetch: async () => { hits += 1; throw new Error('不该联网'); }
     });
     const r = await E.lookup({ name: '全关测试科技有限公司' });
@@ -513,9 +515,10 @@ module.exports = async function run() {
     truthy(src.indexOf("'（来源：'") >= 0, '结论里要写出「来源：…」，否则用户分不清是搜狗还是 AI 推断');
   });
 
-  await test('★ 来源文案齐了：两条通道 + 历史来源 + 缓存各有一个名字', () => {
+  await test('★ 来源文案齐了：三条通道 + 历史来源 + 缓存各有一个名字', () => {
     const V = KH.OcrCopy.VIEW;
-    truthy(V.entSrcSogou && V.entSrcAiqicha && V.entSrcSo360 && V.entSrcAi && V.entSrcCache, '缺哪个面板都会写成空（来源消失）');
+    truthy(V.entSrcSogou && V.entSrcShuidi && V.entSrcAiqicha && V.entSrcSo360 && V.entSrcAi && V.entSrcCache, '缺哪个面板都会写成空（来源消失）');
+    truthy(read('src/features/important-note.js').includes('shuidi: V.entSrcShuidi'), '面板来源映射要认水滴信用');
   });
 
   /* ------------------------------------------------------------------

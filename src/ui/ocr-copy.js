@@ -136,6 +136,7 @@
     aiModeTaijiTip: '后台直连太极AI · 不打开新标签页',
     /* 【2.0.16.7 · m20763】同法人校验的每条通道都可以单独关；结果要写清是哪条给的。 */
     entSrcSogou: '搜狗企业卡',
+    entSrcShuidi: '水滴信用',
     entSrcAiqicha: '爱企查',
     entSrcSo360: '360 搜索',
     entSrcAi: '太极AI 推断',
