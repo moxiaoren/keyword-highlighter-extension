@@ -2093,8 +2093,14 @@
         n++;
       }
     }
-    /* 【2.0.23.32 需求②】在跑的那一条不标 ABORTED：让这一张处理完，再自然轮到新页面的任务。
-     * 它的结果回后台时旧页 job 已被注销 ⇒ 不会投给任何页面，也不会占新页面的额度。 */
+    /* 【旧页在途 OCR 隔离】取消旧页/休眠标签时，**在跑的旧页任务也必须可中止**：
+     * 只在排队里的任务删掉不够——旧页若卡在引擎里，会一直占着唯一串行槽，新页任务永远轮不到。
+     * 标记后 runJob 在每个检查点（块与块、救援档、方向尝试之间）立刻收口；若引擎调用本身不返回，
+     * 后台的回收兜底会重建 offscreen 文档，绝不让旧页拖死当前页。 */
+    if (currentJob && currentJob.tabId === tabId && ofPage(currentJob)) {
+      ABORTED.add(currentJob.requestId);
+      n++;
+    }
     return n;
   }
 
@@ -2471,6 +2477,7 @@
           if (i === 0) { pre0 = pre; psm = (chunks.length === 1 && pre.singleLine) ? PSM_SINGLE : PSM_BLOCK; }
           if (psmSet !== psm) { await setPsm(psm); psmSet = psm; }
           const raw = await recognizeChunk(pre, chunks[i]);
+          throwIfAborted();              // 识别返回的第一时间：旧页结果到此为止，不再积累/进入下一块
           passes += 1;
           rawLines += raw.length;
           const kept = raw.filter(keepLine);
@@ -2509,8 +2516,10 @@
             if (!budgetOk(1)) break;                      // 【2.0.22.8】旁证重采也算救援档
             tried += 1;
             try {
+              throwIfAborted();
               const again = await chunkFor(f, i, DENSE_RESCALE);
               const raw2 = await recognizeChunk(again, chunks[i]);
+              throwIfAborted();
               passes += 1;
               if (!raw2.length) continue;
               rawLines += raw2.length;
@@ -3032,7 +3041,10 @@
       decodes: ppocrLoad.decodes, ms: ppocrLoad.ms, jobs: ppocrLoad.jobs,
       rebuildDecodes: PPOCR_REBUILD_DECODES, rebuildMs: PPOCR_REBUILD_MS
     },
-    session: { engine: session.engine, reason: session.reason }
+    session: { engine: session.engine, reason: session.reason },
+    /* 当前在跑的图片/PDF 任务（只读诊断；后台取消回执与回收回归靠它判断是否仍有旧任务占槽）。 */
+    currentJob: currentJob ? { requestId: currentJob.requestId, tabId: currentJob.tabId, pageId: currentJob.pageId } : null,
+    pdfCurrent: pdfCurrent ? { requestId: pdfCurrent.requestId, tabId: pdfCurrent.tabId, pageId: pdfCurrent.pageId } : null
     };
   };
 
@@ -3115,12 +3127,16 @@
        * background 判超时时只带 requestId（无 tabId）⇒ 比的是 `undefined`，
        * 而设置页自检的 job 正好**没有 tabId** ⇒ 会把自检那条误撤掉（潜在 bug，S1-b 一并修）。 */
       let cancelled = 0;
+      const before = currentJob;
       if (msg.requestId) cancelled += cancelForRequest(msg.requestId);
       if (msg.tabId != null) cancelled += cancelForTab(msg.tabId, msg.pageId);
       /* 【2.0.23.32 需求②】PDF 队列同样按 pageId 撤：旧页没开跑的直接摘掉，在跑的那份做完丢弃 */
       if (msg.requestId) cancelled += cancelPdfForRequest(msg.requestId);
       if (msg.tabId != null) cancelled += cancelPdfForTab(msg.tabId, msg.pageId);
-      return settle(Promise.resolve({ cancelled: cancelled }));
+      /* activeRequestId 只在“本次取消把正在跑的图片标成了中止”时回填。
+       * 后台据此在宽限期内等 cancelled 结果；等不到就硬回收 offscreen，防 WASM 单线程不返回取消事件。 */
+      const activeRequestId = (before && currentJob === before && isAborted(before.requestId)) ? before.requestId : '';
+      return settle(Promise.resolve({ cancelled: cancelled, activeRequestId: activeRequestId }));
     }
     /* 语言包只服务**兼容引擎**（主引擎自带中英能力，没有"包"这个维度）。
      * 老设置页仍会带 `quality` 字段过来 —— 一律忽略（档位在 S2 已被 `imgOcr.engine` 取代）。 */

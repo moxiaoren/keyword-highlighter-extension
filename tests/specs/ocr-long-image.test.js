@@ -140,6 +140,7 @@ function loadOffscreen(script, opts) {
         setParameters: async (p) => { calls.params.push(p.tessedit_pageseg_mode); },
         recognize: async () => {
           const i = calls.recognize++;
+          if (typeof o.recognize === 'function') return o.recognize(i);
           const got = (script.lines ? script.lines(i) : null) || { conf: 90, lines: [] };
           return {
             data: {
@@ -183,6 +184,8 @@ function loadOffscreen(script, opts) {
   )(self, chrome, Tesseract, OffscreenCanvasStub, createImageBitmapStub, fetchStub, fakeIDB(store));
 
   const isResult = (p, id) => p.type === MSG.OCR_RESULT && p.requestId === id;
+  const send = (msg, reply) => listeners.forEach((fn) => fn(Object.assign({ to: 'offscreen', engine: 'tesseract' }, msg),
+    { id: 'kh', url: 'chrome-extension://kh/background/service-worker.js', origin: 'chrome-extension://kh' }, reply || (() => {})));
   return {
     self: self,
     posts: posts,
@@ -190,8 +193,9 @@ function loadOffscreen(script, opts) {
     /** 派发一条消息给 offscreen（`to: 'offscreen'` 是它唯一认的投递标记）。
      *  【S2 起 payload 必须带 `engine`】本装置假的是 Tesseract，所以默认声明 `engine: 'tesseract'`
      *  —— 缺了它 offscreen 会如实回 `missing-engine`（契约如此，见 tests/specs/ocr-engine.test.js）。 */
-    job: (msg) => listeners.forEach((fn) => fn(Object.assign({ to: 'offscreen', engine: 'tesseract' }, msg),
-      { id: 'kh', url: 'chrome-extension://kh/background/service-worker.js', origin: 'chrome-extension://kh' }, () => {})),
+    job: (msg) => send(msg),
+    /** 需要读 offscreen 直接回执（如 OCR_CANCEL 的 activeRequestId）时用。 */
+    ask: (msg) => new Promise((resolve) => { send(msg, resolve); }),
     result: (id) => waitFor(() => posts.find((p) => isResult(p, id))),
     progress: (id) => posts.filter((p) => p.type === MSG.OCR_PROGRESS && p.requestId === id)
   };
@@ -1301,6 +1305,10 @@ module.exports = async function run() {
     eq(typeof dbg.decodesSinceWarm, 'number', '要报距上次重建的解码数');
   });
 };
+
+/* 供 OCR 取消/回收回归复用真实 offscreen 队列与引擎桩，避免另造一套易失真的沙盒。 */
+module.exports.loadOffscreen = loadOffscreen;
+module.exports.MSG = MSG;
 
 /** 小工具：数一下数组里等于某值的元素（读起来比 filter().length 顺） */
 function callsOf(arr, v) {

@@ -41,6 +41,10 @@ const JOB_ABS_MAX_MS = 240000;      // 绝对上限：进度也救不回来的�
   /* 【2.0.19.28 · 用户 m14106】PDF 串行排队时，排队本身不算「没响应」；这份预算只覆盖「还没轮到」。
    * 开始解析后由 offscreen 的 start/心跳接管（NO_PROGRESS_MS 判死）。 */
   const PDF_QUEUE_MS = 240000;
+  /* 旧页在途 OCR 的回收预算：取消回执最多等这么久；确认旧页任务被标中止后，再等这么久让它
+   * 在检查点收口。任一阶段等不到就硬回收 offscreen，绝不让旧页僵尸推理挡住新页。 */
+  const CANCEL_ACK_MS = 500;
+  const CANCEL_GRACE_MS = 1200;
 
   /* 识别引擎（S2 / #12）：`auto` 主引擎 + 会话内回落、`ppocr` 只用主引擎、`tesseract` 只用兼容引擎 */
   const ENGINE_MODES = ['auto', 'ppocr', 'tesseract'];
@@ -81,6 +85,9 @@ const JOB_ABS_MAX_MS = 240000;      // 绝对上限：进度也救不回来的�
   /* ---------------- offscreen 文档生命周期 ---------------- */
 
   let creating = null;
+  /* 一次只允许一轮回收：期间新提交的 OCR 在 submitJob 里等 recovery.promise，不往旧文档里塞。 */
+  let recovery = null;
+  let offscreenResets = 0;
 
   /** 建文档的唯一入口（reasons 按浏览器能力选，见 `ensureOffscreen` 的注释） */
   function createOffscreen(reasons) {
@@ -95,7 +102,7 @@ const JOB_ABS_MAX_MS = 240000;      // 绝对上限：进度也救不回来的�
     });
   }
 
-  async function ensureOffscreen() {
+  async function ensureCreated() {
     /* 【不变量 8：不许调 `chrome.offscreen.hasDocument`】它是 Chrome 116+ 才有的，
      * 而 manifest 写着 `minimum_chrome_version: 109` —— 109–115 上直接 TypeError，
      * 整条 OCR 链路连门都进不去。109 能用的只有 createDocument：
@@ -124,17 +131,107 @@ const JOB_ABS_MAX_MS = 240000;      // 绝对上限：进度也救不回来的�
     return true;
   }
 
+  /** 对外唯一入口：若有旧页僵尸引擎正在回收，先等回收完（含重建/重派其它在途任务）再建/用。 */
+  async function ensureOffscreen() {
+    if (recovery) {
+      try { await recovery.promise; } catch (e) { /* 回收永不 reject；这里只防御 */ }
+    }
+    return ensureCreated();
+  }
+
   function toOffscreen(payload) {
     return new Promise((resolve) => {
       try {
-        chrome.runtime.sendMessage(payload, () => {
+        chrome.runtime.sendMessage(payload, (response) => {
           /* 目标没监听时会有 lastError（例如 offscreen 还没起来），这里不吞不抛，
            * 交给上层超时/重试逻辑处理 —— 读一下 lastError 即可让控制台安静。 */
           void chrome.runtime.lastError;
-          resolve();
+          resolve(response);
         });
       } catch (e) { resolve(); }
     });
+  }
+
+  function finishRecovery(r) {
+    if (!r || r.finished) return;
+    r.finished = true;
+    if (r.timer) { clearTimeout(r.timer); r.timer = null; }
+    if (recovery === r) recovery = null;
+    try { r.resolve(); } catch (e) { /* ignore */ }
+  }
+
+  /** 确认旧引擎已经真正停下/重建，再把等待中的新页 OCR 放行。 */
+  async function forceRecovery(r) {
+    if (!r || r.finished) return;
+    r.phase = 'reset';
+    try {
+      if (chrome.offscreen && typeof chrome.offscreen.closeDocument === 'function') {
+        try { await chrome.offscreen.closeDocument(); } catch (e) { /* 文档可能已不在 */ }
+      }
+      offscreenResets += 1;
+      await ensureCreated();
+      /* 重建会丢掉旧文档队列里所有未完成任务：把后台仍登记的其它页任务按原 requestId 重派，
+       * 不让一个旧页僵尸连累其它页面（被取消的旧页已从 imageJobs 删除，不会重派）。 */
+      for (const job of Array.from(imageJobs.values())) {
+        if (!job || !job.outbound || r.ids.has(job.requestId)) continue;
+        await toOffscreen(job.outbound);
+      }
+    } catch (e) { /* 重建失败时仍结束回收；新提交会走 ensureOffscreen 的正常建文档错误路径 */ }
+    finishRecovery(r);
+  }
+
+  /**
+   * 发出取消后盯住“在跑的那条”：
+   *  1. 短等取消回执；回执说当前没有本次被中止的图片任务 → 已清干净；
+   *  2. 回执点名 activeRequestId → 等它的 cancelled 结果（正常在下一个检查点立刻返回）；
+   *  3. 回执等不到（主线程被 WASM 同步推理占死）或宽限期等不到结果 → 关掉并重建 offscreen。
+   * 返回 recovery.promise 仅供诊断/测试等待，不阻塞 content 的取消消息。
+   */
+  function startRecovery(ackPromise, ids) {
+    let r = recovery;
+    if (!r) {
+      r = {
+        ids: new Set(), doneIds: new Set(), promise: null, resolve: null,
+        timer: null, activeId: '', phase: 'ack', finished: false, monitoring: false
+      };
+      r.promise = new Promise((resolve) => { r.resolve = resolve; });
+      recovery = r;
+    }
+    for (const id of ids || []) if (id) r.ids.add(id);
+    if (!r.monitoring) {
+      r.monitoring = true;
+      (async () => {
+        let gate = null;
+        try {
+          const waitAck = Promise.resolve(ackPromise).then((v) => (v ? { v: v } : null), () => null);
+          const timeout = new Promise((resolve) => {
+            setTimeout(() => resolve(null), CANCEL_ACK_MS);
+          });
+          gate = await Promise.race([waitAck, timeout]);
+        } catch (e) { gate = null; }
+        if (r.finished) return;
+        /* 连取消回执都没拿到（主线程被同步 WASM 推理占死 / 文档失联）：不能当作“已干净”，
+         * 直接重建回收，否则旧引擎会一直占着串行槽。 */
+        if (!gate) { forceRecovery(r); return; }
+        const ack = gate.v;
+        const activeId = ack.activeRequestId ? String(ack.activeRequestId) : '';
+        if (!activeId || !r.ids.has(activeId)) { finishRecovery(r); return; }
+        r.activeId = activeId;
+        r.phase = 'grace';
+        if (r.doneIds.has(activeId)) { finishRecovery(r); return; }
+        r.timer = setTimeout(() => { forceRecovery(r); }, CANCEL_GRACE_MS);
+      })();
+    }
+    return r.promise;
+  }
+
+  /** 向 offscreen 发取消；取消命中在跑旧页时启动回收监控。 */
+  function cancelOffscreen(payload, ids) {
+    const ack = toOffscreen(Object.assign({ to: 'offscreen', type: MSG.OCR_CANCEL }, payload));
+    if (ids && ids.length) startRecovery(ack, ids);
+    /* 取消消息是通知，不是等引擎回执的同步 RPC：引擎若卡死，回执可能永远不来。
+     * 立即向调用方确认收到，回收交给 startRecovery 的定时/事件链，避免连取消调用也挂住。 */
+    return Promise.resolve({ ok: true, cancelled: true });
   }
 
   /** 请求-应答（设置页的语言包操作走这里） */
@@ -208,8 +305,8 @@ const JOB_ABS_MAX_MS = 240000;      // 绝对上限：进度也救不回来的�
         requestId: job.requestId, ok: false, code: 'timeout',
         error: '识别引擎长时间没有回应（已超时）'
       });
-      /* 顺手让 offscreen 把这条撤掉：它可能还排在队列里，别白烧 CPU */
-      toOffscreen({ to: 'offscreen', type: MSG.OCR_CANCEL, requestId: job.requestId });
+      /* 顺手让 offscreen 把这条撤掉：若它正是在跑的僵尸，走同一套回收，不让它堵住后面的新页任务。 */
+      cancelOffscreen({ requestId: job.requestId }, [job.requestId]);
     }
     return killed;
   }
@@ -285,7 +382,20 @@ const JOB_ABS_MAX_MS = 240000;      // 绝对上限：进度也救不回来的�
     /* 引擎在这里定下（唯一读配置的点），随后原样注入 offscreen —— 内容脚本压根不知道这个字段。
      * PDF 抽文字不经过任何引擎，给了也是噪音 ⇒ 空串（offscreen 收到 pdf 任务压根不读它）。 */
     const engine = kind === 'pdf' ? '' : await readEngine();
+    /* readEngine 是异步点：期间可能已有旧页切走并启动回收。等回收结束再登记/派发，
+     * 保证本任务不会被塞进即将被关闭的旧文档，也不会被强回收漏掉。 */
+    if (recovery) {
+      try { await recovery.promise; } catch (e) { /* ignore */ }
+    }
     const now = Date.now();
+    const outbound = kind === 'pdf'
+      ? { to: 'offscreen', type: MSG.OCR_PDF, requestId: requestId, tabId: tabId, pageId: (msg && msg.pageId) ? String(msg.pageId) : '', src: msg.src, keyword: msg.keyword,
+        /* 页面内 blob:/data: PDF 只有发起页自己能读：内容脚本已核过文件头，随任务带原始字节的 base64。 */
+        pdfData: (typeof msg.pdfData === 'string' && msg.pdfData) ? msg.pdfData : undefined }
+      : {
+        to: 'offscreen', type: MSG.OCR_IMAGE, requestId: requestId, tabId: tabId, pageId: (msg && msg.pageId) ? String(msg.pageId) : '',
+        src: msg.src, dataUrl: msg.dataUrl, keyword: msg.keyword, engine: engine
+      };
     const job = {
       requestId: requestId, tabId: tabId, kind: kind,
       /* frameId 必须记住：同源 iframe 也会跑内容脚本，结果要投回**发起那一帧** */
@@ -294,7 +404,8 @@ const JOB_ABS_MAX_MS = 240000;      // 绝对上限：进度也救不回来的�
       via: (msg && msg.via) ? String(msg.via) : '',
       /* 发起这一页的身份：取消时只撤"同一页"的任务（同 tabId 的上一页/下一页不能互相误伤） */
       pageId: (msg && msg.pageId) ? String(msg.pageId) : '',
-      engine: engine, isExtPage: isExtPage, at: now, lastProgressAt: 0, sawProgress: false, timer: null
+      engine: engine, isExtPage: isExtPage, at: now, lastProgressAt: 0, sawProgress: false, timer: null,
+      outbound: outbound
     };
     imageJobs.set(requestId, job);
     armWatchdog(job);
@@ -304,14 +415,7 @@ const JOB_ABS_MAX_MS = 240000;      // 绝对上限：进度也救不回来的�
     if (job.via === 'contextMenu') {
       route(job, { type: MSG.OCR_QUEUED, requestId: requestId, src: msg.src, via: 'contextMenu' });
     }
-    await toOffscreen(kind === 'pdf'
-      ? { to: 'offscreen', type: MSG.OCR_PDF, requestId: requestId, tabId: tabId, pageId: job.pageId, src: msg.src, keyword: msg.keyword,
-        /* 页面内 blob:/data: PDF 只有发起页自己能读：内容脚本已核过文件头，随任务带原始字节的 base64。 */
-        pdfData: (typeof msg.pdfData === 'string' && msg.pdfData) ? msg.pdfData : undefined }
-      : {
-        to: 'offscreen', type: MSG.OCR_IMAGE, requestId: requestId, tabId: tabId, pageId: job.pageId,
-        src: msg.src, dataUrl: msg.dataUrl, keyword: msg.keyword, engine: engine
-      });
+    await toOffscreen(outbound);
     return { ok: true, requestId: requestId, queued: true };
   }
 
@@ -368,6 +472,13 @@ const JOB_ABS_MAX_MS = 240000;      // 绝对上限：进度也救不回来的�
     if (!msg || msg.to !== 'background') return false;
 
     if (msg.type === MSG.OCR_RESULT) {
+      /* 旧页被取消的在跑任务真正收口了：结束回收等待（结果不发回任何页面，后台 job 已注销）。 */
+      if (recovery && recovery.ids && recovery.ids.has(msg.requestId)) {
+        recovery.doneIds.add(msg.requestId);
+        if (recovery.phase === 'ack' || (recovery.phase === 'grace' && recovery.activeId === msg.requestId)) {
+          finishRecovery(recovery);
+        }
+      }
       const rpc = rpcPending.get(msg.requestId);
       if (rpc) {
         rpcPending.delete(msg.requestId);
@@ -406,12 +517,13 @@ const JOB_ABS_MAX_MS = 240000;      // 绝对上限：进度也救不回来的�
    */
   function cancelTab(tabId, pageId) {
     const pid = pageId ? String(pageId) : '';
+    const ids = [];
     for (const [id, job] of Array.from(imageJobs.entries())) {
       if (job.tabId !== tabId) continue;
       if (pid && job.pageId && job.pageId !== pid) continue;
-      imageJobs.delete(id); disarm(job);
+      imageJobs.delete(id); disarm(job); ids.push(id);
     }
-    return toOffscreen({ to: 'offscreen', type: MSG.OCR_CANCEL, tabId: tabId, pageId: pid });
+    return cancelOffscreen({ tabId: tabId, pageId: pid }, ids);
   }
 
   self.OcrHost = {
@@ -434,6 +546,8 @@ const JOB_ABS_MAX_MS = 240000;      // 绝对上限：进度也救不回来的�
     _debug: () => ({
       imageJobs: imageJobs.size,
       rpcPending: rpcPending.size,
+      recovery: recovery ? { phase: recovery.phase, ids: Array.from(recovery.ids), activeId: recovery.activeId } : null,
+      offscreenResets: offscreenResets,
       jobs: Array.from(imageJobs.values()).map((j) => ({
         requestId: j.requestId, tabId: j.tabId, frameId: j.frameId, at: j.at,
         engine: j.engine,
