@@ -3440,14 +3440,21 @@ module.exports = async function runContent(ctx) {
         for (let k = 0; k < 3; k++) {
           const ir = aimg.getBoundingClientRect();
           const cx = ir.left + ir.width / 2, cy = ir.top + ir.height / 2;
+          const tf0 = aimg.style.transform;
           sr.querySelector('.kh-lb').dispatchEvent(new WheelEvent('wheel', {
             deltaY: -120, clientX: cx, clientY: cy, cancelable: true, bubbles: true
           }));
-          await new Promise((r) => setTimeout(r, 90));
+          /* 滚轮缩放按帧合并（wheelRAF）。整包并行/满载时 rAF 可能晚于固定 90ms，
+           * 必须等 transform 真的变化再模拟拖动，否则下面的放大与不漂移断言是空跑。 */
+          for (let w = 0; w < 60 && aimg.style.transform === tf0; w++) {
+            await new Promise((r) => setTimeout(r, 25));
+          }
+          if (aimg.style.transform === tf0) throw new Error('滚轮事件后 1.5s 内没有触发缩放');
+          await new Promise((r) => setTimeout(r, 30));
           aimg.dispatchEvent(new PointerEvent('pointerdown', { button: 0, clientX: cx, clientY: cy, bubbles: true, pointerId: 1 }));
           aimg.dispatchEvent(new PointerEvent('pointermove', { clientX: cx + 12, clientY: cy + 8, bubbles: true, pointerId: 1 }));
           aimg.dispatchEvent(new PointerEvent('pointerup', { clientX: cx + 12, clientY: cy + 8, bubbles: true, pointerId: 1 }));
-          await new Promise((r) => setTimeout(r, 90));
+          await new Promise((r) => setTimeout(r, 60));
         }
         const pr1 = pane.getBoundingClientRect();
         const paneDrift = {
