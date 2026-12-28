@@ -38,7 +38,7 @@
   const AI_FALLBACK_MS = 8000;
   /* 模型推断仍是缓存条目，与其他企业缓存一样最多 14 天，并继续带 ai 标记供界面区分来源。 */
   const AI_TTL_MS = 14 * 24 * 3600 * 1000;
-  const SOFT_MISS_RE = /验证|没登录|被拦|拦截|超时/;
+  const SOFT_MISS_RE = /验证|没登录|被拦|拦截|超时|安全策略|重定向|暂时|稍后|频繁|繁忙|限流|风控|改版|异常|没打开|没发出去/;
   const MAX_ENTRIES = 200;
   const TIMEOUT_MS = 12000;
   const GAP_MS = 1200;
@@ -109,7 +109,7 @@
     }
     if (timer) clearTimeout(timer);
     if (res && (res.type === 'opaqueredirect' || res.status === 0)) {
-      throw new Error('安全策略已拒绝：目标地址发生重定向，不跟随未校验地址');
+      throw new Error('安全策略已拒绝：目标地址发生重定向，不跟随未校验地址（站点可能要求安全验证）');
     }
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const text = await res.text();
@@ -378,7 +378,11 @@
     try {
       html = await getHtml(url, SOGOU_UA);
     } catch (err) {
-      throw new Error('搜狗移动版没打开：' + String((err && err.message) || err));
+      const why = String((err && err.message) || err);
+      /* 【2026-12-28】验证码/安全策略拦截只是搜狗暂时不可用，不是“这家公司查不到法人”；
+       * 保留搜狗通道与安全边界，提示稍后重查，并交由 SOFT_MISS_RE 走短缓存、允许下次重查。 */
+      if (/安全策略|重定向|验证/.test(why)) throw new Error('搜狗移动版暂时无法访问（可能要求安全验证，请稍后重试）');
+      throw new Error('搜狗移动版没打开：' + why);
     }
     /* 【2026-11-22】连打几次后搜狗会改给一个 5 KB 的拦截页（200，但正文只有「IP：… 访问时间：…」）。
      * 真实结果页 200+ KB，所以「太短」本身就是强信号 —— 比抠关键词稳，也避免把拦截页当成「这家公司不存在」

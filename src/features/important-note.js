@@ -861,6 +861,15 @@
     .kh-auto-line.is-name { color: #14263d; font-weight: 600; }
     .kh-auto-name { padding-bottom: 1px; }
     .kh-auto-name .kh-auto-v { line-height: normal; }
+    /* 【2026-12-28】核验命中的官方应用名称行：包含主标题时只染命中字符；否则整行浅橘红提示“主标题未出现在应用名称里”。 */
+    .kh-auto-name[data-kh-name-focus="miss"] { background-color: #ffb59e !important; }
+    .kh-auto-name .kh-name-hit,
+    .khin-panel .kh-auto-kids .kh-name-hit {
+      background-color: #c6e8cf !important;
+      color: #14263d !important;
+      font-weight: inherit;
+      border-radius: 2px;
+    }
     .kh-auto-short {
       display: block; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
       color: #64748b; font-size: 9.5px; line-height: 13px; font-weight: 500;

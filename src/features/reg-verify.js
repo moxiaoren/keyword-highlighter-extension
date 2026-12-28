@@ -487,6 +487,126 @@
     }
   }
 
+  /* ---------------- 官方应用名称 vs 同卡主标题（2026-12-28） ----------------
+   * 应用名称子项里可能出现全名和简称两行：每一行各自和这张卡表格里的「主标题」比较。
+   *   · 包含主标题：只给命中的字符包一层 mark，保留深色字、不改 textContent 的复制值；
+   *   · 全名/简称都不包含：整条应用名称行铺浅橘红底 #ffb59e，文字仍用深色；
+   *   · 主标题为空、还没核验命中或无官方名称：不猜、不染色，并还原上一次的标记和底色。 */
+  function escapeNameRe(s) {
+    return String(s == null ? '' : s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }
+
+  function resetNameLine(line) {
+    if (!line) return '';
+    let text = String(line.textContent || '');
+    const marks = line.querySelectorAll ? line.querySelectorAll('mark') : [];
+    if (marks.length) {
+      while (line.childNodes && line.childNodes.length) line.removeChild(line.childNodes[0]);
+      const doc = line.ownerDocument || (typeof document !== 'undefined' ? document : null);
+      if (doc && typeof doc.createTextNode === 'function') line.appendChild(doc.createTextNode(text));
+      else line.textContent = text;
+    }
+    if (line.style && line.style.removeProperty) line.style.removeProperty('color');
+    return String(line.textContent || '');
+  }
+
+  function paintNameLine(line, text, title) {
+    const doc = line.ownerDocument || (typeof document !== 'undefined' ? document : null);
+    if (!doc || typeof doc.createElement !== 'function' || typeof doc.createTextNode !== 'function') return false;
+    const rx = new RegExp(escapeNameRe(title), 'gi');
+    const parts = [];
+    let last = 0;
+    let m;
+    let hit = false;
+    while ((m = rx.exec(text))) {
+      if (!m[0]) { rx.lastIndex += 1; continue; }
+      if (m.index > last) parts.push({ text: text.slice(last, m.index) });
+      parts.push({ text: m[0], hit: true });
+      last = m.index + m[0].length;
+      hit = true;
+    }
+    if (!hit) return false;
+    if (last < text.length) parts.push({ text: text.slice(last) });
+    while (line.childNodes && line.childNodes.length) line.removeChild(line.childNodes[0]);
+    parts.forEach(function (p) {
+      if (!p.hit) { line.appendChild(doc.createTextNode(p.text)); return; }
+      const mark = doc.createElement('mark');
+      mark.className = 'kh-name-hit';
+      mark.textContent = p.text;
+      line.appendChild(mark);
+    });
+    return true;
+  }
+
+  function setImportantStyle(el, prop, value) {
+    if (!el || !el.style) return;
+    if (el.style.setProperty) el.style.setProperty(prop, value, 'important');
+    else if (prop === 'background-color') el.style.backgroundColor = value;
+    else if (prop === 'color') el.style.color = value;
+  }
+
+  function clearImportantStyle(el, prop) {
+    if (!el || !el.style) return;
+    if (el.style.removeProperty) el.style.removeProperty(prop);
+    else if (prop === 'background-color') el.style.backgroundColor = '';
+    else if (prop === 'color') el.style.color = '';
+  }
+
+  function applyNameFocus(card, entry) {
+    if (!card || !card.querySelectorAll) return;
+    const rows = card.querySelectorAll('.kh-auto-kids .kh-auto-kv[data-kh-kind="name"]');
+    if (!rows.length) return;
+    /* 先无条件还原上一次画的 mark / 橘红底，避免核验状态改判或重绘后残留。 */
+    const rowLines = [];
+    for (let i = 0; i < rows.length; i += 1) {
+      const row = rows[i];
+      const lines = [];
+      const fullLine = row.querySelector('.is-name');
+      const shortLine = row.querySelector('.kh-auto-short');
+      if (fullLine) lines.push(fullLine);
+      if (shortLine) lines.push(shortLine);
+      for (let j = 0; j < lines.length; j += 1) resetNameLine(lines[j]);
+      clearImportantStyle(row, 'background-color');
+      clearImportantStyle(row, 'color');
+      row.removeAttribute('data-kh-name-focus');
+      rowLines.push({ row: row, lines: lines });
+    }
+    if (!entry || entry.state !== 'hit') return;
+    const full = String(entry.softwareFullName || '').trim();
+    const short = String(entry.softwareShortName || '').trim();
+    if (!full && !short) return;
+    let title = '';
+    try {
+      const S = (KH.Compare && KH.Compare.Sources) || null;
+      const table = card.querySelector('table.kh-table-fetch');
+      if (S && table && typeof S.readFields === 'function') title = String((S.readFields(table) || {}).title || '').trim();
+      if (!title && S && table && typeof S.field === 'function') {
+        const got = S.field(table, '主标题');
+        if (got && got.found) title = String(got.value || '').trim();
+      }
+    } catch (e) { title = ''; }
+    if (!title) return;
+    const rxTest = new RegExp(escapeNameRe(title), 'i');
+    for (let i = 0; i < rowLines.length; i += 1) {
+      const row = rowLines[i].row;
+      const lines = rowLines[i].lines;
+      let any = false;
+      for (let j = 0; j < lines.length; j += 1) {
+        const line = lines[j];
+        const text = String(line.textContent || '');
+        if (!text || !rxTest.test(text)) continue;
+        if (paintNameLine(line, text, title)) any = true;
+      }
+      if (any) {
+        row.setAttribute('data-kh-name-focus', 'hit');
+      } else {
+        row.setAttribute('data-kh-name-focus', 'miss');
+        setImportantStyle(row, 'background-color', '#ffb59e');
+        for (let k = 0; k < lines.length; k += 1) setImportantStyle(lines[k], 'color', '#1f2c2b');
+      }
+    }
+  }
+
   /* ---------------- 与后台通信 ---------------- */
   function ask(num, base) {
     return new Promise(function (resolve) {
@@ -1029,6 +1149,7 @@
     }
     syncSummary(card, badge, isPrimary);
     try { applyOwnerCompare(card, st === 'ok' ? entry : null); } catch (e) { /* 着色失败不影响核验徽标 */ }
+    try { applyNameFocus(card, st === 'ok' ? entry : null); } catch (e) { /* 名称着色失败不影响核验徽标 */ }
     try { refreshDetail(card, badge); } catch (e) { /* 详情刷新失败不影响徽标 */ }
     return st;
   }
@@ -1186,6 +1307,7 @@
     officialRows: officialRows,
     ownerApplyState: ownerApplyState,
     applyOwnerCompare: applyOwnerCompare,
+    applyNameFocus: applyNameFocus,
     ownerCompareState: ownerCompareState,
     tipFor: tipFor,
     badgeText: badgeText,

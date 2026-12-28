@@ -366,6 +366,95 @@ module.exports = async function run() {
     truthy(/world: 'MAIN'|world:'MAIN'/.test(sw), '必须走页面世界才看得到站点 localStorage');
   });
 
+  await test('★ 官方应用名称 ↔ 同卡主标题：命中只染命中字符、不命中整行浅橘红、不同主标题不影响同卡官方子项', () => {
+    const now = 1800000000000;
+    const src = 'https://example.test/cert.png';
+    const parent = { label: '截图', rows: [[{ t: '见图\u0001KHIMG\u0001' + encodeURIComponent('APP电子版权证书') + '|' + encodeURIComponent(src) + '\u0001ENDIMG\u0001' }]], opt: null, ocr: false };
+    const raw = [
+      parent,
+      { label: '登记号', rows: [[{ t: '2026SA0129087' }]], auto: true, sourceSrc: src }
+    ];
+    const full = '众创指购AI智能解梦分析系统企业版';
+    const short = '众创指购AI';
+    const entry = { state: 'hit', at: now - 1000, owners: '南京大耳狗科技有限公司', softwareFullName: full, softwareShortName: short };
+    const mkCard = (title) => {
+      const c = H.el('div', { class: 'khin-item' }, []);
+      const rows = (title != null && title !== '') ? [{ label: '主标题', rows: [[{ t: title }]] }].concat(raw) : raw;
+      c.innerHTML = KH.Fetch.rowsToTableHtml(rows, { regNow: now, regStore: { '2026SA0129087': entry } });
+      return c;
+    };
+    eq(typeof R.applyNameFocus, 'function', '名称着色要暴露给单测');
+
+    /* 1) 全名包含主标题、简称不包含：只给全名里的命中片段浅绿底，简称不动，整行不染橘红。 */
+    const c1 = mkCard('众创指购AI智能解梦');
+    R.applyNameFocus(c1, entry);
+    const nameRow1 = c1.querySelector('.kh-auto-name');
+    eq(nameRow1.getAttribute('data-kh-name-focus'), 'hit');
+    const fullLine1 = nameRow1.querySelector('.kh-auto-line');
+    const shortLine1 = nameRow1.querySelector('.kh-auto-short');
+    truthy(fullLine1.classList.contains('is-name'), '全名行仍保留 is-name 标识');
+    eq(fullLine1.textContent, full, '包上 mark 后复制出来的全名仍与官方全名完全一致');
+    eq(shortLine1.textContent, short, '简称没命中就不改文字');
+    eq(fullLine1.querySelectorAll('mark').length, 1, '命中片段包一层 mark');
+    truthy(fullLine1.querySelector('mark').classList.contains('kh-name-hit'), '标记带 kh-name-hit 类');
+    eq(fullLine1.querySelector('mark').textContent, '众创指购AI智能解梦');
+    eq(shortLine1.querySelectorAll('mark').length, 0);
+    eq(String(nameRow1.style.backgroundColor || ''), '', '命中时不能整行铺失败橘红');
+
+    /* 2) 简称也包含主标题：每一行各染各的命中片段；大小写不敏感，但保留官方原文大小写。 */
+    const c2 = mkCard('ai');
+    R.applyNameFocus(c2, entry);
+    const nameRow2 = c2.querySelector('.kh-auto-name');
+    eq(nameRow2.getAttribute('data-kh-name-focus'), 'hit');
+    eq(nameRow2.querySelector('.kh-auto-line').querySelector('.kh-name-hit').textContent, 'AI');
+    eq(nameRow2.querySelector('.kh-auto-short').querySelector('.kh-name-hit').textContent, 'AI');
+    eq(nameRow2.querySelector('.kh-auto-line').textContent, full);
+    eq(nameRow2.querySelector('.kh-auto-short').textContent, short);
+
+    /* 3) 全名/简称都不包含主标题：整行浅橘红 #ffb59e，全名与简称都深色字。 */
+    const c3 = mkCard('完全无关的应用名称');
+    R.applyNameFocus(c3, entry);
+    const nameRow3 = c3.querySelector('.kh-auto-name');
+    eq(nameRow3.getAttribute('data-kh-name-focus'), 'miss');
+    eq(String(nameRow3.style.backgroundColor || '').toLowerCase(), '#ffb59e');
+    eq(String(nameRow3.querySelector('.kh-auto-line').style.color || '').toLowerCase(), '#1f2c2b');
+    eq(String(nameRow3.querySelector('.kh-auto-short').style.color || '').toLowerCase(), '#1f2c2b');
+    eq(nameRow3.querySelectorAll('mark').length, 0);
+    eq(nameRow3.querySelector('.kh-auto-line').textContent, full);
+    eq(nameRow3.querySelector('.kh-auto-short').textContent, short);
+
+    /* 4) 还原：先染橘红再命中，旧底色/文字色必须清掉；未命中/重绘重复调用幂等，不叠 mark。 */
+    c3.querySelectorAll('td')[1].textContent = '智能解梦';
+    R.applyNameFocus(c3, entry);
+    const nameRow4 = c3.querySelector('.kh-auto-name');
+    eq(nameRow4.getAttribute('data-kh-name-focus'), 'hit');
+    eq(String(nameRow4.style.backgroundColor || ''), '', '改判命中后旧橘红底要还原');
+    eq(String(nameRow4.querySelector('.kh-auto-line').style.color || ''), '', '旧深色内联色要还原，交给主题字色');
+    eq(nameRow4.querySelectorAll('mark').length, 1);
+    R.applyNameFocus(c3, entry);
+    eq(nameRow4.querySelectorAll('mark').length, 1, '重复调用不重复包 mark');
+    eq(nameRow4.querySelector('.kh-auto-line').textContent, full);
+    R.applyNameFocus(c3, null);
+    eq(nameRow4.getAttribute('data-kh-name-focus'), null, '未命中/无核验结果时清掉状态，不强行染色');
+    eq(nameRow4.querySelectorAll('mark').length, 0);
+    eq(nameRow4.querySelector('.kh-auto-line').textContent, full);
+
+    /* 5) 主标题为空或卡片没有主标题行：不猜、不染色。 */
+    const c4 = mkCard('');
+    R.applyNameFocus(c4, entry);
+    eq(c4.querySelector('.kh-auto-name').getAttribute('data-kh-name-focus'), null, '空主标题不判失败');
+    eq(String(c4.querySelector('.kh-auto-name').style.backgroundColor || ''), '');
+    const c5 = mkCard(null);
+    R.applyNameFocus(c5, entry);
+    eq(c5.querySelector('.kh-auto-name').getAttribute('data-kh-name-focus'), null, '没有主标题行不猜');
+
+    /* 6) 接线与样式令牌：paint 只在核验命中时传 entry；浅绿 #c6e8cf 只染命中字符、保深色字，橘红 #ffb59e 只用于整行失败。 */
+    truthy(/applyNameFocus\(card, st === 'ok' \? entry : null\)/.test(rv), 'paint 要把命中结果接到名称行，非命中时清空');
+    const noteCss = read('src/features/important-note.js');
+    truthy(/\.kh-auto-name\[data-kh-name-focus="miss"\]\s*\{[^}]*background-color:\s*#ffb59e\s*!important/.test(noteCss), '整行未命中浅橘红底必须压过夜间主题');
+    truthy(/\.kh-name-hit[\s\S]{0,260}background-color:\s*#c6e8cf\s*!important[\s\S]{0,160}color:\s*#14263d\s*!important/.test(noteCss), '命中片段浅绿底保深色字');
+  });
+
   await test('★ 著作权人 ↔ 开发者比对：多个著作权人任一命中即一致，全不命中不一致，缺项或弱证据无法核实', () => {
     const C = KH.Compare;
     const hit = R.ownerCompareState('南京大耳狗科技有限公司', '南京大耳狗传媒有限公司、南京大耳狗科技有限公司、多的公司');

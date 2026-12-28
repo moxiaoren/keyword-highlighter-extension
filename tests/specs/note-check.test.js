@@ -438,6 +438,32 @@ module.exports = async function run() {
     truthy(/拦截页/.test(err), '短页要报拦截页：' + err);
   });
 
+  await test('★ 搜狗被 302 到验证页：不再裸露底层安全策略报错，明确提示暂时无法访问、稍后重试', async () => {
+    let calls = 0;
+    const mem = { khEntityCacheV2: {} };
+    const E = loadEntity({
+      mem: mem,
+      kh: { Config: { load: async () => ({ config: { importantNote: { entityChannels: { sogou: true, ai: false } } } }) } },
+      fetch: async () => {
+        calls += 1;
+        return { type: 'opaqueredirect', status: 0, ok: false };
+      }
+    });
+    const name = '南京大耳狗科技有限公司第八分公司';
+    let err = '';
+    try { await E.fromSogouM(name); } catch (e) { err = String(e && e.message || e); }
+    truthy(/搜狗移动版暂时无法访问/.test(err), '要说明搜狗暂时不可用、不是公司没有法人：' + err);
+    truthy(/安全验证/.test(err) && /稍后重试/.test(err), '提示可能要求安全验证，并告知可稍后重试：' + err);
+    falsy(/安全策略已拒绝：目标地址发生重定向/.test(err), '不能再把底层安全策略文案直接丢给用户：' + err);
+    const r = await E.lookup({ name: name });
+    falsy(r.ok);
+    truthy(/搜狗移动版暂时无法访问/.test(String(r.error)), '面板拿到的失败原因也要是暂时不可用：' + r.error);
+    const cached = mem.khEntityCacheV2[Object.keys(mem.khEntityCacheV2)[0]];
+    truthy(cached && cached.miss === true, '失败仍记录，不伪造法人结论');
+    truthy(cached && cached.soft === true, '被验证页拦住必须标成软失败，只短锁 2 分钟、允许重查');
+    eq(calls, 2, 'fromSogouM 与 lookup 各发一次搜狗请求，不额外重试或并发重复');
+  });
+
   await test('★ 负缓存分级：被拦/验证码只锁 2 分钟，硬失败仍记 6 小时', async () => {
     /* 用户报的「一直无法核实」有一半是 6 小时硬负缓存：一次验证码把公司锁半天，
      * 点了重试还是同一个结论。现在「被拦/没登录/超时」只锁 2 分钟。 */
