@@ -6703,7 +6703,7 @@
     /* 【2.0.16.7 · m20763】把后台回的评价渠道翻成用户看得懂的名字；认不出就返回空串（宁可不标，也不编）。 */
     entSourceLabel(src) {
       const V = (KH && KH.OcrCopy && KH.OcrCopy.VIEW) || {};
-      const map = { sogou: V.entSrcSogou, shuidi: V.entSrcShuidi, aiqicha: V.entSrcAiqicha, so360: V.entSrcSo360, ai: V.entSrcAi, cache: V.entSrcCache };
+      const map = { sogou: V.entSrcSogou, shuidi: V.entSrcShuidi, cache: V.entSrcCache };
       const hit = map[String(src || '')];
       return hit ? String(hit) : '';
     },
@@ -6768,8 +6768,8 @@
         const verdict = KH.Compare.legalRep({ name: dev, rep: reps[0] }, { name: ent, rep: reps[1] }).state;
         /* 查不到法人时把失败原因跟在后面（要登录 / 超时 / 站点改版），面板不再只有一个「未查明」。 */
         const why = (s) => (s.rep ? '' : (s.error ? '（' + s.error + '）' : ''));
-        /* 【2.0.16.7 · m20763】每条通道各自出结果，界面必须写清是哪一条给的：
-         * 「AI 推断」仍然要标（不能误当成工商登记），只是统一进「来源：…」。 */
+        /* 【2.0.16.7 · m20763】每条通道各自出结果，界面必须写清是哪一条给的；
+         * 2026-12-28 起只保留搜狗/水滴信用两条本地公开信息通道，不再有 AI 推断来源。 */
         const srcMark = (s) => {
           const label = this.entSourceLabel(s.source);
           return label ? '（来源：' + label + '）' : '';
@@ -6777,16 +6777,8 @@
         const sides = '开发者「' + dev + '」→ ' + (reps[0] || '未查到法人') + srcMark(sides0[0]) + why(sides0[0])
           + '\n核准主体「' + ent + '」→ ' + (reps[1] || '未查到法人') + srcMark(sides0[1]) + why(sides0[1]);
 
-        const finish = (rel) => {
+        const finish = () => {
           if (entGone()) { clearEntSig(); return; }
-          /* 【2026-12-14 · 优化四 + 用户补充】股权关联只能由 AI 推断，不是工商登记事实：
-           * 默认关闭；即使用户主动开启，结果也只写进悬停说明，绝不覆盖原判定、颜色、勾叉，
-           * 不参与风险计分，不影响任何现有功能。 */
-          const relRelated = !!(rel && rel.ok && rel.relation === 'related');
-          const relLine = relRelated
-            ? '股权关联（AI 推断，非工商登记，不改变上述同法人判定）：'
-              + String(rel.label || '存在直接控股关联') + (rel.reason ? '；' + String(rel.reason) : '')
-            : '';
           if (verdict === 'unknown') {
             /* 无法判断用独立底色，原因也要说得清：【台账 #8】等满 20 秒没回执 = 超时（可以等会儿再看），
              * 其余才是「未查明」。两种情况以前都只写「未查明」，用户分不出该重试还是该放弃。 */
@@ -6794,7 +6786,6 @@
               ? '同法人校验：超时（20 秒无回执）'
               : '同法人校验：暂时判不了（法人未查到）')
               + '\n' + sides
-              + (relLine ? '\n' + relLine : '')
               + '\n稍后重新打开这张卡会自动重查。';
             setCheckTip(devTr, tip);
             setCheckTip(entTr, tip);
@@ -6808,26 +6799,15 @@
           const color = verdict === 'same' ? KH.Compare.COLOR_OK : KH.Compare.COLOR_BAD;
           tintRow(devTr, color);
           tintRow(entTr, color);
-          let relNote = relLine ? '\n' + relLine : '';
-          if (!relRelated && verdict !== 'same' && rel && rel.ok && rel.relation === 'none') {
-            if (rel.note) relNote = '\n' + rel.note;
-            else relNote = '\n股权关联：未发现直接控股（AI 推断，非工商登记）';
-          } else if (verdict !== 'same' && rel && rel.ok && rel.relation === 'unknown') {
-            relNote = '\n股权关联：暂未查明（AI 推断未确定，不改判）';
-          }
           const tip = '同法人校验：' + (verdict === 'same' ? '同一主体（法定代表人相同）' : '不是同一主体（法定代表人不同）')
-            + relNote + '\n' + sides;
+            + '\n' + sides;
           setCheckTip(devTr, tip);
           setCheckTip(entTr, tip);
           setVerdictMark(devTr, verdict, tip);
           setVerdictMark(entTr, verdict, tip);
         };
 
-        if (verdict !== 'same' && nc.equityCheck === true && typeof this.lookupRelation === 'function') {
-          this.lookupRelation(dev, ent).then((rel) => finish(rel && rel.ok ? rel : null)).catch(() => finish(null));
-        } else {
-          finish(null);
-        }
+        finish();
       }).catch(() => {
         if (entGone()) { clearEntSig(); return; }
         /* 查询失败 = 无法判断：与一致/不一致不同底色，并留标记与说明（不然失败和「没校验」长得一样）。 */
@@ -6909,66 +6889,6 @@
       this._entPending.set(key, pending);
       const clear = () => {
         if (this._entPending && this._entPending.get(key) === pending) this._entPending.delete(key);
-      };
-      pending.then(clear, clear);
-      return pending;
-    },
-
-    /**
-     * 【2026-12-14 · 优化四】查开发者与核准主体的直接控股关联（后台仅走太极AI 推断）。
-     * 拿不准/失败/超时一律 ok:false，由 paintEntity 保持原本的同法人结论，不猜。
-     */
-    lookupRelation(a, b) {
-      const A = String(a || '').trim();
-      const B = String(b || '').trim();
-      if (!A || !B) return Promise.resolve({ ok: false, error: '公司名为空' });
-      this._relCache = this._relCache || new Map();
-      const key = [A, B].sort().join('\u0001');
-      const relTtl = Number(this._relCacheTTL) > 0 ? Number(this._relCacheTTL) : CACHE_TTL_MS;
-      if (this._relCache.has(key)) {
-        const hit = this._relCache.get(key);
-        if (hit && hit.at && (Date.now() - hit.at) > relTtl) this._relCache.delete(key);
-        else return Promise.resolve(hit);
-      }
-      /* 同一对公司同时只允许一趟 AI 推断在途；换页后旧结果仍由缓存供切回复用。 */
-      this._relPending = this._relPending || new Map();
-      if (this._relPending.has(key)) return this._relPending.get(key);
-      const epoch = this.epoch || 0;
-      const pending = new Promise((resolve) => {
-        let settled = false;
-        let timer = 0;
-        const finish = (v) => {
-          if (settled) return;
-          settled = true;
-          if (timer) { clearTimeout(timer); timer = 0; }
-          const out = v && typeof v === 'object' ? v : { ok: false, error: '没有结论' };
-          if (out.ok && out.relation && epoch === (this.epoch || 0)) {
-            this._relCache.set(key, Object.assign({}, out, { at: Date.now() }));
-            if (this._relCache.size > 200) {
-              const first = this._relCache.keys().next();
-              if (!first.done) this._relCache.delete(first.value);
-            }
-          }
-          resolve(out);
-        };
-        /* 后台 AI 推断最多 10 秒；这里留 12 秒，超时就不下股权结论。 */
-        const waitMs = Number(this._relTimeoutMs) > 0 ? Number(this._relTimeoutMs) : 12000;
-        timer = setTimeout(() => finish({ ok: false, error: '超时' }), waitMs);
-        let api = null;
-        try { api = (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.sendMessage) ? chrome : null; } catch (e) { api = null; }
-        if (!api) { finish({ ok: false, error: '后台通道没接通' }); return; }
-        const MSG = (KH && KH.MSG) || {};
-        try {
-          api.runtime.sendMessage({ type: MSG.RELATION_LOOKUP, a: A, b: B }, (res) => {
-            if (api.runtime.lastError) { finish({ ok: false, error: api.runtime.lastError.message || '后台通道没接通' }); return; }
-            if (!res || !res.ok) { finish({ ok: false, error: String((res && res.error) || '') }); return; }
-            finish(res);
-          });
-        } catch (e) { finish({ ok: false, error: '查询失败' }); }
-      });
-      this._relPending.set(key, pending);
-      const clear = () => {
-        if (this._relPending && this._relPending.get(key) === pending) this._relPending.delete(key);
       };
       pending.then(clear, clear);
       return pending;
@@ -9516,11 +9436,9 @@
       this._policyRetry = null;
       this._policyPending = null;
       this._policyRetryUsed = 0;
-      /* 面板级实体/关联缓存也随下线清空：它们虽各有 200 条上限，但换页换案例后旧公司数据不再有用。 */
+      /* 面板级实体缓存也随下线清空：虽有 200 条上限，但换页换案例后旧公司数据不再有用。 */
       this._entCache = new Map();
-      this._relCache = new Map();
       this._entPending = new Map();
-      this._relPending = new Map();
       this._defaultSaving = null;
       this.tab = 'note';
       /* 【2.0.8.5】长连接也要断：不断的话后台会在端口上继续推 chunk，面板对象却已经没了。 */

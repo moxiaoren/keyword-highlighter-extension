@@ -26,7 +26,8 @@ function loadEntity(extra) {
     storage: {
       local: {
         get: async (k) => (typeof k === 'string' ? { [k]: mem[k] } : Object.assign({}, mem)),
-        set: async (o) => { Object.assign(mem, o); }
+        set: async (o) => { Object.assign(mem, o); },
+        remove: async (keys) => { [].concat(keys).forEach((k) => { delete mem[k]; }); }
       }
     }
   };
@@ -443,7 +444,7 @@ module.exports = async function run() {
     const mem = { khEntityCacheV2: {} };
     const E = loadEntity({
       mem: mem,
-      kh: { Config: { load: async () => ({ config: { importantNote: { entityChannels: { sogou: true, ai: false } } } }) } },
+      kh: { Config: { load: async () => ({ config: { importantNote: { entityChannels: { sogou: true, shuidi: true } } } }) } },
       fetch: async () => {
         calls += 1;
         return { type: 'opaqueredirect', status: 0, ok: false };
@@ -482,17 +483,17 @@ module.exports = async function run() {
   });
 
   /* ------------------------------------------------------------------
-   * 【2.0.16.7 · m20763】法人通道可以单独关（2.0.19 起两条）；关掉的不发请求、不计入「等齐」。
+   * 【2.0.16.7 · m20763】法人通道可以单独关（2026-12-28 起只留搜狗 + 水滴信用两条本地通道）；关掉的不发请求、不计入「等齐」。
    * 口径：只有明确的 false 算关，缺键/坏值一律按开（老配置照旧全开）。 */
 
-  suite('entity · 2.0.28 三条通道开关（搜狗 + 水滴信用 + 太极AI）');
+  suite('entity · 2.0.28 两条本地通道开关（搜狗 + 水滴信用；AI 推断已整体下线）');
 
   await test('★ 通道归一：缺键按开、只有明确的 false 才关', () => {
-    deepEq(KH.Config.normalizeEntityChannels({}), { sogou: true, shuidi: true, ai: true }, '缺键一律按开');
+    deepEq(KH.Config.normalizeEntityChannels({}), { sogou: true, shuidi: true }, '缺键一律按开，只有两条本地通道');
     deepEq(KH.Config.normalizeEntityChannels({ ai: false, so360: 'no', sogou: 0 }),
-      { sogou: true, shuidi: true, ai: false }, '只有布尔 false 算关，坏值按开；老键忽略');
-    deepEq(KH.Config.normalizeEntityChannels({ sogou: false, shuidi: false, ai: false }),
-      { sogou: false, shuidi: false, ai: false }, '三条明确写 false 才全关');
+      { sogou: true, shuidi: true }, '只有布尔 false 算关，坏值按开；已下线的 ai 老键忽略');
+    deepEq(KH.Config.normalizeEntityChannels({ sogou: false, shuidi: false, ai: true }),
+      { sogou: false, shuidi: false }, '两条都明确写 false 才全关；旧 ai:true 不得复活任何 AI 通道');
     /* 跨 realm：vm 沙盒里的函数 `instanceof Function` 恒 false，只能看 typeof。 */
     eq(typeof Entity.readChannels, 'function', 'readChannels 要暴露给单测');
   });
@@ -500,7 +501,7 @@ module.exports = async function run() {
   await test('★ 全关时一条请求都不发，如实说「所有法人通道都已关闭」', async () => {
     let hits = 0;
     const E = loadEntity({
-      kh: { Config: { load: async () => ({ config: { importantNote: { entityChannels: { sogou: false, shuidi: false, ai: false } } } }) } },
+      kh: { Config: { load: async () => ({ config: { importantNote: { entityChannels: { sogou: false, shuidi: false } } } }) } },
       fetch: async () => { hits += 1; throw new Error('不该联网'); }
     });
     const r = await E.lookup({ name: '全关测试科技有限公司' });
@@ -512,12 +513,13 @@ module.exports = async function run() {
   await test('★ 面板结论里要写清来源：渠道 → 名字 → 「（来源：…）」', () => {
     const src = read('src/features/important-note.js');
     truthy(src.indexOf('entSourceLabel(src)') >= 0, '渠道要能翻成名字（认不出就留空，不编）');
-    truthy(src.indexOf("'（来源：'") >= 0, '结论里要写出「来源：…」，否则用户分不清是搜狗还是 AI 推断');
+    truthy(src.indexOf("'（来源：'") >= 0, '结论里要写出「来源：…」，否则用户分不清是搜狗还是水滴信用');
   });
 
-  await test('★ 来源文案齐了：三条通道 + 历史来源 + 缓存各有一个名字', () => {
+  await test('★ 来源文案齐了：两条本地通道 + 缓存各有一个名字，旧 AI 推断不再有来源文案', () => {
     const V = KH.OcrCopy.VIEW;
-    truthy(V.entSrcSogou && V.entSrcShuidi && V.entSrcAiqicha && V.entSrcSo360 && V.entSrcAi && V.entSrcCache, '缺哪个面板都会写成空（来源消失）');
+    truthy(V.entSrcSogou && V.entSrcShuidi && V.entSrcCache, '缺哪个面板都会写成空（来源消失）');
+    falsy(V.entSrcAi, '旧 AI 推断不得再作为可展示来源');
     truthy(read('src/features/important-note.js').includes('shuidi: V.entSrcShuidi'), '面板来源映射要认水滴信用');
   });
 

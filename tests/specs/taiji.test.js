@@ -5,7 +5,7 @@
  *     这个也能辅助法人检索。参考之前做的那个纯聊天通路。」
  * 这里锁三块：
  *   ① 站点协议（地址发现 / 登录 / 模型清单 / 建会话 / SSE 增量 / 去 think）—— 纯函数 + 假 fetch；
- *   ② 法人兜底（entity.fromAi 只信格式合法的名字，source 标 ai）；
+ *   ② 同法人/股权 AI 推断已下线（repOf/fromAi/parseRelation/relationOf 全无入口）；
  *   ③ 接线（配置默认 taiji、密码不落盘、设置页控件与消息常量都在）。
  * 真机走站点由人工验收覆盖（单测绝不联网）。
  */
@@ -134,39 +134,6 @@ function loadTaiji(opts) {
   vm.runInContext(read('src/core/host-net.js'), sandbox, { filename: 'src/core/host-net.js' });
   vm.runInContext(read('background/taiji.js'), sandbox, { filename: 'background/taiji.js' });
   return { T: sandbox.KhTaiji, calls: calls, mem: mem, sandbox: sandbox, jar: jar };
-}
-
-/** 在独立沙盒里加载 background/entity.js，并塞一个假的太极AI。 */
-function loadEntity(taiji) {
-  const mem = {};
-  const sandbox = {
-    console: console,
-    chrome: {
-      storage: {
-        local: {
-          get: async (k) => (typeof k === 'string' ? { [k]: mem[k] } : Object.assign({}, mem)),
-          set: async (o) => { Object.assign(mem, o); }
-        }
-      }
-    },
-    setTimeout: setTimeout,
-    clearTimeout: clearTimeout,
-    AbortController: AbortController,
-    fetch: async () => { throw new Error('单测不联网'); }
-  };
-  sandbox.self = sandbox;
-  sandbox.KH = {};
-  sandbox.KhTaiji = taiji || null;
-  vm.createContext(sandbox);
-  /* 【2.0.22 · S5】entity 的 normName 走 src/core/text-norm.js。 */
-  vm.runInContext(read('src/core/text-norm.js'), sandbox, { filename: 'src/core/text-norm.js' });
-  vm.runInContext(read('background/entity.js'), sandbox, { filename: 'background/entity.js' });
-  return { E: sandbox.KH.Entity, mem: mem };
-}
-
-async function thrownMessage(fn) {
-  try { await fn(); } catch (e) { return String((e && e.message) || e); }
-  return '';
 }
 
 module.exports = async function run() {
@@ -466,45 +433,6 @@ module.exports = async function run() {
     truthy(aiSrc.indexOf('chatId: String(p.chatId ||') >= 0, '深查把 chatId 传给太极通路');
   });
 
-  await test('法人兜底 repOf：只输出名字或「不确定」，格式不对就是没查到', async () => {
-    const good = await loadTaiji({ chat: sseRes(['data: {"type":"string","data":"梁娟。"}\n\n']) }).T.repOf('南京石诚星桥科技有限公司');
-    truthy(good.ok, '正常回复要能抠出人名');
-    eq(good.rep, '梁娟', '只留名字本身（去掉句号之类）');
-    const unsure = await loadTaiji({ chat: sseRes(['data: {"type":"string","data":"不确定"}\n\n']) }).T.repOf('某公司');
-    falsy(unsure.ok, '「不确定」不能当成人名');
-    const pack = await loadTaiji({ chat: sseRes(['data: {"type":"string","data":"答案是：梁娟。"}\n\n']) }).T.repOf('某公司');
-    eq(pack.rep, '梁娟', '被「答案是：」包装也能抠出来');
-    eq((await loadTaiji().T.repOf('')).error, '公司名为空', '空公司名不去打扰站点');
-  });
-
-  /* ==================== ② 法人兜底 ==================== */
-  suite('2.0.16 · 法人兜底：太极AI 的结果要过格式关，且标明来源');
-
-  await test('★ fromAi：合法人名放行、source=ai；不像人名 / 通道没加载 / 站点报错都当没查到', async () => {
-    const ok = loadEntity({ repOf: async () => ({ ok: true, rep: '梁娟' }) });
-    const got = await ok.E.fromAi('南京石诚星桥科技有限公司');
-    eq(got && got.rep, '梁娟', '合法的名字要放行');
-    eq(got && got.source, 'ai', '来源必须标 ai（面板要能看出这是推断值）');
-    const tooLong = loadEntity({ repOf: async () => ({ ok: true, rep: '南京石诚星桥科技' }) });
-    truthy((await thrownMessage(() => tooLong.E.fromAi('南京石诚星桥科技有限公司'))).indexOf('不是人名') >= 0, '6 个字 / 带机构词的不算人名');
-    const noChan = loadEntity(null);
-    truthy((await thrownMessage(() => noChan.E.fromAi('某公司'))).indexOf('没加载') >= 0, '通道缺失要报清楚');
-    const err = loadEntity({ repOf: async () => ({ ok: false, error: 'AI 没给出确定的人名' }) });
-    truthy((await thrownMessage(() => err.E.fromAi('某公司'))).indexOf('没给出') >= 0, 'AI 失败原因原样传出');
-    const blank = loadEntity({ repOf: async () => ({ ok: true, rep: '  ' }) });
-    truthy((await thrownMessage(() => blank.E.fromAi('某公司'))).length > 0, '空名字也算没查到');
-  });
-
-  await test('★ 通道竞速：AI 不能抢本地通道的结论（本地先回就用本地）', () => {
-    const src = read('background/entity.js');
-    truthy(src.indexOf('let aiOut = null;') >= 0, 'AI 结果要先存着');
-    /* 【2.0.16.7】改成按「已启用的通道数」收口：关掉的通道不发也不等。 */
-    truthy(src.indexOf('opened >= total') >= 0, '已启用的通道都放出去才收口（少一家就会过早判失败）');
-    truthy(src.indexOf("finish(aiOut)") >= 0, '只有本地全空手才退到 AI');
-    truthy(src.indexOf("source: 'ai'") >= 0, 'AI 结果带来源标记');
-    truthy(src.indexOf('AI_TTL_MS') >= 0 && src.indexOf('14 * 24 * 3600 * 1000') >= 0, '所有核验缓存统一口径：模型推断最长保留 14 天');
-  });
-
   /* ==================== ③ 接线 ==================== */
   suite('2.0.16 · 接线：默认通路 / 密码不落盘 / 设置页与消息常量');
 
@@ -604,7 +532,8 @@ module.exports = async function run() {
     truthy(p.indexOf('太极AI') >= 0, '隐私声明要写唯一的通路');
     truthy(p.indexOf('cookies') >= 0, '会话 cookie 要在本机、权限用途要披露');
     truthy(p.indexOf('**不落盘**') >= 0, '密码不落盘要写明');
-    truthy(p.indexOf('同法人校验') >= 0 && p.indexOf('核准主体名称那一串公司名') >= 0, '法人兜底会把公司名发出去，必须披露');
+    truthy(p.indexOf('同法人校验') >= 0 && p.indexOf('不会把公司名发给太极AI') >= 0, '隐私声明要写明同法人校验不再把公司名交给太极AI');
+    truthy(p.indexOf('股权关联的 AI 推断已整体下线') >= 0, '隐私声明要写明股权关联推断已下线');
   });
 
   /* ==================== ⑤ 2.0.16.1：绝不开标签页 + 品牌域名 ==================== */
@@ -694,25 +623,20 @@ module.exports = async function run() {
     truthy(String(res.error).indexOf('用户内容 是必填项') >= 0, '必须透出站点原话，否则用户只看到 code=3：' + res.error);
   });
 
-  await test('★ 优化四 · 股权关系解析：合法枚举原样收，乱答 / 非枚举一律 unknown', async () => {
+  await test('★ 同法人/股权 AI 推断整体退场：太极只留下对话与深查，实体推断入口与源码函数全删', () => {
     const h = loadTaiji();
-    eq(h.T.parseRelation('{"relation":"same-controller","reason":"同受甲集团控股"}').relation, 'same-controller');
-    eq(h.T.parseRelation('```json\n{"relation":"mutual","reason":"交叉持股"}\n```').relation, 'mutual');
-    eq(h.T.parseRelation('{"relation":"none","reason":""}').relation, 'none');
-    eq(h.T.parseRelation('{"relation":"related","reason":"猜的"}').relation, 'unknown', '不在枚举里的关系不能放行');
-    eq(h.T.parseRelation('我觉得它们是关联公司').relation, 'unknown', '不是 JSON 就不能当成有关联');
-    eq(h.T.parseRelation('{"relation":"holding"}').reason, '');
-    eq(h.T.parseRelation('{"relation":"subsidiary","reason":"子公司"}').relation, 'subsidiary');
-  });
-
-  await test('★ 优化四 · relationOf 调模型并返回 AI 推断标记', async () => {
-    const h = loadTaiji();
-    h.T.chat = async () => ({ ok: true, text: '{"relation":"holding","reason":"A 控股 B"}' });
-    const res = await h.T.relationOf('甲公司', '乙公司', 100);
-    eq(res.ok, true);
-    eq(res.relation, 'holding');
-    eq(res.source, 'ai');
-    eq(res.inferred, true);
-    truthy(res.reason.indexOf('A 控股 B') >= 0);
+    truthy(typeof h.T.chat === 'function', 'AI 助手与 AI 深查共用的 chat 保留');
+    ['repOf', 'relationOf', 'parseRelation'].forEach((fn) => {
+      falsy(Object.prototype.hasOwnProperty.call(h.T, fn), '太极门面不得再暴露 ' + fn);
+    });
+    const tj = read('background/taiji.js');
+    ['repOf', 'relationOf', 'parseRelation', 'REP_SYS', 'REL_SYS'].forEach((fn) => {
+      truthy(tj.indexOf(fn) < 0, 'taiji.js 不得残留推断逻辑：' + fn);
+    });
+    const ent = read('background/entity.js');
+    ['fromAi', 'relationLookup', 'fromAiRelation', 'RELATION_LOOKUP', 'REL_CACHE_KEY', 'AI_TTL_MS'].forEach((fn) => {
+      truthy(ent.indexOf(fn) < 0, 'entity.js 不得残留同法人/股权 AI 推断：' + fn);
+    });
+    truthy(ent.indexOf('purgeRetiredCaches') >= 0 && ent.indexOf('khEntityRelationCacheV1') >= 0, '下线后要能清理旧股权关联缓存');
   });
 };

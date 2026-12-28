@@ -320,62 +320,63 @@ module.exports = async function runUi(ctx) {
     eq(await waitFS(11), 11, '收尾写回 11');
   });
 
-  await test('★ 2026-12-28 法人通道开关：搜狗/水滴信用/太极AI三条各自可关、整份落进 importantNote.entityChannels，校验关着时置灰', async () => {
-    const ids = ['pf-ent-sogou', 'pf-ent-shuidi', 'pf-ent-ai'];
+  await test('★ 2026-12-28 同法人核验：仅搜狗/水滴信用两条公开通道，各自可关并落盘；AI开关与股权推断已下线', async () => {
+    const ids = ['pf-ent-sogou', 'pf-ent-shuidi'];
     const shape = await opt.evaluate((list) => list.map((id) => {
       const el = document.getElementById(id);
       return el ? { id: id, checked: el.checked, disabled: el.disabled, type: el.type } : null;
     }), ids);
     ids.forEach((id, i) => truthy(shape[i], '设置页要有通道开关 #' + id));
-    eq(shape.map((s) => s.type).join(','), 'checkbox,checkbox,checkbox', '三个都要是复选框');
-    eq(shape.map((s) => s.checked).join(','), 'true,true,true', '默认全开（保留搜狗并新增水滴信用）');
+    eq(shape.map((s) => s.type).join(','), 'checkbox,checkbox', '两个都要是复选框');
+    eq(shape.map((s) => s.checked).join(','), 'true,true', '默认全开（搜狗 + 水滴信用两个本地通道）');
     const checkOn = await opt.evaluate(() => document.getElementById('pf-noteEntityCheck').checked);
-    eq(shape.map((s) => s.disabled).join(','), checkOn ? 'false,false,false' : 'true,true,true',
+    eq(shape.map((s) => s.disabled).join(','), checkOn ? 'false,false' : 'true,true',
       '同法人校验关着时通道开关要置灰（实际 enabled=' + checkOn + '）');
-    /* 2026-12-28 起三条：搜狗保留 + 新增水滴信用 + 太极AI；爱企查 / 360 已删。 */
-    const gone = await opt.evaluate(() => [!!document.getElementById('pf-ent-aiqicha'), !!document.getElementById('pf-ent-so360')]);
-    eq(gone.join(','), 'false,false', '爱企查 / 360 的开关必须删掉');
+    /* 2026-12-28 起留两条本地公开通道；AI 兜底、股权关联推断与爱企查 / 360 全部下线。 */
+    const gone = await opt.evaluate(() => ['pf-ent-ai', 'pf-ent-aiqicha', 'pf-ent-so360']
+      .map((id) => !!document.getElementById(id)).concat([!!document.getElementById('pf-noteEquityCheck')]));
+    eq(gone.join(','), 'false,false,false,false', 'AI兜底 / 爱企查 / 360 / 股权关联推断的开关必须全部不存在');
 
     const readCh = () => opt.evaluate(() => new Promise((res) => chrome.storage.local.get(['importantNote'], (r) => res((r.importantNote || {}).entityChannels || null))));
     const waitCh = async (want) => {
       for (let i = 0; i < 15; i++) {
         const v = await readCh();
-        if (v && v.ai === want.ai && v.sogou === want.sogou && v.shuidi === want.shuidi) return v;
+        if (v && v.sogou === want.sogou && v.shuidi === want.shuidi) return v;
         await opt.waitForTimeout(100);
       }
       return await readCh();
     };
-    /* 先把校验打开（关着时开关是灰的，点不动），这时三个通道应可用。 */
+    /* 先把校验打开（关着时开关是灰的，点不动），这时两个通道应可用。 */
     await opt.evaluate(() => {
       const el = document.getElementById('pf-noteEntityCheck');
       if (!el.checked) { el.checked = true; el.dispatchEvent(new Event('change', { bubbles: true })); }
     });
     await opt.waitForTimeout(200);
     const nowDisabled = await opt.evaluate((list) => list.map((id) => document.getElementById(id).disabled), ids);
-    eq(nowDisabled.join(','), 'false,false,false', '打开同法人校验后三条通道要可点');
+    eq(nowDisabled.join(','), 'false,false', '打开同法人校验后两条通道要可点');
 
-    /* 关掉太极AI 这条：要整份写进 entityChannels（storage 侧一层合并，写半截会丢兄弟键）。 */
+    /* 关掉水滴信用：要整份写进 entityChannels（storage 侧一层合并，写半截会丢兄弟键）。 */
     await opt.evaluate(() => {
-      const el = document.getElementById('pf-ent-ai');
+      const el = document.getElementById('pf-ent-shuidi');
       el.checked = false;
       el.dispatchEvent(new Event('change', { bubbles: true }));
     });
-    const saved = await waitCh({ sogou: true, shuidi: true, ai: false });
-    truthy(saved, '三个通道要落进 importantNote.entityChannels');
-    eq(saved && saved.ai, false, '★ 关掉太极AI 要存成 false');
+    const saved = await waitCh({ sogou: true, shuidi: false });
+    truthy(saved, '两个通道要落进 importantNote.entityChannels');
+    eq(saved && Object.prototype.hasOwnProperty.call(saved, 'ai'), false, '★ 落盘结果不许再写 ai 键');
+    eq(saved && saved.shuidi, false, '★ 关掉水滴信用要存成 false');
     eq(saved && saved.sogou, true, '搜狗不许被顺手关掉（整份写入）');
-    eq(saved && saved.shuidi, true, '水滴信用不许被顺手关掉（整份写入）');
 
-    /* 收尾：三条恢复全开、校验恢复关闭，别把设置留给后面的用例。 */
+    /* 收尾：两条恢复全开、校验恢复关闭，别把设置留给后面的用例。 */
     await opt.evaluate(() => {
-      ['pf-ent-sogou', 'pf-ent-shuidi', 'pf-ent-ai'].forEach((id) => {
+      ['pf-ent-sogou', 'pf-ent-shuidi'].forEach((id) => {
         const el = document.getElementById(id);
         if (!el.checked) { el.checked = true; el.dispatchEvent(new Event('change', { bubbles: true })); }
       });
       const c = document.getElementById('pf-noteEntityCheck');
       if (c.checked) { c.checked = false; c.dispatchEvent(new Event('change', { bubbles: true })); }
     });
-    await waitCh({ sogou: true, shuidi: true, ai: true });
+    await waitCh({ sogou: true, shuidi: true });
   });
 
   await test('★ 2.0.2.6 置顶排序：下拉框选词 → 有序列表展示 → 落盘是关键词 id', async () => {

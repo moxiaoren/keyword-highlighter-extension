@@ -232,7 +232,18 @@ if (chrome.windows && chrome.windows.onFocusChanged) {
 
 /* ---------------- 安装 / 更新 ---------------- */
 
+/** 【2026-12-28】同法人/股权 AI 推断整体下线：启动与升级时清掉旧缓存，绝不继续复用旧推断。 */
+function purgeRetiredEntityCaches() {
+  const E = self.KH && self.KH.Entity;
+  return (E && typeof E.purgeRetiredCaches === 'function') ? E.purgeRetiredCaches() : Promise.resolve();
+}
+
+if (chrome.runtime.onStartup && typeof chrome.runtime.onStartup.addListener === 'function') {
+  chrome.runtime.onStartup.addListener(() => { purgeRetiredEntityCaches().catch(() => {}); });
+}
+
 chrome.runtime.onInstalled.addListener(async (details) => {
+  await purgeRetiredEntityCaches();
   if (details.reason === 'install' || details.reason === 'update') {
     await chrome.tabs.create({ url: chrome.runtime.getURL('welcome/welcome.html') });
   }
@@ -2002,7 +2013,7 @@ const HANDLERS = {
    * 只做转发，不在这里拼提示词（"纯自由对话，不带页面内容"的口径由面板那边只发用户输入保证）。 */
   [MSG.AI_CHAT]: (msg) => self.KhAi.chat(msg || {}),
 
-  /* ---- 【2.0.8.8 需求③】查法定代表人（2.0.19 起：搜狗企业卡 → 太极AI 推断，见 background/entity.js）----
+  /* ---- 【2.0.8.8 需求③】查法定代表人（2026-12-28 起：搜狗企业卡 / 水滴信用两条本地通道，见 background/entity.js）----
    * 只读查询：失败一律回 `{ok:false,error}`，面板据此保持原底色（用户口径：未查明不改色）。 */
   [MSG.ENTITY_LOOKUP]: (msg, sender) => {
     const name = String((msg && msg.name) || '').trim();
@@ -2019,9 +2030,6 @@ const HANDLERS = {
     }
     return p;
   },
-
-  /* ---- 【2026-12-14 · 优化四】开发者 ↔ 核准主体的直接控股关联（仅太极AI 推断，不是工商登记查询）---- */
-  [MSG.RELATION_LOOKUP]: (msg) => self.KH.Entity.relationLookup(msg || {}),
 
   /* ---- 【2.0.8.15 需求①】隐私政策链接正文（用户口径：打开链接明明有，判定却说没有）----
    * 内容脚本里的 fetch 按页面来源走 CORS，政策站点不会放行；这里用扩展来源抓 + 最长 14 天 / 200 条缓存，

@@ -8,7 +8,7 @@
  *   ② Key 只在本机：maskKey / scrub 脱敏，诊断里不出现 Key、地址与路径；
  *   ③ SSE 半包：一块拆成两次到达时不丢不重，注释行与 ping 不影响 data 拼接；
  *   ④ 失败可定位：无地址 / 无 Key 时 fail-closed 返回结构化步骤，不抛、不静默成功；
- *   ⑤ 公网旁路关闭：通道不是太极AI 时，深查 / 补法人明确失败而不是改道；
+ *   ⑤ 公网旁路关闭：深查通道未知/异常时明确失败而不是改道；同法人校验只走两条本地公开信息通道；
  *   ⑥ 设置页接线：三值切换、password 输入、保存后永不回填。
  */
 'use strict';
@@ -160,7 +160,7 @@ module.exports = async function run() {
     truthy(sw.indexOf('importScripts') >= 0, '后台要有 importScripts 段');
   });
 
-  await test('深查不再被通道锁死：非太极通道走「数据填入问题」，未知通道仍显式失败（2.0.20.1 · m09119）', () => {
+  await test('深查按通道分流；同法人核验不再保留太极AI兜底（2026-12-28）', () => {
     const ai = read('background/ai.js');
     falsy(ai.indexOf("publicOnly('AI 深查')") >= 0, '深查不再一刀切停用');
     falsy(ai.indexOf("publicOnly('对话')") >= 0, '对话不再过通道守卫（固定走太极）');
@@ -168,7 +168,8 @@ module.exports = async function run() {
     truthy(ai.indexOf('开发者/主体：') >= 0, '问题里要带开发者');
     truthy(ai.indexOf('out.via = ch') >= 0, '回执要标出走的是哪条通道（诊断用）');
     const ent = read('background/entity.js');
-    truthy(ent.indexOf('当前不是太极AI') >= 0, '补法人仍按通道守卫');
+    falsy(/KhTaiji|repOf\(|relationOf\(|fromAi\(/.test(ent), '补法人不再调用太极AI：只查搜狗与水滴信用两条本地通道');
+    truthy(ent.indexOf('水滴信用暂时无法查询') >= 0 && ent.indexOf('搜狗移动版暂时无法访问') >= 0, '两条本地通道仍保留可读的失败提示');
   });
 
   await test('★ B1 收口（2.0.20）：脏通道值不回落太极AI，空值才回默认，后台显式报错', () => {
@@ -191,7 +192,8 @@ module.exports = async function run() {
     falsy(ai.indexOf('只在太极AI 通道下可用') >= 0, '三件里不许再有通道拦截文案');
     falsy(read('background/service-worker.js').indexOf('webAiOnly') >= 0, '自定义网页 AI 已下架，守卫一并删除');
     const ent = read('background/entity.js');
-    truthy(ent.indexOf("ai.channel !== 'taiji'") >= 0, '补法人仍按通道守卫');
+    falsy(ent.indexOf("ai.channel !== 'taiji'") >= 0, '法人核验不再留有太极AI 通道分支');
+    falsy(/fromAi|repOf|relationOf/.test(ent), '法人/股权关联的 AI 推断入口已退场');
   });
 
   await test('设置页接线：九问卡、password 输入、两值切换、保存后永不回填', () => {
@@ -239,7 +241,7 @@ module.exports = async function run() {
   await test('隐私披露：PRIVACY.md 写明九问通路与「明确失败而不是改道」', () => {
     const pv = read('PRIVACY.md');
     truthy(pv.indexOf('九问 Bot API') >= 0);
-    truthy(pv.indexOf('明确失败而不是改道') >= 0);
+    truthy(pv.indexOf('明确失败而不是改道') >= 0, '异常通道要明确失败而不是改道到公网');
     truthy(pv.indexOf('不进导出、不进分享码') >= 0);
   });
 };

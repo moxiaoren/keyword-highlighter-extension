@@ -29,6 +29,9 @@
     /* 【2.0.22.15 · 用户纠正】默认展开/收起是每张卡片各自的设置，不再有全局默认。
      * 旧版曾短暂把 `cardsCollapsed` 放在这里；读到即删除，避免旧全局值继续残留或误生效。 */
     'importantNote.cardsCollapsed',
+    /* 【2026-12-28 用户口径】股权关联只能靠 AI 推测、不是确切证据：整条链路下线。
+     * 读到旧值即忽略，配置写回时物理清除；不开新开关、不迁移为其它字段。 */
+    'importantNote.equityCheck',
     'highlightStyle.defaultBorderColor',  // CSS.highlights 不支持边框
     'highlightStyle.defaultBorderWidth',
     'highlightStyle.defaultBorderRadius'  // 旧默认值含 typo 'iat::3px'
@@ -225,11 +228,11 @@
   function pinRanks(item, pins) { return pinRankOf(item, pins); }
 
   /* ---- 法人查询的联网通道开关（2.0.16.7 · 用户 m20763：「这种链路可以选择打开和关闭」）----
-   * 三条通道各自能关：搜狗移动版企业卡 / 水滴信用企业信息 / 太极AI 兜底。
+   * 两条本地通道各自能关：搜狗移动版企业卡 / 水滴信用企业信息（同法人校验不再用太极AI 推断）。
    * 口径：**只有明确的 false 算关**，缺键与坏值一律按开 —— 关通道是用户主动的动作，
    * 不该被一个脏值静默打开或静默关掉；全关也是合法配置（面板会如实写「所有通道都已关闭」）。 */
-  const ENTITY_CHANNEL_KEYS = ['sogou', 'shuidi', 'ai'];
-  const ENTITY_CHANNEL_DEFAULT = { sogou: true, shuidi: true, ai: true };
+  const ENTITY_CHANNEL_KEYS = ['sogou', 'shuidi'];
+  const ENTITY_CHANNEL_DEFAULT = { sogou: true, shuidi: true };
   function normalizeEntityChannels(raw) {
     const src = (raw && typeof raw === 'object' && !Array.isArray(raw)) ? raw : {};
     const out = {};
@@ -477,14 +480,9 @@
          * 默认关：公开渠道经常查不到（未登录 / 验证 / 改版），用户要求改成可选打开；
          * 关着时面板不发起任何查询，也不写「未查明」标记。 */
         entityCheck: false,
-        /* 【2026-12-14 · 优化四】股权直接关联核验（默认开，仅在总闸 entityCheck 打开且太极AI 通道开启时生效）。
-         * 仅用太极AI 推断，面板必须标「AI 推断，仅供参考」；拿不准时回 unknown，不改色。 */
-      /* 【2026-12-14 · 用户补充】股权关联只能由 AI 推断，不是工商登记事实：
-       * 默认关闭，用户主动开启后才查询，且结果不参与、不改写原有同法人校验判定。 */
-      equityCheck: false,
-        /* 【2.0.16.7 · 用户 m20763】联网通道各自能关（2.0.19 起搜狗 / 太极AI，2026-12-28 增水滴信用，默认全开）：
+        /* 【2.0.16.7 · 用户 m20763】联网通道各自能关（搜狗 / 水滴信用两条本地公开信息，默认全开）：
          * 关掉的通道一个请求都不发；全关时面板写「法人通道都已关闭」。 */
-        entityChannels: { sogou: true, shuidi: true, ai: true },
+        entityChannels: { sogou: true, shuidi: true },
         /* 【2.0.17.3 · 用户 m25410】主标题 / 图标的 AI 深查**固定自动做**，不用手动点。
          * 默认开；每条卡只查一次、结果按「名称 + 图标指纹」缓存最长 14 天（`Risk.cacheKey`）。
          * 关掉后不自动发请求，卡上只保留本地词库的结论。 */
@@ -632,7 +630,7 @@
     pinRanks,
     NOTE_PIN_MAX,
 
-    /** 【2.0.16.7 · m20763】法人查询四条通道的开关归一与常量（设置页 / 后台竞速 / 面板共用一份） */
+    /** 【2.0.16.7 · m20763】同法人查询两条本地通道的开关归一与常量（设置页 / 后台并发 / 面板共用一份） */
     normalizeEntityChannels,
     ENTITY_CHANNEL_KEYS,
     ENTITY_CHANNEL_DEFAULT,
@@ -779,7 +777,9 @@
       if (cfg.importantNote) {
         const wantCh = normalizeEntityChannels(cfg.importantNote.entityChannels);
         const nowCh = cfg.importantNote.entityChannels;
-        if (!nowCh || typeof nowCh !== 'object' || ENTITY_CHANNEL_KEYS.some((k) => nowCh[k] !== wantCh[k])) {
+        if (!nowCh || typeof nowCh !== 'object'
+          || ENTITY_CHANNEL_KEYS.some((k) => nowCh[k] !== wantCh[k])
+          || Object.keys(nowCh).some((k) => ENTITY_CHANNEL_KEYS.indexOf(k) < 0)) {
           cfg.importantNote.entityChannels = wantCh;
           if (nowCh !== undefined) changed.invalid.push('importantNote.entityChannels');
         }

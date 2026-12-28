@@ -1,5 +1,5 @@
 /* tests/specs/risk-paging-entity.test.js — 跨页/并发下的深查与法人核验（2.0.24.9）
- * 用户场景：结果还没回来就翻到下一页，后来再切回这一条；结果必须能回填，且不能重复发给 AI/搜狗。
+ * 用户场景：结果还没回来就翻到下一页，后来再切回这一条；结果必须能回填，且不能重复发给 AI/搜狗/水滴信用。
  * 这里锁的是面板内存与后台缓存两条链路的执行行为，不只做源码字符串断言。
  */
 'use strict';
@@ -21,8 +21,8 @@ if (!elProto.remove) elProto.remove = function () { if (this.parentNode) this.pa
 const detach = (n) => { if (n && n.parentNode) n.parentNode.removeChild(n); };
 
 /* 独立沙盒加载后台 entity.js：storage.get 做深拷贝并用延迟打乱时序，更接近真实 MV3 storage。 */
-function loadEntity() {
-  const mem = {};
+function loadEntity(seedMem) {
+  const mem = seedMem || {};
   let gets = 0;
   let sets = 0;
   const clone = (v) => v === undefined ? undefined : JSON.parse(JSON.stringify(v));
@@ -41,18 +41,27 @@ function loadEntity() {
           sets += 1;
           await delay();
           Object.assign(mem, clone(obj));
+        },
+        async remove(keys) {
+          sets += 1;
+          await delay();
+          [].concat(keys).forEach((k) => { delete mem[k]; });
         }
       }
     }
   };
-  const repWaiters = new Map();
-  const relWaiters = new Map();
-  const calls = { rep: [], rel: [] };
+  const localWaiters = new Map();
+  const calls = { local: [], rep: [], rel: [] };
+  const jsonRes = (name, rep) => ({
+    ok: true, status: 200, type: 'basic',
+    text: async () => JSON.stringify({ status: 0, data: { list: [{ company_name: name, legal_person: rep, company_status: '存续' }] } })
+  });
   const kh = {
     Config: {
       load: async () => ({
         config: {
-          importantNote: { entityChannels: { sogou: false, shuidi: false, ai: true } },
+          /* 故意带上旧 ai:true：必须被忽略，只走水滴信用本地通道。 */
+          importantNote: { entityChannels: { sogou: false, shuidi: true, ai: true, equityCheck: true } },
           ai: { channel: 'taiji' }
         }
       })
@@ -61,15 +70,23 @@ function loadEntity() {
   const sandbox = {
     console, chrome,
     setTimeout, clearTimeout, AbortController: AbortController,
-    fetch: async () => { throw new Error('单测不联网'); },
+    fetch: async (url) => {
+      const u = String(url);
+      if (u.indexOf('shuidi.cn') < 0) throw new Error('单测只允许本地水滴信用假响应：' + u);
+      const name = new URL(u).searchParams.get('keywords');
+      calls.local.push(name);
+      return new Promise((resolve, reject) => {
+        localWaiters.set(name, { resolve: (rep) => resolve(jsonRes(name, rep)), reject });
+      });
+    },
     KhTaiji: {
-      repOf(name) {
+      async repOf(name) {
         calls.rep.push(name);
-        return new Promise((resolve, reject) => repWaiters.set(name, { resolve, reject }));
+        return { ok: true, rep: 'AI 不应被采用' };
       },
-      relationOf(a, b) {
+      async relationOf(a, b) {
         calls.rel.push([a, b]);
-        return new Promise((resolve, reject) => relWaiters.set([a, b].join('|'), { resolve, reject }));
+        return { ok: true, relation: 'related', reason: '不应出现' };
       }
     },
     KH: kh
@@ -78,7 +95,7 @@ function loadEntity() {
   vm.createContext(sandbox);
   vm.runInContext(read('src/core/text-norm.js'), sandbox, { filename: 'src/core/text-norm.js' });
   vm.runInContext(read('background/entity.js'), sandbox, { filename: 'background/entity.js' });
-  return { Entity: sandbox.KH.Entity, mem, calls, repWaiters, relWaiters, counts: () => ({ gets, sets }) };
+  return { Entity: sandbox.KH.Entity, mem, calls, localWaiters, counts: () => ({ gets, sets }) };
 }
 
 /* 拍一张抓取表卡片：主标题/图标/开发者/包名齐全才会触发自动 AI 深查。 */
@@ -98,7 +115,7 @@ function makeCard(H, KH, title, dev) {
 module.exports = async function run() {
   const { KH } = require('../bootstrap');
   const originalChrome = global.chrome;
-  const freshPanel = () => Object.assign({}, KH.ImportantNote.panel, { cfg: { importantNote: { entityCheck: true, equityCheck: false, riskAuto: true }, ai: { channel: 'taiji' } } });
+  const freshPanel = () => Object.assign({}, KH.ImportantNote.panel, { cfg: { importantNote: { entityCheck: true, equityCheck: true, riskAuto: true }, ai: { channel: 'taiji' } } });
 
   suite('2.0.24.9 · 跨页与并发：AI 深查 / 法人核验闭环');
 
@@ -292,36 +309,38 @@ module.exports = async function run() {
     }
   });
 
-  await test('★ 后台法人查询：同公司并发只调用一次搜狗/AI；两家不同公司同时完成时不互相覆盖缓存', async () => {
+  await test('★ 后台法人查询：仅水滴本地通道并发；同公司只发一次，两家不同公司不互相覆盖缓存，绝不调用 AI', async () => {
     const box = loadEntity();
     const E = box.Entity;
     try {
       const a1 = E.lookup({ name: '甲科技有限公司' });
       const a2 = E.lookup({ name: '甲科技有限公司' });
       truthy(a1 === a2, '同一公司在途必须返回同一个 Promise');
-      for (let i = 0; i < 80 && !box.repWaiters.has('甲科技有限公司'); i++) await sleep(2);
-      eq(box.calls.rep.length, 1, '同公司并发只能真正问一次 AI');
+      for (let i = 0; i < 80 && !box.localWaiters.has('甲科技有限公司'); i++) await sleep(2);
+      eq(box.calls.local.filter((n) => n === '甲科技有限公司').length, 1, '同公司并发只能真正请求一次本地通道');
       const b1 = E.lookup({ name: '乙科技有限公司' });
-      await sleep(8);
-      /* 乙的缓存快照已在甲写盘前读走；AI 网络层串行，等甲完成后乙才真正发出。 */
-      box.repWaiters.get('甲科技有限公司').resolve({ ok: true, rep: '张三' });
+      for (let i = 0; i < 80 && !box.localWaiters.has('乙科技有限公司'); i++) await sleep(2);
+      eq(box.calls.local.length, 2, '两家不同公司的本地查询互不等待，各发一次');
+      /* 乙先回来：验证并发写缓存不会覆盖，也不要求谁先谁后。 */
+      box.localWaiters.get('乙科技有限公司').resolve('李四');
+      const rb = await b1;
+      truthy(rb && rb.ok && rb.rep === '李四' && rb.source === 'shuidi', '乙公司应返回水滴信用法人李四');
+      box.localWaiters.get('甲科技有限公司').resolve('张三');
       const [ra1, ra2] = await Promise.all([a1, a2]);
       eq(ra1.rep, '张三');
       eq(ra2.rep, '张三');
-      for (let i = 0; i < 200 && !box.repWaiters.has('乙科技有限公司'); i++) await sleep(2);
-      eq(box.calls.rep.length, 2, '甲完成后乙的 AI 请求应接着发出');
-      box.repWaiters.get('乙科技有限公司').resolve({ ok: true, rep: '李四' });
-      const rb = await b1;
-      truthy(rb && rb.ok && rb.rep === '李四', '乙公司应返回 AI 人名');
+      eq(ra1.source, 'shuidi', '来源如实标水滴信用');
       const cache = box.mem.khEntityCacheV2 || {};
       const keys = Object.keys(cache);
       eq(keys.length, 2, '两家公司的结果都必须留在缓存，后写者不得覆盖先写者');
       eq(Object.keys(cache).map((k) => cache[k].rep).sort().join(','), '张三,李四', '两家结果都要保留原名对应的法人');
-      eq(box.calls.rep.length, 2, '两次后台入口但只发两条网络请求');
+      eq(box.calls.local.length, 2, '两次后台入口但只发两条本地请求');
+      eq(box.calls.rep.length + box.calls.rel.length, 0, '旧 ai:true 与 equityCheck 配置都必须忽略，零 AI 推断调用');
       /* 结果已落缓存：再次查询应命中缓存不再发请求。 */
       const ra3 = await E.lookup({ name: '甲科技有限公司' });
       truthy(ra3 && ra3.ok && ra3.rep === '张三' && ra3.cached === true, '再次查询应命中缓存');
-      eq(box.calls.rep.length, 2, '缓存命中不得再调用 AI');
+      eq(box.calls.local.length, 2, '缓存命中不得再调用任何本地通道');
+      eq(box.calls.rep.length + box.calls.rel.length, 0, '缓存命中也不得触发 AI 推断');
     } finally { /* 无后台定时器需清 */ }
   });
 
@@ -345,97 +364,44 @@ module.exports = async function run() {
     eq(box.calls.rep.length, 0, '缓存命中不得触发AI查询');
   });
 
-  await test('★ 后台关联核验：同公司对并发只问一次 AI，结果落盘后复用；不同公司对结果串行合并', async () => {
-    const box = loadEntity();
-    const E = box.Entity;
-    const r1 = E.relationLookup({ a: '甲公司', b: '乙公司' });
-    const r2 = E.relationLookup({ a: '乙公司', b: '甲公司' });
-    truthy(r1 === r2, '同一对公司的在途应复用同一 Promise（名称顺序无关）');
-    for (let i = 0; i < 80 && !box.relWaiters.has('甲公司|乙公司'); i++) await sleep(2);
-    eq(box.calls.rel.length, 1, '同公司对并发只能真正调用一次 AI');
-    const r3 = E.relationLookup({ a: '丙公司', b: '丁公司' });
-    for (let i = 0; i < 80 && !box.relWaiters.has('丙公司|丁公司'); i++) await sleep(2);
-    eq(box.calls.rel.length, 2);
-    box.relWaiters.get('丙公司|丁公司').resolve({ ok: true, relation: 'none', reason: '未发现直接控股关系' });
-    const rr3 = await r3;
-    truthy(rr3 && rr3.ok && rr3.relation === 'none', '丙丁应得到未发现关联');
-    box.relWaiters.get('甲公司|乙公司').resolve({ ok: true, relation: 'holding', reason: '甲直接控股乙' });
-    const [a, b] = await Promise.all([r1, r2]);
-    eq(a.relation, 'related');
-    eq(b.relation, 'related');
-    const cache = box.mem.khEntityRelationCacheV1 || {};
-    eq(Object.keys(cache).length, 2, '两组关系结果都要留在同一个缓存，不得互相覆盖');
-    const again = await E.relationLookup({ a: '乙公司', b: '甲公司' });
-    truthy(again && again.cached === true && again.relation === 'related', '再次查询应命中关系缓存');
-    eq(box.calls.rel.length, 2, '缓存命中不得重复调用 AI');
-  });
-
-  await test('★ 后台关联缓存统一14天/200条：读时裁剪过期与最旧条目，命中关系仍可复用', async () => {
-    const box = loadEntity();
-    const E = box.Entity;
+  await test('★ AI 推断整体下线：后台无股权关联/法人补查入口，旧股权缓存物理清除，失效 AI 法人缓存剔除而本地结论保留', async () => {
     const now = Date.now();
-    const pairKey = ['甲公司', '乙公司'].sort().join('\u0001');
-    const seed = {};
-    seed[pairKey] = { relation: 'related', type: 'mutual', label: '相互持股', reason: '测试', source: 'ai', at: now + 1000 };
-    for (let i = 0; i < 205; i++) seed['seed' + i] = { relation: 'none', type: 'none', source: 'ai', at: now - i * 1000 };
-    seed.expired = { relation: 'related', type: 'mutual', source: 'ai', at: now - 15 * 24 * 3600 * 1000 };
-    box.mem.khEntityRelationCacheV1 = seed;
-    const got = await E.relationLookup({ a: '甲公司', b: '乙公司' });
-    truthy(got && got.ok && got.relation === 'related' && got.cached === true, '裁剪时不能丢掉仍新鲜的关系结论');
-    const map = box.mem.khEntityRelationCacheV1;
-    eq(Object.keys(map).length, 200, '超过200条的关联缓存必须裁到200');
-    truthy(map[pairKey], '本次命中的较新关系保留');
-    truthy(!map['seed204'], '超过上限的最旧关系条目必须清理');
-    truthy(!map.expired, '超过14天的关系结论必须清理');
-    eq(box.calls.rel.length, 0, '关系缓存命中不得触发AI查询');
+    const box = loadEntity({
+      khEntityRelationCacheV1: { '甲|乙': { relation: 'related', source: 'ai', type: 'mutual', at: now } },
+      khEntityCacheV2: {
+        oldAi: { rep: '旧推断', source: 'ai', ai: true, at: now, name: '旧AI公司' },
+        localOk: { rep: '张三', source: 'shuidi', at: now, name: '本地公司' }
+      }
+    });
+    const E = box.Entity;
+    try {
+      falsy(typeof E.relationLookup === 'function', '后台不再提供股权关联查询入口');
+      falsy(typeof E.fromAi === 'function', '后台不再提供 AI 补法人入口');
+      falsy(typeof E.fromAiRelation === 'function', '后台不再提供 AI 股权关系入口');
+      truthy(typeof E.lookup === 'function' && typeof E.fromShuidi === 'function' && typeof E.fromSogouM === 'function', '两本地通道和同法人入口仍保留');
+      await E.purgeRetiredCaches();
+      truthy(!Object.prototype.hasOwnProperty.call(box.mem, 'khEntityRelationCacheV1'), '升级/启动清理必须物理删除旧股权关联缓存键');
+      const cache = box.mem.khEntityCacheV2 || {};
+      falsy(cache.oldAi, '旧 AI 法人推断必须剔除');
+      truthy(cache.localOk && cache.localOk.rep === '张三' && cache.localOk.source === 'shuidi', '仍有效的本地公开信息结论要保留');
+      eq(box.calls.rep.length + box.calls.rel.length, 0, '清理过程绝不调用 AI');
+    } finally { /* 无定时器 */ }
   });
 
-  await test('★ 面板关联核验：在途 Promise 复用、销毁后清在途表，迟到回执不写缓存', async () => {
+  await test('★ 面板/协议/配置同步下线：没有股权查询方法或消息，旧 equityCheck/ai 通道写回时清零', async () => {
     const p = freshPanel();
-    p._relCache = new Map();
-    p._relPending = new Map();
-    p._relTimeoutMs = 5000;
-    p._relCacheTTL = 60000;
-    p._entCache = new Map();
-    p._entPending = new Map();
-    p._entCacheTTL = 60000;
-    p.epoch = 3;
-    const sent = [];
-    global.chrome = {
-      runtime: { lastError: null, sendMessage(m, cb) { sent.push({ m, cb }); } },
-      storage: { local: {} }
-    };
-    try {
-      p._entCache.set('甲公司', { rep: '张三', source: 'ai' });
-      p._entCache.set('乙公司', { rep: '李四', source: 'ai' });
-      const a = p.lookupRelation('甲公司', '乙公司');
-      const b = p.lookupRelation('甲公司', '乙公司');
-      truthy(a === b, '同一对关系在途应复用 Promise');
-      eq(sent.length, 1, '只发一条后台关系核验');
-      p.destroy();
-      eq(p._relPending.size, 0, '销毁后清空关系在途表');
-      eq(p._entPending.size, 0, '销毁后清空法人核验在途表');
-      sent[0].cb({ ok: true, relation: 'related', type: 'same-controller', source: 'ai', reason: '旧面板的回执' });
-      await a; await b;
-      eq(p._relCache.size, 0, '销毁后的迟到关系回执不得写进已清空的缓存');
-      const c = freshPanel();
-      c._relCache = new Map();
-      c._relPending = new Map();
-      c._entCache = new Map();
-      c._entPending = new Map();
-      c.epoch = 0;
-      sent.length = 0;
-      const p1 = c.lookupRelation('甲', '乙');
-      const p2 = c.lookupRelation('甲', '乙');
-      truthy(p1 === p2);
-      const before = sent.length;
-      sent[before - 1].cb({ ok: true, relation: 'none', type: 'none', source: 'ai', reason: '无' });
-      const got = await p1;
-      truthy(got && got.relation === 'none', '未销毁面板应正常拿到结果');
-      const again = await c.lookupRelation('甲', '乙');
-      truthy(again && again.relation === 'none');
-      eq(sent.length, before, '同关系再次请求命中面板缓存，不再发后台');
-    } finally { global.chrome = originalChrome; }
+    falsy(typeof p.lookupRelation === 'function', '面板不得再暴露 lookupRelation');
+    falsy(typeof KH.MSG.ENTITY_RELATION === 'string', '协议不得再保留股权关联消息');
+    const channels = KH.Config.normalizeEntityChannels({ sogou: true, shuidi: false, ai: true, equityCheck: true });
+    eq(JSON.stringify(channels), JSON.stringify({ sogou: true, shuidi: false }), '旧 ai/equityCheck 字段不得进入归一后的通道配置');
+    const ent = read('background/entity.js');
+    falsy(/lookupRelation|fromAiRelation|relationLookup/.test(ent), '后台源码不得残留股权关联/旧 AI 法人入口');
+    const proto = read('src/core/protocol.js');
+    falsy(/ENTITY_RELATION|RELATION_LOOKUP|ENTITY_AI/.test(proto), '协议不得残留股权关联/旧 AI 法人消息');
+    const note = read('src/features/important-note.js');
+    falsy(/lookupRelation|_relCache|_relPending/.test(note), '面板不得残留股权关联缓存或在途表');
+    const optHtml = read('options/options.html');
+    falsy(/pf-noteEquityCheck|pf-ent-ai"/.test(optHtml), '设置页不得残留股权关联或同法人 AI 开关');
   });
 
   await test('★ AI 深查：带有效结论的旧条目即使残留 error 也显示结论；纯临时 error 不持久化', async () => {

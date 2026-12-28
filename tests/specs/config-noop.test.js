@@ -356,7 +356,7 @@ module.exports = async function run() {
       /* T52：`imgOcr` 已从 UI_ONLY_KEYS 摘掉（回归 F1，见上面它的反向守卫），故不在本表；
        * 它的分类由那条动态守卫钉着，不是靠这里的静态读点清单。 */
       const re = /(?:cfg|config|normalized|state\.config)\.(?:importantNote|notePanelWidth|noteCardStyle)\b/;
-      /* 【2.0.16.7】background/entity.js 读的是 importantNote.entityChannels（四条法人通道开关）：
+      /* 【2.0.16.7】background/entity.js 读的是 importantNote.entityChannels（2026-12-28 起仅搜狗/水滴信用两条本地通道）：
        * 它是后台真实消费的行为开关，不是页面渲染输入，改它本来就不需要整页重建。 */
       const allowed = ['src/core/config.js', 'src/features/important-note.js', 'src/features/note-card.js',
         'options/options.js', 'background/entity.js'];

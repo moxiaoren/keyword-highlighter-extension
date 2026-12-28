@@ -314,7 +314,6 @@ const specs = [
   './specs/ocr-p1.test.js',
   /* 2026-12-15 · A-01：以下四份曾漏登记、从未由 npm test 执行。补登记不放宽任何用例；
    * 若既有用例已与现行产品契约漂移，必须查清真实回归还是断言过期后单独修，不得静默删除。 */
-  './specs/entity-relation.test.js',
   './specs/k71-r4-recheck.test.js',
   './specs/k75-r4-recheck.test.js',
   './specs/site-gate.test.js',

@@ -22,7 +22,8 @@ function loadEntity(opts) {
           if (typeof k === 'string') return { [k]: mem[k] == null ? undefined : JSON.parse(JSON.stringify(mem[k])) };
           return JSON.parse(JSON.stringify(mem));
         },
-        set: async (obj) => { Object.keys(obj).forEach((k) => { mem[k] = JSON.parse(JSON.stringify(obj[k])); }); }
+        set: async (obj) => { Object.keys(obj).forEach((k) => { mem[k] = JSON.parse(JSON.stringify(obj[k])); }); },
+        remove: async (keys) => { [].concat(keys).forEach((k) => { delete mem[k]; }); }
       }
     }
   };
@@ -36,7 +37,7 @@ function loadEntity(opts) {
       calls.push({ url: String(url), headers: (init && init.headers) || {}, redirect: init && init.redirect });
       return o.fetch(url, init);
     },
-    KH: { Config: o.config || { load: async () => ({ config: { importantNote: { entityChannels: o.channels || { sogou: false, shuidi: true, ai: false } } } }) } },
+    KH: { Config: o.config || { load: async () => ({ config: { importantNote: { entityChannels: o.channels || { sogou: false, shuidi: true } } } }) } },
     KhTaiji: o.taiji
   };
   sandbox.self = sandbox;
@@ -92,11 +93,14 @@ module.exports = async function run() {
     truthy(/暂时无法查询/.test(err) && /安全策略/.test(err), '被重定向拦住时是“暂时无法查询”，不是“查无此公司”：' + err);
   });
 
-  await test('★ 搜狗被重定向验证拦住时明确提示暂时失败；两路本地失败才允许太极AI兜底', async () => {
+  await test('★ 搜狗被重定向验证拦住时明确提示暂时失败；两本地通道失败也绝不调用太极AI（旧 ai:true 配置被忽略）', async () => {
     const calls = [];
     let aiHits = 0;
+    const now = Date.now();
+    const seed = { '南京大耳狗科技有限公司': { rep: '旧推断', source: 'ai', ai: true, at: now } };
     const opts = {
       calls: calls,
+      mem: { khEntityCacheV2: seed },
       channels: { sogou: true, shuidi: true, ai: true },
       fetch: async (url) => {
         if (String(url).indexOf('sogou.com') >= 0) return { type: 'opaqueredirect', status: 0, ok: false };
@@ -107,18 +111,20 @@ module.exports = async function run() {
     const { E, mem } = loadEntity(opts);
     E._sogouHeadstartMs = 5;
     const r = await E.lookup({ name: '南京大耳狗科技有限公司' });
-    truthy(r.ok && r.rep === '王五' && r.source === 'ai', '本地两路失败后由太极AI兜底，来源仍如实标 ai');
-    eq(aiHits, 1, 'AI 只调用一次');
+    falsy(r.ok, '两本地通道没查到就必须如实失败，不能拿 AI 推断补位');
+    eq(aiHits, 0, '同法人校验已彻底下线太极AI兜底，旧 ai:true 也不得调用');
     truthy(calls.some((c) => /sogou\.com/.test(c.url)) && calls.some((c) => /shuidi\.cn/.test(c.url)), '搜狗和水滴信用两路本地通道都保留并各自尝试');
+    truthy(String(r.error).indexOf('搜狗移动版暂时无法访问') >= 0, '错误里保留搜狗暂时失败的可读提示：' + r.error);
     const cached = mem.khEntityCacheV2 && mem.khEntityCacheV2['南京大耳狗科技有限公司'];
-    truthy(cached && cached.rep === '王五' && cached.ai === true, 'AI 结果标 ai 并按 AI 自己的 TTL 存');
+    truthy(cached && cached.miss && cached.soft === true && !cached.ai, '旧 AI 缓存被剔除且不再写入 AI 结论；暂时失败只短缓存');
+    falsy(cached && cached.rep, '失败缓存里不能残留旧 AI 的人名');
   });
 
-  await test('★ 本地两路失败且 AI 关闭：错误里说明搜狗暂时不可用；短缓存到期后重查确实重新发请求', async () => {
+  await test('★ 本地两路失败：错误里说明搜狗暂时不可用；短缓存到期后重查确实重新发请求', async () => {
     const calls = [];
     const { E, mem } = loadEntity({
       calls: calls,
-      channels: { sogou: true, shuidi: true, ai: false },
+      channels: { sogou: true, shuidi: true },
       fetch: async (url) => {
         if (String(url).indexOf('sogou.com') >= 0) return { type: 'opaqueredirect', status: 0, ok: false };
         return jsonRes({ status: 0, data: { list: [] } });
@@ -139,7 +145,7 @@ module.exports = async function run() {
     eq(calls.length, before + 2, '超过 soft TTL 后再查要重新尝试两路本地通道');
   });
 
-  await test('★ 搜狗失败但水滴信用全名精确命中：采用水滴信用法人，不白调太极AI', async () => {
+  await test('★ 搜狗失败但水滴信用全名精确命中：采用水滴信用法人，即使旧配置留着 ai:true 也不调太极AI', async () => {
     const calls = [];
     let aiHits = 0;
     const { E, mem } = loadEntity({

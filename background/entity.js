@@ -2,12 +2,13 @@
  * background/entity.js · 【2.0.8.8 需求③】免费免登陆查「法定代表人」
  * ----------------------------------------------------------------------------
  * 用户口径：「在免费免登陆渠道搜索这两个公司是否同法人」。
- * 通道（2026-12-28 起三条）：
+ * 通道（2026-12-28 起仅两条本地公开信息）：
  *   ① 搜狗移动版企业卡：m.sogou.com/web/searchList.jsp 的 HTML 里直接内联企业卡，
  *      纯 fetch、免登录、约 1 秒（见 parseCard / fromSogouM）；桌面版会 302 到验证码，别用；
  *   ② 水滴信用公开企业信息：shuidi.cn 搜索接口返回企业列表，按公司全名精确匹配后取法定代表人
  *      （source 标 shuidi；模糊项绝不采用）；
- *   ③ 太极AI 兜底（可选开关）：前两条本地公开数据都没结论时问模型，source 标 ai，面板上显示成推断值；
+ *   · 同法人校验不使用也不接受 AI 推断：两条本地公开信息都失败就如实返回，不把模型猜测当法人。
+ *     股权关联的 AI 推断已整体下线（2026-12-28 用户口径：需要确切证据，AI 推测没有意义）。
  *   · 爱企查与 360 两条通道已于 2.0.19 下线（用户口径「这两太不稳定」）：前者要登录态、
  *     经常撞人机验证；后者对冷门公司常把别家的法人安过来。
  *   · 解析必须「公司名紧贴法定代表人」（nearName 的 45 字 / 无公司名间隔口径），
@@ -21,7 +22,7 @@
  *   · 只认「法定代表人」这一个字段，**不判断股权/实际控制人**（同名法人 ≠ 同一实控人）；
  *   · 站点改版、验证码、反爬都会导致查不到 —— 查不到就如实返回 `ok:false`，
  *     由面板保持原样（用户口径：不改底色），绝不猜一个法人名出来；
- *   · 请求串行 + 1.2s 间隔，一次卡片刷新最多 2 个公司，不会打爆对方站点。
+ *   · 搜狗与水滴信用两路并发，一次卡片刷新最多 2 个公司；面板另有一层在途复用。
  * ========================================================================= */
 'use strict';
 
@@ -36,14 +37,9 @@
   /* 【2026-11-22】被拦 / 没登录 / 超时是**暂时性**失败，只记 2 分钟：以前一律记 6 小时，
    * 一次验证码就把这家公司锁半天，用户按提示重试也只能看到同一个「无法核实」。 */
   const SOFT_MISS_TTL_MS = 2 * 60 * 1000;
-  /* AI 兜底这一次请求的上限：和本地三家并发，超时就当它没答。 */
-  const AI_FALLBACK_MS = 8000;
-  /* 模型推断仍是缓存条目，与其他企业缓存一样最多 14 天，并继续带 ai 标记供界面区分来源。 */
-  const AI_TTL_MS = 14 * 24 * 3600 * 1000;
   const SOFT_MISS_RE = /验证|没登录|被拦|拦截|超时|安全策略|重定向|暂时|稍后|频繁|繁忙|限流|风控|改版|异常|没打开|没发出去/;
   const MAX_ENTRIES = 200;
   const TIMEOUT_MS = 12000;
-  const GAP_MS = 1200;
   const MAX_HTML = 400000;
   const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
 
@@ -70,21 +66,6 @@
   }
 
   /* ---------------- 网络 ---------------- */
-
-  let queue = Promise.resolve();
-  let lastAt = 0;
-
-  /** 串行 + 最小间隔：两张卡同时缺数据时排队，不要并发打同一个站点。 */
-  function serial(fn) {
-    const run = queue.then(async () => {
-      const wait = Math.max(0, lastAt + GAP_MS - Date.now());
-      if (wait) await new Promise((r) => setTimeout(r, wait));
-      lastAt = Date.now();
-      return fn();
-    });
-    queue = run.catch(() => {});
-    return run;
-  }
 
   async function getHtml(url, ua, extraHeaders) {
     const ctrl = (typeof AbortController === 'function') ? new AbortController() : null;
@@ -271,8 +252,6 @@
   const SOGOU_M_URL = 'https://m.sogou.com/web/searchList.jsp?keyword=';
   const SOGOU_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15'
     + ' (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
-  /* 搜狗先跑多久：纯 fetch 约 1 秒出结论，1.5 秒还没动静就说明被拖住/被拦，放别的通道上。 */
-  const SOGOU_HEADSTART_MS = 1500;
   const CARD_GAP = 200;
   const COMPANY_FULL = /[\u4e00-\u9fa5]{2,20}(?:股份有限公司|有限责任公司|有限公司|集团)/g;
 
@@ -441,30 +420,6 @@
     return { rep: rep, source: 'shuidi', url: url };
   }
 
-  /**
-   * 【2.0.16】第四条通道：太极AI 补法人。只在搜狗这条主通道没结论时才有意义。
-   * 模型会「猜」，所以结果必须过 personOk 再交出去，source 标成 'ai' —— 面板上一眼能看出这是推断值。
-   */
-  async function fromAi(name) {
-    /* 【2.0.20】九问/自定义通道下不要偷偷改走公网 AI 补法人（评审 B2）。 */
-    try {
-      const got = await self.KH.Config.load();
-      const ai = ((got && got.config) || got || {}).ai || {};
-      if (ai.channel && ai.channel !== 'taiji') {
-        throw new Error('当前不是太极AI 通道，这一项不走公网 AI 补法人（需要时请到设置页切回太极AI）');
-      }
-    } catch (e) {
-      if (e && e.message && e.message.indexOf('当前不是太极AI') === 0) throw e;
-    }
-    const T = self.KhTaiji;
-    if (!T || typeof T.repOf !== 'function') throw new Error('太极AI 通道没加载');
-    const res = await T.repOf(name, AI_FALLBACK_MS);
-    if (!res || !res.ok || !res.rep) throw new Error((res && res.error) || 'AI 没给出人名');
-    const rep = String(res.rep).trim();
-    if (!personOk(rep, '')) throw new Error('AI 给的不是人名');
-    return { rep: rep, source: 'ai' };
-  }
-
   /* ---------------- 缓存 ---------------- */
 
   /* 【2.0.15 · P6】读的时候就清过期条目：原来只在命中判定里看 TTL，
@@ -483,7 +438,9 @@
     let dirty = false;
     for (const k of Object.keys(map)) {
       const v = map[k];
-      const ttl = v && v.miss ? (v.soft ? SOFT_MISS_TTL_MS : MISS_TTL_MS) : (v.ai ? AI_TTL_MS : TTL_MS);
+      /* 旧版把太极AI 猜测的法人也存在这里（ai:true / source:'ai'）；补法人下线后旧推断不再复用。 */
+      if (v && (v.ai || v.source === 'ai')) { delete map[k]; dirty = true; continue; }
+      const ttl = v && v.miss ? (v.soft ? SOFT_MISS_TTL_MS : MISS_TTL_MS) : TTL_MS;
       const live = v && (now - (v.at || 0)) < ttl;
       if (!live) { delete map[k]; dirty = true; }
     }
@@ -529,16 +486,16 @@
     });
   }
 
-  /* 【2026-12-28】通道开关三条（搜狗 / 水滴信用 / 太极AI）：只有明确的 false 算关，缺键/坏值一律按开。
+  /* 【2026-12-28】通道开关两条（搜狗 / 水滴信用）：只有明确的 false 算关，缺键/坏值一律按开。
    * 老配置里的 aiqicha / so360 键直接忽略（那两条已经下线）。 */
   async function readChannels() {
-    const DEF = { sogou: true, shuidi: true, ai: true };
+    const DEF = { sogou: true, shuidi: true };
     try {
       const C = (typeof self !== 'undefined' && self.KH && self.KH.Config) || null;
       if (!C || typeof C.load !== 'function') return DEF;
       const got = await C.load();
       const ch = (got && got.config && got.config.importantNote && got.config.importantNote.entityChannels) || {};
-      return { sogou: ch.sogou !== false, shuidi: ch.shuidi !== false, ai: ch.ai !== false };
+      return { sogou: ch.sogou !== false, shuidi: ch.shuidi !== false };
     } catch (e) { return DEF; }
   }
   Entity.readChannels = readChannels;
@@ -553,68 +510,49 @@
   async function lookupEntity(msg) {
     const name = String((msg && msg.name) || '').trim();
     if (!name) return { ok: false, error: '公司名为空' };
-    /* 单测把「搜狗先跑多久」压到毫秒级，否则每条 lookup 用例都要白等 1.5 秒。 */
-    const headstartMs = Number(Entity._sogouHeadstartMs) > 0 ? Number(Entity._sogouHeadstartMs) : SOGOU_HEADSTART_MS;
     const key = normName(name);
     const cache = await readCache();
     const hit = cache[key];
-    if (hit && hit.rep && (Date.now() - (hit.at || 0)) < (hit.ai ? AI_TTL_MS : TTL_MS)) {
+    if (hit && hit.rep && !hit.ai && hit.source !== 'ai' && (Date.now() - (hit.at || 0)) < TTL_MS) {
       return { ok: true, rep: hit.rep, source: hit.source || 'cache', cached: true, name: name };
     }
     /* 【2026-11-16】查不到也缓存：同一张卡反复重建、同一家公司在很多卡片里出现，
-     * 每次都连打搜狗 + 太极AI 太浪费，也容易被对方限速。 */
+     * 每次都连打搜狗 + 水滴信用太浪费，也容易被对方限速。 */
     if (hit && hit.miss && (Date.now() - (hit.at || 0)) < (hit.soft ? SOFT_MISS_TTL_MS : MISS_TTL_MS)) {
       return { ok: false, error: hit.error || '未查到', name: name, cached: true };
     }
     /* 只查单位：个人当主体时，面板那边直接按「本人就是法人」处理，不该来打网络。 */
     const errors = [];
-    /* 三条通道：搜狗移动版企业卡 / 水滴信用公开企业信息同时跑（都是本地公开数据），
-     * 都失败时太极AI 才按用户开关兜底（结果标 source:ai）。
-     * 任何本地通道先给出法定代表人就以本地为准；全失败不提前收工，等都放出去且都没有结论才返回失败。 */
-    /* 【2.0.16.7 · m20763】关掉的通道既不跑、也不计入「等齐」，所以全关要在起跑前就说清楚。 */
+    /* 只保留两条本地公开信息通道：搜狗移动版企业卡 / 水滴信用公开企业信息同时跑；
+     * 任一条先给出法定代表人就采用；两条都失败（或都没查到）才返回失败，不再询问太极AI。 */
+    /* 关掉的通道既不跑、也不计入「等齐」，全关在起跑前就说清楚。 */
     const chans = await readChannels();
-    const enabled = [chans.sogou, chans.shuidi, chans.ai].filter(Boolean);
+    const enabled = [chans.sogou, chans.shuidi].filter(Boolean);
     if (!enabled.length) return { ok: false, error: '所有法人通道都已关闭（在设置页「同法人校验」里打开）', name: name };
     const r = await new Promise(function (resolve) {
       let done = false;
-      let pending = 0;   /* 在途通道数 */
-      let opened = 0;    /* 已放出的通道数 */
-      const total = enabled.length;
+      let pending = enabled.length;
       const finish = function (out) {
         if (done) return;
         done = true;
         resolve(out || null);
       };
-      /* AI 兜底结果先存着：本地任何一家先给结论就以本地为准（站点值 > 模型推断）。 */
-      let aiOut = null;
-      const maybeDone = function () {
-        if (!done && pending === 0 && opened >= total) finish(aiOut);
-      };
-      const run = function (ch, direct) {
-        const p = direct ? Promise.resolve().then(function () { return ch(name); })
-          : serial(function () { return ch(name); });
-        p.then(function (out) {
+      const run = function (ch) {
+        Promise.resolve().then(function () { return ch(name); }).then(function (out) {
           if (out && out.rep) { finish(out); return; }
           pending -= 1;
-          maybeDone();
+          if (!done && pending === 0) finish(null);
         }).catch(function (err) {
           errors.push(String((err && err.message) || err));
           pending -= 1;
-          maybeDone();
+          if (!done && pending === 0) finish(null);
         });
       };
-      if (chans.sogou) { pending += 1; opened += 1; run(fromSogouM, true); }
-      if (chans.shuidi) { pending += 1; opened += 1; run(fromShuidi, true); }
-      /* 太极AI 等本地通道先手（本地都关掉就没必要白等）；关掉的直接跳过。 */
-      const startLater = function () {
-        if (done) return;
-        if (chans.ai) { pending += 1; opened += 1; run(fromAi, false); }
-      };
-      if ((chans.sogou || chans.shuidi) && headstartMs > 0) setTimeout(startLater, headstartMs);
-      else startLater();
+      if (chans.sogou) run(fromSogouM);
+      if (chans.shuidi) run(fromShuidi);
     });
     if (r && r.rep) {
-      await writeCache(key, { rep: r.rep, source: r.source, at: Date.now(), name: name, ai: r.source === 'ai' });
+      await writeCache(key, { rep: r.rep, source: r.source, at: Date.now(), name: name });
       return { ok: true, rep: r.rep, source: r.source, name: name };
     }
     const errText = errors.join('；') || '查询失败';
@@ -638,134 +576,20 @@
   /* 本地通道也单独暴露：真机排障要看「搜狗/水滴信用这一步到底有没有打开/被拦」。 */
   Entity.fromSogouM = fromSogouM;
   Entity.fromShuidi = fromShuidi;
-  /* AI 兜底同样单测要直接打（不必真连站点）。 */
-  Entity.fromAi = fromAi;
-
-  /* ---------------- 【2026-12-14 · 优化四】股权直接关联（仅太极AI推断） ---------------- */
-  const REL_CACHE_KEY = 'khEntityRelationCacheV1';
-  const REL_TTL_MS = 14 * 24 * 3600 * 1000;
-  const REL_TO_STATE = {
-    mutual: { relation: 'related', label: '双方相互持股 / 互相控股' },
-    'same-controller': { relation: 'related', label: '双方被同一家公司或同一实际控制人控股' },
-    holding: { relation: 'related', label: 'A 直接控股 B' },
-    subsidiary: { relation: 'related', label: 'B 直接控股 A' },
-    none: { relation: 'none', label: '未发现直接控股关系' },
-    unknown: { relation: 'unknown', label: '未能判断' }
-  };
-  Entity.REL_TO_STATE = REL_TO_STATE;
-
-  let relCacheTail = Promise.resolve();
-  function relCacheTask(fn) {
-    const run = function () { return Promise.resolve().then(fn); };
-    const p = relCacheTail.then(run, run);
-    relCacheTail = p.then(function () {}, function () {});
-    return p;
-  }
-
-  async function readRelCache() {
-    return relCacheTask(async function () {
-      try {
-        const o = await chrome.storage.local.get(REL_CACHE_KEY);
-        const map = o && o[REL_CACHE_KEY];
-        if (!map || typeof map !== 'object') return {};
-        if (pruneRelCache(map, Date.now())) { try { await chrome.storage.local.set({ [REL_CACHE_KEY]: map }); } catch (e2) {} }
-        return map;
-      } catch (e) { return {}; }
-    });
-  }
-
-  function pruneRelCache(map, now) {
-    let dirty = false;
-    for (const k of Object.keys(map)) {
-      if (!map[k] || (now - (map[k].at || 0)) >= REL_TTL_MS) { delete map[k]; dirty = true; }
-    }
-    const keys = Object.keys(map);
-    if (keys.length > MAX_ENTRIES) {
-      keys.sort((a, b) => (map[a].at || 0) - (map[b].at || 0));
-      for (let i = 0; i < keys.length - MAX_ENTRIES; i++) { delete map[keys[i]]; dirty = true; }
-    }
-    return dirty;
-  }
-
-  async function writeRelCache(key, entry) {
-    return relCacheTask(async function () {
-      try {
-        const o = await chrome.storage.local.get(REL_CACHE_KEY);
-        const map = (o && o[REL_CACHE_KEY] && typeof o[REL_CACHE_KEY] === 'object') ? o[REL_CACHE_KEY] : {};
-        pruneRelCache(map, Date.now());
-        map[key] = entry;
-        pruneRelCache(map, Date.now());
-        await chrome.storage.local.set({ [REL_CACHE_KEY]: map });
-      } catch (e) { /* 写缓存失败不影响本次结果 */ }
-    });
-  }
-
-  async function fromAiRelation(a, b) {
-    try {
-      const got = await self.KH.Config.load();
-      const ai = ((got && got.config) || got || {}).ai || {};
-      if (ai.channel && ai.channel !== 'taiji') {
-        throw new Error('当前不是太极AI 通道，股权关联核验不走公网 AI（需要时请到设置页切回太极AI）');
-      }
-    } catch (e) {
-      if (e && e.message && e.message.indexOf('当前不是太极AI') === 0) throw e;
-    }
-    const T = self.KhTaiji;
-    if (!T || typeof T.relationOf !== 'function') throw new Error('太极AI 通道没加载');
-    const res = await T.relationOf(a, b, AI_FALLBACK_MS + 2000);
-    if (!res || !res.ok) throw new Error((res && res.error) || 'AI 没有给出关联结论');
-    const one = REL_TO_STATE[res.relation] || REL_TO_STATE.unknown;
-    return { relation: one.relation, type: res.relation || 'unknown', label: one.label, reason: String(res.reason || ''), source: 'ai', inferred: true };
-  }
 
   /**
-   * 查两家公司的直接控股关联。仅 AI 推断（source:'ai', inferred:true），不是工商登记结果。
-   * @param {{a:string,b:string}} msg
+   * 【2026-12-28 用户口径】AI 推断不是确切证据：同法人 AI 兜底与股权关联推断都整体下线。
+   * 升级/重启时清掉旧版本遗留的股权关联缓存；旧的 AI 法人缓存由 readCache 的 pruneEntityCache
+   * 按 `ai:true / source:'ai'` 当场剔除，保留仍有效的搜狗/水滴本地公开信息结论。
+   * 只清理已下线的缓存键与已失效条目，不触碰用户配置、笔记或仍可用的缓存。
    */
-  const RELATION_INFLIGHT = new Map();
-
-  async function relationLookupInner(msg) {
-    const a = String((msg && msg.a) || '').trim();
-    const b = String((msg && msg.b) || '').trim();
-    if (!a || !b) return { ok: false, error: '公司名为空' };
-    if (normName(a) === normName(b)) {
-      return { ok: true, relation: 'related', type: 'same-controller', label: '同一主体', reason: '公司名称归一后相同', source: 'name', inferred: false };
-    }
-    const key = [normName(a), normName(b)].sort().join('\u0001');
-    const cache = await readRelCache();
-    const hit = cache[key];
-    if (hit && hit.relation && (Date.now() - (hit.at || 0)) < REL_TTL_MS) {
-      return { ok: true, relation: hit.relation, type: hit.type || '', label: hit.label || '', reason: hit.reason || '', source: hit.source || 'ai', inferred: true, cached: true };
-    }
-    const chans = await readChannels();
-    if (!chans.ai) return { ok: false, error: '太极AI 通道已关闭（股权关联核验仅支持太极AI 推断）' };
-    let out;
+  Entity.purgeRetiredCaches = async function () {
     try {
-      out = await fromAiRelation(a, b);
-    } catch (err) {
-      return { ok: false, error: String((err && err.message) || err) };
-    }
-    if (out.relation !== 'unknown') {
-      await writeRelCache(key, { relation: out.relation, type: out.type, label: out.label, reason: out.reason, source: 'ai', at: Date.now() });
-    }
-    return Object.assign({ ok: true }, out);
-  }
-
-  Entity.relationLookup = function (msg) {
-    const a = String((msg && msg.a) || '').trim();
-    const b = String((msg && msg.b) || '').trim();
-    if (!a || !b) return Promise.resolve({ ok: false, error: '公司名为空' });
-    if (normName(a) === normName(b)) return relationLookupInner(msg);
-    const key = [normName(a), normName(b)].sort().join('\u0001');
-    const old = RELATION_INFLIGHT.get(key);
-    if (old) return old;
-    const p = relationLookupInner(msg);
-    RELATION_INFLIGHT.set(key, p);
-    const clear = function () { if (RELATION_INFLIGHT.get(key) === p) RELATION_INFLIGHT.delete(key); };
-    p.then(clear, clear);
-    return p;
+      const local = chrome && chrome.storage && chrome.storage.local;
+      if (local && typeof local.remove === 'function') await local.remove(['khEntityRelationCacheV1']);
+    } catch (e) { /* 存储不可用时不阻断安装/启动 */ }
+    try { await readCache(); } catch (e) { /* 同上 */ }
   };
-  Entity.fromAiRelation = fromAiRelation;
 
   self.KH = self.KH || {};
   self.KH.Entity = Entity;
