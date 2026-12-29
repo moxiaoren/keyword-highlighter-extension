@@ -152,19 +152,39 @@ function nearOk(k) {
 }
 
   /**
-   * 全量折叠 + **区间映射**：`foldTo(text).spans[i]` = 输出第 i 个字符来自原文的 `[start, end)`。
+   * 全量折叠 + **区间映射**：输出第 i 个字符来自原文的 `[starts[i], ends[i])`（Int32Array）。
    *
    * 为什么不直接 `String.replace()`：命中块要画在**原文**里（`OcrCopy.sentenceOf` 在原文上
    * `indexOf`），而折叠会删字符（空白/零宽）甚至加字符（`İ`.toLowerCase() 是两码）。
    * 逐字符记账是唯一不会错位的做法；这也正是本模块**不许**引入 NFKC 的原因（NFKC 的映射表
    * 不是逐字符可记账的）。
+   *
+   * 【性能】区间用两条 Int32Array 而不是「每字符一个小数组」：200k 字的 OCR 文本
+   * 后者要分配 20 万个小数组（几 MB 垃圾 + GC 停顿），前者只占 1.6MB 且 GC 不扫描。
+   * 快路径直接按字符码判 ASCII 可打印字符与常用 CJK：它们都不需要折叠，避免逐字符
+   * 跑正则与函数调用（30×10MB 浸泡时折叠本身曾是主线程热点之一）。
    */
-  function foldTo(text) {
+  function foldCompute(text) {
     const src = String(text == null ? '' : text);
     let out = '';
-    const spans = [];
+    const starts = [];
+    const ends = [];
     for (let i = 0; i < src.length; i += 1) {
       const c = src.charAt(i);
+      const code = src.charCodeAt(i);
+      /* 快路径：ASCII 可打印字符（除会折成括号的 < >）与常用 CJK 汉字折叠后不变 */
+      if (code > 0x20 && code < 0x7f && code !== 0x3c && code !== 0x3e) {
+        out += (code >= 0x41 && code <= 0x5a) ? String.fromCharCode(code + 32) : c;
+        starts.push(i);
+        ends.push(i + 1);
+        continue;
+      }
+      if (code >= 0x4e00 && code <= 0x9fff) {
+        out += c;
+        starts.push(i);
+        ends.push(i + 1);
+        continue;
+      }
       /* 换行：单个换行 = 版面折行（丢掉）；空行 = 真段落边界（插哨兵，不许跨段命中） */
       if (isNl(c)) {
         let j = i + 1;
@@ -180,7 +200,8 @@ function nearOk(k) {
           let end = k + 1;
           if (src.charAt(k) === '\r' && src.charAt(end) === '\n') end += 1;
           out += PARA_BREAK;
-          spans.push([i, end]);
+          starts.push(i);
+          ends.push(end);
           i = end - 1;
         }
         continue;
@@ -190,16 +211,45 @@ function nearOk(k) {
       const low = foldChar(c).toLowerCase();
       for (let k = 0; k < low.length; k += 1) {
         out += low.charAt(k);
-        spans.push([i, i + 1]);
+        starts.push(i);
+        ends.push(i + 1);
       }
     }
-    return { text: out, spans: spans };
+    return { text: out, starts: Int32Array.from(starts), ends: Int32Array.from(ends) };
+  }
+
+  /* 折叠结果的有界 LRU：`findInText/findAllInText` 会对同一段识别文本按「每个词、每个候选值」
+   * 反复查找；旧实现每次调用都把 20 万字全文重折一遍（30 份 PDF 时主线程成片长任务）。
+   * 预算按折叠后字符数计（1 字 ≈ 8B 区间 + 2B 文本）：60 万字 ≈ 6MB，超过按最旧淘汰；
+   * 单条超预算时至少保留这一条（当前正在查的文本）。`keyOf` 不走缓存，避免短词把长文本挤掉。 */
+  const FOLD_CACHE_MAX_CHARS = 600000;
+  const FOLD_CACHE_MAX_ENTRIES = 8;
+  const foldCache = new Map();
+  function foldTo(text) {
+    const raw = String(text == null ? '' : text);
+    const hit = foldCache.get(raw);
+    if (hit) {
+      foldCache.delete(raw);
+      foldCache.set(raw, hit);
+      return hit;
+    }
+    const rec = foldCompute(raw);
+    foldCache.set(raw, rec);
+    let chars = 0;
+    for (const r of foldCache.values()) chars += r.text.length;
+    while (foldCache.size > 1 && (foldCache.size > FOLD_CACHE_MAX_ENTRIES || chars > FOLD_CACHE_MAX_CHARS)) {
+      const k = foldCache.keys().next().value;
+      const v = foldCache.get(k);
+      foldCache.delete(k);
+      chars -= v.text.length;
+    }
+    return rec;
   }
 
   /** 全量规范形（L1 去空白 + L2 全半角 + L3 中英标点 + L4 去零宽 + L5 小写）—— 只用于判等/去重 */
   function keyOf(s) {
     /* 首尾的空行不改变"这是同一个值"，只有夹在两个值中间的段边界才有语义 */
-    return foldTo(s).text.replace(/^\u0001+|\u0001+$/g, '');
+    return foldCompute(s).text.replace(/^\u0001+|\u0001+$/g, '');
   }
 
   /**
@@ -249,11 +299,11 @@ function nearOk(k) {
       const at = folded.text.indexOf(key, from);
       if (at < 0) return null;
       if (!wantBoundary || hasBoundary(folded.text, at, key.length)) {
-        const s = folded.spans[at];
-        const e = folded.spans[at + key.length - 1];
+        const s = folded.starts[at];
+        const e = folded.ends[at + key.length - 1];
         /* 映射不到（理论上不会）就如实返回 null：宁可少画一个词块，也不许猜一个区间 */
-        if (!s || !e) return null;
-        return { start: s[0], end: e[1], text: raw.slice(s[0], e[1]), key: key };
+        if (s === undefined || e === undefined) return null;
+        return { start: s, end: e, text: raw.slice(s, e), key: key };
       }
       from = at + 1;
     }
@@ -289,11 +339,11 @@ function nearOk(k) {
       const at = folded.text.indexOf(key, from);
       if (at < 0) break;
       if (!wantBoundary || hasBoundary(folded.text, at, key.length)) {
-        const s = folded.spans[at];
-        const e = folded.spans[at + key.length - 1];
+        const s = folded.starts[at];
+        const e = folded.ends[at + key.length - 1];
         /* 映射不到就跳过这一处（同 findInText：宁可少画一个词块，也不许猜一个区间） */
-        if (s && e && e[1] > s[0]) {
-          out.push({ start: s[0], end: e[1], text: raw.slice(s[0], e[1]), key: key });
+        if (s !== undefined && e !== undefined && e > s) {
+          out.push({ start: s, end: e, text: raw.slice(s, e), key: key });
           from = at + key.length;
           continue;
         }

@@ -33,6 +33,23 @@
     return !!norm(a) && norm(a) === norm(b);
   }
 
+  /* 归一化字段表按数组身份缓存：`matchScopeAt` 每次 `@` 都要遍历全部已配字段，
+   * 旧实现在每笔 OCR 结果重算比对时重复 `norm()` 全部字段名（几十个字段 × 多词 × 多结果）。
+   * 规则快照里的字段表由 img-ocr 的 `scopeKnown` 缓存同一份数组，命中率稳定。 */
+  const knownNormCache = new WeakMap();
+  function knownNorm(known) {
+    if (!known || !known.length) return [];
+    const hit = knownNormCache.get(known);
+    if (hit) return hit;
+    const out = [];
+    for (const k of known) {
+      const target = norm(k);
+      if (target) out.push({ k: k, target: target });
+    }
+    knownNormCache.set(known, out);
+    return out;
+  }
+
   /* 括号 / 转义感知的顶层切分：正则分组、字符组、量词以及字段名括号里的
    * 逗号、顿号、分号、竖线都是正文，不是词条分隔符。设置页不加载 compiler.js，
    * 所以这个纯工具住在两边都加载的 scope.js。 */
@@ -42,6 +59,7 @@
    *  必须当普通字符，否则它后面的 `|应用截图#图` 会被整个吞进锚点，抓取字段与
    *  图片词的后续词条全部解析失败（用户 2026-12-25 的真实样例）。 */
   function matchedOpeners(s) {
+    if (!/[()（）\[\]【】{}]/.test(s)) return new Set();
     const paired = new Set();
     const stack = [];
     for (let i = 0; i < s.length; i++) {
@@ -61,10 +79,21 @@
     }
     return paired;
   }
+  const SPLIT_TOP_CACHE_MAX = 512;
+  const splitTopCache = new Map();
   /** 只在括号外、且未被 `\` 转义的分隔符处切开；各段 trim 并丢弃空段。 */
   function splitTop(raw, seps) {
     const s = String(raw == null ? '' : raw);
     const cut = String(seps == null ? '|' : seps);
+    /* 2.0.27：同一批字段串在启动评估/重建里会被反复切分（真实配置 98 个抓取字段），
+     * 按 (分隔符, 原文) 记忆化；返回浅拷贝，调用方改数组不会污染缓存。 */
+    const ck = cut + '\u0000' + s;
+    const cached = splitTopCache.get(ck);
+    if (cached) {
+      splitTopCache.delete(ck);
+      splitTopCache.set(ck, cached);
+      return cached.slice();
+    }
     const out = [];
     const stack = [];
     const paired = matchedOpeners(s);
@@ -90,7 +119,12 @@
       }
     }
     push(s.length);
-    return out;
+    if (splitTopCache.size >= SPLIT_TOP_CACHE_MAX) {
+      const oldest = splitTopCache.keys().next().value;
+      if (oldest !== undefined) splitTopCache.delete(oldest);
+    }
+    splitTopCache.set(ck, out);
+    return out.slice();
   }
 
   /** 在原文 `s` 的 `pos`（紧跟 @ 之后）按已配字段名做一次前缀匹配。
@@ -98,9 +132,9 @@
    *  另一个 @ 或词条分隔符上，避免把 `@承诺函^高价` 误认成合法指向。 */
   function matchScopeAt(s, pos, known) {
     let best = null;
-    for (const k of (known || [])) {
-      const target = norm(k);
-      if (!target) continue;
+    for (const entry of knownNorm(known)) {
+      const target = entry.target;
+      const k = entry.k;
       let i = pos, ti = 0;
       while (ti < target.length && i < s.length) {
         const ch = s[i];
@@ -120,6 +154,9 @@
 
   /** 最后一个位于括号外的指定字符；`说明（@承诺函|其他）` 里的 @ 不是指向。 */
   function lastTopLevelChar(s, target) {
+    if (!s || s.indexOf(target) < 0) return -1;
+    /* 无括号/转义时每个 target 都在顶层：直接取最后一个，不必逐字符扫 */
+    if (!/[\\()（）\[\]【】{}]/.test(s)) return s.lastIndexOf(target);
     const stack = [];
     const paired = matchedOpeners(s);
     let found = -1;
@@ -153,7 +190,24 @@
   /** 图片动态词的词条切分：`|｜` 永远是分隔符；普通逗号/顿号/分号只在
    *  **后缀或 @指向内部** 才保留（`@` 位置列表、`^` 锚点、`#期=` 别名、`#比=` 目标等）。
    *  旧实现无条件先切这些分隔符，会把 `开发者^甲,乙@承诺函` 拆成两条失效的词。 */
+  /* 解析结果缓存（按 known 数组身份 → 原文）：OCR 结果到达时会把同一条规则的词条
+   * 反复切分（每个已完成条目一次），旧实现每次重扫整串并逐个 @ 匹配字段名。
+   * 返回浅拷贝，调用方改数组不会污染缓存。 */
+  const needTokensCache = new WeakMap();
   function splitNeedTokens(raw, known) {
+    const list = known || [];
+    if (!list.length) return splitNeedTokensUncached(raw, list);
+    let per = needTokensCache.get(list);
+    if (!per) { per = new Map(); needTokensCache.set(list, per); }
+    const key = String(raw == null ? '' : raw);
+    const hit = per.get(key);
+    if (hit) return hit.slice();
+    const res = splitNeedTokensUncached(raw, list);
+    per.set(key, res);
+    if (per.size > 1000) per.delete(per.keys().next().value);
+    return res.slice();
+  }
+  function splitNeedTokensUncached(raw, known) {
     const list = known || [];
     const out = [];
     for (const chunk of splitTop(raw, '|｜')) {
@@ -300,7 +354,22 @@
    *  **唯一实现**：`KH.ImgOcr.splitScope` 只做转发（2.0.22 前是两份同构代码）。
    *  `text` 保留 `#表`（下游 `parseLabelSpec` 本来就会剥 `#`），`#比` 只作为标志带出、绝不进文本；
    *  `rest` 是"剩下的普通词"（诊断侧与旧调用方的兼容字段）。 */
+  const splitChipCache = new WeakMap();
   function splitChip(chip, known) {
+    const list = known || [];
+    if (!list.length) return splitChipUncached(chip, list);
+    let per = splitChipCache.get(list);
+    if (!per) { per = new Map(); splitChipCache.set(list, per); }
+    const key = String(chip == null ? '' : chip);
+    let res = per.get(key);
+    if (!res) {
+      res = splitChipUncached(chip, list);
+      per.set(key, res);
+      if (per.size > 1000) per.delete(per.keys().next().value);
+    }
+    return Object.assign({}, res, { scopes: res.scopes.slice() });
+  }
+  function splitChipUncached(chip, known) {
     const tags = parseChipTags(chip);
     let s = tags.body;
     const list = known || [];

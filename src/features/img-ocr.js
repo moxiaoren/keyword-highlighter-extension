@@ -1,4 +1,4 @@
-﻿/* ============================================================================
+/* ============================================================================
  * src/features/img-ocr.js · 图片文字识别（命中口径：图里的字也算命中）
  * ----------------------------------------------------------------------------
  * 解决的真实场景：表格里"金额/供应商/结论"这些值经常是一张截图，文字不在 DOM 里，
@@ -663,20 +663,36 @@
     return toks && FT ? FT.toLegacy(field, toks) : String((meta && meta[field]) || '');
   }
 
+  /* 已配字段表的缓存：每笔 OCR 结果刷新比对时都会对同一份规则反复解析抓取字段，
+   * 且字段表数组的**身份稳定**才能让 scope.js 的解析缓存命中。按 meta 对象存，
+   * 并核对其 fetchLabels / fieldTokens 没被换掉（规则快照每次配置变更都是新对象）。 */
+  const scopeKnownCache = new WeakMap();
   function scopeKnown(rule) {
-    const out = [];
-    const F = KH.Fetch;
-    const toks = structuredOf(rule && rule.meta, 'fetchLabels');
-    if (toks && KH.FieldTokens) return KH.FieldTokens.knownOf(toks);
-    const raw = String((rule && rule.meta && rule.meta.fetchLabels) || '');
-    if (!raw || !F || typeof F.parseLabels !== 'function') return out;
-    let list = [];
-    try { list = F.parseLabels(raw) || []; } catch (e) { return out; }
-    for (const it of list) {
-      const name = String((it && it.label) || '').trim();
-      if (name && out.indexOf(name) < 0) out.push(name);
+    const meta = rule && rule.meta;
+    const metaObj = (meta && typeof meta === 'object') ? meta : null;
+    if (metaObj) {
+      const hit = scopeKnownCache.get(metaObj);
+      if (hit && hit.fl === metaObj.fetchLabels && hit.toks === metaObj.fieldTokens) return hit.out;
     }
-    return out;
+    const out = [];
+    let result = out;
+    const F = KH.Fetch;
+    const toks = structuredOf(meta, 'fetchLabels');
+    if (toks && KH.FieldTokens) {
+      result = KH.FieldTokens.knownOf(toks);
+    } else {
+      const raw = String((meta && meta.fetchLabels) || '');
+      if (raw && F && typeof F.parseLabels === 'function') {
+        let list = [];
+        try { list = F.parseLabels(raw) || []; } catch (e) { list = []; }
+        for (const it of list) {
+          const name = String((it && it.label) || '').trim();
+          if (name && out.indexOf(name) < 0) out.push(name);
+        }
+      }
+    }
+    if (metaObj) scopeKnownCache.set(metaObj, { fl: metaObj.fetchLabels, toks: metaObj.fieldTokens, out: result });
+    return result;
   }
 
   /** 一个词 → `{text, scopes, scope, cmp}`：**解析只有一份**（`src/core/scope.js`）。
@@ -2976,13 +2992,33 @@
    * 比对（values>0 但不匹配）在别的图晚到、补齐了新的候选值后永远不会重算，于是原文里
    * 明明已有正确值、候选也高亮了，结论却一直停在「不一致」。比对是纯计算、条数很少，
    * 每笔结果到达后重算全部 done 条目；输入没变时结论不变，不会引入新副作用。 */
+  /* 比对签名的唯一构造点：`cmpJudge` 只用「项名/类型/静态词/候选值表」与识别文本。
+   * 任一候选值被补上或变化，签名就变，必须重判；完全没变时跳过 cmpJudge，
+   * 避免 30 份大 PDF 陆续到达时，对每一份已完成的 20 万字文本反复全文折叠（O(n²)）。 */
+  function cmpReqSig(reqs) {
+    let out = '';
+    for (const r of (reqs || [])) {
+      out += (r.kind || '') + '\u0001' + (r.name || '') + '\u0001'
+        + (r.kind === 'word' ? String(r.word == null ? '' : r.word) : '') + '\u0001';
+      const vs = r.values || [];
+      for (const v of vs) out += String(v == null ? '' : v) + '\u0002';
+      out += '\u0003';
+    }
+    return out;
+  }
+
   function refreshCmp(afterIt) {
     for (const it of allItems()) {
       if (!it || it.state !== 'done' || !it.text) continue;
       const r = it.rule || (afterIt && afterIt.rule);
       if (!r) continue;
       try {
-        it.cmpReqs = cmpReqs(r, it.label, it.anchorCell || null, it.text);
+        const reqs = cmpReqs(r, it.label, it.anchorCell || null, it.text);
+        const sig = cmpReqSig(reqs);
+        it.cmpReqs = reqs;
+        if (it._cmpText === it.text && it._cmpSig === sig && it.cmp !== undefined) continue;
+        it._cmpText = it.text;
+        it._cmpSig = sig;
         it.cmp = cmpJudge(r, it.text, it.label, it.cmpReqs);
       } catch (e) { /* 一条算不出来不影响别的图 */ }
     }

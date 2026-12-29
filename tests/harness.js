@@ -250,6 +250,9 @@ class ShimElement {
   get isConnected() { let p = this; while (p && p.nodeType === 1) { if (p._isDocRoot) return true; p = p.parentNode; } return false; }
   attachShadow() { const s = new ShimElement('shadow-root'); s.host = this; this.shadowRoot = s; return s; }
   get rootNode() { let p = this; while (p.parentNode) p = p.parentNode; return p; }
+  /* 真 DOM 的 Document/Element.prototype.getRootNode()；垫片以前只有 rootNode 取属性，
+   * 生产代码用 `typeof el.getRootNode === 'function'` 探测时会当成没有，绕开卡片基准取值。 */
+  getRootNode() { return this.rootNode; }
   /** 几何：测试里显式喂 rect（默认 0，由用例设置） */
   getBoundingClientRect() { return this._rect || { top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0 }; }
 

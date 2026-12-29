@@ -1,4 +1,4 @@
-/* tests/specs/img-ocr.test.js — 图片命中：**读不出地址的图也必须留在表里并带上原因**（K62 / v1.99.99.32）
+﻿/* tests/specs/img-ocr.test.js — 图片命中：**读不出地址的图也必须留在表里并带上原因**（K62 / v1.99.99.32）
  * ----------------------------------------------------------------------------
  * 用户现场：「图片识别: 条目=0 缓存=0 排队=0 在途=0」—— 抓取字段能把图片显示出来，OCR 却毫无反应。
  * 根因（真浏览器探针 `_e2e/probe-ocr-diag2.js` 复现）：
@@ -1081,5 +1081,86 @@ module.exports = async function run() {
     O._onResult({ requestId: 'big-pin-after', ok: true, via: 'contextMenu', src: 'https://big.pin.test/after.png', text: '丙'.repeat(3200000) });
     truthy(String(O.textOf(srcA) || '') === '', '旧结果不再被当前页引用后照旧按预算淘汰（不会永久占着缓存）');
     KH.features.get('img-ocr').clear(null, { reason: 'destroy' });
+  });
+
+  /* ------------------------------------------------------------------
+   * 【2.0.27 · 流畅】大 PDF 批量到达：同一份已完成结果的比对基准没变时跳过重判
+   * ------------------------------------------------------------------
+   * 现场推断：30 份大 PDF 陆续到达，每来一份都对所有已完成条目的 20 万字文本重跑
+   * cmpJudge（全文折叠）；没变也要算，总成本随份数平方增长，主线程期间连卡十几秒。
+   * 口径：cmpReqs 的签名与识别文本都没变 → 沿用上次 cmp；任一项变了必须重判。
+   */
+  await test('★ 刷新比对：同一份已完成结果的基准与文本都没变时跳过重判，基准变了必须重判', () => {
+    KH.features.get('img-ocr').clear(null, { reason: 'destroy' });
+    const T = KH.TextNorm;
+    const src1 = 'data:image/png;base64,iVBORw0KGgoCmpSkip1';
+    const a = anchorWith([srcImg(src1)], { imgOcrKeyword: '登记号', imgOcrNeed: '登记号#比', fetchLabels: '登记号|应用截图' });
+    /* 抓取表里补一行「登记号 | 2026SA0250035」作为 #比 的基准 */
+    const regLabel = cellOf('登记号');
+    regLabel.className = 'kh-table-label';
+    const regVal = cellOf('2026SA0250035');
+    const tr2 = H.el('tr');
+    tr2.appendChild(regLabel); tr2.appendChild(regVal);
+    tr2.cells = tr2.children;
+    tr2.cells.forEach((td, i) => { td.cellIndex = i; });
+    tr2.rowIndex = 1;
+    a.table.children[0].appendChild(tr2);
+    a.table.rows.push(tr2);
+    a.table.className = 'kh-table-fetch';
+    document.body.appendChild(a.table);
+    /* A 的正文只是一段普通授权书文本：不含可被 OcrAuto 抽成「登记号」行的形状，#比 的基准只来自 DOM 那一行，才能验证基准变化后必须重判。 */
+    const bodyText = '授权书正文 ' + '正文'.repeat(500);
+    const noCmp = { imgOcrKeyword: '著作权人', imgOcrNeed: '', fetchLabels: '登记号|应用截图' };
+    const b = anchorWith([srcImg('data:image/png;base64,iVBORw0KGgoCmpSkip2')], noCmp);
+    const c = anchorWith([srcImg('data:image/png;base64,iVBORw0KGgoCmpSkip3')], noCmp);
+
+    /* 三条图一起排上队，结果到达顺序由 reply 回调控制：A 自己完成 → B 到达（触发刷新比对）
+     * → C 到达前改基准，看刷新是否重判 A。 */
+    const before = (global.__OCR_SENT__ || []).length;
+    O.build({}, {}, [hitOf(a), hitOf(b), hitOf(c)]);
+    const findA = () => O.items().find((it) => String(it.src || '') === src1);
+
+    /* 监视重判：T.findInText 是 cmpJudge → valueInText 的入口 */
+    const origFind = T.findInText;
+    let calls = 0;
+    let callsAfterB = -1;
+    /* 只统计对 A 正文（bodyText）的重判：B/C 自己完成时的首判也会调 findInText，不能算进来 */
+    T.findInText = function (raw) { if (String(raw) === bodyText) calls += 1; return origFind.apply(this, arguments); };
+    try {
+      let seenA = false;
+      let nonA = 0;
+      driveOcrResults((req) => {
+        const src = String((req && req.src) || '');
+        if (src === src1) {
+          seenA = true;
+          /* A 自己完成：会先做一次首判（下面回到 reply 时已经能读到它的签名） */
+          return { text: bodyText, ocrMs: 80 };
+        }
+        if (!seenA) return { text: '先到的其他结果', ocrMs: 5 };
+        nonA += 1;
+        if (nonA === 1) {
+          /* B 到达：它会把所有已完成条目重算一遍 cmpReqs。A 的签名与文本都没变 → 应跳过。 */
+          calls = 0;
+          return { text: '另一张图的结果', ocrMs: 5 };
+        }
+        /* C 到达前：记下 B 刷新期间对 A 的重判次数，然后改 A 的基准值。 */
+        callsAfterB = calls;
+        regVal.textContent = '2026SA9999999';
+        calls = 0;
+        return { text: '第三张图的结果', ocrMs: 5 };
+      }, before);
+      const itA = findA();
+      truthy(itA && itA.state === 'done', '第一条自动条目识别完成');
+      truthy(itA.cmpReqs && itA.cmpReqs.some((r) => r.kind === 'need' && r.name === '登记号' && (r.values || []).length),
+        '#比 需求已产生并取到基准值：' + JSON.stringify(itA.cmpReqs));
+      truthy(itA._cmpSig && itA._cmpSig.length > 0, '已记下首次判决的签名');
+      eq(callsAfterB, 0, '基准与文本都没变：不重新折叠 A 的全文（不重判）');
+      truthy(calls > 0, '基准值变化时必须重判（重新折叠）');
+      eq(itA.cmp && itA.cmp.state, 'diff', '新基准值不在图上 → 不一致（没有误用旧结论）');
+    } finally {
+      T.findInText = origFind;
+      try { if (a.table.parentNode) a.table.parentNode.removeChild(a.table); } catch (e) { /* 垫片无父节点也无妨 */ }
+      KH.features.get('img-ocr').clear(null, { reason: 'destroy' });
+    }
   });
 };

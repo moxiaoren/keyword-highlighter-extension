@@ -2251,10 +2251,35 @@
     return { label: s, simple: simple, imgOnly: imgOnly, imgLimit: imgLimit, imgPick: imgPick, noImg: noImg, offset: offset, offsetInvalid: isOffsetInvalid(offset), stripSpace: stripSpace, anchor: anchor, anchorMode: anchorMode, anchorTo: anchorTo, sliceSpec: sliceSpec, clip: clip, clipChars: clipChars, ph: ph, term: term, termLabels: termLabels, link: link, linkTpl: linkTpl, cmpOn: cmpOn, cmpTarget: cmpTarget };
   }
 
+  const LABEL_SPEC_CACHE_MAX = 600;
+  const labelSpecCache = new Map();
+  function cloneLabelSpec(v) {
+    if (Array.isArray(v)) return v.map(cloneLabelSpec);
+    if (v && typeof v === 'object') {
+      const o = {};
+      for (const k of Object.keys(v)) o[k] = cloneLabelSpec(v[k]);
+      return o;
+    }
+    return v;
+  }
   function parseLabelSpec(t) {
-    const parsed = parseLabelSpecCore(maskLabelSpecSyntax(t));
+    /* 2.0.27：启动评估时同一字段串反复解析（真实配置 98 个抓取字段 × 多次重建），
+     * 按原文记忆化；返回值深拷贝一份，调用方改结果不会污染缓存。 */
+    const raw = String(t == null ? '' : t);
+    const hit = labelSpecCache.get(raw);
+    if (hit) {
+      labelSpecCache.delete(raw);
+      labelSpecCache.set(raw, hit);
+      return cloneLabelSpec(hit);
+    }
+    const parsed = parseLabelSpecCore(maskLabelSpecSyntax(raw));
     for (const k of Object.keys(parsed)) parsed[k] = restoreLabelSpecMasks(parsed[k]);
-    return parsed;
+    if (labelSpecCache.size >= LABEL_SPEC_CACHE_MAX) {
+      const oldest = labelSpecCache.keys().next().value;
+      if (oldest !== undefined) labelSpecCache.delete(oldest);
+    }
+    labelSpecCache.set(raw, parsed);
+    return cloneLabelSpec(parsed);
   }
 
   /**
