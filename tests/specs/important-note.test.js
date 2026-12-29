@@ -1984,8 +1984,10 @@ module.exports = async function run() {
     truthy(src.indexOf('pHint = V.lbPdfScan;') >= 0, '扫描件要说扫描件');
     truthy(src.indexOf('pHint = V.lbPdfUnmapped;') >= 0, '字体缺映射要说清');
     truthy(src.indexOf('pHint = V.lbPdfEncrypted;') >= 0, '加密要单独说');
+    truthy(src.indexOf('pHint = V.lbPdfNotPdf;') >= 0, '取回来的不是 PDF 要单独说（不能误报扫描件）');
+    truthy(src.indexOf('reason === \'not-pdf\'') >= 0, '卡片也要按 not-pdf 换文案');
     truthy(src.indexOf("hint: pText ? '' : pHint") >= 0, '有文字就不显示占位');
-    for (const k of ['lbPdfReading', 'lbPdfTextFail', 'lbPdfScan', 'lbPdfUnmapped', 'lbPdfEncrypted']) {
+    for (const k of ['lbPdfReading', 'lbPdfTextFail', 'lbPdfScan', 'lbPdfUnmapped', 'lbPdfEncrypted', 'lbPdfNotPdf', 'pdfEmptyNotPdf']) {
       truthy(copy.indexOf(k + ':') >= 0, '文案键 ' + k + ' 要存在');
     }
     /* 乱码治理：抽字器不许再「没有 ToUnicode 就整段 latin1 硬吐」。 */

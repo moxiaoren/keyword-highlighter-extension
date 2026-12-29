@@ -221,6 +221,7 @@ module.exports = async function run() {
     eq(r.mapped, 0);
     truthy(r.warnings.length > 0, '必须给出人话的降级说明');
     truthy(r.warnings[0].indexOf('不是 PDF') >= 0, '警告要说明"不是 PDF"，实际：' + r.warnings[0]);
+    eq(r.reason, 'not-pdf', '回执原因要单独标 not-pdf，面板才不会再把它说成扫描件');
   });
 
   await test('⑧b 空输入 / null / 假 PDF 头 ⇒ 仍然不抛', async () => {
@@ -326,5 +327,96 @@ module.exports = async function run() {
     eq(r.text, 'HiThere', 'ASCII 要原样出，控制字节不许上屏');
     truthy(r.stats && r.stats.textOps > 0, '回执要带 stats（面板拿它说清“为什么没抽到”）');
     eq(r.reason, '');
+  });
+
+  /* ⑯ /Contents 指向一个数组对象（间接引用到数组）：旧实现不展开数组，整页丢字 */
+  await test('⑯ /Contents 是「指向数组的引用」⇒ 仍能把各段内容流拼起来抽出文字', async () => {
+    const r = await extract(buildPdf([
+      { num: 1, body: '<< /Type /Catalog /Pages 2 0 R >>' },
+      { num: 2, body: '<< /Type /Pages /Kids [3 0 R] /Count 1 >>' },
+      { num: 3, body: '<< /Type /Page /Parent 2 0 R /Resources << /Font << /F1 7 0 R >> >> /Contents 9 0 R >>' },
+      { num: 5, body: streamObj('', 'BT /F1 12 Tf 72 720 Td (PartOne ) Tj', { flate: false }) },
+      { num: 6, body: streamObj('', '(PartTwo) Tj ET', { flate: false }) },
+      { num: 7, body: HELVETICA },
+      { num: 9, body: '[5 0 R 6 0 R]' }
+    ]));
+    truthy(r.text.replace(/\s+/g, '').indexOf('PartOnePartTwo') >= 0, '/Contents 间接数组里的两段流都要读到，实际：' + JSON.stringify(r.text));
+    eq(r.reason, '');
+  });
+
+  /* ⑰ 页序：按 /Pages /Kids 的顺序，而不是对象在文件里出现的顺序 */
+  await test('⑰ 页树 /Kids 顺序与对象顺序不一致 ⇒ 仍按页树顺序出文字', async () => {
+    const r = await extract(buildPdf([
+      { num: 1, body: '<< /Type /Catalog /Pages 2 0 R >>' },
+      { num: 2, body: '<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>' },
+      /* 4 号页（实际是第二页）故意写在 3 号页前面 */
+      { num: 4, body: '<< /Type /Page /Parent 2 0 R /Resources << /Font << /F1 7 0 R >> >> /Contents 6 0 R >>' },
+      { num: 3, body: '<< /Type /Page /Parent 2 0 R /Resources << /Font << /F1 7 0 R >> >> /Contents 5 0 R >>' },
+      { num: 5, body: streamObj('', 'BT /F1 12 Tf 72 720 Td (Page One) Tj ET', { flate: false }) },
+      { num: 6, body: streamObj('', 'BT /F1 12 Tf 72 720 Td (Page Two) Tj ET', { flate: false }) },
+      { num: 7, body: HELVETICA }
+    ]));
+    deepEq(r.lines, ['Page One', 'Page Two'], '必须按 Kids 的页序，不是对象顺序');
+  });
+
+  const HEX = (s) => Buffer.from(s, 'latin1').toString('hex');
+  const RUNLEN = (buf) => {
+    const out = [];
+    for (let i = 0; i < buf.length;) {
+      const n = Math.min(128, buf.length - i);
+      out.push(n - 1);
+      for (let k = 0; k < n; k++) out.push(buf[i + k]);
+      i += n;
+    }
+    out.push(128);
+    return Buffer.from(out);
+  };
+  const LZW = (bytes) => {
+    const bits = [];
+    const wb = (code, width) => { for (let i = width - 1; i >= 0; i--) bits.push((code >> i) & 1); };
+    const dict = new Map();
+    for (let i = 0; i < 256; i++) dict.set(String.fromCharCode(i), i);
+    let next = 258;
+    let width = 9;
+    wb(256, width);                       /* 清表 */
+    let w = '';
+    for (let i = 0; i < bytes.length; i++) {
+      const k = w + String.fromCharCode(bytes[i]);
+      if (dict.has(k)) { w = k; continue; }
+      wb(dict.get(w), width);
+      if (next < 4096) { dict.set(k, next); next += 1; }
+      if (next + 1 === (1 << width) && width < 12) width += 1;
+      w = String.fromCharCode(bytes[i]);
+    }
+    if (w) wb(dict.get(w), width);
+    wb(257, width);                       /* EOD */
+    const out = Buffer.alloc(Math.ceil(bits.length / 8));
+    for (let i = 0; i < bits.length; i++) out[i >> 3] |= bits[i] << (7 - (i & 7));
+    return out;
+  };
+
+  /* ⑱ 流过滤器：ASCIIHex / RunLength / LZW —— 老排版器与扫描仪生成的 PDF 可能不用 Flate */
+  await test('⑱ ASCIIHexDecode 内容流 ⇒ 能抽出文字', async () => {
+    const r = await extract(onePage(
+      streamObj('/Filter /ASCIIHexDecode', ascii(HEX('BT /F1 12 Tf 72 720 Td (HexHello) Tj ET') + '>'), { flate: false }),
+      HELVETICA
+    ));
+    deepEq(r.lines, ['HexHello']);
+  });
+
+  await test('⑱b RunLengthDecode 内容流 ⇒ 能抽出文字', async () => {
+    const r = await extract(onePage(
+      streamObj('/Filter /RunLengthDecode', RUNLEN(ascii('BT /F1 12 Tf 72 720 Td (RunHello) Tj ET')), { flate: false }),
+      HELVETICA
+    ));
+    deepEq(r.lines, ['RunHello']);
+  });
+
+  await test('⑱c LZWDecode 内容流（EarlyChange=1）⇒ 能抽出文字', async () => {
+    const r = await extract(onePage(
+      streamObj('/Filter /LZWDecode', LZW(ascii('BT /F1 12 Tf 72 720 Td (LzwHello) Tj ET')), { flate: false }),
+      HELVETICA
+    ));
+    deepEq(r.lines, ['LzwHello']);
   });
 };

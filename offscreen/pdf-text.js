@@ -8,7 +8,8 @@
  *   所以这里自己把字节解开，只做"抽文本"这一件事：不排版、不渲染、不解密。
  *
  * 刻意不做的（都为省体积；哪天要了再补，别指望现在有）：
- *   · 只解 FlateDecode；LZW / DCT / JPX 一律跳过并记 warning
+ *   · 解 FlateDecode / LZWDecode / ASCIIHexDecode / ASCII85Decode / RunLengthDecode；
+ *     DCT / JPX（图片流）一律跳过并记 warning
  *   · 只认 ToUnicode；没有它的字体：CID 字体（Type0/Identity-H）整段跳过（硬解必乱码），
  *     简单字体按 latin1 只保留可读区间（2.0.19.21 · 用户 m11600）
  *   · 不处理加密 PDF（/Encrypt 只报 warning 后按明文硬解）
@@ -355,16 +356,140 @@
     return (arr && arr.t === 'arr') ? arr.v.filter(function (x) { return x.t === 'name'; }).map(function (x) { return x.v; }) : [];
   }
 
+  /* 【2.0.28】除 Flate 外常见的几种无损流过滤器（扫描仪/老排版器产出的 PDF 会用）：
+   * 只做纯字节变换，不解图片专用编码（DCT/JPX/CCITT）。 */
+  function asciiHexDecode(bytes) {
+    const out = [];
+    let hi = -1;
+    for (let i = 0; i < bytes.length; i++) {
+      const c = bytes[i];
+      if (c === 62) break;                              /* > 结束 */
+      if (isWs(c)) continue;
+      let v = -1;
+      if (c >= 48 && c <= 57) v = c - 48;
+      else if (c >= 65 && c <= 70) v = c - 55;
+      else if (c >= 97 && c <= 102) v = c - 87;
+      if (v < 0) continue;
+      if (hi < 0) hi = v;
+      else { out.push((hi << 4) | v); hi = -1; }
+    }
+    if (hi >= 0) out.push(hi << 4);
+    return Uint8Array.from(out);
+  }
+
+  function ascii85Decode(bytes) {
+    const out = [];
+    let group = [];
+    for (let i = 0; i < bytes.length; i++) {
+      const c = bytes[i];
+      if (isWs(c)) continue;
+      if (c === 126) break;                             /* ~> 结束 */
+      if (c === 122 && group.length === 0) { out.push(0, 0, 0, 0); continue; }
+      if (c < 33 || c > 117) continue;
+      group.push(c - 33);
+      if (group.length === 5) {
+        let v = 0;
+        for (let k = 0; k < 5; k++) v = v * 85 + group[k];
+        out.push((v >>> 24) & 255, (v >>> 16) & 255, (v >>> 8) & 255, v & 255);
+        group = [];
+      }
+    }
+    if (group.length > 1) {
+      const n = group.length;
+      while (group.length < 5) group.push(84);
+      let v = 0;
+      for (let k = 0; k < 5; k++) v = v * 85 + group[k];
+      const four = [(v >>> 24) & 255, (v >>> 16) & 255, (v >>> 8) & 255, v & 255];
+      for (let k = 0; k < n - 1; k++) out.push(four[k]);
+    }
+    return Uint8Array.from(out);
+  }
+
+  function runLengthDecode(bytes) {
+    const out = [];
+    for (let i = 0; i < bytes.length;) {
+      const len = bytes[i++];
+      if (len === 128) break;
+      if (len < 128) {
+        const n = len + 1;
+        for (let k = 0; k < n && i < bytes.length; k++) out.push(bytes[i++]);
+      } else if (i < bytes.length) {
+        const n = 257 - len;
+        const b = bytes[i++];
+        for (let k = 0; k < n; k++) out.push(b);
+      }
+    }
+    return Uint8Array.from(out);
+  }
+
+  function lzwDecode(bytes, earlyChange) {
+    const early = earlyChange === 0 ? 0 : 1;
+    let bit = 0;
+    const read = function (n) {
+      let v = 0;
+      for (let k = 0; k < n; k++) {
+        const bi = bit >> 3;
+        if (bi >= bytes.length) return -1;
+        v = (v << 1) | ((bytes[bi] >> (7 - (bit & 7))) & 1);
+        bit += 1;
+      }
+      return v;
+    };
+    const out = [];
+    let dict = [];
+    const reset = function () {
+      dict = [];
+      for (let i = 0; i < 256; i++) dict.push([i]);
+      dict.push(null, null);
+    };
+    reset();
+    let width = 9;
+    let prev = null;
+    for (;;) {
+      const code = read(width);
+      if (code < 0 || code === 257) break;
+      if (code === 256) { reset(); width = 9; prev = null; continue; }
+      let entry = null;
+      if (code < dict.length) entry = dict[code];
+      else if (code === dict.length && prev) entry = prev.concat(prev[0]);
+      if (!entry) break;
+      for (let k = 0; k < entry.length; k++) out.push(entry[k]);
+      if (prev) {
+        if (dict.length < 4096) dict.push(prev.concat(entry[0]));
+        if (dict.length + early === (1 << width) && width < 12) width += 1;
+      }
+      prev = entry;
+    }
+    return Uint8Array.from(out);
+  }
+
   async function decodeStream(u8, objs, entry, warn) {
     const bytes = u8.subarray(entry.stream.start, entry.stream.start + entry.stream.len);
     let data = bytes;
-    for (const f of filterList(objs, entry.val)) {
+    const filters = filterList(objs, entry.val);
+    for (let fi = 0; fi < filters.length; fi++) {
+      const f = filters[fi];
       if (f === 'FlateDecode' || f === 'Fl') {
         try { data = await inflateBytes(data); }
         catch (e) {
           warn('有一段流解压失败（FlateDecode），该处内容可能缺失');
           return null;
         }
+      } else if (f === 'ASCIIHexDecode' || f === 'AHx') {
+        data = asciiHexDecode(data);
+      } else if (f === 'ASCII85Decode' || f === 'A85') {
+        data = ascii85Decode(data);
+      } else if (f === 'RunLengthDecode' || f === 'RL') {
+        data = runLengthDecode(data);
+      } else if (f === 'LZWDecode' || f === 'LZW') {
+        let early = 1;
+        try {
+          const parms = deref(objs, dv(entry.val, 'DecodeParms'));
+          const one = (parms && parms.t === 'arr') ? deref(objs, parms.v[fi]) : (fi === 0 ? parms : null);
+          const ec = numOf(dv(one, 'EarlyChange'));
+          if (typeof ec === 'number') early = ec;
+        } catch (e) { /* 按默认 EarlyChange=1 */ }
+        data = lzwDecode(data, early);
       } else {
         warn('遇到不支持的流过滤器 /' + f + '，已跳过该流');
         return null;
@@ -776,6 +901,42 @@
 
   /* ---------------------------------------------------------------- 主入口 */
 
+  /** 【2.0.28】按页树 /Catalog → /Pages → /Kids 的顺序给出页对象；坏文件把没走到的页按对象顺序补在后面。 */
+  function orderedPages(objs) {
+    const out = [];
+    const seen = new Set();
+    const walk = function (node, depth) {
+      if (!node || depth > 64) return;
+      if (node.t === 'ref') {
+        const key = 'r' + node.num;
+        if (seen.has(key)) return;
+        seen.add(key);
+      }
+      const val = deref(objs, node);
+      if (!val || val.t !== 'dict') return;
+      const t = dv(val, 'Type');
+      if (isName(t, 'Pages')) {
+        const kids = deref(objs, dv(val, 'Kids'));
+        if (kids && kids.t === 'arr') kids.v.forEach(function (k) { walk(k, depth + 1); });
+        return;
+      }
+      if (isName(t, 'Page') && node.t === 'ref') {
+        const e = objs.get(node.num);
+        if (e && e.val && isName(dv(e.val, 'Type'), 'Page')) out.push(e);
+      }
+    };
+    for (const o of objs.values()) {
+      if (o.stream || !isName(dv(o.val, 'Type'), 'Catalog')) continue;
+      const root = dv(o.val, 'Pages');
+      if (root) { walk(root, 0); if (out.length) break; }
+    }
+    for (const o of objs.values()) {
+      if (o.stream || out.indexOf(o) >= 0) continue;
+      if (isName(dv(o.val, 'Type'), 'Page')) out.push(o);
+    }
+    return out;
+  }
+
   /**
    * @param {ArrayBuffer|Uint8Array} input
    * @returns {Promise<{lines:string[], text:string, pages:number, fonts:number,
@@ -783,7 +944,7 @@
    * **永不抛**：任何失败都只进 warnings，最坏返回空结果。
    */
   async function extractText(input) {
-    const res = { lines: [], text: '', pages: 0, fonts: 0, mapped: 0, warnings: [] };
+    const res = { lines: [], text: '', pages: 0, fonts: 0, mapped: 0, warnings: [], reason: '' };
     const warn = function (msg) { if (res.warnings.indexOf(msg) < 0) res.warnings.push(msg); };
     /* 【解析加固】一份 PDF 的总耗时/页数/文字量预算：worker 外层看门狗要 90s 才杀，
      * 这里 45s 先自己收手并保留已抽到的文字（页面不再「等到超时什么都没有」）。 */
@@ -802,6 +963,7 @@
       const src = bytesToLatin1(u8);
       if (src.slice(0, 1024).indexOf('%PDF') < 0) {
         warn('不是 PDF（文件头没有 %PDF），未解析');
+        res.reason = 'not-pdf';
         return res;
       }
       const encrypted = /\/Encrypt\s+\d+\s+\d+\s+R/.test(src);
@@ -813,13 +975,7 @@
       const objstm = await expandObjectStreams(u8, objs, warn);
       if (objstm) warn('有 ' + objstm + ' 个对象藏在对象流（ObjStm）里，已展开');
 
-      /* 页面按对象在文件里出现的顺序排（Map 保序；绝大多数 PDF 就是这么写的） */
-      const pageEntries = [];
-      for (const o of objs.values()) {
-        if (o.stream) continue;
-        const t = dv(o.val, 'Type');
-        if (isName(t, 'Page')) pageEntries.push(o);
-      }
+      const pageEntries = orderedPages(objs);
       res.pages = pageEntries.length;
       if (!pageEntries.length) warn('没找到任何 /Type /Page 页面对象');
 
@@ -838,14 +994,18 @@
         if (!resources) warn('有页面没有 /Resources（也不是从父节点继承来的），该页文字只能按降级处理');
         const scope = await scopeOf(u8, objs, resources, warn, cmapWarned, cache);
 
-        /* /Contents 可能是单个引用，也可能是引用数组 */
+        /* /Contents 可能是单个引用、引用数组，或指向数组的间接引用（部分排版器这样写） */
         const refs = [];
-        const collect = function (v) {
-          if (!v) return;
-          if (v.t === 'ref') refs.push(v);
-          else if (v.t === 'arr') v.v.forEach(collect);
+        const collect = function (v, depth) {
+          if (!v || depth > 8) return;
+          if (v.t === 'arr') { v.v.forEach(function (x) { collect(x, depth + 1); }); return; }
+          if (v.t === 'ref') {
+            const target = deref(objs, v);
+            if (target && target.t === 'arr') { target.v.forEach(function (x) { collect(x, depth + 1); }); return; }
+            refs.push(v);
+          }
         };
-        collect(dv(page.val, 'Contents'));
+        collect(dv(page.val, 'Contents'), 0);
         let text = '';
         for (const r of refs) {
           const entry = objs.get(r.num);

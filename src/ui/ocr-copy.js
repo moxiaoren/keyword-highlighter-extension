@@ -39,6 +39,7 @@
     lbPdfScan: '这份 PDF 整页都是图片（多为扫描件），抽不到文字；原件可以点「在新标签页打开」',
     lbPdfUnmapped: '这份 PDF 的字体没有字符映射，抽不出文字；原件可以点「在新标签页打开」',
     lbPdfEncrypted: '这份 PDF 加密了，读不出文字；原件可以点「在新标签页打开」',
+    lbPdfNotPdf: '取回来的不是 PDF 文件（可能是登录页、错误页或链接已失效）；原件可以点「在新标签页打开」',
     /* 【2.0.19.26 · 用户 m13012】失败后不再只能干等 10 分钟，侧栏给一次立刻重读的机会 */
     lbRetry: '重试',
     lbRetryTip: '立即重读 PDF',
@@ -312,6 +313,7 @@
     pdfEmptyScan: '整份都是图片，没抽到文字（多为扫描件）',
     pdfEmptyEncrypted: '文件加密了，读不出文字',
     pdfEmptyUnmapped: '字体没有字符映射，读不出文字',
+    pdfEmptyNotPdf: '取回来的不是 PDF 文件（可能需要登录或链接已过期）',
     pdfHitTip: '这份 PDF 里出现了「{matched}」',
     pdfFailTip: '这份 PDF 读不出文字',
   /* 【2.0.19.26 · 用户 m13012】失败原因已经能说出来之后，再补一句「能怎么办」 */

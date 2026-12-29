@@ -2152,6 +2152,7 @@
         if (reason === 'image-only') why = V.pdfEmptyScan || V.pdfEmptyTip || '';
         else if (reason === 'encrypted') why = V.pdfEmptyEncrypted || V.pdfEmptyTip || '';
         else if (reason === 'unmapped' || reason === 'partial') why = V.pdfEmptyUnmapped || V.pdfEmptyTip || '';
+        else if (reason === 'not-pdf') why = V.pdfEmptyNotPdf || V.pdfEmptyTip || '';
         else why = V.pdfEmptyTip || '';
       }
       const empty = why ? '（' + why + '）' : '';
@@ -5277,6 +5278,7 @@
               else if (why === 'image-only') pHint = V.lbPdfScan;
               else if (why === 'encrypted') pHint = V.lbPdfEncrypted;
               else if (why === 'unmapped' || why === 'partial') pHint = V.lbPdfUnmapped;
+              else if (why === 'not-pdf') pHint = V.lbPdfNotPdf;
               /* 有解析器自己的说明（字体无映射、对象流已展开等）就一并展示，别只留一句笼统话 */
               if (!pText && st === 'done' && one.warnings && one.warnings.length) pHint = pHint + '（' + String(one.warnings[0]) + '）';
               for (const w of ocrHits(one)) if (pHits.indexOf(w) < 0) pHits.push(w);
