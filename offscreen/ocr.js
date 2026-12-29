@@ -2105,8 +2105,10 @@
   function enqueue(job) {
     /* 满了如实回 false（调用方回 `busy`），**不静默丢弃** */
     if (queue.length >= QUEUE_MAX) return false;
-    if (job.tabId != null) queue.push(job);
-    else queue.unshift(job);          // 无标签页来源（设置页自检）优先
+    /* 【2.0.27】证书类优先：后台内容通道发来的优先任务排到普通排队任务之前（正在跑的那条不变）；
+     * 无标签页来源（设置页自检）与优先任务同走队首。 */
+    if (job.tabId != null && !job.priority) queue.push(job);
+    else queue.unshift(job);
     drain();
     return true;
   }
@@ -2222,7 +2224,10 @@
        * 仍然一个命中都没有（exhaustedAll）才允许换词复用 —— 那时换任何词都只会走同一条零命中
        * 路径（试转 / 密排切带都按「零命中」触发），结果必然与重跑一致。缓存那遍若命中了，
        * 就仍只按「新词在这批行里也命中」复用，否则可能白拿一条没跑过密排切带的结果。 */
-      if (cachedEntry && (cachedEntry.denseRescaled || cachedEntry.exhaustedAll || countHits(cachedEntry.lines, job.keyword) > 0)) {
+      const cachedLines = cachedEntry
+        ? (Array.isArray(cachedEntry.lines) ? cachedEntry.lines : ((cachedEntry.payload && cachedEntry.payload.lineList) || []))
+        : [];
+      if (cachedEntry && (cachedEntry.denseRescaled || cachedEntry.exhaustedAll || countHits(cachedLines, job.keyword) > 0)) {
         reply(Object.assign({}, cachedEntry.payload, {
           cached: true, queueMs: Math.round(performance.now() - t0), totalMs: Math.round(performance.now() - t0)
         }));
@@ -2770,8 +2775,10 @@
        * `cached` 字段只在命中那笔加，缓存里的这份保持"原始识别"的样子。
        * 连同 `lines`/`denseRescaled`/`denseBanded` 一起存：`lines` 判"本词命中不命中"，
        * 后两个分别记"整帧放大重采跑过"（可给换词放行）与"密排切带跑过"（只作诊断，票据 #53）。 */
+      /* 【2.0.27 · 占用】不再另存一份 finalLines：payload.lineList 已是同一批行，另存一份
+       * 会把每条结果的文本/单元格对象图复制一倍；命中复用改从 payload.lineList 计数。 */
       resultCachePut(cacheKey, {
-        payload: payload, lines: finalLines, denseRescaled: denseRescaled, denseBanded: denseBanded,
+        payload: payload, denseRescaled: denseRescaled, denseBanded: denseBanded,
         /* 零命中且没被截断 ⇒ 该试的都试过了，换词可以白拿（见命中处注释）。 */
         exhaustedAll: countHits(finalLines, job.keyword) === 0 && !payload.truncated
       });
@@ -2825,9 +2832,10 @@
     const entry = {
       msg: msg, cancelled: false, abortFetch: null, abortParse: null, at: Date.now(),
       requestId: (msg && msg.requestId) || '', tabId: msg ? msg.tabId : undefined,
-      pageId: (msg && msg.pageId) ? String(msg.pageId) : ''
+      pageId: (msg && msg.pageId) ? String(msg.pageId) : '',
+      priority: !!(msg && msg.priority)
     };
-    pdfQueue.push(entry);
+    if (entry.priority) pdfQueue.unshift(entry); else pdfQueue.push(entry);
     drainPdf();
     return entry;
   }
@@ -3159,6 +3167,7 @@
       const accepted = enqueue({
         requestId: msg.requestId, tabId: msg.tabId, pageId: (msg.pageId || ''),
         src: msg.src, dataUrl: msg.dataUrl, keyword: msg.keyword,
+        priority: !!msg.priority,
         /* 【2.0.22.9 · P2-1】内容脚本在页面主线程上编码 blob 图花了多久（0 = 不是画布路） */
         encodeMs: Number(msg.encodeMs) || 0, encodeBytes: Number(msg.encodeBytes) || 0,
         /* 引擎由 background 注入（#16 D-16.1：内容脚本不传）。缺失时 `chooseEngine` 会如实回

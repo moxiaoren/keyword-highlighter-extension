@@ -66,6 +66,9 @@
   const CACHE_TTL_MS = 14 * 24 * 60 * 60 * 1000;
   /** 同时最多提交几张（引擎侧本来就是串行的，这里只是别把消息队列灌爆） */
   const MAX_INFLIGHT = 4;
+  /* 【2.0.27】证书类识别必须能"插队"：抓取是异步的，证书图经常在普通图已占满额度后才出现。
+   * 给两类证书一小段溢出额度（不抬高普通图的并发上限），证书一出现就立刻发往后台优先通道。 */
+  const PRIORITY_OVERFLOW = 2;
   /* 【2.0.12.10 性能·旧页拖累】这一"页"的身份。
    * 取消不能只按 tabId：B → A 是同一个标签页，而 B 的 pagehide 是**异步**到后台的 ——
    * 等它到时 A 已经排上了图，一刀切会把新页的任务当旧页的撤掉（实测：A 首图 14.9s → 20.0s，
@@ -504,6 +507,9 @@
     const t0 = nowMs();
     const url = cv.toDataURL(CANVAS_MIME, CANVAS_QUALITY);
     lastEncode = { ms: Math.round(nowMs() - t0), bytes: url.length, type: CANVAS_MIME, w: cv.width, h: cv.height };
+    /* 【2.0.27 · 大图占用】dataUrl 已经拿到，把画布后备存储立刻缩到 1×1：
+     * 大图（几千像素边）的 RGBA backing store 动辄几十 MB，留着等 GC 会在多图并发时叠峰。 */
+    try { cv.width = 1; cv.height = 1; } catch (e) { /* ignore */ }
     return url;
   }
 
@@ -1965,7 +1971,9 @@
   }
 
   function submit(entry, cfg) {
-    if (quotaUsed() >= MAX_INFLIGHT) return false;
+    const priority = certRank(entry) === 0;
+    const limit = priority ? MAX_INFLIGHT + PRIORITY_OVERFLOW : MAX_INFLIGHT;
+    if (quotaUsed() >= limit) return false;
     const cls = entry.cls;
     /* 【T55】这张图**已经在飞**就不重复发：旧实现顶部只看额度，排队循环按条目逐条提交
      * ⇒ 两条规则抓同一张图时各发一次（4 张图 = 8 次识别）。这里只把它置「识别中」，
@@ -2005,6 +2013,7 @@
       chrome.runtime.sendMessage(Object.assign({
         type: isPdf ? MSG.OCR_PDF : MSG.OCR_IMAGE,
         pageId: PAGE_ID,
+        priority: priority ? 1 : 0,
         keyword: (entry.rule && entry.rule.meta && entry.rule.meta.display) || entry.keyword || ''
         /* 【S2 引擎选择不从这里发】`imgOcr.engine` 由 **background 单点读取并注入**（#16 D-16.1）：
          * offscreen 读不到 `chrome.storage`，而内容脚本读又会让"用户改了设置"与"这条 job 排队"
@@ -2078,7 +2087,6 @@
     let n = 0;
     try {
       for (const it of orderedForOcr()) {
-        if (quotaUsed() >= MAX_INFLIGHT) break;
         if (it.state !== 'idle') continue;
         if (submit(it)) n += 1;             // 失败的会在 submit 内部落到 fail/blocked，不会在这里打转
       }

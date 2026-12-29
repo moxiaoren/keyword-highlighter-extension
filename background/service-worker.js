@@ -1473,10 +1473,11 @@ async function imgThumb(msg, sender) {
     if (type && !/^image\//.test(type)) return { ok: false, error: '返回的不是图片' };
     const len = Number(r.headers.get('content-length') || 0);
     if (len > IMG_THUMB_FETCH_MAX) return { ok: false, error: '图片太大' };
-    const buf = await r.arrayBuffer();
-    if (!buf || !buf.byteLength) return { ok: false, error: '图片是空的' };
-    if (buf.byteLength > IMG_THUMB_FETCH_MAX) return { ok: false, error: '图片太大' };
-    bmp = await createImageBitmap(new Blob([buf], { type: type || 'image/*' }));
+    /* 【2.0.27 · 大图占用】直接流进 Blob，不再 arrayBuffer→Blob 复制一份原图字节。 */
+    const blob = typeof r.blob === 'function' ? await r.blob() : new Blob([await r.arrayBuffer()], { type: type || 'image/*' });
+    if (!blob || !blob.size) return { ok: false, error: '图片是空的' };
+    if (blob.size > IMG_THUMB_FETCH_MAX) return { ok: false, error: '图片太大' };
+    bmp = await createImageBitmap(blob);
     const w0 = bmp.width || 0, h0 = bmp.height || 0;
     if (!w0 || !h0) return { ok: false, error: '图片尺寸无效' };
     const scale = Math.min(1, IMG_THUMB_EDGE / Math.max(w0, h0));

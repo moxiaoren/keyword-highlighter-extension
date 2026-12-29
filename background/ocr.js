@@ -409,13 +409,14 @@ const JOB_ABS_MAX_MS = 240000;      // 绝对上限：进度也救不回来的�
       if (tabCancelled || pageCancelled) return { ok: false, code: 'cancelled' };
     }
     const now = Date.now();
+    const priority = !!(msg && msg.priority);
     const outbound = kind === 'pdf'
-      ? { to: 'offscreen', type: MSG.OCR_PDF, requestId: requestId, tabId: tabId, pageId: (msg && msg.pageId) ? String(msg.pageId) : '', src: msg.src, keyword: msg.keyword,
+      ? { to: 'offscreen', type: MSG.OCR_PDF, requestId: requestId, tabId: tabId, pageId: (msg && msg.pageId) ? String(msg.pageId) : '', src: msg.src, keyword: msg.keyword, priority: priority,
         /* 页面内 blob:/data: PDF 只有发起页自己能读：内容脚本已核过文件头，随任务带原始字节的 base64。 */
         pdfData: (typeof msg.pdfData === 'string' && msg.pdfData) ? msg.pdfData : undefined }
       : {
         to: 'offscreen', type: MSG.OCR_IMAGE, requestId: requestId, tabId: tabId, pageId: (msg && msg.pageId) ? String(msg.pageId) : '',
-        src: msg.src, dataUrl: msg.dataUrl, keyword: msg.keyword, engine: engine
+        src: msg.src, dataUrl: msg.dataUrl, keyword: msg.keyword, engine: engine, priority: priority
       };
     const job = {
       requestId: requestId, tabId: tabId, kind: kind,

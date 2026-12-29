@@ -898,6 +898,35 @@ module.exports = async function run() {
     KH.features.get('img-ocr').clear(null, { reason: 'destroy' });
   });
 
+  /* 【2.0.27 · 用户】证书图晚于普通图出现、普通图已占满 4 个并发槽时，证书仍必须立刻插队发出；
+   * 普通图的并发上限不变（不能借证书溢出把普通图并发一起抬高）。 */
+  await test('★ 2.0.27 证书类可越过已占满的普通并发槽立刻提交（普通图仍只发 4 张）', () => {
+    KH.features.get('img-ocr').clear(null, { reason: 'destroy' });
+    const mk = (tag, field, kw) => {
+      const a = anchorWith([srcImg('data:image/png;base64,iVBORw0KGgo' + tag)], { fetchLabels: field, imgOcrKeyword: kw });
+      a.labelCell.textContent = field;
+      return a;
+    };
+    /* 先把 4 张普通图占满并发槽 */
+    const before = (global.__OCR_SENT__ || []).length;
+    const n1 = mk('OVN1', '应用截图', '华为');
+    const n2 = mk('OVN2', '应用截图', '华为');
+    const n3 = mk('OVN3', '应用截图', '华为');
+    const n4 = mk('OVN4', '应用截图', '华为');
+    O.build({}, {}, [hitOf(n1), hitOf(n2), hitOf(n3), hitOf(n4)]);
+    eq(O.inflightCount(), 4, '四张普通图占满 4 个并发槽');
+    const cert = mk('OVCERT', '计算机软件著作权登记证书', '登记号');
+    O.build({}, {}, [hitOf(n1), hitOf(n2), hitOf(n3), hitOf(n4), hitOf(cert)]);
+    const sent = (global.__OCR_SENT__ || []).slice(before);
+    const certMsg = sent.filter((m) => String(m.src || '').indexOf('OVCERT') >= 0);
+    eq(certMsg.length, 1, '★ 普通槽占满时证书仍立刻发出（不排在普通图后面等额度）');
+    eq(certMsg[0].priority, 1, '★ 发给后台的证书任务带 priority');
+    const normalMsgs = sent.filter((m) => String(m.src || '').indexOf('OVCERT') < 0);
+    truthy(normalMsgs.every((m) => m.priority === 0), '普通图不带 priority');
+    eq(normalMsgs.length, 4, '★ 普通图并发仍受 MAX_INFLIGHT=4 约束');
+    KH.features.get('img-ocr').clear(null, { reason: 'destroy' });
+  });
+
   /* 【2.0.19.1 · m01400 第 4 条】授权书比对基准：卡片上「自动抓取进表」的固定内容也算。
    * 用户的现场是：著作权人/登记号已经在抓取表里（页面自动抓的），图片动态词却报「没读到」——
    * 因为 certBaselineValues 只读 ImgOcr 条目（OCR/PDF），读不到 Fetch 抓进表的值。 */

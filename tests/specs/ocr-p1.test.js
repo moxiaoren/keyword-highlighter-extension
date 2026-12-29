@@ -33,10 +33,27 @@ module.exports = async function run() {
     truthy(/const QUEUE_MAX = 12;/.test(off), '队列上限常量必须在，且是 12（与面板「共 N 张」口径一致）');
     truthy(/if \(queue\.length >= QUEUE_MAX\) return false;/.test(off),
       '满了必须 return false —— 静默丢弃会让面板永远停在"排队中"');
-    truthy(/if \(job\.tabId != null\) queue\.push\(job\);/.test(off), '入队语义不许改（有 tabId 排队、无 tabId 优先）');
+    truthy(/if \(job\.tabId != null && !job\.priority\) queue\.push\(job\);/.test(off),
+      '入队语义：普通有 tabId 排队；无 tabId（设置页自检）或带 priority（两类证书插队）走队首');
     truthy(/if \(!accepted\) \{/.test(off) && /new Error\('识别队列已满/.test(off),
       'OCR_IMAGE 分支必须把 false 变成可读的 busy 回执（内容脚本才能说清"为什么没开始"）');
     truthy(/code: 'busy'/.test(off), '错误码必须是 busy（面板/单测按它区分"忙"和"失败"）');
+  });
+
+  /* 【2.0.27 · 用户】软著/电子版权证书必须真的"第一个"识别：内容侧允许证书越过已占满的普通并发槽；
+   * 后台把 priority 透传给离屏；离屏图片/PDF 队列的优先任务排到普通排队任务之前（在跑的那条不动）。 */
+  await test('★ 2.0.27 证书优先通道：内容侧溢出额度、后台透传、离屏队列插到普通任务前', () => {
+    truthy(/const PRIORITY_OVERFLOW = 2;/.test(img), '证书类要有独立的小段溢出额度');
+    truthy(/const limit = priority \? MAX_INFLIGHT \+ PRIORITY_OVERFLOW : MAX_INFLIGHT;/.test(img),
+      '★ 只有证书类能用溢出额度，普通图并发上限仍是 MAX_INFLIGHT');
+    truthy(/priority: priority \? 1 : 0/.test(img), '内容脚本要在任务里带 priority 给后台');
+    truthy(/keyword: msg\.keyword, priority: priority,/.test(bg), '后台 PDF 出站要透传 priority');
+    truthy(/engine: engine, priority: priority/.test(bg), '后台图片出站要透传 priority');
+    truthy(/if \(job\.tabId != null && !job\.priority\) queue\.push\(job\);/.test(off),
+      '离屏图片队列：普通任务排队，优先任务走队首');
+    truthy(/if \(entry\.priority\) pdfQueue\.unshift\(entry\); else pdfQueue\.push\(entry\);/.test(off),
+      '离屏 PDF 队列：优先任务走队首');
+    truthy(/priority: !!msg\.priority,/.test(off), '离屏 OCR_IMAGE 分支要把 priority 带进 job');
   });
 
   await test('★ P1-3：面板能拿到「完成 n/共 N」的全局进度，并能一次取消这一页', () => {
