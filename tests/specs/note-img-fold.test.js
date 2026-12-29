@@ -290,6 +290,48 @@ module.exports = async function run() {
   });
 
 
+  /* 【2.0.24.18 · 用户】登记号作为图片动态词比对时「提示一致却不亮 / 亮了却提示不一致 /
+   * 一致却既不亮也不提示」：根因是判定与高亮各有一套比较参数（boundary:true vs boundary:false
+   * + allowWeak）与两套大小写处理；高亮还逐格各自找（值跨 td 永远找不到）。
+   * 下面钉住新的单源契约：valueInText 是唯一比较点，高亮与提示都吃同一份结论。 */
+  await test('★ 2.0.24.18 值在图上单源：判定 / 高亮 / 提示同一口径（大小写 / 贴连字符 / 全角）', () => {
+    truthy(KH.ImgOcr.valueInText('编号No2026SR0635345V1.0', '2026sr0635345'), '大小写不同 + 贴着字母数字也算在图上');
+    truthy(KH.ImgOcr.valueInText('登记号：2026sr0635345', '2026SR0635345'), '反方向大小写也一致');
+    truthy(KH.ImgOcr.valueInText('登记号：２０２６ＳＲ０６３５３４５', '2026SR0635345'), '全角数字字母同一口径');
+    falsy(KH.ImgOcr.valueInText('登记号：2026SR0635346', '2026SR0635345'), '真不同的号不许判命中');
+    const it = { state: 'done', text: '编号No2026SR0635345V1.0', matched: [],
+      cmp: { state: 'same', items: [{ name: '登记号', kind: 'need', ok: true,
+        tried: ['2026sr0635345'], matched: ['2026SR0635345'], values: 1 }] },
+      cmpReqs: [{ name: '登记号', kind: 'need', values: ['2026sr0635345'] }] };
+    truthy(KH.ImportantNote.ocrHits(it).join('|').toLowerCase().indexOf('2026sr0635345') >= 0, '一致的登记号要在原文里高亮（高亮词按判定的小写值给，标回原文那一段）');
+    const el = H.el('div');
+    KH.ImportantNote.paintHits(el, it.text, KH.ImportantNote.ocrHits(it));
+    eq(el.querySelector('mark.kh-lb-hit').textContent, '2026SR0635345', '标回原文大小写那一段');
+    const tip = KH.ImportantNote.cmpTipOf(it);
+    truthy(tip.indexOf('2026SR0635345') >= 0, '提示用图上原文：' + tip);
+    falsy(tip.indexOf('2026sr0635345') >= 0, '不许把判定用的全小写 tried 当展示：' + tip);
+  });
+
+  await test('★ 2.0.24.18 表格里跨单元格 / 跨行的登记号也要高亮（逐格各自找永远找不到）', () => {
+    const paintTable = KH.ImportantNote.paintOcrTable;
+    truthy(paintTable, 'paintOcrTable 导出给单测');
+    const el = H.el('div');
+    const lay = { cols: 2, rows: [
+      { cols: ['软件名称', '51买房软件'] },
+      { cols: ['登记号', '2026SR06'] },
+      { cols: ['', '35345'] },
+      { wide: '证书编号 2026SR0635345' }
+    ] };
+    eq(paintTable(el, lay, ['2026sr0635345']), true, '有表格就接管');
+    const marks = el.querySelectorAll('mark.kh-lb-hit');
+    eq(marks.length, 3, '跨行的两截 + 通栏行一整段 = 3 个 mark');
+    eq(marks[0].textContent, '2026SR06', '贴上格那段原文');
+    eq(marks[1].textContent, '35345', '接下一格那段原文');
+    eq(marks[2].textContent, '2026SR0635345', '通栏行整段命中');
+    eq(el.textContent, '软件名称51买房软件登记号2026SR0635345证书编号 2026SR0635345', '原文一字不动（只是套了 mark）');
+  });
+
+
   /* ==========================================================================
    * ③ 右键识别的图 → 主模块一张卡片表格（2.0.2.13 · m03971；2.0.2.15 起是唯一显示面）
    * ==========================================================================

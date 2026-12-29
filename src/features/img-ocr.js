@@ -802,12 +802,18 @@
    * 词边界 / 全半角 / 零宽 / 空白折叠的口径全在 `KH.TextNorm.findInText`；这里只锁参数。
    * 为什么必须单点：`judgeInfo`（图片动态判据）与 `cmpJudge`（`#比` 比对项）问的是同一个问题，
    * 各写一遍就会出现"面板说命中、比对说没命中"的两套口径 —— meta-check 红线钉着"只许一处"。
+   * 【2.0.24.18 · 用户】`boundary:false`：此前判定要 ASCII 词边界、而原文高亮不要（两套参数），
+   * OCR 把登记号与相邻字母数字粘在一起（`No2026SR0635345` / `2026SR0635345V1.0`）时，
+   * 判定说「不一致」、高亮却命中，正是「高亮了却提示不一致」「实际一致却不亮」的来源。
+   * 现在判定、提示、高亮全部走这一个函数、同一组参数（大小写/全半角/插空白/零宽/标点折叠，
+   * 子串存在即命中；太短的值由 TextNorm 判为 weak 不参与）。`important-note.js` 的 `ocrHits`
+   * 调用这里，不再自带一份 `findInText` 参数。
    * @returns {null|{start:number,end:number,text:string,key?:string}} 没有 TextNorm 时 `null`
    */
   function valueInText(raw, needle) {
     const TN = KH.TextNorm;
     if (!TN || typeof TN.findInText !== 'function') return null;
-    return TN.findInText(raw, needle, { boundary: true });
+    return TN.findInText(raw, needle, { boundary: false });
   }
 
   /**
@@ -1380,6 +1386,10 @@
     const items = [];
     for (const r of list) {
       let ok = false;
+      /* 【2.0.24.18】实际命中的值（取原文切片，保留图上真实的大小写形态）：
+       * 提示要报「真正对上的那个值」，而不是 `tried[0]` 这种"试过的第一个候选" ——
+       * 候选有多个时旧提示可能报一个图上根本没有的串，与高亮对不上。 */
+      const matched = [];
       /* 值优先用页面 DOM / 上一轮进表值；一个都没有时退回**这张图自己 OCR 出来的字段值**
        * （证书 / 授权书的 著作权人、登记号 属于后者）。 */
       /* 值只认 `r.values`：页面 DOM ∪ **证书图自动进表的值**（`needInfo` 的 `extraValues`）。
@@ -1392,13 +1402,21 @@
         for (const v of vals) {
           const needle = String(v == null ? '' : v);
           if (!needle.trim()) continue;
-          if (valueInText(raw, needle)) { ok = true; break; }
+          const hit = valueInText(raw, needle);
+          if (hit) {
+            ok = true;
+            if (matched.indexOf(String(hit.text || '')) < 0 && hit.text) matched.push(String(hit.text));
+          }
         }
       }
       /* `values` 带出去：面板要区分「图上有值但文字不同」与「这个字段根本没取到值」 */
       /* 【2.0.16.9 · 用户 m22485】`tried` 带出**试过的值**：只说「图上没有开发者」用户不知道该拿什么去核，
        * 要说「图上没有 a公司（开发者抓到的内容）」。 */
-      items.push({ name: r.name, kind: r.kind, ok: ok, values: (r.kind === 'need' ? vals.length : 0), tried: (r.kind === 'need' ? vals.slice(0, 3) : []) });
+      items.push({
+        name: r.name, kind: r.kind, ok: ok, values: (r.kind === 'need' ? vals.length : 0),
+        tried: (r.kind === 'need' ? vals.slice(0, 3) : []),
+        matched: matched
+      });
     }
     const missing = items.filter((i) => !i.ok).map((i) => i.name);
     return { state: missing.length ? 'diff' : 'same', items: items, missing: missing };
@@ -2970,7 +2988,7 @@
      *  `judgeInfo(rule,text,need[,field])` → `{hits, missingValues}`（图上找不到的那些动态值）
      *  `needInfo(hitOrCell,rule[,field])`  → `{values,want,missing}`（点名了却没取到值的字段名）
      *  【2.0.7.1 需求②】`field` = 这张图所属的抓取字段（`@字段名` 作用域靠它选词；省略=全局）。 */
-    judgeInfo: judgeInfo, needInfo: needInfo,
+    judgeInfo: judgeInfo, needInfo: needInfo, valueInText: valueInText,
     /** 【2.0.7.1 需求②】作用域诊断用：`scopeKnown(rule)` = 合法字段名；`scopedRaw(raw,field,known)` = 该字段实际生效的词 */
     scopeKnown: scopeKnown, scopedRaw: scopedRaw, scopedHitRaw: scopedHitRaw, literalPatternOf: literalPatternOf,
     /** 【2.0.7.2 需求①】`splitScope(chip, known)` → `{text, scopes[, scope]}`：词尾可连写多个 `@字段名` */

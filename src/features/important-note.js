@@ -2080,9 +2080,15 @@
     for (const x of (cmp.items || [])) {
       if (!x || !x.ok) continue;
       if (x.kind === 'word') { if (x.name) okVals.push(String(x.name)); continue; }
-      const ts = (x.tried || []).filter(Boolean);
-      if (ts.length) okVals.push(String(ts[0]));
-      else if (x.name) okVals.push(String(x.name));
+      /* 【2.0.24.18】优先用**真正命中的原文切片** `matched`（保留图上大小写），
+       * 没有时才退回 tried[0]（旧数据/旧测试夹具）与字段名。 */
+      const ms = (x.matched || []).filter(Boolean);
+      if (ms.length) okVals.push(String(ms[0]));
+      else {
+        const ts = (x.tried || []).filter(Boolean);
+        if (ts.length) okVals.push(String(ts[0]));
+        else if (x.name) okVals.push(String(x.name));
+      }
     }
     return KH.OcrCopy.render(V.imgCmpSameTip, { names: (okVals.length ? okVals : names).join('、') });
   }
@@ -2545,21 +2551,32 @@
   function ocrHits(it) {
     const out = hitWords(it);
     const seen = Object.create(null);
-    for (const w of out) seen[w] = 1;
+    const keyOf = (x) => {
+      try {
+        if (KH.TextNorm && typeof KH.TextNorm.keyOf === 'function') return KH.TextNorm.keyOf(x);
+      } catch (e) { /* 退回小写去空白 */ }
+      return String(x == null ? '' : x).replace(/\s+/g, '').toLowerCase();
+    };
+    for (const w of out) seen[keyOf(w)] = 1;
     const rawText = String((it && it.text) || '');
-    /* 与 judgeInfo / cmpJudge 共用同一套 TextNorm 口径（大小写、全半角、OCR 插入的空白/零宽、
-     * 标点折叠），不再用原始小写 indexOf 另判一遍，避免「判定命中但不高亮」或「高亮却不判命中」。 */
+    /* 【2.0.24.18】与 judgeInfo / cmpJudge **共用同一个比较函数** `KH.ImgOcr.valueInText`
+     * （全工程唯一的"值在图上"比较点）：不再自带 boundary:false + allowWeak:true 的另一套参数。
+     * 判定用词边界、高亮不用的结果就是「高亮了却提示不一致」；判定不认的 short/weak 值
+     * 这里也不标 —— 提示、高亮只认同一份结论。TextNorm 缺位时退回同口径的 findInText。 */
     const TN = KH.TextNorm;
+    const valueHit = (w) => {
+      const F = KH.ImgOcr;
+      if (F && typeof F.valueInText === 'function') return !!F.valueInText(rawText, w);
+      if (TN && typeof TN.findInText === 'function') return !!TN.findInText(rawText, w, { boundary: false });
+      return rawText.toLowerCase().indexOf(String(w).toLowerCase()) >= 0;
+    };
     const need = (w) => {
       const s = String(w == null ? '' : w).trim();
-      if (s.length < 2 || s.length > 40 || seen[s]) return;
+      if (s.length < 2 || s.length > 40 || seen[keyOf(s)]) return;
       let ok = false;
-      try {
-        ok = TN ? !!TN.findInText(rawText, s, { boundary: false, allowWeak: true })
-          : rawText.toLowerCase().indexOf(s.toLowerCase()) >= 0;
-      } catch (e) { ok = rawText.toLowerCase().indexOf(s.toLowerCase()) >= 0; }
+      try { ok = valueHit(s); } catch (e) { ok = false; }
       if (!ok) return;
-      seen[s] = 1;
+      seen[keyOf(s)] = 1;
       out.push(s);
     };
     /* 【2.0.19.10 · 用户 m06263】比对项**名字**不是被比的内容。用户原话：
@@ -2629,7 +2646,14 @@
      * 旧实现用不区分大小写的正则，遇到全角/插空白的同一词能判命中却画不出来。 */
     const TN = KH.TextNorm;
     const ranges = [];
-    if (TN && typeof TN.findInText === 'function') {
+    if (TN && typeof TN.findAllInText === 'function') {
+      /* 折叠一次、向后推进找完全部命中：旧写法每找一个都把剩余文本重折一遍（长文本多词是平方级）。 */
+      for (const w of list) {
+        let hs = [];
+        try { hs = TN.findAllInText(full, w, { boundary: false, allowWeak: true }); } catch (e) { hs = []; }
+        for (const h of hs) if (h && h.end > h.start) ranges.push({ start: h.start, end: h.end });
+      }
+    } else if (TN && typeof TN.findInText === 'function') {
       for (const w of list) {
         let off = 0;
         for (;;) {
@@ -2655,14 +2679,28 @@
       }
     }
     if (!ranges.length) { el.appendChild(doc.createTextNode(full)); return; }
-    ranges.sort((a, b) => a.start - b.start || b.end - a.end);
+    const picked = pickHitRanges(ranges);
+    paintHitRanges(el, full, picked);
+  }
+
+  /** 不重叠地挑出命中区间（同一位置取最长的那个：`一对一` 不该被短词 `一` 切碎）。 */
+  function pickHitRanges(ranges) {
+    const sorted = (ranges || []).slice().sort((a, b) => a.start - b.start || b.end - a.end);
     const picked = [];
     let lastEnd = 0;
-    for (const r of ranges) {
+    for (const r of sorted) {
       if (r.start < lastEnd) continue;
       picked.push(r);
       lastEnd = r.end;
     }
+    return picked;
+  }
+
+  /** 把已算好的命中区间画进容器：只建文本节点与 `<mark>`（不拼 HTML），区间映射回原文。 */
+  function paintHitRanges(el, full, picked) {
+    const doc = el.ownerDocument || (typeof document !== 'undefined' ? document : null);
+    if (!doc) return;
+    el.textContent = '';
     let at = 0;
     for (const r of picked) {
       if (r.start > at) el.appendChild(doc.createTextNode(full.slice(at, r.start)));
@@ -2701,7 +2739,47 @@
     if (!html) return false;
     el.innerHTML = html;
     const tds = el.querySelectorAll('td');
-    for (let i = 0; i < tds.length; i++) paintHits(tds[i], tds[i].textContent, words);
+    const list = (words || []).map((w) => String(w == null ? '' : w)).filter((w) => w)
+      .sort((a, b) => b.length - a.length);
+    const TN = KH.TextNorm;
+    if (!tds.length || !list.length || !TN || typeof TN.findAllInText !== 'function') {
+      for (let i = 0; i < tds.length; i++) paintHits(tds[i], tds[i].textContent, words);
+      return true;
+    }
+    /* 【2.0.24.18】把各格原文按渲染顺序拼起来查一次：值跨单元格（表格列带把一行拆成多格、
+     * 或 OCR 把一个登记号切成两行）时，逐格各自找永远找不到 ⇒ 「比对一致却没有高亮」。
+     * 格与格之间用**单个空格**隔开（TextNorm 的 foldTo 会把空白折掉、不会变成空行段落哨兵
+     * ——空槽 td 会让 '\n' 拼接出现连续两个换行，那就把跨格的值截成两段了）。
+     * 定位走同一套 findAllInText，再按格边界把命中的原文字符分回各自的 <td> 画 <mark>。 */
+    const texts = [];
+    let joined = '';
+    for (let i = 0; i < tds.length; i++) {
+      const t = String(tds[i].textContent || '');
+      texts.push(t);
+      joined += t;
+      if (i < tds.length - 1) joined += ' ';
+    }
+    const ranges = [];
+    for (const w of list) {
+      let hs = [];
+      try { hs = TN.findAllInText(joined, w, { boundary: false, allowWeak: true }); } catch (e) { hs = []; }
+      for (const h of hs) if (h && h.end > h.start) ranges.push({ start: h.start, end: h.end });
+    }
+    const picked = pickHitRanges(ranges);
+    if (!picked.length) return true;
+    let base = 0;
+    for (let i = 0; i < tds.length; i++) {
+      const len = texts[i].length;
+      const end = base + len;
+      const local = [];
+      for (const r of picked) {
+        const s = Math.max(r.start, base);
+        const e = Math.min(r.end, end);
+        if (e > s) local.push({ start: s - base, end: e - base });
+      }
+      if (local.length) paintHitRanges(tds[i], texts[i], local);
+      base = end + 1; /* +1 = 拼接时插入的空格 */
+    }
     return true;
   }
 
@@ -10307,7 +10385,7 @@
    * 相册/停靠都在里面），而这个函数是纯 DOM 构造，喂文本就能验。
    * `markPdf` 同理由：三态判据（蓝/绿/红）就是这条需求的验收点，不该为了测它去搭整块面板。 */
   KH.ImportantNote = {
-    panel, head, collectEffective, refresh: function () { panel.refresh(); }, IMG_PROTOCOL_OK, paintHits, ocrHits, ocrExtraRows, applyImgMarksTo, markPdf: markOnePdf, tintRow,
+    panel, head, collectEffective, refresh: function () { panel.refresh(); }, IMG_PROTOCOL_OK, paintHits, paintOcrTable, cmpTipOf, ocrHits, ocrExtraRows, applyImgMarksTo, markPdf: markOnePdf, tintRow,
     perfSnapshot,
     /* 【2.0.8.7】合并闸门是「图这次真的 OCR 命中才出行」的判据所在 —— 纯函数 + 只读
      * `KH.ImgOcr.items()`，导出给单测，免得为了验一条判定去搭整块面板。 */

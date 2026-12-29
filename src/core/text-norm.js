@@ -262,6 +262,48 @@ function nearOk(k) {
   function contains(text, needle, opts) { return !!findInText(text, needle, opts); }
 
   /**
+   * 在 `text` 里找出 `needle` 的**全部**不重叠区间（与 `findInText` 同一套口径与区间映射）。
+   *
+   * 为什么单独有这个入口：高亮要给一段长 OCR 文本标出每个命中词，旧写法是反复
+   * `findInText(full.slice(off), …)` —— 每找一个都要把剩余文本整段重折一遍，长文本 + 多词是
+   * O(词数 × 文本长度²)。这里只折一次，之后在折叠串上向后推进，结果与逐个 `findInText` 等价。
+   * 加上"跨单元格"的命中（表格布局把一行拆成多个 td）也靠它一次算清，不再逐格各找一遍。
+   * @param {string} text
+   * @param {string} needle
+   * @param {{boundary?:boolean, minLen?:number, allowWeak?:boolean}} [opts] 同 findInText
+   * @returns {Array<{start:number, end:number, text:string, key:string}>}
+   */
+  function findAllInText(text, needle, opts) {
+    const o = opts || {};
+    const raw = String(text == null ? '' : text);
+    const key = keyOf(needle);
+    if (!key) return [];
+    if (!o.allowWeak && isWeak(key)) return [];
+    const minLen = (o.minLen == null) ? 0 : o.minLen;
+    if (minLen && key.length < minLen) return [];
+    const folded = foldTo(raw);
+    const wantBoundary = o.boundary !== false && ASCII_WORD.test(key);
+    const out = [];
+    let from = 0;
+    for (;;) {
+      const at = folded.text.indexOf(key, from);
+      if (at < 0) break;
+      if (!wantBoundary || hasBoundary(folded.text, at, key.length)) {
+        const s = folded.spans[at];
+        const e = folded.spans[at + key.length - 1];
+        /* 映射不到就跳过这一处（同 findInText：宁可少画一个词块，也不许猜一个区间） */
+        if (s && e && e[1] > s[0]) {
+          out.push({ start: s[0], end: e[1], text: raw.slice(s[0], e[1]), key: key });
+          from = at + key.length;
+          continue;
+        }
+      }
+      from = at + 1;
+    }
+    return out;
+  }
+
+  /**
    * 两个值"像不像同一个东西"，并说清是**哪一级**折出来的相等。
    *
    * 返回（顺序 = 从强到弱，面板文案按这个顺序解释）：
@@ -345,6 +387,7 @@ function nearOk(k) {
     isWeak: isWeak,
     hasBoundary: hasBoundary,
     findInText: findInText,
+    findAllInText: findAllInText,
     contains: contains,
     verdict: verdict,
     equal: equal

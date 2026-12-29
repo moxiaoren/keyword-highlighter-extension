@@ -1087,9 +1087,19 @@ if (manifest && manifest.version) {
   if (back.length) bad('图片动态判据回退成「剔空白 + indexOf」：必须走 KH.TextNorm.findInText（边界/全半角/区间映射）', back.join('\n      '));
   else ok('图片动态判据无 indexOf 回退（走 KH.TextNorm.findInText）');
 
-  const callJudge = findIn(['src/features/img-ocr.js'], /TN\.findInText\(raw, needle, \{ boundary: true \}\)/);
-  if (callJudge.length !== 1) bad('`judgeInfo` 必须且只能有一处 `KH.TextNorm.findInText` 调用，实测 ' + callJudge.length + ' 处', callJudge.join('\n      '));
-  else ok('图片动态判据单源（judgeInfo 调 TextNorm.findInText）');
+  /* 【2.0.24.18】"值在图上"的唯一比较点收敛到 `valueInText`（参数 boundary:false）：
+   * judgeInfo（动态判据）/ cmpJudge（#比 比对）/ important-note 的原文高亮都调它。
+   * 判定与高亮各写一份边界参数，正是「高亮却提示不一致」「实际一致却不亮也不提示」的根因 ——
+   * 这里钉住"只许这一份参数、三个消费点都得调它"。 */
+  const callJudge = findIn(['src/features/img-ocr.js'], /TN\.findInText\(raw, needle, \{ boundary: false \}\)/);
+  const useJudge = findIn(['src/features/img-ocr.js'], /const hit = valueInText\(raw, needle\);/);
+  const useHit = findIn(['src/features/important-note.js'], /F\.valueInText\(rawText, w\)/);
+  const p2 = [];
+  if (callJudge.length !== 1) p2.push('img-ocr.js 的 valueInText 必须且只能有一处 `TN.findInText(raw, needle, { boundary: false })`，实测 ' + callJudge.length + ' 处');
+  if (useJudge.length !== 2) p2.push('judgeInfo 与 cmpJudge 必须都走 valueInText，实测 ' + useJudge.length + ' 处');
+  if (useHit.length !== 1) p2.push('important-note.js 的 ocrHits 必须走 KH.ImgOcr.valueInText（与判定同一比较点），实测 ' + useHit.length + ' 处');
+  if (p2.length) bad('图片动态「值在图上」比较点未单源（判定/高亮必须共用 valueInText）', p2.join('\n      '));
+  else ok('图片动态判据/比对/原文高亮共用 valueInText（TextNorm.findInText boundary:false）');
 
   // ③ 合并/进表/命中三处的字段名与值比较，必须走 keyOf / verdict
   const needCalls = [
