@@ -1,4 +1,4 @@
-/* tests/run.js — 单测入口：node tests/run.js */
+﻿/* tests/run.js — 单测入口：node tests/run.js */
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -319,6 +319,8 @@ const specs = [
   './specs/site-gate.test.js',
   /* 2026-12-24 · 2.0.23.32 需求⑦ 专注模式（只在本标签页执行 / 其他标签页可临时启用） */
   './specs/focus-mode.test.js',
+  /* 2026-12-29 · 2.0.27 30×10MB 大图：后台缩略图按目标尺寸解码（不整图解码） */
+  './specs/img-thumb-resize.test.js',
   './specs/symbol-input-parse.test.js'
 ];
 

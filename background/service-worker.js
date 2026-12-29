@@ -1,4 +1,4 @@
-/**
+﻿/**
  * background/service-worker.js · 后台（MV3 Service Worker）
  * ----------------------------------------------------------------------------
  * 职责（严格限定，不含任何高亮业务逻辑）：
@@ -1438,6 +1438,49 @@ function imgThumbCancelTab(tabId) {
   }
   return n;
 }
+/* 【2.0.27 · 30×10MB 大图】缩略图只需 200px，旧实现 createImageBitmap(blob) 会把 10MB 原图按全尺寸
+ * 解码（4000×3000 = 48MB RGBA）再缩掉，30 张同时可见时解码尖峰把 Service Worker 顶出内存抖动。
+ * 先只读文件头拿尺寸（PNG/JPEG/GIF/WebP），再让 createImageBitmap 带 resizeWidth/resizeHeight
+ * 直接按目标尺寸解码；读不到尺寸或平台不支持 resize 选项时回退整图解码，行为与旧版一致。 */
+async function imgDimsOfBlob(blob) {
+  try {
+    const head = new Uint8Array(await blob.slice(0, 131072).arrayBuffer());
+    const dv = new DataView(head.buffer, head.byteOffset, head.byteLength);
+    if (head.length >= 24 && head[0] === 0x89 && head[1] === 0x50 && head[2] === 0x4e && head[3] === 0x47) {
+      return { w: dv.getUint32(16), h: dv.getUint32(20) };
+    }
+    if (head.length >= 10 && head[0] === 0x47 && head[1] === 0x49 && head[2] === 0x46) {
+      return { w: head[6] | (head[7] << 8), h: head[8] | (head[9] << 8) };
+    }
+    if (head.length >= 30 && head[0] === 0x52 && head[1] === 0x49 && head[2] === 0x46 && head[3] === 0x46
+      && head[8] === 0x57 && head[9] === 0x45 && head[10] === 0x42 && head[11] === 0x50) {
+      const tag = String.fromCharCode(head[12], head[13], head[14], head[15]);
+      if (tag === 'VP8X') {
+        return { w: 1 + (head[24] | (head[25] << 8) | (head[26] << 16)), h: 1 + (head[27] | (head[28] << 8) | (head[29] << 16)) };
+      }
+      if (tag === 'VP8 ') return { w: dv.getUint16(26, true) & 0x3fff, h: dv.getUint16(28, true) & 0x3fff };
+      if (tag === 'VP8L') {
+        const bits = dv.getUint32(21, true);
+        return { w: (bits & 0x3fff) + 1, h: ((bits >> 14) & 0x3fff) + 1 };
+      }
+    }
+    if (head.length >= 4 && head[0] === 0xff && head[1] === 0xd8) {
+      let i = 2;
+      while (i + 9 < head.length) {
+        if (head[i] !== 0xff) { i++; continue; }
+        const m = head[i + 1];
+        if (m === 0xd8 || m === 0x01 || (m >= 0xd0 && m <= 0xd9) || m === 0xff) { i += (m === 0xff ? 1 : 2); continue; }
+        if (m === 0xda) break;
+        const len = (head[i + 2] << 8) | head[i + 3];
+        if (len < 2) break;
+        const isSof = (m >= 0xc0 && m <= 0xc3) || (m >= 0xc5 && m <= 0xc7) || (m >= 0xc9 && m <= 0xcb) || (m >= 0xcd && m <= 0xcf);
+        if (isSof) return { w: (head[i + 7] << 8) | head[i + 8], h: (head[i + 5] << 8) | head[i + 6] };
+        i += 2 + len;
+      }
+    }
+  } catch (e) { /* 读不到尺寸：回退 */ }
+  return null;
+}
 async function imgThumb(msg, sender) {
   const url = String((msg && msg.src) || '');
   if (!/^https?:\/\//i.test(url)) return { ok: false, error: '地址不可用' };
@@ -1477,7 +1520,21 @@ async function imgThumb(msg, sender) {
     const blob = typeof r.blob === 'function' ? await r.blob() : new Blob([await r.arrayBuffer()], { type: type || 'image/*' });
     if (!blob || !blob.size) return { ok: false, error: '图片是空的' };
     if (blob.size > IMG_THUMB_FETCH_MAX) return { ok: false, error: '图片太大' };
-    bmp = await createImageBitmap(blob);
+    /* 【2.0.27】按目标尺寸解码：先读头拿宽高，能缩小就直接带 resize 选项解码，不再整张原图解码。 */
+    let resized = null;
+    try {
+      const dims = await imgDimsOfBlob(blob);
+      if (dims && dims.w > 0 && dims.h > 0) {
+        const ts = Math.min(1, IMG_THUMB_EDGE / Math.max(dims.w, dims.h));
+        if (ts < 1) {
+          const rw = Math.max(1, Math.round(dims.w * ts));
+          const rh = Math.max(1, Math.round(dims.h * ts));
+          try { resized = await createImageBitmap(blob, { resizeWidth: rw, resizeHeight: rh, resizeQuality: 'medium' }); } catch (e) { resized = null; }
+        }
+      }
+    } catch (e) { resized = null; }
+    if (resized) bmp = resized;
+    else bmp = await createImageBitmap(blob);
     const w0 = bmp.width || 0, h0 = bmp.height || 0;
     if (!w0 || !h0) return { ok: false, error: '图片尺寸无效' };
     const scale = Math.min(1, IMG_THUMB_EDGE / Math.max(w0, h0));
