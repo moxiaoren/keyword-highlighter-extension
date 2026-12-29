@@ -568,6 +568,29 @@ module.exports = async function run() {
     truthy(/function noteSafeClass[\s\S]{0,320}\/\^\(\?:kh-\[a-z0-9-\]\+/.test(noteSrc), '清洗器 class 白名单只放行 kh-* 前缀');
   });
 
+  await test('★ 回归（2.0.24.18）：面板白名单净化必须保留著作权人多选菜单的按钮选项', () => {
+    const noteSrc = read('src/features/important-note.js');
+    const allowM = /const NOTE_ALLOWED_TAGS = new Set\(\[([\s\S]*?)\]\);/.exec(noteSrc);
+    const dropM = /const NOTE_DROP_TAGS = new Set\(\[([\s\S]*?)\]\);/.exec(noteSrc);
+    truthy(allowM && allowM[1].indexOf("'BUTTON'") >= 0, 'NOTE_ALLOWED_TAGS 必须放行 BUTTON（否则 .kh-owner-opt 全被丢掉，真实面板下拉为空）');
+    truthy(dropM && dropM[1].indexOf("'BUTTON'") < 0, 'NOTE_DROP_TAGS 不能再丢弃 BUTTON');
+    /* 净化规则仍只保留白名单属性：事件属性/内联样式一律不进 DOM。 */
+    truthy(/function noteSafeAttr[\s\S]{0,900}if \(n\.indexOf\('data-'\) === 0\) return \/\^data-kh\[a-z0-9-\]\*\$\/\.test\(n\) \? v : null/.test(noteSrc), 'data-* 只放行 data-kh*');
+    /* 行为验证：两著作权人的 rowsToTableHtml 里，菜单内应有两个可点击选项。 */
+    const now = 1800000000000;
+    const src = 'https://example.test/cert.png';
+    const entry = { state: 'hit', at: now - 1000, owners: '南京大耳狗科技有限公司,南京大耳狗传媒有限公司', softwareFullName: '示范软件', softwareShortName: '' };
+    const raw = [
+      { label: '截图', rows: [[{ t: '见图\u0001KHIMG\u0001' + encodeURIComponent('证书') + '|' + encodeURIComponent(src) + '\u0001ENDIMG\u0001' }]], opt: null, ocr: false },
+      { label: '登记号', rows: [[{ t: '2026SA0129087' }]], auto: true, sourceSrc: src }
+    ];
+    const c = H.el('div', { class: 'khin-item' }, []);
+    c.innerHTML = KH.Fetch.rowsToTableHtml(raw, { regNow: now, regStore: { '2026SA0129087': entry } });
+    const opts = c.querySelectorAll('.kh-auto-owner .kh-owner-opt');
+    eq(opts.length, 2, '多著作权人菜单应有 2 个 .kh-owner-opt 按钮');
+    eq(opts.map((o) => o.textContent).join('|'), '南京大耳狗科技有限公司|南京大耳狗传媒有限公司', '两项名称都要在菜单里');
+  });
+
   await test('★ 著作权人 ↔ 开发者比对：多个著作权人任一命中即一致，全不命中不一致，缺项或弱证据无法核实', () => {
     const C = KH.Compare;
     const hit = R.ownerCompareState('南京大耳狗科技有限公司', '南京大耳狗传媒有限公司、南京大耳狗科技有限公司、多的公司');

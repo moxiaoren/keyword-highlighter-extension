@@ -258,7 +258,10 @@ module.exports = async function run() {
     truthy(/error: '本地地址由内容脚本验证'/.test(sw), 'blob:/data: 不由后台 fetch');
     truthy(/error: '不是可验证的地址'/.test(sw));
     truthy(/st\.pendingCandidates\.push\(\{ url: raw, at: Date\.now\(\) \}\)/.test(sw), '我方点击信号未到时先挂起，不能直接认领');
-    truthy(/st\.finish\(pdfUrlOf\(raw\) \|\| raw\)/.test(sw), '本地 blob/data 地址可经完成通道落定');
+    truthy(/if \(\/\^\(blob\|data\):\/i\.test\(raw\)\) \{ st\.gotPdf = true; st\.finish\(raw\); return \{ ok: true \}; \}/.test(sw),
+      '本地 blob/data 地址（内容脚本已在页面源核过 %PDF-）可经完成通道落定');
+    truthy(/const direct = pdfUrlOf\(raw\);\s*\n\s*if \(direct\) \{ st\.gotPdf = true; st\.finish\(direct\); return \{ ok: true \}; \}/.test(sw),
+      '钩子截到的非 .pdf 直链不得直接落定，只能交给 consider() 做 HEAD 校验');
     truthy(/if \(!st \|\| st\.done\) return \{ ok: false, error: '抓取窗口已结束' \}/.test(sw));
     const proto = read('src/core/protocol.js');
     truthy(/PDF_GRAB_CANDIDATE/.test(proto), '协议常量必须登记');

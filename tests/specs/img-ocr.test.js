@@ -957,4 +957,59 @@ module.exports = async function run() {
     eq(O.retry('data:image/png;base64,none'), 0, '没有条目的 src 返回 0');
     KH.features.get('img-ocr').clear(null, { reason: 'destroy' });
   });
+
+  /* ==========================================================================
+   * 【2026-12-29 · 用户 m02561】翻页/提交丢弃上一页未完成的图片、PDF 与自动取地址
+   * ==========================================================================
+   * 用户原话：「直接改成翻页、提交之后完全丢弃上一页所有没有 ocr 完成（包括进行中）
+   * 的图片和 pdf，直接进行本页的吧」。旧实现只在 pagehide 才取消：同 URL 的 AJAX 翻页
+   * 不卸载页面，旧页任务继续占着 MAX_INFLIGHT 额度与后台队列 → 新页长时间卡死。
+   */
+  suite('翻页/提交：旧页未完成的识别整批丢弃（2026-12-29 · m02561）');
+
+  await test('★ 旧锚点全部脱离 ⇒ 清底时作废旧页任务并让后台撤销，新页条目立刻提交且旧回执不占额度', () => {
+    KH.features.get('img-ocr').clear(null, { reason: 'destroy' });
+    const sent = global.__OCR_SENT__;
+    const a = anchorWith([srcImg('data:image/png;base64,pageOld1')]);
+    global.document.body.appendChild(a.table);
+    O.build({}, {}, [hitOf(a)]);
+    const old = sent[sent.length - 1];
+    eq(old.type, KH.MSG.OCR_IMAGE, '旧页先真发出一条识别');
+    const oldReq = old.requestId;
+    eq(O.items().length, 1);
+
+    /* 翻页：旧列表整块被换掉，锚点格脱离文档（同 URL 的 AJAX 翻页不会触发 pagehide） */
+    global.document.body.removeChild(a.table);
+    let fetchCanceled = 0;
+    const F = KH.Fetch;
+    const hadCancel = F && F.cancelAutoPdf;
+    if (F) F.cancelAutoPdf = function () { fetchCanceled += 1; };
+    const nBefore = sent.length;
+    KH.features.get('img-ocr').clear(null, { reason: 'rebuild' });
+    if (F) { if (hadCancel === undefined) delete F.cancelAutoPdf; else F.cancelAutoPdf = hadCancel; }
+    const cancel = sent.slice(nBefore).find((m) => m.type === KH.MSG.OCR_CANCEL);
+    truthy(cancel, '旧页清底必须发 OCR_CANCEL 让后台撤掉旧页图片/PDF 任务');
+    eq(cancel.pageId, old.pageId, '取消带同一页 pageId');
+    eq(fetchCanceled, 1, '同批旧页未抓到地址的自动 PDF 抓取也必须作废');
+
+    /* 新页：紧接着提交的新条目必须真的发出（不被旧任务占着额度） */
+    const b = anchorWith([srcImg('data:image/png;base64,pageNew1')]);
+    global.document.body.appendChild(b.table);
+    const n2 = sent.length;
+    O.build({}, {}, [hitOf(b)]);
+    const fresh = sent.slice(n2).find((m) => m.type === KH.MSG.OCR_IMAGE);
+    truthy(fresh, '新页的图必须立刻提交');
+    eq(O.items()[0].state, 'pending', '新页条目在途');
+
+    /* 旧页迟到的回执：作废，不许改新页条目、不许吃新页回执额度 */
+    O._onResult({ requestId: oldReq, ok: true, src: '', text: '旧页迟到的结果' });
+    truthy(O.items()[0].state === 'pending' && !String(O.items()[0].text || '').includes('旧页迟到'), '旧页回执不能写进新页条目');
+    global.document.body.removeChild(b.table);
+    KH.features.get('img-ocr').clear(null, { reason: 'destroy' });
+  });
+
+  await test('★ 页面销毁（换页/停用）也作废自动 PDF 抓取队列', () => {
+    const src = read('src/core/index.js');
+    truthy(/destroy\(\)\s*\{[\s\S]*?cancelAutoPdf\(\)/.test(src), 'destroy() 必须调用 Fetch.cancelAutoPdf()');
+  });
 };

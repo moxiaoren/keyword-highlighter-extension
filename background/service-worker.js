@@ -712,11 +712,34 @@ function mainWorldPdfHook(rid, KEY, clickMode) {
   var doc = document;
   var prev = window[KEY];
   try { if (prev && typeof prev.stop === 'function') prev.stop(); } catch (e) {}
-  var st = { rid: rid, stopped: false, open: window.open, stub: null, click: null, timer: 0 };
+  var st = { rid: rid, stopped: false, open: window.open, stub: null, click: null, timer: 0, until: 0, restoreTimer: 0 };
+  var SYNTH_WINDOW_MS = 1000;
   /* 还原 window.open 前先确认「现在挂的还是我们那个」：页面自己换过就不许覆盖。 */
   function restoreOpen() {
     try { if (st.stub && window.open === st.stub) window.open = st.open; } catch (e) {}
     st.stub = null;
+    st.until = 0;
+    if (st.restoreTimer) { try { clearTimeout(st.restoreTimer); } catch (e) {} st.restoreTimer = 0; }
+  }
+  /* 【2026-12-29】只在我方合成点击之后 1 秒内接管 window.open：页面 handler 可能异步才开窗；
+   * 窗口外的调用一律走原生 open，绝不把用户自己点开的图片/链接地址当成抓取结果。 */
+  function armOpen() {
+    if (st.stopped) return;
+    st.until = Date.now() + SYNTH_WINDOW_MS;
+    if (!st.stub && typeof st.open === 'function') {
+      st.stub = function (u) {
+        if (Date.now() <= st.until && u) {
+          try { send(u); } catch (e) {}
+          restoreOpen();
+          /* 页面可能拿返回值当窗口用（`.focus()` / `.close()`），给个哑对象比 null 安全。 */
+          return { focus: function () {}, close: function () {}, closed: false, location: { href: String(u || '') } };
+        }
+        return st.open.apply(window, arguments);
+      };
+      try { window.open = st.stub; } catch (e) { st.stub = null; }
+    }
+    if (st.restoreTimer) { try { clearTimeout(st.restoreTimer); } catch (e) {} }
+    st.restoreTimer = setTimeout(function () { restoreOpen(); }, SYNTH_WINDOW_MS + 50);
   }
   function send(url) {
     if (st.stopped) return;
@@ -736,18 +759,8 @@ function mainWorldPdfHook(rid, KEY, clickMode) {
     } catch (e) {}
   }
   /* clickMode=false（用户自己点）：**一个字节都不改页面** —— 不覆盖 window.open、不挂监听。
-   * clickMode=true（插件替用户点）：只接管 window.open 一下，截到地址立刻还原。
-   * 【用户实测 m05720】旧写法把 window.open 一直挂到 9 秒超时，页面自己的开窗全被吞掉；
-   * 现在截到（或 8 秒自愈定时器到期）就一定还原。 */
-  if (clickMode) {
-    st.stub = function (u) {
-      try { if (u) send(u); } catch (e) {}
-      restoreOpen();
-      /* 页面可能拿返回值当窗口用（`.focus()` / `.close()`），给个哑对象比 null 安全。 */
-      return { focus: function () {}, close: function () {}, closed: false, location: { href: String(u || '') } };
-    };
-    try { window.open = st.stub; } catch (e) { st.stub = null; }
-  }
+   * clickMode=true（插件替用户点）：进入会话时**不**立即接管 window.open；只有我方合成点击
+   * 落到带 data-pdf-arm 的控件上时才接管，并在被截获 / 用户动手 / 1 秒后立刻还原。 */
   /* 唯一会动页面行为的地方：**我们自己的合成点击**落在「有明确 .pdf 地址的锚点」上时，
    * 截下地址并拦掉默认跳转（地址已知，不必真开标签）。
    * 【用户实测 2026-11-18】旧写法对 PDF 控件内的一切合成点击都 preventDefault + stopPropagation，
@@ -757,7 +770,9 @@ function mainWorldPdfHook(rid, KEY, clickMode) {
    * 用户真点的（isTrusted）一律不碰。 */
   st.click = function (ev) {
     try {
-      if (!clickMode || (ev && ev.isTrusted)) return;
+      if (!clickMode) return;
+      /* 用户真实动手 = 他接管了页面：立刻还原原生 window.open，后续他的开窗一律不截。 */
+      if (ev && ev.isTrusted) { restoreOpen(); return; }
       var t = ev && ev.target;
       if (!t || !t.closest) return;
       var a = t.closest('a[href], area[href]');
@@ -769,24 +784,31 @@ function mainWorldPdfHook(rid, KEY, clickMode) {
        * 注意：页面若用 location.href / form 导航，没有可拦的锚点，仍走「开标签→关标签」兜底。 */
       var armed = null;
       try { armed = t.closest('[data-pdf-arm]'); } catch (e2) { armed = null; }
+      /* 只认我方合成点击（带 data-pdf-arm 的控件，且 isTrusted=false）：别处来的脚本点击不截。 */
+      if (!armed) return;
       /* 【2.0.22.6 · 用户 m05859】合成点击落在抓取控件上就先回「这次是我点的」。
        * 有没有 href 都发：页面用表单 / location.href 打开、钩子截不到地址时，
        * 后台靠这条认出产物，不会把用户在窗口里自己开的页当成抓取标签。 */
       if (armed) sendSynth();
-      if (armed && href && /^https?:/i.test(href)) { send(href); ev.preventDefault(); return; }
-      var known = href && /^https?:/i.test(href) && /\.pdf(?=$|[?#&/])/i.test(href.split('#')[0]);
-      if (!known) return;
-      sendSynth();
-      send(href);
-      ev.preventDefault();
+      armOpen();
+      if (href && /^https?:/i.test(href)) { send(href); ev.preventDefault(); return; }
     } catch (e) {}
   };
-  if (clickMode) doc.addEventListener('click', st.click, true);
+  st.gesture = function (ev) { try { if (ev && ev.isTrusted) restoreOpen(); } catch (e) {} };
+  if (clickMode) {
+    doc.addEventListener('click', st.click, true);
+    ['pointerdown', 'mousedown', 'touchstart', 'keydown'].forEach(function (t) {
+      try { doc.addEventListener(t, st.gesture, true); } catch (e) {}
+    });
+  }
   st.stop = function () {
     if (st.stopped) return;
     st.stopped = true;
     restoreOpen();
     try { doc.removeEventListener('click', st.click, true); } catch (e) {}
+    try {
+      ['pointerdown', 'mousedown', 'touchstart', 'keydown'].forEach(function (t) { doc.removeEventListener(t, st.gesture, true); });
+    } catch (e) {}
     try { if (st.timer) clearTimeout(st.timer); } catch (e) {}
     st.timer = 0;
     try { if (window[KEY] === st) delete window[KEY]; } catch (e) {}
@@ -903,9 +925,15 @@ function openPdfGrab(tabId, requestId, clickMode, key) {
     if (!tab || tab.id == null || tab.id === tabId) return false;
     if (tab.openerTabId == null || tab.openerTabId !== tabId) return false;
     if (!grabMaybeClaim(st)) return false;
-    /* 「替用户点」的那次：只认点击之后 3 秒内出现的标签。
-     * 更晚出现的是用户自己后来开的（跳转/新窗口），不能算作这次点击的产物。 */
-    if (st.click && Date.now() - st.armAt > 3000) return false;
+    /* 【2026-12-29】「替用户点」的那次只认我方合成点击（synthAt）之后 1.2 秒内出现的标签；
+     * 没有钩子信号时以发起时刻 armAt 起算同样的窗口。用户的真实点击会立刻让内容脚本中止会话，
+     * 因此他随后开出来的标签永远不会被认作抓取产物。 */
+    if (st.click) {
+      const startAt = st.synthAt || st.armAt;
+      if (Date.now() - startAt > PDF_GRAB_TOUCH_MS) return false;
+    } else if (Date.now() - st.armAt > 3000) {
+      return false;
+    }
     return true;
   }
   function consider(id, u, inline, verify) {
@@ -1158,12 +1186,30 @@ async function pdfDirectProbe(msg, sender) {
   }
   return { ok: false, url: '' };
 }
-function pdfGrabDone(msg) {
+function pdfGrabDone(msg, sender) {
   const requestId = String((msg && msg.requestId) || '');
   const st = PDF_GRABS.get(requestId);
-  if (!st) return { ok: false };
-  const raw = String((msg && msg.url) || '');
-  st.finish(pdfUrlOf(raw) || raw);
+  if (!st || st.done) return { ok: false };
+  if (sender && sender.tab && st.tabId != null && sender.tab.id !== st.tabId) return { ok: false };
+  const raw = String((msg && msg.url) || '').trim();
+  if (!raw) return { ok: true };
+  /* 【2026-12-29】本地 blob/data 由内容脚本在页面源里核过 %PDF- 才上报，直接收；
+   * http(s) 必须确认真的是 PDF（.pdf 直链或 HEAD/Range 看类型与文件头），
+   * 不能把钩子截到的任意 window.open 地址（图片、普通页面）当成 PDF 存进字段。 */
+  if (/^(blob|data):/i.test(raw)) { st.gotPdf = true; st.finish(raw); return { ok: true }; }
+  const direct = pdfUrlOf(raw);
+  if (direct) { st.gotPdf = true; st.finish(direct); return { ok: true }; }
+  if (/^https?:/i.test(raw)) { st.consider(raw); return { ok: true }; }
+  return { ok: false };
+}
+/* 【2026-12-29】内容脚本中止本次抓取（用户自己动手/页面切走/旧页放弃）：立刻结束会话并撤钩子，
+ * 之后出现的新标签、候选地址一概不再认领。只在发起抓取的同一标签页内有效。 */
+function pdfGrabAbort(msg, sender) {
+  const requestId = String((msg && msg.requestId) || '');
+  const st = PDF_GRABS.get(requestId);
+  if (!st || st.done) return { ok: false };
+  if (sender && sender.tab && st.tabId != null && sender.tab.id !== st.tabId) return { ok: false };
+  if (st.finish) st.finish('');
   return { ok: true };
 }
 /** 点 PDF 小标看**正文**：内容脚本自己开标签会被站点拦，统一由这里开。 */
@@ -2067,7 +2113,8 @@ const HANDLERS = {
 
   /* ---- 【2026-11-18 用户口径】没有地址的 PDF 控件：点一次，把新标签的 .pdf 地址抓回来 ---- */
   [MSG.PDF_GRAB]: (msg, sender) => pdfGrab(msg, sender),
-  [MSG.PDF_GRAB_DONE]: (msg) => pdfGrabDone(msg),
+  [MSG.PDF_GRAB_DONE]: (msg, sender) => pdfGrabDone(msg, sender),
+  [MSG.PDF_GRAB_ABORT]: (msg, sender) => pdfGrabAbort(msg, sender),
   [MSG.PDF_GRAB_SYNTH]: (msg) => pdfGrabSynth(msg),
   [MSG.PDF_GRAB_CANDIDATE]: (msg, sender) => pdfGrabCandidate(msg, sender),
   [MSG.PDF_DIRECT_PROBE]: (msg, sender) => pdfDirectProbe(msg, sender),

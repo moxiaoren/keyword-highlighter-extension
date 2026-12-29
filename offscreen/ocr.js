@@ -1864,41 +1864,72 @@
    * 【票 #53】放行只认 `denseRescaled`（空帧整帧放大重采，与关键词无关，换任何词都受益）；
    * `denseBanded` 是给**当时那个词**挑的档，只作诊断记录，不给别的词当放行证。 */
   const RESULT_CACHE_MAX = 200;
+  /* 【2.0.26 · 占用】每条缓存是整笔回执（全文 + 行/单元格/坐标）。只限 200 条时，
+   * 高密度的图/大 PDF 能把离屏文档的常驻堆推到几十 MB 以上，且任务结束后不会自己退。
+   * 再加一道字节预算，超了从最旧的丢（与内容侧 textCache 同一口径）。 */
+  const RESULT_CACHE_BYTES_MAX = 16 * 1024 * 1024;
   const RESULT_CACHE_TTL_MS = 14 * 24 * 60 * 60 * 1000;
   const resultCache = new Map();
+  /** key → { chars, bytes }：put 时算一次，淘汰/估算都不再反复 JSON.stringify */
+  const resultCacheSizes = new Map();
+
+  function resultCacheMeasure(key, val) {
+    let chars = 0; let bytes = 0;
+    try {
+      const json = JSON.stringify(val);
+      const s = String(key) + (typeof json === 'string' ? json : '');
+      chars = s.length;
+      const enc = (typeof TextEncoder !== 'undefined') ? new TextEncoder() : null;
+      bytes = enc ? enc.encode(s).length : s.length * 2;
+    } catch (e) { chars = 0; bytes = 0; }
+    return { chars: chars, bytes: bytes };
+  }
 
   function resultCachePut(key, payload) {
     if (!key) return;
     const now = Date.now();
     for (const [k, v] of Array.from(resultCache)) {
-      if (!v || !v.at || (now - v.at) > RESULT_CACHE_TTL_MS) resultCache.delete(k);
+      if (!v || !v.at || (now - v.at) > RESULT_CACHE_TTL_MS) { resultCache.delete(k); resultCacheSizes.delete(k); }
     }
     resultCache.delete(key);
-    while (resultCache.size >= RESULT_CACHE_MAX) resultCache.delete(resultCache.keys().next().value);
-    resultCache.set(key, Object.assign({}, payload, { at: now }));
+    resultCacheSizes.delete(key);
+    const val = Object.assign({}, payload, { at: now });
+    const size = resultCacheMeasure(key, val);
+    while (resultCache.size >= RESULT_CACHE_MAX) {
+      const old = resultCache.keys().next().value;
+      resultCache.delete(old);
+      resultCacheSizes.delete(old);
+    }
+    let total = 0;
+    for (const m of resultCacheSizes.values()) total += (m && m.bytes) || 0;
+    while (total + size.bytes > RESULT_CACHE_BYTES_MAX && resultCache.size > 0) {
+      const old = resultCache.keys().next().value;
+      const om = resultCacheSizes.get(old);
+      resultCache.delete(old);
+      resultCacheSizes.delete(old);
+      total -= (om && om.bytes) || 0;
+    }
+    resultCache.set(key, val);
+    resultCacheSizes.set(key, size);
   }
   function resultCacheGet(key) {
     if (!key) return null;
     const hit = resultCache.get(key);
     if (!hit) return null;
-    if (!hit.at || (Date.now() - hit.at) > RESULT_CACHE_TTL_MS) { resultCache.delete(key); return null; }
+    if (!hit.at || (Date.now() - hit.at) > RESULT_CACHE_TTL_MS) { resultCache.delete(key); resultCacheSizes.delete(key); return null; }
     resultCache.delete(key);
     resultCache.set(key, hit);
     return hit;
   }
-  /* 【P0 只读估算】结果缓存按条数封顶（200），但每条含全文、行与单元格文本，体积差异很大。
-   * 诊断时按 JSON 字符串估算（约等于 UTF-8 字节，不含 JS 对象开销），只读不改缓存。 */
+  /* 【P0 只读估算】结果缓存按条数 + 字节封顶，但每条含全文、行与单元格文本，体积差异很大。
+   * 诊断时直接汇总 put 时记下的估算（约等于 JSON 的 UTF-8 字节，不含 JS 对象开销），只读不改缓存。 */
   function resultCacheEstimate() {
     let chars = 0; let bytes = 0;
-    try {
-      const enc = (typeof TextEncoder !== 'undefined') ? new TextEncoder() : null;
-      for (const [k, v] of resultCache) {
-        const json = JSON.stringify(v);
-        const s = String(k) + (typeof json === 'string' ? json : '');
-        chars += s.length;
-        bytes += enc ? enc.encode(s).length : s.length * 2;
-      }
-    } catch (e) { /* 诊断估算失败不影响业务 */ }
+    for (const m of resultCacheSizes.values()) {
+      if (!m) continue;
+      chars += m.chars || 0;
+      bytes += m.bytes || 0;
+    }
     return { chars: chars, bytes: bytes };
   }
 

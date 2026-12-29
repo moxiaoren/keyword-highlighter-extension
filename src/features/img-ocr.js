@@ -60,6 +60,9 @@
   const MIN_EDGE = 24;
   /** 按图片地址缓存识别文本（跨重建复用）；上限防止长会话里无限增长 */
   const CACHE_MAX = 200;
+  /* 【2.0.26 · 占用】只限条数不够：200 条大 PDF 全文（每份上限 20 万字）与行结构
+   * 合计可达数十 MB，而且一直常驻到被挤出。再给个字节预算，超了照样从最旧的丢。 */
+  const CACHE_BYTES_MAX = 6 * 1024 * 1024;
   const CACHE_TTL_MS = 14 * 24 * 60 * 60 * 1000;
   /** 同时最多提交几张（引擎侧本来就是串行的，这里只是别把消息队列灌爆） */
   const MAX_INFLIGHT = 4;
@@ -236,6 +239,19 @@
       if (oldest.done) break;
       textCache.delete(oldest.value);
     }
+    /* 字节预算：至少留当前这一条（一条就超预算时也不能立刻把刚识别的结果丢了） */
+    if (textCache.size > 1) {
+      let tot = cachePeak();
+      while (tot.bytes > CACHE_BYTES_MAX && textCache.size > 1) {
+        const oldest = textCache.keys().next();
+        if (oldest.done) break;
+        const k = oldest.value;
+        const m = cacheMeasure(k, textCache.get(k));
+        textCache.delete(k);
+        tot.bytes -= m.bytes;
+        tot.chars -= m.chars;
+      }
+    }
   }
   function cacheGet(src) {
     const c = textCache.get(src);
@@ -244,19 +260,56 @@
     textCache.delete(src); textCache.set(src, c);
     return c;
   }
-  /* 【P0 只读估算】LRU 限制条数（200）且每条最长留 14 天；这里遍历当前条目估算文本与记录的大致体积，
-   * 仅供浸泡读数判断缓存是否会随长会话增长。不改 LRU 顺序、不保存副本。 */
-  function cacheEstimate() {
-    let chars = 0; let bytes = 0;
+  /* 一条缓存记录的体积：键 + 全文，再加行/单元格文字（行结构是同一份识别结果的对象形态，
+   * 大图尤其多；旧估算只看 text，会把真实占用低估好几倍）。只读。 */
+  function cacheMeasure(key, rec) {
+    const keyStr = String(key == null ? '' : key);
+    const text = String((rec && rec.text) || '');
+    const ll = rec && Array.isArray(rec.lineList) ? rec.lineList : null;
+    let lineChars = 0; let lineCount = 0; let cellCount = 0;
+    if (ll) {
+      lineCount = ll.length;
+      for (let i = 0; i < ll.length; i += 1) {
+        const ln = ll[i];
+        if (!ln) continue;
+        if (ln.t != null) lineChars += String(ln.t).length;
+        const cells = ln.cells;
+        if (Array.isArray(cells)) {
+          cellCount += cells.length;
+          for (let j = 0; j < cells.length; j += 1) {
+            const c = cells[j];
+            if (c && c.t != null) lineChars += String(c.t).length;
+          }
+        }
+      }
+    }
+    const chars = keyStr.length + text.length + lineChars;
+    let bytes;
     try {
       const enc = (typeof TextEncoder !== 'undefined') ? new TextEncoder() : null;
+      const s = keyStr + '\u0000' + text;
+      bytes = enc ? enc.encode(s).length : s.length * 2;
+    } catch (e) { bytes = (keyStr.length + text.length) * 2; }
+    /* 行/单元格对象本身还有引用与坐标开销，按保守常数折算进预算 */
+    bytes += lineChars * 2 + lineCount * 16 + cellCount * 32;
+    if (bytes < chars) bytes = chars * 2;
+    return { chars: chars, bytes: bytes };
+  }
+  function cachePeak() {
+    let chars = 0; let bytes = 0;
+    try {
       for (const [k, v] of textCache) {
-        const s = String(k) + '\u0000' + String((v && v.text) || '');
-        chars += s.length;
-        bytes += enc ? enc.encode(s).length : s.length * 2;
+        const m = cacheMeasure(k, v);
+        chars += m.chars;
+        bytes += m.bytes;
       }
     } catch (e) { /* 诊断估算失败不影响业务 */ }
     return { chars: chars, bytes: bytes };
+  }
+  /* 【P0 只读估算】LRU 限制条数（200）且每条最长留 14 天；这里遍历当前条目估算文本与记录的大致体积，
+   * 仅供浸泡读数判断缓存是否会随长会话增长。不改 LRU 顺序、不保存副本。 */
+  function cacheEstimate() {
+    return cachePeak();
   }
 
   /* ---------------- 取图与分类 ---------------- */
@@ -695,6 +748,8 @@
       } catch (e) { built = null; }
     }
     ocrLiteralCache.set(raw, built);
+    /* 上限：长会话里关键词反复编辑不应让这两个缓存只进不出 */
+    while (ocrLiteralCache.size > 400) ocrLiteralCache.delete(ocrLiteralCache.keys().next().value);
     return built;
   }
 
@@ -709,6 +764,7 @@
     if (ocrPatternCache.has(rawKey)) return ocrPatternCache.get(rawKey);
     const built = KH.Compiler.buildPattern(rawKey, { caseSensitive: false, wholeWord: false, useRegex: true });
     ocrPatternCache.set(rawKey, built || null);
+    while (ocrPatternCache.size > 400) ocrPatternCache.delete(ocrPatternCache.keys().next().value);
     return built || null;
   }
 
@@ -1925,9 +1981,12 @@
         /* P0 真机竞态：快速任务的结果可能先于本回执到达，onResult 已释放 held 中的 token。
          * 这一笔「刚发出、还没拿到 requestId」的账是在 await 之前记的，必须在令牌守卫之前还，
          * 否则回调看到令牌已被结果删掉就直接 return，awaitingId 永久残留、额度越用越少。 */
+        /* 这一轮已经销毁/丢弃（换页/停用/翻页）：旧回调不许动新轮次的额度、映射或条目。
+         * 必须先判轮次再递减 awaitingId：discardUnfinished 已把 awaitingId 整批归零，
+         * 旧回调迟到再减就会误吃新页刚登记的那笔「已发出、还没拿到 requestId」的额度。 */
+        if (epoch !== sessionEpoch) return;
         awaitingId = Math.max(0, awaitingId - 1);
-        /* 这一轮已经销毁（换页/停用）：旧回调不许动新轮次的额度、映射或条目。 */
-        if (epoch !== sessionEpoch || !held.has(token)) return;
+        if (!held.has(token)) return;
         if (res && res.requestId) {
           const rec = held.get(token);
           if (!rec) return;
@@ -2711,6 +2770,52 @@
     return items.size;
   }
 
+  /** 【翻页/提交丢弃】旧一轮自动条目的锚点格是否已全部脱离文档。
+   * 同 URL 的翻页/提交常把列表整块换掉而页面不卸载（boot 的 destroy 不会触发），
+   * 旧的 OCR 任务却还占着 MAX_INFLIGHT 额度与后台队列，让新页的图/PDF 排在它们后面。 */
+  function oldAnchorsDetached() {
+    let have = 0, alive = 0;
+    for (const it of items.values()) {
+      if (!it || !it.anchorCell) continue;
+      have += 1;
+      try { if (it.anchorCell.isConnected) alive += 1; } catch (e) { /* 没有 isConnected 的垫片按脱离算 */ }
+    }
+    return have > 0 && alive === 0;
+  }
+
+  /** 把本页所有没完成的识别（排队中 + 在途）整批作废，并让后台按 pageId 撤销对应图片 / PDF 任务。
+   * 与 cancelAll 的区别：同时作废本轮回调（sessionEpoch）、拒掉一次性识别、停 sweep 定时器、
+   * 清空「已发出未回执」计数，保证额度立即为 0、新页的条目立刻能被提交。 */
+  function discardUnfinished(reason) {
+    const now = Date.now();
+    let n = 0;
+    for (const it of allItems()) {
+      if (!it) continue;
+      if (it.state !== 'pending' && it.state !== 'idle') continue;
+      it.state = 'fail';
+      it.why = 'cancelled';
+      it.error = '已取消';
+      it.canceledAt = now;
+      n += 1;
+    }
+    sessionEpoch += 1;
+    for (const rec of held.values()) noteStaleReq(rec.reqId);
+    for (const id of pending.keys()) noteStaleReq(id);
+    held.clear();
+    pending.clear();
+    awaitingId = 0;
+    inflight.clear();
+    if (sweepTimer) { clearInterval(sweepTimer); sweepTimer = null; }
+    for (const [id, w] of Array.from(oneWaits.entries())) {
+      oneWaits.delete(id);
+      if (w.timer) clearTimeout(w.timer);
+      try { w.reject(Object.assign(new Error('识别已取消'), { code: 'cancelled' })); } catch (e) { /* ignore */ }
+    }
+    try { chrome.runtime.sendMessage({ type: MSG.OCR_CANCEL, pageId: PAGE_ID }); } catch (e) { /* 后台不在：忽略 */ }
+    if (n) notify();
+    return n;
+  }
+
   if (KH.features) {
     KH.features.register('img-ocr', {
       /**
@@ -2746,6 +2851,13 @@
        */
       clear(root, opts) {
         const destroy = !!(opts && opts.reason === 'destroy');
+        /* 【翻页/提交丢弃】页面内容整块换成新一页（旧锚点格全部脱离文档）时，
+         * 旧页排队中/在途的图片与 PDF 识别全部作废并通知后台撤销，立即让出额度给本页。 */
+        if (!destroy && root == null && oldAnchorsDetached()) {
+          discardUnfinished('pageswitch');
+          /* 旧页的图片/PDF 识别 task 已作废；同一批旧页尚未抓到地址的自动 PDF 抓取也不许再占着会话。 */
+          try { if (KH.Fetch && typeof KH.Fetch.cancelAutoPdf === 'function') KH.Fetch.cancelAutoPdf(); } catch (e) { /* Fetch 未就绪时忽略 */ }
+        }
         /* 销毁（换页/停用）连 `manual` 一起清；普通重建只把扫描链条目清底，
          * 右键识别的行**留着**（它不属于本轮命中，清掉就等于用户白右键一次） */
         if (destroy) manual.clear();

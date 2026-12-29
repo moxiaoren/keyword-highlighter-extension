@@ -1179,6 +1179,7 @@
     /* 【2.0.14.5 · 用户 m13119】串行队列要能知道「这一份结束了（抓到/没抓到都一样）」，
      * 否则一次超时就把后面所有 PDF 卡死。`settled` 保证回调只走一次。 */
     let took = '';
+    let requested = false;
     let settled = false;
     const settle = () => {
       if (settled) return;
@@ -1197,11 +1198,17 @@
       if (stopViewer) { try { stopViewer(!!closeHidden); } catch (e) {} stopViewer = null; }
       if (selfGrab && activeAutoGrab === selfGrab) activeAutoGrab = null;
       if (autoPdfClicking) autoPdfClicking.delete(host);
+      /* 【2026-12-29】会话没抓到就收尾（超时/用户动手/页面切走）：通知后台立刻撤主世界钩子并结束会话，
+       * 否则钩子会挂到 12 秒超时，期间用户自己点开的窗口会被一直旁听甚至误认成 PDF。 */
+      if (markDone && !took && requested && MSG.PDF_GRAB_ABORT) {
+        requested = false;
+        try { rt.sendMessage({ type: MSG.PDF_GRAB_ABORT, requestId: requestId }, () => { void rt.lastError; }); } catch (e) {}
+      }
     };
     function commit(u) {
       if (finished || !u) return;
-      cleanup(true, true);
       took = u;
+      cleanup(true, true);
       rememberAutoPdf(host, u);
       settle();
     }
@@ -1264,9 +1271,11 @@
         });
         return;
       }
-      take(raw);
-      /* 钩子已经截到地址：叫后台立刻撤钩子，别干等 9 秒超时 */
-      try { rt.sendMessage({ type: MSG.PDF_GRAB_DONE, requestId: requestId, url: raw }, () => { void rt.lastError; }); } catch (e) {}
+      /* 【2026-12-29】钩子截到的 http(s) 地址**不直接当 PDF**：必须先过后台的真实性校验
+       * （.pdf 直链，或 HEAD/Range 看类型与文件头）。图片/普通页面地址一律不落字段。 */
+      const abs = absPdfUrl(raw);
+      if (!abs) return;
+      try { rt.sendMessage({ type: MSG.PDF_GRAB_DONE, requestId: requestId, url: abs }, () => { void rt.lastError; }); } catch (e) {}
     }
     try {
       if (doClick) {
@@ -1282,6 +1291,7 @@
       /* click=真：这次是插件替用户点控件（钩子可以拦，不产生新标签）。
        * click=假：用户自己点的，**不许影响页面自身行为** —— 钩子只旁听地址，标签照常打开、也不关。 */
       /* key 是控件令牌（autoPdfTokenKey）：同标签页跳转会把页面带走，地址得靠它跨过重载认领回来 */
+      requested = true;
       rt.sendMessage({ type: MSG.PDF_GRAB, requestId: requestId, click: !!doClick, key: autoPdfTokenKey(host) }, (res) => {
         if (rt.lastError) { cleanup(true, false); settle(); return; }
         /* 后台把钩子装好才回话：armed=true 就去点（点下去不会被开成新标签）；
@@ -1317,14 +1327,13 @@
        * 「用户点击」另开一个 click=false 的会话 —— 否则会把前一个会话顶掉，
        * 既丢掉合成点击的归属校验，也会让同页查看器的候选找不到存活的抓取窗口。 */
       try { if (t.closest('[data-pdf-arm]')) return; } catch (e) {}
+      /* 【2026-12-29】用户真实动手 = 他接管了页面：立刻中止正在进行的自动抓取会话（恢复它的临时样式、
+       * 撤掉主世界钩子、让它后面排队的 PDF 也作废），他只点开的东西不会被算成抓取结果。 */
+      if (activeAutoGrab) { try { activeAutoGrab.abort(); } catch (e) {} }
       let host = null;
       try { host = t.closest(AUTO_PDF_SEL); } catch (e) { host = null; }
       if (!host || pdfRefOf(host) || autoPdfOf(host)) return;
       if (autoPdfClicking && autoPdfClicking.has(host)) return;
-      /* 用户真点了：让自动静默会话立即让位，恢复它临时遮住的页面并停止替用户关容器。 */
-      if (activeAutoGrab && activeAutoGrab.host === host) {
-        try { activeAutoGrab.abort(); } catch (e) {}
-      }
       if (autoPdfClicking) autoPdfClicking.add(host);
       openGrabWindow(host, false);
     }, true);
@@ -1367,6 +1376,17 @@
         if (got) scheduleAutoPdfRefresh();
       });
     } catch (e) {}
+  }
+  /* 【2026-12-29】翻页/提交：旧页的自动抓取队列、正在等的抓取会话全部作废，清掉页面级重试记号；
+   * 主世界钩子由会话 abort 通知后台撤除。新页重新从第一份开始。 */
+  function cancelAutoPdf() {
+    while (autoPdfQueue.length) {
+      const job = autoPdfQueue.shift();
+      if (job && autoPdfQueued) autoPdfQueued.delete(job.host);
+    }
+    if (activeAutoGrab) { try { activeAutoGrab.abort(); } catch (e) {} }
+    if (autoPdfTriedByKey) autoPdfTriedByKey.clear();
+    autoPdfGrabCount = 0;
   }
   function kickAutoPdf(el) {
     const host = autoPdfHostOf(el);
@@ -3962,6 +3982,8 @@
     pdfRefOf, pdfPlaceholder, directPdfCandidatesOf,
     /* 【2026-11-18 用户口径】没有地址的 PDF 控件：只读判据 + 单测注入口（点一次→抓新标签地址） */
     AUTO_PDF_SEL, autoPdfHostOf, autoPdfControlOf, autoPdfOf, autoPdfKeyOf, autoPdfTokenKey, rememberAutoPdf, absPdfUrl, applyPdfStash,
+    /* 【2.0.25.1】翻页/提交/隐藏时作废旧页尚未完成的自动抓取 */
+    cancelAutoPdf,
     /* 【2.0.23.38】同页查看器的页面内 PDF：内容侧取字节，供 OCR 任务与灯箱原件共用 */
     localPdfUrlOf, resolveLocalPdf, localPdfBytesOf, clearLocalPdfCache,
     rowsToTableHtml, blockFor, triggerOk, fakeRightValue, nearestTable, isPlaceholderText,

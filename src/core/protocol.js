@@ -126,6 +126,9 @@
      * iframe/embed/object/frame。内容脚本把查看器里的地址报给后台验证：
      * payload { requestId, url }；只认发起抓取的那个标签页、且只活在抓取窗口里。 */
     PDF_GRAB_CANDIDATE: 'kh:pdf:candidate',
+    /* 【2026-12-29】抓取会话中止：用户自己动手 / 页面切走 / 内容脚本放弃这次自动点击。
+     * payload { requestId }；后台立刻撤掉主世界钩子并结束会话，不再认领任何新标签或候选地址。 */
+    PDF_GRAB_ABORT: 'kh:pdf:abort',
     /* 【2.0.23.39 · 方案一】不点击、不弹查看器：内容脚本从控件属性直接读到的候选地址，
      * 交给后台用 headIsPdf（HEAD / 同源 Range GET 看 %PDF-）只读核验；payload { urls } → { url }。 */
     PDF_DIRECT_PROBE: 'kh:pdf:directProbe',

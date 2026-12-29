@@ -4864,12 +4864,12 @@
    * 事件属性/内联样式/脚本/外链对象一律丢弃。 */
   const NOTE_ALLOWED_TAGS = new Set([
     'TABLE', 'TBODY', 'THEAD', 'TFOOT', 'TR', 'TD', 'TH', 'COLGROUP', 'COL',
-    'SPAN', 'DIV', 'DETAILS', 'SUMMARY', 'IMG', 'A', 'BR', 'B', 'STRONG', 'EM', 'I', 'U', 'S',
+    'SPAN', 'DIV', 'DETAILS', 'SUMMARY', 'BUTTON', 'IMG', 'A', 'BR', 'B', 'STRONG', 'EM', 'I', 'U', 'S',
     'CODE', 'PRE', 'P', 'UL', 'OL', 'LI', 'SUP', 'SUB', 'SMALL'
   ]);
   const NOTE_DROP_TAGS = new Set([
     'SCRIPT', 'STYLE', 'IFRAME', 'OBJECT', 'EMBED', 'SVG', 'MATH', 'TEMPLATE', 'NOSCRIPT',
-    'LINK', 'META', 'BASE', 'INPUT', 'BUTTON', 'SELECT', 'TEXTAREA', 'OPTION', 'VIDEO',
+    'LINK', 'META', 'BASE', 'INPUT', 'SELECT', 'TEXTAREA', 'OPTION', 'VIDEO',
     'AUDIO', 'SOURCE', 'CANVAS', 'FORM'
   ]);
   function noteSafeClass(v) {

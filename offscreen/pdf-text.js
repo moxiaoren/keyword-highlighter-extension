@@ -146,17 +146,23 @@
    * 实机症状就是 `/Length 42` 被解析成"引用后面某个对象的 0 R"，流从此找不到。 */
   const REF_TAIL = /\s+([0-9]+)\s+R(?![A-Za-z0-9])/y;
 
-  function parseValue(s, i) {
+  /* 【解析加固】坏文件可以写出嵌套上万层的数组/字典：递归解析会直接栈溢出，
+   * 或让解析器在畸形输入上反复兜底。给嵌套深度一个上限，超了按坏对象处理（抛错由上层记 warning）。 */
+  const MAX_NESTING = 24;
+
+  function parseValue(s, i, depth) {
+    depth = depth || 0;
+    if (depth > MAX_NESTING) throw new Error('nesting too deep');
     i = skipWs(s, i);
     if (i >= s.length) throw new Error('unexpected eof');
     const c = s.charCodeAt(i);
     if (c === 60) {
-      if (s.charCodeAt(i + 1) === 60) return parseDict(s, i);
+      if (s.charCodeAt(i + 1) === 60) return parseDict(s, i, depth + 1);
       const r = readHexStr(s, i);
       return { v: { t: 's', v: r.v }, i: r.i };
     }
     if (c === 40) { const r = readLiteral(s, i); return { v: { t: 's', v: r.v }, i: r.i }; }
-    if (c === 91) return parseArray(s, i);
+    if (c === 91) return parseArray(s, i, depth + 1);
     if (c === 47) { const r = readName(s, i); return { v: { t: 'name', v: r.v }, i: r.i }; }
     if (c === 93 || c === 62) throw new Error('unexpected closer');
 
@@ -182,7 +188,7 @@
     return { v: { t: 'kw', v: word }, i: i };
   }
 
-  function parseDict(s, i) {
+  function parseDict(s, i, depth) {
     const out = Object.create(null);
     i += 2;
     for (;;) {
@@ -190,26 +196,26 @@
       if (i >= s.length) break;
       if (s.charCodeAt(i) === 62 && s.charCodeAt(i + 1) === 62) { i += 2; break; }
       if (s.charCodeAt(i) !== 47) {                     /* 坏字典：跳一个值保命，别原地打转 */
-        const bad = parseValue(s, i);
+        const bad = parseValue(s, i, (depth || 0) + 1);
         i = bad.i;
         continue;
       }
       const k = readName(s, i);
-      const v = parseValue(s, k.i);
+      const v = parseValue(s, k.i, (depth || 0) + 1);
       out[k.v] = v.v;
       i = v.i;
     }
     return { v: { t: 'dict', v: out }, i: i };
   }
 
-  function parseArray(s, i) {
+  function parseArray(s, i, depth) {
     const arr = [];
     i++;
     for (;;) {
       i = skipWs(s, i);
       if (i >= s.length) break;
       if (s.charCodeAt(i) === 93) { i++; break; }
-      const r = parseValue(s, i);
+      const r = parseValue(s, i, (depth || 0) + 1);
       arr.push(r.v);
       i = r.i;
     }
@@ -387,9 +393,15 @@
     return s;
   }
 
+  /* 【解析加固】一条 bfrange 若声明了巨大的码位区间（坏文件/畸形映射），旧实现
+   * `for (c = lo; c <= hi; c++)` 会一次性生成上亿个 Map 条目，把 worker 卡到 90s 超时被杀。
+   * 正常 ToUnicode 全表不过几万条，给每份 CMap 一个总量上限，超出截断并告警。 */
+  const CMAP_MAX_ITEMS = 65536;
+
   function parseCMap(text) {
     const map = new Map();
     let codeLen = 0;
+    let truncated = false;
     const note = function (hex) {
       const n = Math.ceil(hex.length / 2);
       if (n > codeLen) codeLen = n;
@@ -407,7 +419,11 @@
     while ((m = bfcharRe.exec(text)) !== null) {
       const pr = /<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]*)>/g;
       let p;
-      while ((p = pr.exec(m[1])) !== null) { note(p[1]); map.set(p[1].toUpperCase(), hexToText(p[2])); }
+      while ((p = pr.exec(m[1])) !== null) {
+        note(p[1]);
+        if (map.size >= CMAP_MAX_ITEMS) { truncated = true; continue; }
+        map.set(p[1].toUpperCase(), hexToText(p[2]));
+      }
     }
 
     const bfrangeRe = /beginbfrange([\s\S]*?)endbfrange/g;
@@ -427,7 +443,12 @@
           const dstHex = p[3].toUpperCase();
           const width = dstHex.length;
           const base = BigInt('0x' + (dstHex || '0'));
-          for (let c = lo; c <= hi; c++) {
+          let end = hi;
+          if (hi - lo + 1 > CMAP_MAX_ITEMS - map.size) {
+            end = lo + (CMAP_MAX_ITEMS - map.size) - 1;
+            truncated = true;
+          }
+          for (let c = lo; c <= end; c++) {
             let h = (base + BigInt(c - lo)).toString(16).toUpperCase();
             if (h.length > width) h = h.slice(h.length - width);
             while (h.length < width) h = '0' + h;
@@ -435,26 +456,33 @@
           }
         } else {
           const items = p[4].match(/<[0-9a-fA-F]*>/g) || [];
-          for (let k = 0; k < items.length; k++) {
+          const take = Math.min(items.length, Math.max(0, CMAP_MAX_ITEMS - map.size));
+          for (let k = 0; k < take; k++) {
             map.set(padHex(lo + k, srcLen), hexToText(items[k].slice(1, -1)));
           }
+          if (items.length > take) truncated = true;
         }
       }
     }
 
     if (!codeLen) codeLen = 2;                          /* 只有 bfchar 没 codespace：Identity-H 最常见 */
     if (codeLen > 3) codeLen = 3;
-    return { map: map, codeLen: codeLen };
+    return { map: map, codeLen: codeLen, truncated: truncated };
   }
 
   /* ---------------------------------------------------------------- 内容流 tokenizer */
 
   /* 不建词法表，直接出 token：{t:'op'|'num'|'s'|'name'|'arr'}。
    * 数组就地展开成 {t:'arr'}，这样 TJ 的遍历不用额外状态机。 */
-  function tokenize(s, i0, inArray) {
+  /* 【解析加固】数组嵌套同样要有上限：内容流里 `[[[[...` 能写出无限深的递归。
+   * 单段内容流的 token 数也设一个上限，超大流不再全量进内存。 */
+  const MAX_TOKENS = 250000;
+
+  function tokenize(s, i0, inArray, depth) {
     const out = [];
     let i = i0 | 0;
     while (i < s.length) {
+      if (out.length >= MAX_TOKENS) break;
       const c = s.charCodeAt(i);
       if (isWs(c)) { i++; continue; }
       if (c === 37) {
@@ -465,7 +493,11 @@
       if (c === 60 && s.charCodeAt(i + 1) === 60) { i += 2; continue; }   /* << 内联字典：内容流里用不到，略过 */
       if (c === 60) { const r = readHexStr(s, i); out.push({ t: 's', v: r.v }); i = r.i; continue; }
       if (c === 62) { i += (s.charCodeAt(i + 1) === 62 ? 2 : 1); continue; }
-      if (c === 91) { const r = tokenize(s, i + 1, true); out.push({ t: 'arr', v: r.v }); i = r.i; continue; }
+      if (c === 91) {
+        if ((depth || 0) >= MAX_NESTING) { i++; continue; }
+        const r = tokenize(s, i + 1, true, (depth || 0) + 1);
+        out.push({ t: 'arr', v: r.v }); i = r.i; continue;
+      }
       if (c === 93) { if (inArray) return { v: out, i: i + 1 }; i++; continue; }
       if (c === 123 || c === 125) { i++; continue; }
       if (c === 47) { const r = readName(s, i); out.push({ t: 'name', v: r.v }); i = r.i; continue; }
@@ -594,7 +626,15 @@
       }
     };
 
+    let opIdx = 0;
     for (const tk of toks) {
+      /* 时间预算：每 2048 个 token 看一次表，超了就让本轮失败（上层保留已抽到的页） */
+      opIdx += 1;
+      if ((opIdx & 2047) === 0 && cache && cache.deadline && Date.now() > cache.deadline) {
+        const e = new Error('parse-time-budget');
+        e.code = 'budget';
+        throw e;
+      }
       if (tk.t !== 'op') { stack.push(tk); continue; }
       const op = tk.v;
       switch (op) {
@@ -722,6 +762,10 @@
     try { data = await decodeStream(u8, objs, entry, warn); } catch (e) { data = null; }
     if (!data) return noMap();
     const cm = parseCMap(bytesToLatin1(data));
+    if (cm.truncated && !cmapWarned['cmap-truncated']) {
+      cmapWarned['cmap-truncated'] = 1;
+      warn('有 ToUnicode CMap 的映射表过大，已截断（上限 ' + 65536 + ' 条）');
+    }
     if (!cm.map.size) {
       const key = 'empty-cmap';
       if (!cmapWarned[key]) { cmapWarned[key] = 1; warn('有 ToUnicode CMap 解析不出任何映射，该字体按降级处理'); }
@@ -741,6 +785,11 @@
   async function extractText(input) {
     const res = { lines: [], text: '', pages: 0, fonts: 0, mapped: 0, warnings: [] };
     const warn = function (msg) { if (res.warnings.indexOf(msg) < 0) res.warnings.push(msg); };
+    /* 【解析加固】一份 PDF 的总耗时/页数/文字量预算：worker 外层看门狗要 90s 才杀，
+     * 这里 45s 先自己收手并保留已抽到的文字（页面不再「等到超时什么都没有」）。 */
+    const PDF_TIME_BUDGET_MS = 45000;
+    const PDF_MAX_PAGES = 2000;
+    const PDF_MAX_TEXT = 1500000;
 
     try {
       let u8;
@@ -776,11 +825,15 @@
 
       const cmapWarned = Object.create(null);
       /* 字体解码表按对象号缓存（同一字体被 300 页引用只解一次）；fonts/mapped 计数也放这 */
-      const cache = { decoders: new Map(), fontSeen: new Set(), fonts: 0, mapped: 0 };
+      const startedAt = Date.now();
+      const cache = { decoders: new Map(), fontSeen: new Set(), fonts: 0, mapped: 0, deadline: startedAt + PDF_TIME_BUDGET_MS };
       /* 降级计数（跨页累加，最后汇总成一条 warning）；textOps/imageOps 用来分辨「没抽到字」的原因 */
       const stats = { unmapped: 0, mojibake: 0, textOps: 0, imageOps: 0 };
 
+      let donePages = 0;
       for (const page of pageEntries) {
+        if (donePages >= PDF_MAX_PAGES) { warn('PDF 页数超过 ' + PDF_MAX_PAGES + '，后面的页已跳过'); break; }
+        if (Date.now() > cache.deadline) { warn('PDF 解析超过 ' + (PDF_TIME_BUDGET_MS / 1000) + ' 秒，已保留前 ' + donePages + ' 页的文字'); break; }
         const resources = pageResourcesOf(objs, page.val);
         if (!resources) warn('有页面没有 /Resources（也不是从父节点继承来的），该页文字只能按降级处理');
         const scope = await scopeOf(u8, objs, resources, warn, cmapWarned, cache);
@@ -803,6 +856,11 @@
         }
         const pageOut = text ? await runContent(u8, objs, text, scope, stats, 0, new Set(), warn, cmapWarned, cache) : [];
         for (const l of pageOut) res.lines.push(l);
+        donePages += 1;
+        /* 文字量预算：超过后停止继续抽页（仍算成功，保留已抽到的） */
+        let chars = 0;
+        for (const l of res.lines) chars += l.length + 1;
+        if (chars >= PDF_MAX_TEXT) { warn('PDF 文字量超过 ' + PDF_MAX_TEXT + ' 字，后面的页已跳过'); break; }
       }
 
       res.fonts = cache.fonts;
@@ -833,7 +891,8 @@
       return res;
     } catch (e) {
       /* 兜底：走到这都算解析失败，保留已经抽到的东西，只补一条说明 */
-      warn('PDF 解析中断：' + (e && e.message ? e.message : String(e)));
+      if (e && e.code === 'budget') warn('PDF 解析超过 ' + (PDF_TIME_BUDGET_MS / 1000) + ' 秒，已保留前 ' + res.pages + ' 页的文字');
+      else warn('PDF 解析中断：' + (e && e.message ? e.message : String(e)));
       res.text = res.lines.join('\n');
       return res;
     }

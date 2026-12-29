@@ -1023,6 +1023,9 @@
     /** 全量下线 */
     destroy() {
       KH.Scheduler.teardownAll();
+      /* 【2026-12-29】换页/停用：旧页还没抓到地址的自动 PDF 抓取队列与在等会话一律作废，
+       * 后台的合成点击会话随之撤销；新页重新从第一份开始。 */
+      try { if (KH.Fetch && typeof KH.Fetch.cancelAutoPdf === 'function') KH.Fetch.cancelAutoPdf(); } catch (e) { /* Fetch 未就绪时忽略 */ }
       KH.Rebuilder.clear(null, { reason: 'destroy' });
       KH.registry.emit(KH.EVENTS.HITS_CHANGED, { total: 0, rendered: 0, source: 'destroy' });
     },

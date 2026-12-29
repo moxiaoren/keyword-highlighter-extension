@@ -137,9 +137,14 @@ module.exports = async function run() {
     const path = require('path');
     const sw = fs.readFileSync(path.join(__dirname, '..', '..', 'background', 'service-worker.js'), 'utf8');
     const hook = sw.slice(sw.indexOf('function mainWorldPdfHook('), sw.indexOf('function mainWorldPdfHookStop('));
-    truthy(hook.indexOf("if (!clickMode || (ev && ev.isTrusted)) return;") >= 0, '★ 用户真点的点击必须早退');
+    /* 2.0.25.x：用户真点（isTrusted）仍必须早退——先还原原生 window.open，之后一次都不上报。 */
+    const early = hook.indexOf("if (ev && ev.isTrusted) { restoreOpen(); return; }");
+    truthy(early >= 0, '★ 用户真点的点击必须早退（还原原生 window.open 后直接 return）');
+    truthy(early < hook.indexOf('sendSynth();'), '★ 早退必须发生在任何合成点击上报之前');
     truthy(hook.indexOf("CustomEvent('kh:pdf:synth'") >= 0, '合成点击信号要能跨世界送出去');
-    truthy(hook.indexOf('if (armed) sendSynth();') >= 0, '落在抓取控件上的合成点击（哪怕没有 href）也要上报');
+    truthy(hook.indexOf('if (!armed) return;') >= 0
+      && hook.indexOf('if (!armed) return;') < hook.indexOf('sendSynth();'),
+      '只有落在抓取控件（带 data-pdf-arm）上的合成点击才上报（哪怕没有 href）');
     const fetchSrc = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'features', 'fetch.js'), 'utf8');
     truthy(fetchSrc.indexOf("addEventListener('kh:pdf:synth'") >= 0, '内容脚本要旁听这条事件');
     truthy(fetchSrc.indexOf('MSG.PDF_GRAB_SYNTH') >= 0, '内容脚本要把它转给后台');
@@ -178,7 +183,7 @@ module.exports = async function run() {
     const sw = fs.readFileSync(path.join(root, 'background', 'service-worker.js'), 'utf8');
     const hook = sw.slice(sw.indexOf('function mainWorldPdfHook'), sw.indexOf('function mainWorldPdfHookStop'));
     truthy(hook.indexOf("closest('[data-pdf-arm]')") >= 0, '★ 钩子要认插件打下的标记');
-    truthy(hook.indexOf('if (armed && href && /^https?:/i.test(href)) { send(href); ev.preventDefault(); return; }') >= 0,
+    truthy(hook.indexOf('if (href && /^https?:/i.test(href)) { send(href); ev.preventDefault(); return; }') >= 0,
       '★ 标记内的一切 http(s) 锚点都要截地址 + 拦跳转（不再看 .pdf 后缀）');
     const fx = fs.readFileSync(path.join(root, 'src', 'features', 'fetch.js'), 'utf8');
     truthy(fx.indexOf("setAttribute('data-pdf-arm', String(requestId))") >= 0, '★ 点之前打标记');
@@ -439,7 +444,8 @@ module.exports = async function run() {
       '★ onUpdated 只更新已认下的那张（2.0.22.6：更新事件也会送到早就存在的标签，不能在这里认领）');
     truthy(/const PDF_GRAB_BY_TAB = new Map\(\)/.test(src), '每页同时只允许一个抓取窗口');
     truthy(/prevTab\.finish\(''\)/.test(src), '★ 同一页开新窗口时要先让上一个收工（否则它抢走新标签）');
-    truthy(/st\.click && Date\.now\(\) - st\.armAt > 3000/.test(src), '替用户点的那次只认 3 秒内出现的标签');
+    truthy(/if \(st\.click\) \{\s*const startAt = st\.synthAt \|\| st\.armAt;\s*if \(Date\.now\(\) - startAt > PDF_GRAB_TOUCH_MS\) return false;/.test(src),
+      '替用户点的那次只认我方合成点击后一个短窗口内出现的标签（用户真点会立刻中止会话）');
   });
 
   suite('2.0.6.5 需求②：PDF 条目走 OCR 管线（发的是 OCR_PDF）');
