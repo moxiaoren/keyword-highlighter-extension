@@ -1,4 +1,4 @@
-/* tests/specs/reg-verify.test.js — 登记号核验（2.0.22.7 · 用户 m06574 / m06795）
+﻿/* tests/specs/reg-verify.test.js — 登记号核验（2.0.22.7 · 用户 m06574 / m06795）
  * ----------------------------------------------------------------------------
  * 用户口径：卡片里出现登记号 → 自动查第一条；同卡多条给手动「核验」按钮（点了才扣配额）；
  * 只走综合查询一路（不许出现证书编号 / verifySingle）。
@@ -477,6 +477,50 @@ module.exports = async function run() {
     truthy(/pickEl\.open = true;\s*onOwnerToggle\(\{ currentTarget: pickEl \}\)/.test(rv), '打开后立刻把菜单挂到浮层');
     truthy(/menu\.style\.pointerEvents = 'auto'/.test(rv), '浮层显式恢复指针命中');
     truthy(/\.kh-owner-portal\s*\{[^}]*pointer-events:\s*auto\s*!important/s.test(noteCss), '浮层样式防止继承 pointer-events:none');
+  });
+
+  await test('★ 名称判定取明确的「主标题」行，不被更靠前的同义字段顶替；视觉同形字符不造成漏判（2.0.24.16）', () => {
+    const now = 1800000000000;
+    const src = 'https://example.test/cert.png';
+    const full = '众创指购AI智能解梦分析系统企业版';
+    const entry = { state: 'hit', at: now - 1000, owners: '南京大耳狗科技有限公司', softwareFullName: full, softwareShortName: '众创指购AI' };
+    const raw = [
+      { label: '截图', rows: [[{ t: '见图\u0001KHIMG\u0001' + encodeURIComponent('APP电子版权证书') + '|' + encodeURIComponent(src) + '\u0001ENDIMG\u0001' }]], opt: null, ocr: false },
+      { label: '登记号', rows: [[{ t: '2026SA0129087' }]], auto: true, sourceSrc: src }
+    ];
+    const mk = (rows, e) => {
+      const c = H.el('div', { class: 'khin-item' }, []);
+      c.innerHTML = KH.Fetch.rowsToTableHtml(rows, { regNow: now, regStore: { '2026SA0129087': e || entry } });
+      return c;
+    };
+    /* 1) 更靠前有一个同义字段「应用名称」（值不在官方名里）：只认明确的「主标题」行，必须判命中。 */
+    const c1 = mk([{ label: '应用名称', rows: [[{ t: '完全无关的别名' }]] }].concat([{ label: '主标题', rows: [[{ t: full }]] }], raw));
+    R.applyNameFocus(c1, entry);
+    const n1 = c1.querySelector('.kh-auto-name');
+    eq(n1.getAttribute('data-kh-name-focus'), 'hit', '主标题与官方全名相同即命中，不被靠前的应用名称别名带偏');
+    eq(String(n1.style.backgroundColor || ''), '', '命中不铺橘红底');
+    eq(n1.querySelector('.kh-auto-line mark').textContent, full, '全名整段染浅绿');
+
+    /* 2) 同义字段只是兜底：没有主标题/标题行时仍按 readFields 的别名字段判。 */
+    const c2 = mk([{ label: '应用名称', rows: [[{ t: full }]] }].concat(raw));
+    R.applyNameFocus(c2, entry);
+    eq(c2.querySelector('.kh-auto-name').getAttribute('data-kh-name-focus'), 'hit', '只有应用名称行时兜底仍生效');
+
+    /* 3) 视觉同形不同码点：破折号/间隔号/变体选择符都要归一后再比，命中仍映射回官方原文。 */
+    const dash = { state: 'hit', at: now - 1000, owners: '南京大耳狗科技有限公司', softwareFullName: '众创指购AI-智能解梦分析系统企业版', softwareShortName: '众创指购AI' };
+    const c3 = mk([{ label: '主标题', rows: [[{ t: '众创指购AI\u2014智能解梦' }]] }].concat(raw), dash);
+    R.applyNameFocus(c3, dash);
+    eq(c3.querySelector('.kh-auto-name').getAttribute('data-kh-name-focus'), 'hit', '官方用连字符、主标题用破折号仍判包含');
+    eq(c3.querySelector('.kh-auto-line mark').textContent, '众创指购AI-智能解梦', 'mark 包住官方原文的字符');
+    const vs = mk([{ label: '主标题', rows: [[{ t: '众创指购AI\ufe0f智能解梦' }]] }].concat(raw));
+    R.applyNameFocus(vs, entry);
+    eq(vs.querySelector('.kh-auto-name').getAttribute('data-kh-name-focus'), 'hit', '变体选择符（\ufe0f）不影响包含判断');
+    eq(vs.querySelector('.kh-auto-line mark').textContent, '众创指购AI智能解梦', '变体选择符不进 mark 文字');
+    const dotEntry = { state: 'hit', at: now - 1000, owners: '南京大耳狗科技有限公司', softwareFullName: '众创指购\u00b7AI智能解梦分析系统企业版', softwareShortName: '众创指购AI' };
+    const dot = mk([{ label: '主标题', rows: [[{ t: '众创指购\u30fbAI智能解梦' }]] }].concat(raw), dotEntry);
+    R.applyNameFocus(dot, dotEntry);
+    eq(dot.querySelector('.kh-auto-name').getAttribute('data-kh-name-focus'), 'hit', '间隔号・与·按同一字符比');
+    eq(dot.querySelector('.kh-auto-line mark').textContent, '众创指购\u00b7AI智能解梦', 'mark 保留官方间隔号原字符');
   });
 
   await test('★ 著作权人 ↔ 开发者比对：多个著作权人任一命中即一致，全不命中不一致，缺项或弱证据无法核实', () => {

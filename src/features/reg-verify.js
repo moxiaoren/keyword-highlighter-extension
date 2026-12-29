@@ -518,7 +518,9 @@
     return String(s == null ? '' : s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   }
 
-  /* 名称包含的“同形”归一：全半角/大小写归一，并忽略空白、零宽字符与 Markdown 装饰符。
+  /* 名称包含的“同形”归一：全半角/大小写归一，并忽略空白、零宽/隐形字符与 Markdown 装饰符。
+   * 【2.0.24.16】官方库与抓取源的字体排版不同，同形不同码点的字符（破折号、间隔号、引号、变体选择符）
+   * 会让“看起来完全一样”的两段文字比不中：这里映射到同一代表字符再比。
    * 只为比较与命中定位服务；绘制 mark 时仍回到官方原文的字符区间，复制值一个字都不改。 */
   function foldNameText(s) {
     const str = String(s == null ? '' : s);
@@ -529,10 +531,17 @@
       const cp = str.codePointAt(i);
       const ch = String.fromCodePoint(cp);
       const w = ch.length;
+      /* 变体选择符（含补充平面的 VS17–VS256）只影响字形展示，不参与包含判断。 */
+      if ((cp >= 0xfe00 && cp <= 0xfe0f) || (cp >= 0xe0100 && cp <= 0xe01ef)) { i += w; continue; }
       let folded = ch;
       try { folded = typeof ch.normalize === 'function' ? ch.normalize('NFKC') : ch; } catch (e) { folded = ch; }
       try { folded = folded.toLowerCase(); } catch (e) { /* 保留原字符 */ }
-      folded = folded.replace(/[\s\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff*_~`]+/g, '');
+      folded = folded.replace(/[\s\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\u3164\ufeff\uffa0*_~`]+/g, '');
+      folded = folded.replace(/[\u2010-\u2015\u2212\u2043\u2e3a\u2e3b\ufe58]/g, '-');
+      folded = folded.replace(/[\u00b7\u2022\u2027\u2219\u22c5\u30fb\u318d\uff65]/g, '\u00b7');
+      folded = folded.replace(/[\u2018\u2019\u201a\u201b\u2032]/g, "'");
+      folded = folded.replace(/[\u201c\u201d\u201e\u201f\u2033]/g, '"');
+      folded = folded.replace(/\u3010/g, '[').replace(/\u3011/g, ']');
       for (let j = 0; j < folded.length; j += 1) {
         text += folded.charAt(j);
         starts.push(i);
@@ -541,6 +550,49 @@
       i += w;
     }
     return { text: text, starts: starts, ends: ends };
+  }
+
+  /* 应用名称只和抓取字段里明确的「主标题」比：卡里可能同时抓到「应用名称 / 标题 / 软件名称」等
+   * 别的同义字段，readFields 只取文档顺序里的第一条，可能拿到别的来源的行。
+   * 优先级：明确的主标题行（第一条有值的）→「标题」行 → readFields 的别名字段兜底。 */
+  function nameTitleOf(card, S) {
+    const table = card.querySelector('table.kh-table-fetch');
+    if (!table || !S || typeof table.querySelectorAll !== 'function') return '';
+    const want = ['主标题', '标题'];
+    const found = ['', ''];
+    try {
+      const trs = table.querySelectorAll('tr');
+      for (let i = 0; i < trs.length; i += 1) {
+        const tr = trs[i];
+        if (String(tr.className || '').indexOf('kh-merge-row') >= 0) continue;
+        if (tr.getAttribute && tr.getAttribute('data-kh-ghost')) continue;
+        const tds = tr.querySelectorAll('td');
+        if (tds.length < 2) continue;
+        const labels = typeof S.labelsOf === 'function' ? S.labelsOf(tds[0]) : [];
+        if (!labels.length) continue;
+        const val = String(typeof S.cellValue === 'function' ? (S.cellValue(tds[1]) || '') : '').trim();
+        if (!val) continue;
+        for (let w = 0; w < want.length; w += 1) {
+          if (found[w]) continue;
+          for (let l = 0; l < labels.length; l += 1) {
+            if (String(labels[l]).trim() === want[w]) { found[w] = val; break; }
+          }
+        }
+      }
+    } catch (e) { /* 解析失败走兜底 */ }
+    if (found[0]) return found[0];
+    if (found[1]) return found[1];
+    try {
+      if (typeof S.field === 'function') {
+        const got = S.field(table, '主标题');
+        if (got && got.found) {
+          const v = String(got.value || '').trim();
+          if (v) return v;
+        }
+      }
+      if (typeof S.readFields === 'function') return String((S.readFields(table) || {}).title || '').trim();
+    } catch (e) { /* 兜底失败视为没有主标题 */ }
+    return '';
   }
 
   function resetNameLine(line) {
@@ -631,12 +683,7 @@
     let title = '';
     try {
       const S = (KH.Compare && KH.Compare.Sources) || null;
-      const table = card.querySelector('table.kh-table-fetch');
-      if (S && table && typeof S.readFields === 'function') title = String((S.readFields(table) || {}).title || '').trim();
-      if (!title && S && table && typeof S.field === 'function') {
-        const got = S.field(table, '主标题');
-        if (got && got.found) title = String(got.value || '').trim();
-      }
+      if (S) title = nameTitleOf(card, S);
     } catch (e) { title = ''; }
     if (!title) return;
     const needle = foldNameText(title).text;
