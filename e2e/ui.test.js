@@ -5001,18 +5001,19 @@ module.exports = async function runUi(ctx) {
       await op.waitForTimeout(350);
       const pins = await op.evaluate(() => {
         const m = document.querySelector('.kh-main');
-        const list = document.querySelector('#pin-caps .kh-pin-list');
         const sec = document.getElementById('sec-note');
+        const list = sec.querySelector('#pin-caps .kh-pin-list');
         const cards = Array.from(sec.querySelectorAll('.kh-sub-card'));
+        const cols = Array.from(sec.querySelectorAll('.kh-note-col'));
         const rect = (el) => { const r = el.getBoundingClientRect(); return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height), bottom: Math.round(r.bottom) }; };
         m.scrollTop = 0;
         const layout = {
-          eyebrow: rect(sec.querySelector('.kh-rp-eyebrow')),
-          h2: rect(sec.querySelector('h2')),
-          lead: rect(sec.querySelector('.kh-sec-lead')),
+          head: rect(sec.querySelector('.kh-rp-head')),
+          columns: rect(sec.querySelector('.kh-note-columns')),
+          colCount: cols.length,
           cards: cards.map(rect)
         };
-        /* 新的成对布局：置顶管理在第二屏，用滚轮到它之前先把页面滚到列表可见。 */
+        /* 两列各自堆叠、风险词库通栏；先把页面滚到置顶管理卡可见，再验证滚轮交互。 */
         m.scrollTop = Math.max(0, Math.min(m.scrollHeight - m.clientHeight, layout.cards[1].y - 60));
         const r = list.getBoundingClientRect();
         return {
@@ -5023,14 +5024,12 @@ module.exports = async function runUi(ctx) {
         };
       });
       const L = pins.layout;
-      truthy(L.eyebrow.y < L.h2.y && L.h2.y < L.lead.y && L.lead.bottom <= L.cards[0].y + 1,
-        '页头三行必须仍在卡片之前，不能被网格挤到页尾：' + JSON.stringify({ eyebrow: L.eyebrow, h2: L.h2, lead: L.lead, first: L.cards[0] }));
-      truthy(Math.abs(L.cards[0].y - L.cards[3].y) <= 1 && Math.abs(L.cards[0].bottom - L.cards[3].bottom) <= 1,
-        '面板大小与自动核对必须成对顶对齐、底对齐，不能各自堆叠错位：' + JSON.stringify([L.cards[0], L.cards[3]]));
-      truthy(Math.abs(L.cards[2].y - L.cards[5].y) <= 1 && Math.abs(L.cards[2].bottom - L.cards[5].bottom) <= 1,
-        '卡片展开与隐私政策必须成对顶对齐、底对齐：' + JSON.stringify([L.cards[2], L.cards[5]]));
-      truthy(L.cards[1].w >= L.cards[0].w * 1.6 && L.cards[4].w >= L.cards[0].w * 1.6 && L.cards[6].w >= L.cards[0].w * 1.6,
-        '置顶、OCR、风险词库用通栏，不再与短卡硬配对拉出空白：' + JSON.stringify(L.cards.map((c) => c.w)));
+      truthy(L.head.bottom <= L.cards[0].y + 1, '页头必须仍在配置卡片之前：' + JSON.stringify({ head: L.head, first: L.cards[0] }));
+      eq(L.colCount, 2, '重要笔记配置应按左右两列独立堆叠');
+      truthy(Math.abs(L.cards[0].y - L.cards[3].y) <= 1 && L.cards[0].w > 0 && L.cards[3].w > 0,
+        '左右两列首卡应同排对齐、宽度有效，不再把不同内容强行等高：' + JSON.stringify([L.cards[0], L.cards[3]]));
+      truthy(L.columns.w > L.cards[0].w * 1.6 && L.cards[6].w >= L.columns.w - 2 && L.cards[6].y >= L.cards[2].bottom,
+        '风险词库应位于两列之后并通栏铺满，不与短卡硬配对拉出空白：' + JSON.stringify({ columns: L.columns, risk: L.cards[6], lastLeft: L.cards[2] }));
       truthy(pins.cy > 80 && pins.cy < pins.mainClientH - 80, '滚轮测试前置：置顶列表中心应在视口内，实际 ' + pins.cy);
       eq(pins.count, 24, '24 条置顶都应保留在管理列表中');
       truthy(pins.overflowY === 'auto' && pins.scrollH > pins.clientH && pins.clientH <= 360,
