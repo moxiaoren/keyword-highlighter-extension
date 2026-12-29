@@ -389,136 +389,139 @@
          用户 m20966/m20977：设置页要「好好设计、便于普通用户理解」——面板外观与自动化不再和颜色混在一起。
          字段 id 一个不变（options.js 与门禁全按 id 取），只搬位置、加小节标题。 -->
     <section class="kh-card kh-ip-rp kh-rp-note" id="sec-note" hidden>
-      <span class="kh-rp-eyebrow">IMPORTANT NOTES · 面板与自动化</span>
-      <h2>重要笔记</h2>
-      <p class="kh-sec-lead">页面左上角那块「<strong>重要笔记</strong>」面板长什么样、里面固定排哪些词，都在这一页。
-        改这里只影响面板，<strong>不会改你正在看的网页</strong>。</p>
-
-      <div class="kh-sub-card">
-        <h3 class="kh-sub">面板大小与字号</h3>
-      <p class="kh-sec-lead">页面左上角「<strong>重要笔记</strong>」悬浮面板的默认外观：上方是右键识别进来的「<strong>截图</strong>」表，下方是笔记正文。整个面板收成左上角圆球只留标题栏；圆球单击或按 Enter 即可展开。<br>
-        下面四项都只是<strong>默认值</strong>：单个关键词或分组<strong>留空即继承</strong>这里。「图片尺寸」管抓取字段值格里的缩略图/识别图；「字号」管面板里的<strong>笔记正文与表格</strong>；「面板宽度」是长期值，拖面板右下角只算当前这一次 —— 两条口径的完整解释见「帮助与隐私 → 常见」Q12 / Q13。</p>
-      <div class="kh-form-row">
-        <div class="kh-form-fld">
-          <label class="kh-fld-label" for="pf-imgSize">重要笔记图片「尺寸」默认值</label>
-          <input class="kh-input" id="pf-imgSize" type="number" step="10">
+      <div class="kh-rp-head">
+        <div>
+          <span class="kh-rp-eyebrow">IMPORTANT NOTES · 面板与自动化</span>
+          <h2>重要笔记</h2>
         </div>
-        <div class="kh-form-fld">
-          <label class="kh-fld-label" for="pf-noteFontSize">正文字号默认值 (px)</label>
-          <input class="kh-input" id="pf-noteFontSize" type="number" step="1">
-        </div>
-        <!-- 三个数字输入框的 min/max 都由 options.js 从 KH.Config 的边界常量注入（不在这里抄一份） -->
-        <div class="kh-form-fld">
-          <label class="kh-fld-label" for="pf-notePanelWidth">面板默认宽度 (px)</label>
-          <input class="kh-input" id="pf-notePanelWidth" type="number" step="10">
-        </div>
-      </div>
+        <p class="kh-rp-summary">配置网页上的「重要笔记」面板：外观、置顶与分页、自动核验和风险初筛。设置自动保存在本机，只影响扩展面板，不修改目标网页。</p>
       </div>
 
-      <div class="kh-sub-card">
-        <h3 class="kh-sub">置顶与分页</h3>
-      <!-- 置顶排序：下拉只负责“追加一个”；已置顶项在同一个盒子里渲染成有序管理列表，
-           完整显示类型与关键词全名，可拖动或 ↑/↓ 调序、✕ 取消。落盘的是关键词 id/旧写法，
-           归一与去重仍只由 KH.Config.normalizePinOrder 一处判。 -->
-      <div class="kh-form-row">
-        <div class="kh-form-fld kh-pin-fld">
-          <label class="kh-fld-label" for="pf-notePinOrder">置顶顺序（不限数量；从上到下排在面板最前）</label>
-          <div class="kh-pin-box">
-            <div class="kh-pin-manager" id="pin-caps"></div>
-            <select class="kh-input" id="pf-notePinOrder"></select>
+      <div class="kh-note-columns">
+        <div class="kh-note-col">
+          <div class="kh-sub-card">
+            <h3 class="kh-sub">面板外观</h3>
+            <p class="kh-muted">下面三项都是<strong>默认值</strong>：单个关键词或分组留空就继承这里的设置。面板可收成左上角圆球，拖动右下角调宽只对本次打开有效。</p>
+            <div class="kh-form-row">
+              <div class="kh-form-fld">
+                <label class="kh-fld-label" for="pf-imgSize">重要笔记图片「尺寸」默认值</label>
+                <input class="kh-input" id="pf-imgSize" type="number" step="10">
+              </div>
+              <div class="kh-form-fld">
+                <label class="kh-fld-label" for="pf-noteFontSize">正文字号 (px)</label>
+                <input class="kh-input" id="pf-noteFontSize" type="number" step="1">
+              </div>
+              <!-- 三个数字输入框的 min/max 都由 options.js 从 KH.Config 的边界常量注入（不在这里抄一份） -->
+              <div class="kh-form-fld">
+                <label class="kh-fld-label" for="pf-notePanelWidth">面板宽度 (px)</label>
+                <input class="kh-input" id="pf-notePanelWidth" type="number" step="10">
+              </div>
+            </div>
+          </div>
+
+          <div class="kh-sub-card">
+            <h3 class="kh-sub">置顶与分页</h3>
+            <!-- 置顶排序：下拉只负责追加；已置顶项在同一个盒子里渲染为有序列表，可拖动或 ↑/↓ 调序、✕ 取消。 -->
+            <div class="kh-form-fld kh-pin-fld">
+              <label class="kh-fld-label" for="pf-notePinOrder">置顶顺序（不限数量；从上到下排在面板最前）</label>
+              <div class="kh-pin-box">
+                <div class="kh-pin-manager" id="pin-caps"></div>
+                <select class="kh-input" id="pf-notePinOrder"></select>
+              </div>
+            </div>
+            <p class="kh-muted">从下拉框选择会追加到末位；拖动左侧把手 ⠿ 或点 ↑ / ↓ 调序，点 ✕ 取消置顶。设置页与面板共用同一份顺序并自动同步。</p>
+            <!-- 重要笔记分页：2026-12-16 口径已改为按关键词管理分组（kw.groupId → cfg.groups），不是按命中分类。 -->
+            <label class="kh-check"><input type="checkbox" id="pf-notePaged"> 按关键词分组给重要笔记分页</label>
+            <p class="kh-muted">开启后，面板顶部依次是 <strong>置顶</strong> → 你创建的<strong>关键词分组</strong> → <strong>未分组</strong>。置顶卡只出现在置顶页，右键截图卡归入未分组；只有一页时自动隐藏页签。</p>
+          </div>
+
+          <div class="kh-sub-card">
+            <h3 class="kh-sub">卡片展开与快捷键</h3>
+            <p class="kh-muted"><strong>默认收起：</strong>打开关键词的编辑弹窗，在「重要笔记」输入框上方勾选或取消；也可以点面板卡头的「⋯」→「默认展开 / 默认收起」。同一页面里不同卡片可以各自不同，临时点卡头只切换本次显示，不改默认值。</p>
+            <p class="kh-muted"><strong>Shift：</strong>不用先点面板，在页面任意位置单独按一下左或右 Shift，即可收起或展开整块重要笔记面板。组合键和输入时不会误触。</p>
+          </div>
+        </div>
+
+        <div class="kh-note-col">
+          <div class="kh-sub-card">
+            <h3 class="kh-sub">自动核对（可选，涉及联网）</h3>
+            <label class="kh-check"><input type="checkbox" id="pf-noteEntityCheck"> 同法人校验（开发者与核准主体的法定代表人是否一致）</label>
+            <p class="kh-muted">这是<strong>总开关</strong>：关着时两条渠道都不运行、不联网；打开后查询并标注「同法人 / 不同法人 / 未查明」。</p>
+            <div class="kh-ent-head">
+              <h4 class="kh-ent-title">查询渠道 <span class="kh-ent-sum" id="ent-ch-summary">—</span></h4>
+              <div class="kh-ent-bulk">
+                <button class="kh-mini-btn" id="btn-ent-all-on" type="button">全部打开</button>
+                <button class="kh-mini-btn" id="btn-ent-all-off" type="button">全部关闭</button>
+              </div>
+            </div>
+            <p class="kh-muted">同时查搜狗与水滴信用两条公开企业信息通道，<strong>不用 AI 推断法人</strong>；关掉的渠道不发请求，也不计入等待。</p>
+            <!-- 2.0.19：爱企查/360 已下线；2026-12-28 用户口径：只留搜狗与水滴信用，删除太极 AI 法人兜底与股权关联 AI 推断。 -->
+            <ul class="kh-ent-list" id="pf-entity-channels">
+              <li class="kh-ent-row">
+                <label class="kh-check"><input type="checkbox" id="pf-ent-sogou" checked> 搜狗企业卡</label>
+                <span class="kh-ent-tag">更快</span>
+                <span class="kh-ent-desc">读取公开搜索页上的企业卡；遇到验证码或安全校验会提示稍后重试。</span>
+                <span class="kh-ent-cost">联网</span>
+              </li>
+              <li class="kh-ent-row">
+                <label class="kh-check"><input type="checkbox" id="pf-ent-shuidi" checked> 水滴信用</label>
+                <span class="kh-ent-tag">备用</span>
+                <span class="kh-ent-desc">按公司全名精确匹配公开企业信息，再读取法定代表人，通常几百毫秒返回。</span>
+                <span class="kh-ent-cost">联网</span>
+              </li>
+            </ul>
+            <p class="kh-muted">两条都没有明确结论时如实显示「未查明」；全部关闭时提示「所有法人通道都已关闭」，不会联网。</p>
+          </div>
+
+          <div class="kh-sub-card">
+            <h3 class="kh-sub">后台计算与登记号核验</h3>
+            <label class="kh-check"><input type="checkbox" id="pf-ocrWarm"> 打开重要笔记面板时预热本地 OCR 引擎</label>
+            <p class="kh-muted">默认开启：提前在本机构建 OCR 引擎，首张图少等几秒；不上传图片，也不会顺手下载模型。关闭后等第一次识别才构建。</p>
+            <label class="kh-check"><input type="checkbox" id="pf-regVerifyAuto"> 自动把卡片第一个登记号 / 认证号发往版权监测站点核验</label>
+            <p class="kh-muted">默认开启：每张卡第一条编号会自动发往<strong>第三方版权监测站点</strong>（当前为明文 HTTP）并消耗查询配额，其余编号手动点核验。关闭后不会自动外发，手动查询仍可用。</p>
+          </div>
+
+          <div class="kh-sub-card">
+            <h3 class="kh-sub">隐私政策正文</h3>
+            <label class="kh-check"><input type="checkbox" id="pf-policyRenderTab" checked> 静态读取失败时，自动开一张后台标签页读完即关</label>
+            <p class="kh-muted">适合靠脚本渲染的政策页。后台标签页不抢前台、不切换当前页，同一时刻最多一张，每个链接只尝试一次。关闭后只读已打开的页面，读不到会提示手动打开。</p>
           </div>
         </div>
       </div>
-      <p class="kh-muted">从下拉框选择关键词会追加到末位；在列表里拖动左侧把手（⠿）或点 ↑ / ↓ 调整顺序，点 ✕ 取消置顶。同一个词只能置顶一次。设置页与重要笔记面板共用同一份顺序，在任一处调整都会自动保存并同步。</p>
-       <!-- 【2.0.14 需求二】重要笔记分页：默认关 = 与旧版逐字节一致（一条长列表）。
-           开着时面板顶部多一排页签：置顶 → 各命中分类（按命中字段首次出现顺序）→ 未分组；
-           置顶卡只出现在置顶页，不重复。 -->
-      <label class="kh-check"><input type="checkbox" id="pf-notePaged"> 重要笔记按命中分类分页（置顶、各命中分类、未分组各占一页）</label>
-      <p class="kh-muted">开着时面板顶部依次出现：<strong>置顶</strong> → <strong>各命中分类</strong>（按卡片实际命中的类别，如内容分类、开发者）→ <strong>未分组</strong>。置顶卡只出现在置顶页；某个分类的卡全部关闭后该页消失，停在某页时该页被删空会落到相邻页，只有一页时整条页签隐藏。<strong>关键词管理里的「分组」不影响这里的分页。</strong></p>
-      </div>
 
-      <div class="kh-sub-card">
-        <h3 class="kh-sub">卡片展开与快捷键</h3>
-        <p class="kh-muted">卡片默认展开还是收起，按<strong>每个词自己的设置</strong>生效：打开关键词的编辑弹窗，在「重要笔记」的笔记输入框上方勾选或取消「默认收起」；也可以直接点悬窗卡头的「⋯」二级菜单选择「默认展开 / 默认收起」，会写回同一份关键词配置。同一页面里不同卡片可以一张默认收起、一张默认展开；平时点卡片抬头热区即可临时切换，不会改动默认值。</p>
-        <p class="kh-muted"><strong>Shift</strong>：不用先点面板，在页面任意位置单独按一下左或右 Shift，即可收起或展开整块重要笔记面板。组合键（如 Shift+Enter）和按住 Shift 再点击不会触发；在输入框里打字也不会误触。</p>
-      </div>
-
-      <div class="kh-sub-card">
-        <h3 class="kh-sub">自动核对（可选，涉及联网）</h3>
-        <label class="kh-check"><input type="checkbox" id="pf-noteEntityCheck"> 同法人校验（开发者与核准主体的法定代表人是否一致）</label>
-        <p class="kh-muted">这是<strong>总闸</strong>：关着时下面两条渠道都不跑，也不联网；打开后才去查两边的法定代表人，并在面板标「同法人 / 不同法人 / 未查明」。</p>
-        <div class="kh-ent-head">
-          <h4 class="kh-ent-title">查询渠道 <span class="kh-ent-sum" id="ent-ch-summary">—</span></h4>
-          <div class="kh-ent-bulk">
-            <button class="kh-mini-btn" id="btn-ent-all-on" type="button">全部打开</button>
-            <button class="kh-mini-btn" id="btn-ent-all-off" type="button">全部关闭</button>
-          </div>
-        </div>
-        <p class="kh-muted">搜狗与水滴信用同时查公开企业信息；两条都没有精确结论时如实返回未查到，不用 AI 推断法人。关掉的渠道<strong>不发请求</strong>，也不计入等待。</p>
-        <!-- 2.0.19：爱企查/360 已下线；2026-12-28 按用户口径只留搜狗与水滴信用两条本地通道，删除太极AI 补法人兜底；股权关联的 AI 推断也整体下线。 -->
-        <ul class="kh-ent-list" id="pf-entity-channels">
-          <li class="kh-ent-row">
-            <label class="kh-check"><input type="checkbox" id="pf-ent-sogou" checked> 搜狗企业卡</label>
-            <span class="kh-ent-tag">最快</span>
-            <span class="kh-ent-desc">读公开搜索页上的企业卡，通常 1 秒内就出结果。</span>
-            <span class="kh-ent-cost">联网</span>
-          </li>
-          <li class="kh-ent-row">
-            <label class="kh-check"><input type="checkbox" id="pf-ent-shuidi" checked> 水滴信用</label>
-            <span class="kh-ent-tag">新增</span>
-            <span class="kh-ent-desc">查公开企业信息：按公司全名精确匹配后读取法定代表人，通常几百毫秒出结果。</span>
-            <span class="kh-ent-cost">联网</span>
-          </li>
-        </ul>
-        <p class="kh-muted">两条全关时面板只会说一句「所有法人通道都已关闭」，不会联网。</p>
-      </div>
-
-      <div class="kh-sub-card">
-          <h3 class="kh-sub">图片 OCR 预热与登记号核验（默认开启，涉及本机计算或联网）</h3>
-        <label class="kh-check"><input type="checkbox" id="pf-ocrWarm"> 打开重要笔记面板时预热本地 OCR 引擎</label>
-            <p class="kh-muted">默认开启：在面板出现时提前构建<strong>本机</strong> OCR 引擎，首张图少等几秒。不会上传图片，也不会顺手下载模型；可在此关闭，关闭后等第一次识别图片才构建。</p>
-        <label class="kh-check"><input type="checkbox" id="pf-regVerifyAuto"> 自动把卡片第一个登记号 / 认证号发往版权监测站点核验</label>
-            <p class="kh-muted">默认开启：每张卡的第一条编号会自动发往<strong>第三方版权监测站点</strong>（当前使用明文 HTTP 地址）并消耗站点查询配额；其余编号仍需你手动点。可在此关闭；关闭后<strong>不会自动外发任何编号</strong>，手动点核验按钮仍可按次查询。</p>
-      </div>
-
-      <div class="kh-sub-card">
-        <h3 class="kh-sub">隐私政策正文</h3>
-        <label class="kh-check"><input type="checkbox" id="pf-policyRenderTab" checked> 隐私政策链接读不到正文时，自动开一张后台标签页（读完立刻关）</label>
-        <p class="kh-muted">靠脚本渲染的政策页（Vue / React 壳页）静态抓不到正文，扩展会开一张<strong>后台</strong>标签页（不抢前台、不换你当前的页），读完立刻关掉；同一时刻最多一张，每个链接只会尝试一次。关掉后只读你已经打开的那张页，读不到就提示你手动打开。</p>
-      </div>
-
-      <!-- 【2.0.17.5 · 用户 m26374】风险词库（C 档）：内置基线 + 自定义 + 逐词停用 + 导入导出；
-未接线的远端订阅实验位已下线，词表只保存在本机并随备份迁移。 -->
-      <div class="kh-sub-card">
+      <!-- 风险词库：内置基线 + 自定义 + 逐词停用 + 导入导出；远端订阅实验位已下线，词表只存本机。 -->
+      <div class="kh-sub-card kh-note-risk">
         <h3 class="kh-sub">风险词库（重要笔记卡片初筛）</h3>
-        <label class="kh-check"><input type="checkbox" id="pf-riskAuto"> 主标题 / 图标自动 AI 深查（联网，每张卡一次，结果缓存 30 天）</label>
-        <!-- 【2.0.20.7 · 用户 m18187】结论只存本机 chrome.storage.local（不同步、不上传），
-             给一个随时能删的入口；删掉只是下次重新核验，不影响其它设置。 -->
-        <button class="kh-mini-btn" id="btn-risk-clear" type="button">清空深查记忆</button>
-        <p class="kh-muted">深查结论只保存在本机浏览器（不随账号同步、不上传服务器）。清空后下一张卡会重新核验一次。</p>
-        <p class="kh-muted">打开后，卡片一进来就自动核验「名称与图标是否仿冒知名品牌」，以及资金盘 / 赌博 / 诈骗 / 色情低俗 / 违规贷款等风险；结论回填到卡片底部的深查行。模型固定 <strong>DeepSeek-V4.1-flash-1017</strong>。关掉后只保留下面本地词库的结论，不发任何请求。</p>
-
-        <div class="kh-ent-head">
-          <h4 class="kh-ent-title">本地词表 <span class="kh-ent-sum" id="risk-lex-sum">—</span></h4>
-          <div class="kh-ent-bulk">
-            <button class="kh-mini-btn" id="btn-risk-lex-export" type="button">导出 JSON</button>
-            <button class="kh-mini-btn" id="btn-risk-lex-import" type="button">导入 JSON</button>
-            <input type="file" id="risk-lex-file" accept="application/json,.json" hidden>
+        <div class="kh-risk-layout">
+          <div class="kh-risk-controls">
+            <label class="kh-check"><input type="checkbox" id="pf-riskAuto"> 主标题 / 图标自动 AI 深查（联网，每张卡一次，结果缓存 14 天）</label>
+            <!-- 结论只存本机 chrome.storage.local；清空只是下次重新核验，不影响其它设置。 -->
+            <button class="kh-mini-btn" id="btn-risk-clear" type="button">清空深查记忆</button>
+            <p class="kh-muted">结论只保存在本机（不随账号同步、不上传服务器），清空后下一张卡会重新核验。</p>
+            <p class="kh-muted">打开后自动核验名称与图标是否仿冒知名品牌，以及资金盘、赌博、诈骗、色情低俗、违规贷款等风险，结论回填到卡片底部的深查行；使用当前配置的 AI 模型。关闭后只保留右侧本地词库的结论，不发请求。</p>
+          </div>
+          <div class="kh-risk-lexicon">
+            <div class="kh-ent-head">
+              <h4 class="kh-ent-title">本地词表 <span class="kh-ent-sum" id="risk-lex-sum">—</span></h4>
+              <div class="kh-ent-bulk">
+                <button class="kh-mini-btn" id="btn-risk-lex-export" type="button">导出 JSON</button>
+                <button class="kh-mini-btn" id="btn-risk-lex-import" type="button">导入 JSON</button>
+                <input type="file" id="risk-lex-file" accept="application/json,.json" hidden>
+              </div>
+            </div>
+            <p class="kh-muted">内置词直接生效，<strong>取消勾选即停用</strong>（只改本机）；自定义词可加可删。</p>
+            <div class="kh-lex-add">
+              <input class="kh-input" id="risk-lex-word" type="text" maxlength="40" placeholder="加一个词（品牌名或话术）">
+              <input class="kh-input" id="risk-lex-note" type="text" maxlength="60" placeholder="备注（可选）">
+              <select class="kh-input" id="risk-lex-cat"></select>
+              <button class="kh-mini-btn" id="btn-risk-lex-add" type="button">添加</button>
+            </div>
+            <div class="kh-lex-list" id="risk-lex-list"></div>
+            <p class="kh-muted">词表只保存在本机，随完整备份或词表导出迁移；不提供远端订阅。</p>
           </div>
         </div>
-        <p class="kh-muted">内置词直接生效；<strong>取消勾选即停用</strong>（只改本机，不动内置表）。自定义词可加可删。</p>
-        <div class="kh-lex-add">
-          <input class="kh-input" id="risk-lex-word" type="text" maxlength="40" placeholder="加一个词（品牌名或某类话术）">
-          <input class="kh-input" id="risk-lex-note" type="text" maxlength="60" placeholder="备注（可选）">
-          <select class="kh-input" id="risk-lex-cat"></select>
-          <button class="kh-mini-btn" id="btn-risk-lex-add" type="button">添加</button>
-        </div>
-        <div class="kh-lex-list" id="risk-lex-list"></div>
-        <p class="kh-muted">词表只保存在本机并随完整备份/词表导出迁移；不提供远端订阅。</p>
       </div>
     </section>
-
-
 
     <!-- ============================================================ 图片识别（OCR） -->
     <section class="kh-card kh-ip-rp kh-rp-ocr" id="sec-ocr" hidden>
@@ -997,7 +1000,7 @@
         <h4>Q13：图片条目上的「一键复制」去哪了？</h4>
         <p>已移除（图片条目上不再有那个按钮），完整识别文字请到<strong>大图（灯箱）的全文栏</strong>里取：该栏默认就在<strong>大图右侧并排</strong>显示，点<strong>一键复制</strong>，或在栏里<strong>选中后 Ctrl+C</strong>；用灯箱工具条上的<strong>眼睛</strong>开关收起 / 展开，复制按钮跟着它一起显隐（按住栏的<strong>标题</strong>可拖动、<strong>双击标题</strong>回位）。面板里<strong>点命中的词块</strong>，复制的仍是它所在的<strong>整句</strong>。</p>
         <h4>Q14：重要笔记里每个词的<strong>正文字号</strong>能单独设吗？</h4>
-        <p>能（2.0.2.2 起）。<strong>全局默认</strong>在「样式 → 重要笔记 → 正文字号默认值」（6–72px，默认 11）；想只让某个词/分组不一样：打开该关键词（或分组）的编辑弹窗，在「重要笔记」区把<strong>字号</strong>填上 —— 该区要先勾选<strong>重要</strong>才会亮（关掉只是置灰，填过的内容保留）。<strong>留空＝继承全局默认</strong>。词级字号同时管住面板里的<strong>笔记正文</strong>与<strong>抓取字段表格</strong>；图片尺寸（同一区的「尺寸」）不走这条链路，它只管图片。</p>
+        <p>能（2.0.2.2 起）。<strong>全局默认</strong>在「重要笔记 → 面板外观 → 正文字号 (px)」（6–72px，默认 11）；想只让某个词/分组不一样：打开该关键词（或分组）的编辑弹窗，在「重要笔记」区把<strong>字号</strong>填上 —— 该区要先勾选<strong>重要</strong>才会亮（关掉只是置灰，填过的内容保留）。<strong>留空＝继承全局默认</strong>。词级字号同时管住面板里的<strong>笔记正文</strong>与<strong>抓取字段表格</strong>；图片尺寸（同一区的「尺寸」）不走这条链路，它只管图片。</p>
         <h4>Q15：PDF 里的文字能命中吗？怎么用？</h4>
         <p>能（<strong>2.0.6.5</strong> 起）。前提是<strong>页面里引用了这份 PDF</strong> —— 抓到的值格里有 <code>&lt;a href="….pdf"&gt;</code> 链接，或有 <code>&lt;iframe&gt;</code> / <code>&lt;embed&gt;</code> / <code>&lt;object&gt;</code> 嵌着 PDF，扩展就会自己去取、抽文字，命中判据与图片识别<strong>完全同一套</strong>（「图片固定词」里照常填词即可，PDF 里的字与网页正文一样能对上）。<strong>2.0.7.1 起</strong>还认「<strong>点击才跳转</strong>」的控件：真地址藏在 <code>data-href</code> / <code>data-src</code> / <code>download</code> / <code>onclick</code> / <code>title</code> 里、或地址像下载入口且控件自己写着 PDF，一样能取到并命中。</p>
         <p>它在面板里是一枚 <strong>PDF 占位牌</strong>（<strong>不渲染 PDF 源文件</strong>，只标「这里有一份 PDF」），三色边框：<strong>蓝</strong>＝正在读、<strong>绿</strong>＝读完了<strong>没命中</strong>（或没抽到字）、<strong>红</strong>＝<strong>命中</strong>；<strong>悬停</strong>会告诉你命中/未命中的原因。<strong>点一下占位牌</strong>就能看这份 PDF 的<strong>全文与命中内容</strong>（命中词标亮，全文可选中、可复制）。</p>
@@ -1093,7 +1096,7 @@
                   <input class="kh-input" id="pf-gap" type="number" min="0" step="100">
                 </div>
               </div>
-              <p class="kh-muted">面板的<strong>图片尺寸</strong>与<strong>笔记字号</strong>是外观默认值、不是性能开关，已挪到「样式 → 重要笔记」。</p>
+              <p class="kh-muted">面板的<strong>图片尺寸</strong>与<strong>笔记字号</strong>是外观默认值、不是性能开关，已挪到「重要笔记 → 面板外观」。</p>
             </div>
           </details>
 

@@ -2376,6 +2376,8 @@
    * 导入 / 导出 JSON 让词表能跨机搬；D 档（远端订阅清单）只存地址，本版不联网拉取。
    * 归一的真源是 `KH.Config.normalizeRiskLexicon`（保存前归一、回显也走它），本文件不另写一套口径。 */
   let riskLexWired = false;
+  let riskLexButtonsWired = false;
+  let riskLexRenderKey = '';
   const RISK_CAT_LABEL = { app: '违规应用名', brand: '品牌', gamble: '赌博', porn: '色情低俗', fund: '资金盘', fraud: '诈骗', loan: '违规贷款', other: '其它' };
   const RISK_CAT_OPTS = [
     ['app', '违规应用名（判仿冒）'],
@@ -2395,6 +2397,7 @@
 
   function riskLexSave(patch) {
     const next = KH.Config.normalizeRiskLexicon(Object.assign({}, riskLexOf(), patch || {}));
+    riskLexRenderKey = '';
     return saveNested({ riskLexicon: next }).then(renderRiskLexicon);
   }
 
@@ -2413,6 +2416,11 @@
     if (!box) return;
     if (!riskLexWired) { riskLexWired = true; wireRiskLexicon(); }
     const lx = riskLexOf();
+    /* 2.0.24.15 性能：设置页任一保存都会走 renderAll → renderPerf → 这里。
+     * 词表没变时不再拆掉并重建几百个复选 / 备注控件；词表变化或保存失败回滚时
+     * riskLexSave 会清空指纹，确保重画。 */
+    const nextKey = JSON.stringify({ custom: lx.custom || [], disabled: lx.disabled || [] });
+    if (riskLexRenderKey === nextKey && box.firstChild) return;
     const RA = KH.RiskAudit;
     const norm = (w) => (RA && RA.normalizeName ? RA.normalizeName(w) : String(w || '').toLowerCase());
     const off = {};
@@ -2478,6 +2486,7 @@
     if (sel && !sel.options.length) {
       RISK_CAT_OPTS.forEach((pair) => sel.appendChild(riskLexEl('option', '', { value: pair[0], text: pair[1] })));
     }
+    riskLexRenderKey = nextKey;
   }
 
   function wireRiskLexicon() {
@@ -2518,6 +2527,8 @@
   }
 
   function wireRiskLexiconButtons() {
+    if (riskLexButtonsWired) return;
+    riskLexButtonsWired = true;
     const add = $('btn-risk-lex-add');
     if (add) {
       add.addEventListener('click', () => {

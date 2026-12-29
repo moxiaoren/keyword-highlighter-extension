@@ -300,6 +300,10 @@
     menu.style.right = 'auto';
     menu.style.bottom = 'auto';
     menu.style.zIndex = '2147483646';
+    /* 浮层挂在 ShadowRoot 顶层，显式恢复指针与可见性，避免宿主/主题的继承样式把它变成不可点。 */
+    menu.style.pointerEvents = 'auto';
+    menu.style.visibility = 'visible';
+    menu.style.opacity = '1';
     const h = Math.min(menu.getBoundingClientRect().height || (menu.children.length * 34 + 10), vh - margin * 2);
     let top = Math.round(r.bottom) + gap;
     if (top + h > vh - margin) {
@@ -342,7 +346,7 @@
       if (menu) {
         menu.hidden = true;
         if (menu.classList) menu.classList.remove('kh-owner-portal');
-        ['position', 'width', 'left', 'top', 'right', 'bottom', 'maxHeight', 'zIndex'].forEach(function (k) { menu.style[k] = ''; });
+        ['position', 'width', 'left', 'top', 'right', 'bottom', 'maxHeight', 'zIndex', 'pointerEvents', 'visibility', 'opacity'].forEach(function (k) { menu.style[k] = ''; });
         if (menu.parentNode !== det && det.appendChild) det.appendChild(menu);
       }
       if (det.open) det.open = false;
@@ -458,9 +462,26 @@
       const curEl = row.querySelector('.kh-owner-cur');
       const sumEl = row.querySelector('.kh-owner-pick > summary');
       const pickEl = row.querySelector('details.kh-owner-pick');
-      if (pickEl && pickEl.addEventListener && !pickEl.__khOwnerBound) {
-        pickEl.__khOwnerBound = true;
-        pickEl.addEventListener('toggle', onOwnerToggle);
+      /* 用摘要行 click 显式开关，不依赖 <details> 异步派发的 toggle：
+       * 真实页面的面板重排/卡片刷新可能抢在 toggle 前，旧实现会留下 open=true 但菜单没挂到浮层的空档。
+       * 键盘 Enter/空格同样会触发 summary 的 click，保留原生可访问性。 */
+      if (sumEl && pickEl && sumEl.addEventListener && !sumEl.__khOwnerClickBound) {
+        sumEl.__khOwnerClickBound = true;
+        sumEl.addEventListener('click', function (ev) {
+          if (ev) { ev.preventDefault(); ev.stopPropagation(); }
+          if (pickEl.open) {
+            if (activeOwnerPick === pickEl) closeOwnerFloat();
+            else pickEl.open = false;
+            return;
+          }
+          if (activeOwnerPick && activeOwnerPick !== pickEl) {
+            const old = activeOwnerPick;
+            closeOwnerFloat();
+            old.open = false;
+          }
+          pickEl.open = true;
+          onOwnerToggle({ currentTarget: pickEl });
+        });
       }
       const choose = function (idx) {
         const name = names[idx] || '';
@@ -481,7 +502,8 @@
           choose(k);
           picked[num] = k;
           const d = row.querySelector('details.kh-owner-pick');
-          if (d) d.open = false;
+          if (d && activeOwnerPick === d) closeOwnerFloat();
+          else if (d) d.open = false;
         };
       }
     }
@@ -494,6 +516,31 @@
    *   · 主标题为空、还没核验命中或无官方名称：不猜、不染色，并还原上一次的标记和底色。 */
   function escapeNameRe(s) {
     return String(s == null ? '' : s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }
+
+  /* 名称包含的“同形”归一：全半角/大小写归一，并忽略空白、零宽字符与 Markdown 装饰符。
+   * 只为比较与命中定位服务；绘制 mark 时仍回到官方原文的字符区间，复制值一个字都不改。 */
+  function foldNameText(s) {
+    const str = String(s == null ? '' : s);
+    const starts = [];
+    const ends = [];
+    let text = '';
+    for (let i = 0; i < str.length;) {
+      const cp = str.codePointAt(i);
+      const ch = String.fromCodePoint(cp);
+      const w = ch.length;
+      let folded = ch;
+      try { folded = typeof ch.normalize === 'function' ? ch.normalize('NFKC') : ch; } catch (e) { folded = ch; }
+      try { folded = folded.toLowerCase(); } catch (e) { /* 保留原字符 */ }
+      folded = folded.replace(/[\s\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff*_~`]+/g, '');
+      for (let j = 0; j < folded.length; j += 1) {
+        text += folded.charAt(j);
+        starts.push(i);
+        ends.push(i + w);
+      }
+      i += w;
+    }
+    return { text: text, starts: starts, ends: ends };
   }
 
   function resetNameLine(line) {
@@ -513,17 +560,23 @@
   function paintNameLine(line, text, title) {
     const doc = line.ownerDocument || (typeof document !== 'undefined' ? document : null);
     if (!doc || typeof doc.createElement !== 'function' || typeof doc.createTextNode !== 'function') return false;
-    const rx = new RegExp(escapeNameRe(title), 'gi');
+    const needle = foldNameText(title).text;
+    if (!needle) return false;
+    const hay = foldNameText(text);
     const parts = [];
     let last = 0;
-    let m;
     let hit = false;
-    while ((m = rx.exec(text))) {
-      if (!m[0]) { rx.lastIndex += 1; continue; }
-      if (m.index > last) parts.push({ text: text.slice(last, m.index) });
-      parts.push({ text: m[0], hit: true });
-      last = m.index + m[0].length;
+    let from = 0;
+    while (from <= hay.text.length - needle.length) {
+      const idx = hay.text.indexOf(needle, from);
+      if (idx < 0) break;
+      const s = hay.starts[idx];
+      const e = hay.ends[idx + needle.length - 1];
+      if (s > last) parts.push({ text: text.slice(last, s) });
+      parts.push({ text: text.slice(s, e), hit: true });
+      last = e;
       hit = true;
+      from = idx + needle.length;
     }
     if (!hit) return false;
     if (last < text.length) parts.push({ text: text.slice(last) });
@@ -586,7 +639,8 @@
       }
     } catch (e) { title = ''; }
     if (!title) return;
-    const rxTest = new RegExp(escapeNameRe(title), 'i');
+    const needle = foldNameText(title).text;
+    if (!needle) return;
     for (let i = 0; i < rowLines.length; i += 1) {
       const row = rowLines[i].row;
       const lines = rowLines[i].lines;
@@ -594,7 +648,7 @@
       for (let j = 0; j < lines.length; j += 1) {
         const line = lines[j];
         const text = String(line.textContent || '');
-        if (!text || !rxTest.test(text)) continue;
+        if (!text || foldNameText(text).text.indexOf(needle) < 0) continue;
         if (paintNameLine(line, text, title)) any = true;
       }
       if (any) {

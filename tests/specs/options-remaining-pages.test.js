@@ -52,10 +52,13 @@ module.exports = function run() {
   test('新皮肤 token-only，含日夜、两列桌面与三档响应式，不碰旧脚本/存储', () => {
     truthy(!/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/.test(css), '新皮肤不写裸色值');
     truthy(/var\(--ws-ledger-bg\)/.test(css) && /var\(--ws-accent-soft\)/.test(css) && /var\(--ws-danger-line\)/.test(css), '纸面/强调/危险语义全部走书衣令牌');
-    truthy(/\.kh-rp-note\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*repeat\(2/.test(css), '重要笔记桌面双栏纸卡');
+    truthy(/\.kh-rp-note\s*\{\s*display:\s*block;\s*\}/.test(css), '重要笔记用普通文档流承载页头与配置区');
+    truthy(/\.kh-rp-note \.kh-note-columns\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*repeat\(2/.test(css), '重要笔记桌面两列对齐');
+    truthy(/\.kh-rp-note \.kh-sub-card\s*\{[^}]*display:\s*flex;[^}]*flex-direction:\s*column;[^}]*height:\s*auto/.test(css), '子卡按自身内容取高度，不被同排高卡拉出空白');
     truthy(/\.kh-rp-data\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*repeat\(2/.test(css), '导入导出桌面四卡两列');
     truthy(/\.kh-rp-data\s*\{[^}]*align-items:\s*stretch/.test(css), '导入导出同一排两张纸卡应等高，下沿对齐');
     truthy(/@media \(max-width: 1120px\)/.test(css) && /@media \(max-width: 900px\)/.test(css) && /@media \(max-width: 680px\)/.test(css), '三档响应式齐全');
+    truthy(/@media \(max-width: 1120px\)[\s\S]*\.kh-rp-note \.kh-note-columns\s*\{[^}]*grid-template-columns:\s*1fr/.test(css), '重要笔记窄视口改为单列');
   });
 
   test('精简一：AI 助手说明只保留一份，独特口径不丢', () => {
@@ -92,14 +95,14 @@ module.exports = function run() {
     truthy((seg.match(/class="kh-foot-sep"/g) || []).length === 1, '去掉链接后只留一个分隔点');
   });
 
-  test('收尾补漏：重要笔记成对对齐且页头不后置，设置页四类共享弹窗都有书衣皮肤', () => {
-    truthy(/\.kh-rp-note > \.kh-rp-eyebrow\s*\{[^}]*grid-row:\s*1/.test(css), '页头小标必须锁定第 1 行');
-    truthy(/\.kh-rp-note > h2\s*\{[^}]*grid-row:\s*2/.test(css), '页标题必须锁定第 2 行');
-    truthy(/\.kh-rp-note > \.kh-sec-lead\s*\{[^}]*grid-row:\s*3/.test(css), '页说明必须锁定第 3 行');
-    truthy(/nth-of-type\(1\)\s*\{[^}]*grid-column:\s*1;[^}]*grid-row:\s*4/.test(css) && /nth-of-type\(4\)\s*\{[^}]*grid-column:\s*2;[^}]*grid-row:\s*4/.test(css), '面板大小与自动核对成对一行');
-    truthy(/nth-of-type\(3\)\s*\{[^}]*grid-column:\s*1;[^}]*grid-row:\s*5/.test(css) && /nth-of-type\(6\)\s*\{[^}]*grid-column:\s*2;[^}]*grid-row:\s*5/.test(css), '卡片展开与隐私政策成对一行');
-    truthy(/nth-of-type\(2\)\s*\{[^}]*grid-column:\s*1\s*\/\s*-1;[^}]*grid-row:\s*6/.test(css) && /nth-of-type\(5\)\s*\{[^}]*grid-column:\s*1\s*\/\s*-1;[^}]*grid-row:\s*7/.test(css), '置顶与 OCR 各自通栏，不与短卡硬配对');
-    truthy(/grid-template-areas:\s*"pin-title pin-title"/.test(css) && /grid-template-columns:\s*repeat\(2, minmax\(0, 1fr\)\)/.test(css), '置顶与 OCR 通栏内部各有两列布局');
+  test('收尾补漏：重要笔记两列独立堆叠、页头说明同排，设置页四类共享弹窗都有书衣皮肤', () => {
+    truthy(/\.kh-rp-note > \.kh-rp-head\s*\{[^}]*display:\s*flex;[^}]*align-items:\s*flex-end;[^}]*justify-content:\s*space-between/.test(css), '页头小标与标题在左、摘要说明在右同排');
+    truthy(/\.kh-rp-note \.kh-rp-summary\s*\{[^}]*flex:\s*0 1 520px;[^}]*margin:\s*0 0 3px/.test(css), '摘要为右侧弹性列且底部与标题对齐');
+    truthy(/\.kh-rp-note \.kh-note-col\s*\{[^}]*display:\s*flex;[^}]*flex-direction:\s*column;[^}]*gap:\s*12px;[^}]*min-width:\s*0/.test(css), '左右两栏各自纵向堆叠、互不拉高');
+    truthy(!/\.kh-note-col\s*\{\s*display:\s*contents/.test(css), '不再拍平两栏做等高配对');
+    truthy(/\.kh-rp-note \.kh-note-columns\s*\{[^}]*align-items:\s*start/.test(css), '网格顶对齐，两列按自然高度排布');
+    truthy(/\.kh-rp-note \.kh-note-risk\s*\{[^}]*height:\s*auto/.test(css), '通栏风险卡不被百分比高度循环撑开');
+    truthy(!/\.kh-rp-note \.kh-sub-card\s*\{[^}]*height:\s*100%/.test(css), '子卡不写百分比高度');
     for (const cls of ['kh-group-dialog', 'kh-site-dialog', 'kh-confirm-dialog', 'kh-utility-dialog']) {
       truthy(css.includes('.' + cls), '共享弹窗皮肤缺少 ' + cls);
       truthy(js.includes("classList.add('" + cls + "')") || (cls === 'kh-confirm-dialog' && read('src/ui/components/dom.js').includes("classList.add('kh-confirm-dialog')")), '弹窗没有挂上 ' + cls);

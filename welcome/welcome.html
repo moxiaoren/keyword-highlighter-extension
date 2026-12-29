@@ -7,9 +7,8 @@
        那个脚本在 v2 已不存在，副本里连 --font-sans 都漏了 → 页面一直用默认字体） -->
   <link rel="stylesheet" href="../src/ui/tokens.css">
   <link rel="stylesheet" href="welcome.css">
-  <link rel="stylesheet" href="welcome-bookcloth.css">
 </head>
-<body>
+<body class="kh-welcome-page">
   <!-- ============================================================================
        欢迎 / 更新页
        ----------------------------------------------------------------------------
@@ -72,7 +71,9 @@
       </a>
     </section>
 
-    <!-- ④ 快捷键 -->
+    <!-- ④ 快捷键与更新说明并排，避免欢迎页纵向铺得过长 -->
+    <div class="kh-bottom">
+    <!-- 快捷键 -->
     <section class="kh-card">
       <div class="kh-card-head">
         <h2>快捷键</h2>
@@ -88,7 +89,7 @@
       <p class="kh-hint">按键可在浏览器「扩展程序 → 管理扩展 → 快捷键」里自定义；显示「未分配」表示浏览器没给它分按键（例如被浏览器自带快捷键占用）。</p>
     </section>
 
-    <!-- ⑤ 本版更新：默认只露前 3 条，其余折叠 -->
+    <!-- 本版更新：默认只露前 3 条，其余折叠 -->
     <section class="kh-card">
       <div class="kh-card-head">
         <h2 id="rel-head">本次更新</h2>
@@ -96,8 +97,9 @@
       </div>
       <div id="changelog" class="kh-changelog"></div>
     </section>
+    </div>
 
-    <!-- ⑥ 行动按钮 + 隐私说明 -->
+    <!-- ⑤ 行动按钮 + 隐私说明 -->
     <div class="kh-actions">
       <button type="button" id="btn-open-options" class="kh-btn kh-btn-primary">打开关键词设置</button>
       <button type="button" id="btn-open-help" class="kh-btn">帮助与隐私</button>

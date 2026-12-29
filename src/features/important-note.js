@@ -1811,6 +1811,7 @@
        不再被卡片/表格的 overflow 或面板动画的包含块裁成一个小点；主题变量由 JS 从摘要行拷贝过来。 */
     .kh-owner-portal {
       position: fixed; z-index: 2147483646; display: flex; flex-direction: column; gap: 1px;
+      pointer-events: auto !important; visibility: visible !important; opacity: 1 !important;
       margin: 0; padding: 4px; max-width: none; box-sizing: border-box;
       overflow-x: hidden; overflow-y: auto;
       border: 1px solid var(--nw-line-2, #e9dfce); border-radius: 10px;

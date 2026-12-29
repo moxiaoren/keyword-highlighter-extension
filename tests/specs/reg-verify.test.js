@@ -439,6 +439,25 @@ module.exports = async function run() {
     eq(nameRow4.querySelectorAll('mark').length, 0);
     eq(nameRow4.querySelector('.kh-auto-line').textContent, full);
 
+    /* 4b) 官方名称包含主标题即可：空白、零宽、全半角、大小写、Markdown 装饰符差异不能造成漏判；
+     *     命中仍映射回官方原文，只染实际字符；反向（主标题长于官方名）绝不判命中。 */
+    const cIncl = mkCard(' 众创指购ＡＩ\u200b智能解梦 ');
+    R.applyNameFocus(cIncl, entry);
+    const nameIncl = cIncl.querySelector('.kh-auto-name');
+    eq(nameIncl.getAttribute('data-kh-name-focus'), 'hit', '官方全称含抓取主标题即命中（忽略空白/零宽/全半角）');
+    eq(nameIncl.querySelector('.kh-auto-line').textContent, full, '归一化比较不改官方原文');
+    eq(nameIncl.querySelector('.kh-auto-line mark').textContent, '众创指购AI智能解梦', '只包住实际命中的官方字符');
+    eq(String(nameIncl.style.backgroundColor || ''), '', '命中不铺橘红失败底');
+    const cMark = mkCard('**智能 解梦');
+    R.applyNameFocus(cMark, entry);
+    eq(cMark.querySelector('.kh-auto-name').getAttribute('data-kh-name-focus'), 'hit', '主标题带 Markdown 装饰/空格仍按实际字符包含');
+    eq(cMark.querySelector('.kh-auto-line mark').textContent, '智能解梦');
+    const cReverse = mkCard(full + '企业增强版');
+    R.applyNameFocus(cReverse, entry);
+    eq(cReverse.querySelector('.kh-auto-name').getAttribute('data-kh-name-focus'), 'miss', '只认官方名称包含主标题，不反向匹配');
+    eq(String(cReverse.querySelector('.kh-auto-name').style.backgroundColor || '').toLowerCase(), '#ffb59e');
+    eq(cReverse.querySelectorAll('mark').length, 0);
+
     /* 5) 主标题为空或卡片没有主标题行：不猜、不染色。 */
     const c4 = mkCard('');
     R.applyNameFocus(c4, entry);
@@ -453,6 +472,11 @@ module.exports = async function run() {
     const noteCss = read('src/features/important-note.js');
     truthy(/\.kh-auto-name\[data-kh-name-focus="miss"\]\s*\{[^}]*background-color:\s*#ffb59e\s*!important/.test(noteCss), '整行未命中浅橘红底必须压过夜间主题');
     truthy(/\.kh-name-hit[\s\S]{0,260}background-color:\s*#c6e8cf\s*!important[\s\S]{0,160}color:\s*#14263d\s*!important/.test(noteCss), '命中片段浅绿底保深色字');
+    /* 多著作权人菜单不依赖异步 toggle：摘要行显式 click 开关，浮层强制可点可 visible。 */
+    truthy(/sumEl\.addEventListener\('click'/.test(rv), '下拉菜单用摘要行显式 click 开关');
+    truthy(/pickEl\.open = true;\s*onOwnerToggle\(\{ currentTarget: pickEl \}\)/.test(rv), '打开后立刻把菜单挂到浮层');
+    truthy(/menu\.style\.pointerEvents = 'auto'/.test(rv), '浮层显式恢复指针命中');
+    truthy(/\.kh-owner-portal\s*\{[^}]*pointer-events:\s*auto\s*!important/s.test(noteCss), '浮层样式防止继承 pointer-events:none');
   });
 
   await test('★ 著作权人 ↔ 开发者比对：多个著作权人任一命中即一致，全不命中不一致，缺项或弱证据无法核实', () => {
