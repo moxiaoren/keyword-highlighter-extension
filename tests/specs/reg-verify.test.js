@@ -1,4 +1,4 @@
-﻿/* tests/specs/reg-verify.test.js — 登记号核验（2.0.22.7 · 用户 m06574 / m06795）
+/* tests/specs/reg-verify.test.js — 登记号核验（2.0.22.7 · 用户 m06574 / m06795）
  * ----------------------------------------------------------------------------
  * 用户口径：卡片里出现登记号 → 自动查第一条；同卡多条给手动「核验」按钮（点了才扣配额）；
  * 只走综合查询一路（不许出现证书编号 / verifySingle）。
@@ -263,7 +263,7 @@ module.exports = async function run() {
     eq([...kvs].map((kv) => kv.getAttribute('data-kh-kind')).join('|'), 'name|owner|reg');
     eq([...kvs].map((kv) => kv.getAttribute('data-kh-label')).join('|'), '应用名称|著作权人|登记号');
     const nameLine = kvs[0].querySelector('.kh-auto-line');
-    truthy(nameLine && nameLine.classList.contains('is-name'), '名称行有独立标识类');
+    truthy(nameLine && nameLine.classList.contains('kh-auto-full'), '名称行有 kh-auto-full（面板清洗后仍保留）的独立标识类');
     eq(nameLine.textContent, full, '第一行应用全名');
     eq(kvs[0].querySelector('.kh-auto-short').textContent, short, '全名下方小字是简称，仍属同一条应用名称');
     eq(kvs[0].querySelector('.kh-auto-v').getAttribute('title'), full + '\n' + short, '整条名称悬停给全名+简称完整内容');
@@ -392,7 +392,7 @@ module.exports = async function run() {
     eq(nameRow1.getAttribute('data-kh-name-focus'), 'hit');
     const fullLine1 = nameRow1.querySelector('.kh-auto-line');
     const shortLine1 = nameRow1.querySelector('.kh-auto-short');
-    truthy(fullLine1.classList.contains('is-name'), '全名行仍保留 is-name 标识');
+    truthy(fullLine1.classList.contains('kh-auto-full') && fullLine1.classList.contains('is-name'), '全名行带 kh-auto-full 标识并保留旧 is-name 别名');
     eq(fullLine1.textContent, full, '包上 mark 后复制出来的全名仍与官方全名完全一致');
     eq(shortLine1.textContent, short, '简称没命中就不改文字');
     eq(fullLine1.querySelectorAll('mark').length, 1, '命中片段包一层 mark');
@@ -521,6 +521,51 @@ module.exports = async function run() {
     R.applyNameFocus(dot, dotEntry);
     eq(dot.querySelector('.kh-auto-name').getAttribute('data-kh-name-focus'), 'hit', '间隔号・与·按同一字符比');
     eq(dot.querySelector('.kh-auto-line mark').textContent, '众创指购\u00b7AI智能解梦', 'mark 保留官方间隔号原字符');
+  });
+
+  await test('★ 回归（2.0.24.17）：面板白名单清洗剥掉 is-name 后，全名=主标题仍必须命中并高亮', () => {
+    const now = 1800000000000;
+    const src = 'https://example.test/cert.png';
+    const full = '众创指购AI智能解梦分析系统企业版';
+    const entry = { state: 'hit', at: now - 1000, owners: '南京大耳狗科技有限公司', softwareFullName: full, softwareShortName: '众创指购AI' };
+    const raw = [
+      { label: '截图', rows: [[{ t: '见图\u0001KHIMG\u0001' + encodeURIComponent('APP电子版权证书') + '|' + encodeURIComponent(src) + '\u0001ENDIMG\u0001' }]], opt: null, ocr: false },
+      { label: '登记号', rows: [[{ t: '2026SA0129087' }]], auto: true, sourceSrc: src }
+    ];
+    const c = H.el('div', { class: 'khin-item' }, []);
+    c.innerHTML = KH.Fetch.rowsToTableHtml([{ label: '主标题', rows: [[{ t: full }]] }].concat(raw), { regNow: now, regStore: { '2026SA0129087': entry } });
+    /* 真实面板的表格过 safeNoteTable：class 只保留 kh-* 前缀，is-name 会被剥离。
+     * 这里按同一规则去掉 is-name 模拟清洗结果；旧实现此时查不到全名行。 */
+    const nameRow = c.querySelector('.kh-auto-name');
+    const marked = nameRow.querySelectorAll('.is-name');
+    eq(marked.length, 1, '渲染输出的全名行带 is-name（旧别名）');
+    eq(marked[0].classList.contains('kh-auto-full'), true, '全名行同时带白名单保留的 kh-auto-full');
+    marked[0].classList.remove('is-name');
+    eq(nameRow.querySelectorAll('.is-name').length, 0, '清洗后 is-name 不复存在');
+    R.applyNameFocus(c, entry);
+    eq(nameRow.getAttribute('data-kh-name-focus'), 'hit', '全名与主标题完全相同必须判命中（清洗后仍能找到全名行）');
+    eq(nameRow.querySelector('.kh-auto-full').querySelectorAll('mark').length, 1, '命中后全名行包 mark');
+    eq(nameRow.querySelector('.kh-auto-full mark').textContent, full, 'mark 覆盖完整标题');
+    eq(String(nameRow.style.backgroundColor || ''), '', '命中不铺橘红底');
+    /* 只有全称、没有简称的命中场景同样成立。 */
+    const solo = { state: 'hit', at: now - 1000, owners: '南京大耳狗科技有限公司', softwareFullName: full, softwareShortName: '' };
+    const cSolo = H.el('div', { class: 'khin-item' }, []);
+    cSolo.innerHTML = KH.Fetch.rowsToTableHtml([{ label: '主标题', rows: [[{ t: full }]] }].concat(raw), { regNow: now, regStore: { '2026SA0129087': solo } });
+    const rSolo = cSolo.querySelector('.kh-auto-name');
+    rSolo.querySelectorAll('.is-name').forEach((el) => el.classList.remove('is-name'));
+    R.applyNameFocus(cSolo, solo);
+    eq(rSolo.getAttribute('data-kh-name-focus'), 'hit', '只有全称时全名=主标题也必须命中');
+    eq(rSolo.querySelector('.kh-auto-full mark').textContent, full);
+    /* 清洗后全名不包含、简称包含：简称单独命中，不因全名无命中判整行失败。 */
+    const c2 = H.el('div', { class: 'khin-item' }, []);
+    c2.innerHTML = KH.Fetch.rowsToTableHtml([{ label: '主标题', rows: [[{ t: '众创指购AI' }]] }].concat(raw), { regNow: now, regStore: { '2026SA0129087': entry } });
+    const r2 = c2.querySelector('.kh-auto-name');
+    r2.querySelectorAll('.is-name').forEach((el) => el.classList.remove('is-name'));
+    R.applyNameFocus(c2, entry);
+    eq(r2.getAttribute('data-kh-name-focus'), 'hit');
+    eq(r2.querySelectorAll('.kh-auto-short mark').length, 1, '简称行命中');
+    const noteSrc = read('src/features/important-note.js');
+    truthy(/function noteSafeClass[\s\S]{0,320}\/\^\(\?:kh-\[a-z0-9-\]\+/.test(noteSrc), '清洗器 class 白名单只放行 kh-* 前缀');
   });
 
   await test('★ 著作权人 ↔ 开发者比对：多个著作权人任一命中即一致，全不命中不一致，缺项或弱证据无法核实', () => {

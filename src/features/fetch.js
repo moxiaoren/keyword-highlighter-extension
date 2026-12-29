@@ -3561,7 +3561,10 @@
           /* 全名与简称仍属同一条「应用名称」：全名一行，简称换行缩小；都单行省略，悬停给全文。 */
           rowsHtml += '<div class="kh-auto-kv kh-auto-name" data-kh-kind="name" data-kh-label="' + escHtml(it.label) + '">'
             + '<span class="kh-auto-v" title="' + escAttr([full, short].filter(Boolean).join('\n')) + '">'
-            + '<span class="kh-auto-line is-name" title="' + escAttr(full) + '">' + fullEsc + '</span>'
+            /* 【2026-12-29 修复】面板渲染会经 important-note.js 的 safeNoteTable 白名单重建，
+             * class 只保留 kh-* 前缀；旧类名 is-name 会被洗掉，导致 reg-verify 找不到全名行、
+             * 只有带 kh-auto-short 的简称能命中着色。这里改用 kh-auto-full（is-name 仅作旧样式别名保留）。 */
+            + '<span class="kh-auto-line kh-auto-full is-name" title="' + escAttr(full) + '">' + fullEsc + '</span>'
             + (short ? '<span class="kh-auto-short" title="' + escAttr(short) + '">' + shortEsc + '</span>' : '')
             + '</span></div>';
           continue;

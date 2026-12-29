@@ -666,7 +666,9 @@
     for (let i = 0; i < rows.length; i += 1) {
       const row = rows[i];
       const lines = [];
-      const fullLine = row.querySelector('.is-name');
+      /* 【2026-12-29 修复】面板的 safeNoteTable 只放行 kh-* 前缀类，is-name 会被白名单剥掉；
+       * 全名行必须认 kh-auto-full（is-name 仅兼容未经清洗的旧 DOM / 单测构造）。 */
+      const fullLine = row.querySelector('.kh-auto-full, .is-name');
       const shortLine = row.querySelector('.kh-auto-short');
       if (fullLine) lines.push(fullLine);
       if (shortLine) lines.push(shortLine);

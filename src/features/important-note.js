@@ -858,7 +858,7 @@
       font-size: 11px; line-height: 16px; font-weight: 500; color: #1f2937;
     }
     .kh-auto-line.is-owner { color: #29384c; }
-    .kh-auto-line.is-name { color: #14263d; font-weight: 600; }
+    .kh-auto-line.is-name, .kh-auto-line.kh-auto-full { color: #14263d; font-weight: 600; }
     .kh-auto-name { padding-bottom: 1px; }
     .kh-auto-name .kh-auto-v { line-height: normal; }
     /* 【2026-12-28】核验命中的官方应用名称行：包含主标题时只染命中字符；否则整行浅橘红提示“主标题未出现在应用名称里”。 */
@@ -1765,6 +1765,7 @@
     .khin-panel .kh-auto-kids .kh-auto-line,
     .khin-panel .kh-auto-kids .kh-auto-line.is-owner,
     .khin-panel .kh-auto-kids .kh-auto-line.is-name,
+    .khin-panel .kh-auto-kids .kh-auto-line.kh-auto-full,
     .khin-panel .kh-auto-kids .kh-qr-kv,
     .khin-panel .kh-auto-kids .kh-qr-value { color: var(--nw-content-ink); }
     .khin-panel .kh-auto-kids .kh-auto-short { color: var(--nw-content-ink); }
