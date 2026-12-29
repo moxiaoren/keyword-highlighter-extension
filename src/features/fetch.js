@@ -2254,13 +2254,15 @@
   const LABEL_SPEC_CACHE_MAX = 600;
   const labelSpecCache = new Map();
   function cloneLabelSpec(v) {
-    if (Array.isArray(v)) return v.map(cloneLabelSpec);
-    if (v && typeof v === 'object') {
-      const o = {};
-      for (const k of Object.keys(v)) o[k] = cloneLabelSpec(v[k]);
-      return o;
+    /* 2.0.28：字段规格里只有原始值和两个字符串数组（imgPick / termLabels），
+     * 浅拷一层并复制数组即可；旧实现递归深拷每个键，启动时实测要花 ~54ms。 */
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return v;
+    const o = {};
+    for (const k of Object.keys(v)) {
+      const x = v[k];
+      o[k] = Array.isArray(x) ? x.slice() : x;
     }
-    return v;
+    return o;
   }
   function parseLabelSpec(t) {
     /* 2.0.27：启动评估时同一字段串反复解析（真实配置 98 个抓取字段 × 多次重建），

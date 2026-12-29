@@ -42,10 +42,20 @@
     const hit = knownNormCache.get(known);
     if (hit) return hit;
     const out = [];
+    /* 2.0.28：按归一化后的首字符建索引，`matchScopeAt` 不必对每个 @ 遍历全部已配字段。 */
+    const byFirst = new Map();
     for (const k of known) {
       const target = norm(k);
-      if (target) out.push({ k: k, target: target });
+      if (target) {
+        const entry = { k: k, target: target };
+        out.push(entry);
+        const first = target.charAt(0);
+        let bucket = byFirst.get(first);
+        if (!bucket) { bucket = []; byFirst.set(first, bucket); }
+        bucket.push(entry);
+      }
     }
+    out.byFirst = byFirst;
     knownNormCache.set(known, out);
     return out;
   }
@@ -58,24 +68,39 @@
   /** 只有**找得到配对闭合符**的开括号才参与保护。旧配置里 `^(~` 这种未闭合锚点
    *  必须当普通字符，否则它后面的 `|应用截图#图` 会被整个吞进锚点，抓取字段与
    *  图片词的后续词条全部解析失败（用户 2026-12-25 的真实样例）。 */
+  const OPENER_CACHE_MAX = 512;
+  const openerCache = new Map();
   function matchedOpeners(s) {
-    if (!/[()（）\[\]【】{}]/.test(s)) return new Set();
+    const cacheable = s.length <= 2048;
+    if (cacheable) {
+      const cached = openerCache.get(s);
+      if (cached) { openerCache.delete(s); openerCache.set(s, cached); return cached; }
+    }
     const paired = new Set();
-    const stack = [];
-    for (let i = 0; i < s.length; i++) {
-      const ch = s[i];
-      if (ch === '\\') { i++; continue; }
-      const closer = BRACKET_CLOSERS[ch];
-      if (closer) {
-        for (let j = stack.length - 1; j >= 0; j--) {
-          if (stack[j].ch !== closer) continue;
-          paired.add(stack[j].index);
-          stack.length = j;
-          break;
+    if (/[()（）\[\]【】{}]/.test(s)) {
+      const stack = [];
+      for (let i = 0; i < s.length; i++) {
+        const ch = s[i];
+        if (ch === '\\') { i++; continue; }
+        const closer = BRACKET_CLOSERS[ch];
+        if (closer) {
+          for (let j = stack.length - 1; j >= 0; j--) {
+            if (stack[j].ch !== closer) continue;
+            paired.add(stack[j].index);
+            stack.length = j;
+            break;
+          }
+          continue;
         }
-        continue;
+        if (BRACKET_PAIRS[ch]) stack.push({ ch: ch, index: i });
       }
-      if (BRACKET_PAIRS[ch]) stack.push({ ch: ch, index: i });
+    }
+    if (cacheable) {
+      if (openerCache.size >= OPENER_CACHE_MAX) {
+        const oldest = openerCache.keys().next().value;
+        if (oldest !== undefined) openerCache.delete(oldest);
+      }
+      openerCache.set(s, paired);
     }
     return paired;
   }
@@ -132,7 +157,15 @@
    *  另一个 @ 或词条分隔符上，避免把 `@承诺函^高价` 误认成合法指向。 */
   function matchScopeAt(s, pos, known) {
     let best = null;
-    for (const entry of knownNorm(known)) {
+    const list = knownNorm(known);
+    let entries = list;
+    if (list.length && list.byFirst) {
+      let p = pos;
+      while (p < s.length && /\s/.test(s[p])) p += 1;
+      const first = (s[p] || '').toLowerCase().charAt(0);
+      entries = list.byFirst.get(first) || [];
+    }
+    for (const entry of entries) {
       const target = entry.target;
       const k = entry.k;
       let i = pos, ti = 0;
@@ -153,10 +186,18 @@
   }
 
   /** 最后一个位于括号外的指定字符；`说明（@承诺函|其他）` 里的 @ 不是指向。 */
+  const TOP_CHAR_CACHE_MAX = 512;
+  const topCharCache = new Map();
   function lastTopLevelChar(s, target) {
     if (!s || s.indexOf(target) < 0) return -1;
     /* 无括号/转义时每个 target 都在顶层：直接取最后一个，不必逐字符扫 */
     if (!/[\\()（）\[\]【】{}]/.test(s)) return s.lastIndexOf(target);
+    const cacheable = s.length <= 2048;
+    const ck = cacheable ? (target + '\u0000' + s) : '';
+    if (cacheable) {
+      const cached = topCharCache.get(ck);
+      if (cached !== undefined) { topCharCache.delete(ck); topCharCache.set(ck, cached); return cached; }
+    }
     const stack = [];
     const paired = matchedOpeners(s);
     let found = -1;
@@ -172,6 +213,13 @@
       const opener = BRACKET_PAIRS[ch];
       if (opener) { if (paired.has(i)) stack.push(ch); continue; }
       if (!stack.length && ch === target) found = i;
+    }
+    if (cacheable) {
+      if (topCharCache.size >= TOP_CHAR_CACHE_MAX) {
+        const oldest = topCharCache.keys().next().value;
+        if (oldest !== undefined) topCharCache.delete(oldest);
+      }
+      topCharCache.set(ck, found);
     }
     return found;
   }
