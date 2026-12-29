@@ -225,29 +225,62 @@
     }
   }
 
+  /* 【2.0.26 · 占用】当前页自动条目正在引用的 src（含绝对化形态）不许被预算淘汰。
+   * 重建时 build() 靠 cacheGet 还原 done 条目；若在页内被挤出，重建就会把这些图/PDF 重新排队再识别。
+   * 只统计自动条目：右键识别的 manual 条目自带 text/lineList，不依赖缓存还原。
+   * 最坏情况是当前页工作集本身超预算 —— 那部分内存本来就必须留着，只淘汰本页不再引用的旧结果。 */
+  function pinnedCacheKeys() {
+    const out = new Set();
+    for (const pair of items) {
+      if (manual.has(pair[0])) continue;
+      const it = pair[1];
+      const s = it && it.src ? String(it.src) : '';
+      if (!s) continue;
+      out.add(s);
+      const abs = absOf(s);
+      if (abs) out.add(abs);
+    }
+    return out;
+  }
+
+  /** 淘汰一条最旧的**可淘汰**缓存（跳过当前页引用的键与刚写入的键），返回是否删除了。 */
+  function evictOneCache(pinned, keep) {
+    for (const k of textCache.keys()) {
+      if (keep != null && k === keep) continue;
+      if (pinned && pinned.has(k)) continue;
+      textCache.delete(k);
+      return true;
+    }
+    return false;
+  }
+
   function cachePut(src, rec) {
     /* 真 LRU：重写已有键也要先删再插，否则它仍停在"最旧"位置，下一个新图会把它挤掉。 */
     const now = Date.now();
     const val = Object.assign({}, rec || {}, { at: (rec && rec.at) || now });
+    const pinned = pinnedCacheKeys();
     for (const [k, v] of Array.from(textCache)) {
-      if (!v || !v.at || (now - v.at) > CACHE_TTL_MS) textCache.delete(k);
+      if ((!v || !v.at || (now - v.at) > CACHE_TTL_MS) && !pinned.has(k)) textCache.delete(k);
     }
     textCache.delete(src);
     textCache.set(src, val);
     while (textCache.size > CACHE_MAX) {
-      const oldest = textCache.keys().next();
-      if (oldest.done) break;
-      textCache.delete(oldest.value);
+      if (!evictOneCache(pinned, src)) break;
     }
-    /* 字节预算：至少留当前这一条（一条就超预算时也不能立刻把刚识别的结果丢了） */
+    /* 字节预算：当前页引用的条目不动；一条都淘汰不了（全是当前页）时预算自然放宽；
+     * 刚写入的这一条也至少留着。 */
     if (textCache.size > 1) {
       let tot = cachePeak();
       while (tot.bytes > CACHE_BYTES_MAX && textCache.size > 1) {
-        const oldest = textCache.keys().next();
-        if (oldest.done) break;
-        const k = oldest.value;
-        const m = cacheMeasure(k, textCache.get(k));
-        textCache.delete(k);
+        let victim = null;
+        for (const k of textCache.keys()) {
+          if (k === src || pinned.has(k)) continue;
+          victim = k;
+          break;
+        }
+        if (victim == null) break;
+        const m = cacheMeasure(victim, textCache.get(victim));
+        textCache.delete(victim);
         tot.bytes -= m.bytes;
         tot.chars -= m.chars;
       }

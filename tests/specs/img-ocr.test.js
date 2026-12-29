@@ -1012,4 +1012,45 @@ module.exports = async function run() {
     const src = read('src/core/index.js');
     truthy(/destroy\(\)\s*\{[\s\S]*?cancelAutoPdf\(\)/.test(src), 'destroy() 必须调用 Fetch.cancelAutoPdf()');
   });
+
+  /* ------------------------------------------------------------------
+   * 【2.0.26 · 占用】缓存预算只清“本页不再引用”的旧结果
+   * ------------------------------------------------------------------
+   * 用户担心：限制了常驻缓存，会不会把这一页还要用的结果清掉，导致重建时重新识别？
+   * 旧实现按条数/字节淘汰时只看最旧，不看是否还被当前页自动条目引用 ⇒ 重建 cacheGet 落空，
+   * 这张图/PDF 又会回到 idle 重新排队（大量图/PDF 时表现就是反复识别、越来越卡）。
+   * 口径：当前页自动条目的结果永不淘汰；预算只拿来清本页不再引用的旧结果。
+   */
+  await test('★ 当前页自动条目的结果不被缓存预算淘汰：重建仍从缓存还原，不重新识别', () => {
+    KH.features.get('img-ocr').clear(null, { reason: 'destroy' });
+    const dbg = () => { const d = O._debug(); return (d && d.imgOcr) || d || {}; };
+    const before = (global.__OCR_SENT__ || []).length;
+    const srcA = 'data:image/png;base64,iVBORw0KGgoPinKeepA';
+    const a = anchorWith([srcImg(srcA)]);
+    O.build({}, {}, [hitOf(a)]);
+    driveOcrResults(() => ({ text: '当前页自动条目正文-' + '甲'.repeat(2000), ocrMs: 120 }), before);
+    eq(O.items()[0].state, 'done', '先完成一条当前页自动条目');
+    truthy(dbg().cacheChars >= 2000, '结果已进文本缓存');
+
+    /* 造一批右键识别的大结果（不挂在当前页 items 上）：总量远超 6MB 字节预算 */
+    for (let i = 0; i < 8; i += 1) {
+      O._onResult({ requestId: 'big-pin-' + i, ok: true, via: 'contextMenu', src: 'https://big.pin.test/' + i + '.png', text: '乙'.repeat(300000) });
+    }
+    truthy(dbg().cacheBytes <= (6 * 1024 * 1024) + (64 * 1024),
+      '字节预算仍然生效，只留下预算内的旧结果：' + JSON.stringify({ bytes: dbg().cacheBytes, size: dbg().cache }));
+
+    const sentAfter = (global.__OCR_SENT__ || []).length;
+    O.build({}, {}, [hitOf(a)]);
+    const mine = O.items().filter((it) => String(it.src || '') === srcA);
+    eq(mine.length, 1, '当前页这张图仍然只有一条自动条目（其余是右键识别的 manual 条目）');
+    eq(mine[0].state, 'done', '★ 当前页条目重建后仍从缓存还原为完成态（没有被预算挤掉）');
+    eq((global.__OCR_SENT__ || []).length, sentAfter, '★ 不得重新排队识别（用户担心的“这一页放不下被清理”不会发生）');
+    truthy(String(mine[0].text || '').indexOf('当前页自动条目正文-') === 0, '正文仍在');
+
+    /* 对照：当前页条目不再引用之后，旧结果可以被正常淘汰（预算不会因此失效） */
+    KH.features.get('img-ocr').clear(null, { reason: 'destroy' });
+    O._onResult({ requestId: 'big-pin-after', ok: true, via: 'contextMenu', src: 'https://big.pin.test/after.png', text: '丙'.repeat(3200000) });
+    truthy(String(O.textOf(srcA) || '') === '', '旧结果不再被当前页引用后照旧按预算淘汰（不会永久占着缓存）');
+    KH.features.get('img-ocr').clear(null, { reason: 'destroy' });
+  });
 };
