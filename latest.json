@@ -1,9 +1,9 @@
 {
-  "version": "2.0.27",
+  "version": "2.0.28",
   "zip": "",
   "crx": "https://moxiaoren.github.io/keyword-highlighter-extension/keyword-highlighter.crx",
   "sha256": "",
-  "notes": "【回归】单测 **2150** 条 · 机械红线 **97** 项 · 真浏览器回归 **内容层 106 + UI 层 194**（本次打包实测，未跑到的项不列）\n\n软著、电子版权证书真正优先识别：证书类任务可溢出普通图片的 4 个在途名额（额外 2 个），后台透传 priority，离屏图片队列与 PDF 队列都把证书插到队首，普通任务占满队列时也不再排队干等\n\n30 张约 10MB 图片 + 30 份约 10MB PDF 同卡片实测：缩略图先读文件头尺寸、按 200px 目标尺寸 resize 解码，失败才回退整图解码；PDF 每字段识别上限从 6 份放宽到 30 份；61 项全部完成，用时 422.6 秒，帧间隔 p99 7.1ms、最大 298.6ms（不加载插件的对照页 256.9ms），长任务 2 次共 368ms、最大 303ms\n\n任务完成后更省资源、更不卡：OCR 文本与后台结果缓存按字节预算回收（当前页条目固定、不被淘汰），结果缓存不再重复保存行数据，页面侧生成 OCR 位图后立即缩到 1×1；完成后 GC 实测 SW 1.23MB、离屏 4.91MB、页面 14.24MB",
-  "publishedAt": "2026-12-29",
+  "notes": "【回归】单测 **2155** 条 · 机械红线 **97** 项 · 真浏览器回归 **内容层 106 + UI 层 194**（本次打包实测，未跑到的项不列）\n\nPDF 文字识别兼容性：自带解析器新增 ASCII85 / RunLength / LZW 解码、间接 /Contents 数组与页树顺序还原，修复部分扫描件与文本型 PDF 抽不到文字\n\nPDF 失败原因不再混报：取回的地址不是 PDF（登录页 / HTML 错误页等）时单独提示「这不是 PDF」，不再误报为扫描件；加密、字体缺映射、纯图片扫描仍各自保留原提示\n\n整体性能：配置解析（parseLabelSpec / splitTop / 顶层字符与括号配对）加 LRU 缓存，字段规格克隆由递归深拷改为浅拷；测试页启动主线程长任务由 366ms 降到约 190ms",
+  "publishedAt": "2026-12-30",
   "htmlUrl": "https://github.com/moxiaoren/keyword-highlighter-extension/releases"
 }
