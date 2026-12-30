@@ -123,6 +123,7 @@
      * 用户真点的（isTrusted）钩子一律不上报，于是他那一下开出来的标签永远不会被关、被切。 */
     PDF_GRAB_SYNTH: 'kh:pdf:synth',
     PDF_GRAB_USER: 'kh:pdf:user',
+    PDF_GRAB_USEROPEN: 'kh:pdf:useropen',
     /* 【2.0.23.38 · 同页查看器】点击后页面没有新标签，而是在当前页插入 / 显示
      * iframe/embed/object/frame。内容脚本把查看器里的地址报给后台验证：
      * payload { requestId, url }；只认发起抓取的那个标签页、且只活在抓取窗口里。 */

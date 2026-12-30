@@ -591,11 +591,8 @@ function grabMaybeClaim(st) {
   if (!st.armed) return true;
   return st.synthAt > 0;
 }
-/** 【2026-12-30 · m06282】本次抓取仍「归属我方」：见过我方合成点击，且之后没有用户真实手势。
- *  用户点击不取消会话，只让之后出现的标签/查看器/导航不再算成自动抓取的结果。 */
 function grabSynthFresh(st) {
   if (!st || !st.click || !st.synthAt) return false;
-  if (st.userAt && st.userAt > st.synthAt) return false;
   return true;
 }
 function grabParamUrl(u) {
@@ -719,7 +716,7 @@ function mainWorldPdfHook(rid, KEY, clickMode) {
   var doc = document;
   var prev = window[KEY];
   try { if (prev && typeof prev.stop === 'function') prev.stop(); } catch (e) {}
-  var st = { rid: rid, stopped: false, open: window.open, stub: null, click: null, timer: 0, until: 0, restoreTimer: 0, synthAt: 0, userAt: 0 };
+  var st = { rid: rid, stopped: false, open: window.open, stub: null, click: null, timer: 0, until: 0, restoreTimer: 0, synthAt: 0, userAt: 0, gesturing: false };
   var SYNTH_WINDOW_MS = 1000;
   /* 还原 window.open 前先确认「现在挂的还是我们那个」：页面自己换过就不许覆盖。 */
   function restoreOpen() {
@@ -737,11 +734,17 @@ function mainWorldPdfHook(rid, KEY, clickMode) {
     st.until = Date.now() + 15000;
     if (!st.stub && typeof st.open === 'function') {
       st.stub = function (u) {
-        if (st.until && st.synthAt && !(st.userAt && st.userAt > st.synthAt) && u) {
+        /* 只排除「用户手势当下同步调用的 window.open」；页面在用户点了别处之后才异步开出的窗口，
+         * 仍是我方合成点击的产物，照样截下地址。 */
+        if (st.until && st.synthAt && !st.gesturing && u) {
           try { send(u); } catch (e) {}
           restoreOpen();
           /* 页面可能拿返回值当窗口用（`.focus()` / `.close()`），给个哑对象比 null 安全。 */
           return { focus: function () {}, close: function () {}, closed: false, location: { href: String(u || '') } };
+        }
+        if (st.gesturing) {
+          /* 告诉后台：这一下是用户自己开的窗，随后 600ms 内出现的新标签不认（会话照常继续）。 */
+          try { doc.dispatchEvent(new CustomEvent('kh:pdf:useropen', { detail: JSON.stringify({ requestId: rid }) })); } catch (e) {}
         }
         return st.open.apply(window, arguments);
       };
@@ -750,6 +753,8 @@ function mainWorldPdfHook(rid, KEY, clickMode) {
   }
   function markUser() {
     st.userAt = Date.now();
+    st.gesturing = true;
+    try { setTimeout(function () { st.gesturing = false; }, 0); } catch (e) {}
     try {
       doc.dispatchEvent(new CustomEvent('kh:pdf:user', { detail: JSON.stringify({ requestId: rid }) }));
     } catch (e) {}
@@ -872,7 +877,7 @@ const PDF_GRABS = new Map();
  * 抓取本来就是"点一下、开一个标签"的串行动作，同一页并行没有意义。 */
 const PDF_GRAB_BY_TAB = new Map();
 function openPdfGrab(tabId, requestId, clickMode, key) {
-  const st = { tabId: tabId, done: false, createdId: 0, click: !!clickMode, armAt: Date.now(), timer: null, poll: null, probed: new Set(), onCreated: null, onUpdated: null, onNav: null, onNavTarget: null, finish: null, key: String(key || ''), pageUrl: '', navPending: '', gotPdf: false, armed: false, synthAt: 0, userAt: 0, pendingCreated: null, pendingCandidates: [], claimed: false };
+  const st = { tabId: tabId, done: false, createdId: 0, click: !!clickMode, armAt: Date.now(), timer: null, poll: null, probed: new Set(), onCreated: null, onUpdated: null, onNav: null, onNavTarget: null, finish: null, key: String(key || ''), pageUrl: '', navPending: '', gotPdf: false, armed: false, synthAt: 0, userAt: 0, userOpenAt: 0, pendingCreated: null, pendingCandidates: [], claimed: false };
   /* 记住原页地址：同标签页跳转后要拨回来，也用来认出「这次导航不是本页」 */
   try {
     chrome.tabs.get(tabId, (tab) => {
@@ -939,6 +944,7 @@ function openPdfGrab(tabId, requestId, clickMode, key) {
     if (!tab || tab.id == null || tab.id === tabId) return false;
     if (tab.openerTabId == null || tab.openerTabId !== tabId) return false;
     if (!grabMaybeClaim(st)) return false;
+    if (st.userOpenAt && Date.now() - st.userOpenAt < 600) return false;
     /* 【2026-12-30 · m06282】「替用户点」的那次：整个会话期（12 秒）都认，但只认
      * 「见过我方合成点击、且之后没有用户手势」的产物；用户动手后开出来的标签永远不会被认作抓取产物。
      * 旧版 1.2 秒短窗会把页面异步（>1 秒）才开标签的 PDF 全判成超时。 */
@@ -1150,6 +1156,15 @@ function pdfGrabUser(msg, sender) {
   if (!st || st.done) return { ok: false };
   if (sender && sender.tab && st.tabId != null && sender.tab.id !== st.tabId) return { ok: false };
   st.userAt = Date.now();
+  return { ok: true };
+}
+/** 用户在手势当下自己调用的 window.open：之后 600ms 内出现的新标签不认（会话不中止）。 */
+function pdfGrabUserOpen(msg, sender) {
+  const requestId = String((msg && msg.requestId) || '');
+  const st = PDF_GRABS.get(requestId);
+  if (!st || st.done) return { ok: false };
+  if (sender && sender.tab && st.tabId != null && sender.tab.id !== st.tabId) return { ok: false };
+  st.userOpenAt = Date.now();
   return { ok: true };
 }
 /* 【2.0.23.38 · 同页查看器】内容脚本观察到 iframe/embed/object 的候选地址。
@@ -2198,6 +2213,7 @@ const HANDLERS = {
   [MSG.PDF_GRAB_ABORT]: (msg, sender) => pdfGrabAbort(msg, sender),
   [MSG.PDF_GRAB_SYNTH]: (msg) => pdfGrabSynth(msg),
   [MSG.PDF_GRAB_USER]: (msg, sender) => pdfGrabUser(msg, sender),
+  [MSG.PDF_GRAB_USEROPEN]: (msg, sender) => pdfGrabUserOpen(msg, sender),
   [MSG.PDF_GRAB_CANDIDATE]: (msg, sender) => pdfGrabCandidate(msg, sender),
   [MSG.PDF_DIRECT_PROBE]: (msg, sender) => pdfDirectProbe(msg, sender),
   [MSG.PDF_STASH_QUERY]: (msg) => pdfStashQuery(msg),

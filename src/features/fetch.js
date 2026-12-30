@@ -1194,6 +1194,7 @@
           document.removeEventListener('kh:pdf:grabbed', onGrab, true);
           document.removeEventListener('kh:pdf:synth', onSynth, true);
           document.removeEventListener('kh:pdf:user', onUser, true);
+          document.removeEventListener('kh:pdf:useropen', onUserOpen, true);
         }
       } catch (e) {}
       if (stopViewer) { try { stopViewer(!!closeHidden); } catch (e) {} stopViewer = null; }
@@ -1265,6 +1266,12 @@
       if (!d || d.requestId !== requestId) return;
       try { rt.sendMessage({ type: MSG.PDF_GRAB_USER, requestId: requestId }, () => { void rt.lastError; }); } catch (e) {}
     }
+    function onUserOpen(ev) {
+      let d = ev && ev.detail;
+      if (typeof d === 'string') { try { d = JSON.parse(d); } catch (e) { d = null; } }
+      if (!d || d.requestId !== requestId) return;
+      try { rt.sendMessage({ type: MSG.PDF_GRAB_USEROPEN, requestId: requestId }, () => { void rt.lastError; }); } catch (e) {}
+    }
     function onGrab(ev) {
       let d = ev && ev.detail;
       if (typeof d === 'string') { try { d = JSON.parse(d); } catch (e) { d = null; } }
@@ -1296,6 +1303,7 @@
         document.addEventListener('kh:pdf:grabbed', onGrab, true);
         document.addEventListener('kh:pdf:synth', onSynth, true);
         document.addEventListener('kh:pdf:user', onUser, true);
+        document.addEventListener('kh:pdf:useropen', onUserOpen, true);
       }
       if (!doClick) startViewer();
       /* click=真：这次是插件替用户点控件（钩子可以拦，不产生新标签）。

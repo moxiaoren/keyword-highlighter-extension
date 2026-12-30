@@ -134,7 +134,7 @@ module.exports = async function run() {
     const fresh = M.grabSynthFresh;
     truthy(fresh({ click: true, synthAt: 1000, userAt: 0 }) === true, '我方合成点击后没有用户手势 ⇒ 归属我方（不再按 1.2 秒判）');
     truthy(fresh({ click: true, synthAt: 1000, userAt: 500 }) === true, '用户手势早于我方点击（如之前的点击）⇒ 仍属我方');
-    truthy(fresh({ click: true, synthAt: 1000, userAt: 2500 }) === false, '★ 用户在我方点击之后动手 ⇒ 之后出现的产物不算我方（会话仍继续）');
+    truthy(fresh({ click: true, synthAt: 1000, userAt: 2500 }) === true, '用户在我方点击之后点了别处，不影响页面异步开出的产物（用户手势只在同步开窗时排除）');
     truthy(fresh({ click: true, synthAt: 0, userAt: 0 }) === false, '没见过我方合成点击 ⇒ 不算');
     truthy(fresh({ click: false, synthAt: 1000 }) === false, '用户自己点的会话（click=false）不走这条');
   });
@@ -151,13 +151,17 @@ module.exports = async function run() {
     truthy(hook.indexOf("CustomEvent('kh:pdf:synth'") >= 0, '合成点击信号要能跨世界送出去');
     truthy(hook.indexOf("CustomEvent('kh:pdf:user'") >= 0, '用户手势信号要能跨世界通知后台');
     truthy(hook.indexOf('st.until = Date.now() + 15000;') >= 0, 'window.open 拦截不再用 1 秒短窗（页面异步开窗是常态）');
-    truthy(hook.indexOf('!(st.userAt && st.userAt > st.synthAt)') >= 0, '用户手势之后开窗走原生，不当成抓取结果');
+    truthy(hook.indexOf('!st.gesturing && u') >= 0, '只排除用户手势当下同步调用的 window.open，页面异步产物照认');
+    truthy(hook.indexOf('st.gesturing = true;') >= 0, '用户手势要打标记');
+    truthy(hook.indexOf("CustomEvent('kh:pdf:useropen'") >= 0, '用户手势当下自己开的窗要单独通知后台（随后 600ms 内的新标签不认）');
+    truthy(KH.MSG.PDF_GRAB_USEROPEN === 'kh:pdf:useropen', '协议里要有 PDF_GRAB_USEROPEN');
     truthy(hook.indexOf('if (!armed) return;') >= 0
       && hook.indexOf('if (!armed) return;') < hook.indexOf('sendSynth();'),
       '只有落在抓取控件（带 data-pdf-arm）上的合成点击才上报（哪怕没有 href）');
     const fetchSrc = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'features', 'fetch.js'), 'utf8');
     truthy(fetchSrc.indexOf("addEventListener('kh:pdf:synth'") >= 0, '内容脚本要旁听这条事件');
     truthy(fetchSrc.indexOf('MSG.PDF_GRAB_SYNTH') >= 0, '内容脚本要把它转给后台');
+    truthy(fetchSrc.indexOf('MSG.PDF_GRAB_USEROPEN') >= 0, '内容脚本要转发用户自己开窗的信号');
     truthy(KH.MSG.PDF_GRAB_SYNTH === 'kh:pdf:synth', '协议里要有这一条');
   });
 
