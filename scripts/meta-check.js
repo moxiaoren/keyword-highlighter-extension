@@ -1808,11 +1808,12 @@ if (manifest && manifest.version) {
   if (!/function grabTouchable\(st, now\) \{/.test(f)) probs.push('grabTouchable 不见了：关标签 / 切前台 / 拨回原页就没有统一闸门');
   if (/if \(st\.click && st\.gotPdf\) closeTab\(st\.createdId\)/.test(f)) probs.push('旧的无条件关标签又回来了（用户在 9 秒窗口里自己开的 PDF 会被关）');
   if (!/if \(grabTouchable\(st, Date\.now\(\)\)\) \{ closeTab\(st\.createdId\); backToPage\(\); \}/.test(f)) probs.push('finish 里的关标签 / 切前台没走 grabTouchable');
-  if (!/if \(!st\.click \|\| !st\.synthAt \|\| Date\.now\(\) - st\.synthAt > PDF_GRAB_TOUCH_MS\) return;/.test(f)) probs.push('restoreThenFinish 没加合成点击闸：用户自己点开的 PDF 会被拨回原页');
+  if (!/function grabSynthFresh\(st\)/.test(f) || !/if \(!grabSynthFresh\(st\)\) return;/.test(f)) probs.push('restoreThenFinish 没加「我方合成点击且其后无用户手势」闸：用户自己点开的 PDF 会被拨回原页');
+  if (!/PDF_GRAB_USER: 'kh:pdf:user'/.test(pf) || !/function pdfGrabUser\(msg, sender\)/.test(f)) probs.push('缺少 PDF_GRAB_USER 手势通知（用户点击不能中止自动会话，只能阻止其产物被认领）');
   if (!/if \(id !== st\.createdId\) return;/.test(f)) probs.push('onUpdated 必须只更新已认下的标签');
   if (/if \(!st\.createdId\) \{ if \(!isOurs\(tab\)\) return; st\.createdId = id; \}/.test(f)) probs.push('onUpdated 又在认领新标签（用户自己的页刷新一下就被当抓取产物）');
   if (!/function pdfGrabSynth\(msg\)/.test(f) || !/\[MSG\.PDF_GRAB_SYNTH\]:/.test(f)) probs.push('后台缺 PDF_GRAB_SYNTH 的接收与接线');
-  if (!/if \(armed\) sendSynth\(\);/.test(f)) probs.push('钩子没在有标记的控件上回「这次是我点的」');
+  if (!/if \(armed\) \{ sendSynth\(\); st\.synthAt = Date\.now\(\); \}/.test(f)) probs.push('钩子没在有标记的控件上回「这次是我点的」');
   if (!/★ 关闭 \/ 切前台 \/ 拨回原页都只认/.test(spec)) probs.push('pdf-hit.test.js 缺「三条路都只认我方点击」的断言');
   if (!/grabTouchable：没有我方点击信号/.test(spec)) probs.push('pdf-hit.test.js 缺 grabTouchable 执行型断言');
   if (!/钩子只为自己合成的点击上报/.test(spec)) probs.push('pdf-hit.test.js 缺「isTrusted 用户点击不上报」的断言');

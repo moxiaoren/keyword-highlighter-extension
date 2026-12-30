@@ -1,4 +1,4 @@
-﻿/**
+/**
  * background/service-worker.js · 后台（MV3 Service Worker）
  * ----------------------------------------------------------------------------
  * 职责（严格限定，不含任何高亮业务逻辑）：
@@ -566,7 +566,7 @@ async function claimLastFocusedActive() {
  * 为什么不自己开标签拿地址：地址由页面脚本在点击时才拼出来，DOM 里没有。 */
 const PDF_GRAB_URL = /\.pdf(?=$|[?#&/])/i;
 const PDF_GRAB_PARAMS = ['file', 'url', 'src', 'pdf', 'download'];
-const PDF_GRAB_TTL = 9000;
+const PDF_GRAB_TTL = 12000;
 /* 【2.0.14.7 · B 档】点击后多久内的导航才算这次抓取的产物。太宽会把用户自己的跳转认成 PDF。 */
 const PDF_GRAB_NAV_MS = 4000;
 const PDF_HOOK_KEY = '__khPdfHook';
@@ -590,6 +590,13 @@ function grabMaybeClaim(st) {
   if (!st.click) return true;
   if (!st.armed) return true;
   return st.synthAt > 0;
+}
+/** 【2026-12-30 · m06282】本次抓取仍「归属我方」：见过我方合成点击，且之后没有用户真实手势。
+ *  用户点击不取消会话，只让之后出现的标签/查看器/导航不再算成自动抓取的结果。 */
+function grabSynthFresh(st) {
+  if (!st || !st.click || !st.synthAt) return false;
+  if (st.userAt && st.userAt > st.synthAt) return false;
+  return true;
 }
 function grabParamUrl(u) {
   try {
@@ -712,7 +719,7 @@ function mainWorldPdfHook(rid, KEY, clickMode) {
   var doc = document;
   var prev = window[KEY];
   try { if (prev && typeof prev.stop === 'function') prev.stop(); } catch (e) {}
-  var st = { rid: rid, stopped: false, open: window.open, stub: null, click: null, timer: 0, until: 0, restoreTimer: 0 };
+  var st = { rid: rid, stopped: false, open: window.open, stub: null, click: null, timer: 0, until: 0, restoreTimer: 0, synthAt: 0, userAt: 0 };
   var SYNTH_WINDOW_MS = 1000;
   /* 还原 window.open 前先确认「现在挂的还是我们那个」：页面自己换过就不许覆盖。 */
   function restoreOpen() {
@@ -721,14 +728,16 @@ function mainWorldPdfHook(rid, KEY, clickMode) {
     st.until = 0;
     if (st.restoreTimer) { try { clearTimeout(st.restoreTimer); } catch (e) {} st.restoreTimer = 0; }
   }
-  /* 【2026-12-29】只在我方合成点击之后 1 秒内接管 window.open：页面 handler 可能异步才开窗；
-   * 窗口外的调用一律走原生 open，绝不把用户自己点开的图片/链接地址当成抓取结果。 */
+  /* 【2026-12-30 · m06282】不再用 1 秒短窗：页面 handler 可能等接口/加载完才异步开窗（>1 秒是常态）。
+   * 仍然只在「见过我方合成点击、且之后没有用户手势」时接管 window.open；
+   * 用户一旦动手（st.userAt > st.synthAt），后续开窗一律走原生，绝不把用户的图片/链接当成抓取结果。
+   * 会话结束、捕获或用户手势之后的撤销由后台 finish/stop 统一负责。 */
   function armOpen() {
     if (st.stopped) return;
-    st.until = Date.now() + SYNTH_WINDOW_MS;
+    st.until = Date.now() + 15000;
     if (!st.stub && typeof st.open === 'function') {
       st.stub = function (u) {
-        if (Date.now() <= st.until && u) {
+        if (st.until && st.synthAt && !(st.userAt && st.userAt > st.synthAt) && u) {
           try { send(u); } catch (e) {}
           restoreOpen();
           /* 页面可能拿返回值当窗口用（`.focus()` / `.close()`），给个哑对象比 null 安全。 */
@@ -738,8 +747,12 @@ function mainWorldPdfHook(rid, KEY, clickMode) {
       };
       try { window.open = st.stub; } catch (e) { st.stub = null; }
     }
-    if (st.restoreTimer) { try { clearTimeout(st.restoreTimer); } catch (e) {} }
-    st.restoreTimer = setTimeout(function () { restoreOpen(); }, SYNTH_WINDOW_MS + 50);
+  }
+  function markUser() {
+    st.userAt = Date.now();
+    try {
+      doc.dispatchEvent(new CustomEvent('kh:pdf:user', { detail: JSON.stringify({ requestId: rid }) }));
+    } catch (e) {}
   }
   function send(url) {
     if (st.stopped) return;
@@ -771,8 +784,9 @@ function mainWorldPdfHook(rid, KEY, clickMode) {
   st.click = function (ev) {
     try {
       if (!clickMode) return;
-      /* 用户真实动手 = 他接管了页面：立刻还原原生 window.open，后续他的开窗一律不截。 */
-      if (ev && ev.isTrusted) { restoreOpen(); return; }
+      /* 用户真实动手：只记时刻并通知内容脚本（后台据此不把用户随后打开的标签/查看器算作抓取产物），
+       * 不撤 window.open 拦截、不结束自动会话——自动抓取继续等自己那一份。 */
+      if (ev && ev.isTrusted) { markUser(); return; }
       var t = ev && ev.target;
       if (!t || !t.closest) return;
       var a = t.closest('a[href], area[href]');
@@ -789,12 +803,12 @@ function mainWorldPdfHook(rid, KEY, clickMode) {
       /* 【2.0.22.6 · 用户 m05859】合成点击落在抓取控件上就先回「这次是我点的」。
        * 有没有 href 都发：页面用表单 / location.href 打开、钩子截不到地址时，
        * 后台靠这条认出产物，不会把用户在窗口里自己开的页当成抓取标签。 */
-      if (armed) sendSynth();
+      if (armed) { sendSynth(); st.synthAt = Date.now(); }
       armOpen();
       if (href && /^https?:/i.test(href)) { send(href); ev.preventDefault(); return; }
     } catch (e) {}
   };
-  st.gesture = function (ev) { try { if (ev && ev.isTrusted) restoreOpen(); } catch (e) {} };
+  st.gesture = function (ev) { try { if (ev && ev.isTrusted) markUser(); } catch (e) {} };
   if (clickMode) {
     doc.addEventListener('click', st.click, true);
     ['pointerdown', 'mousedown', 'touchstart', 'keydown'].forEach(function (t) {
@@ -814,7 +828,7 @@ function mainWorldPdfHook(rid, KEY, clickMode) {
     try { if (window[KEY] === st) delete window[KEY]; } catch (e) {}
   };
   /* 页面内自愈：后台标签页被回收 / stop 没送到时，8 秒后也一定还原（绝不长期劫持）。 */
-  try { st.timer = setTimeout(function () { try { st.stop(); } catch (e) {} }, 8000); } catch (e) {}
+  try { st.timer = setTimeout(function () { try { st.stop(); } catch (e) {} }, 15000); } catch (e) {}
   window[KEY] = st;
 }
 function mainWorldPdfHookStop(KEY) {
@@ -858,7 +872,7 @@ const PDF_GRABS = new Map();
  * 抓取本来就是"点一下、开一个标签"的串行动作，同一页并行没有意义。 */
 const PDF_GRAB_BY_TAB = new Map();
 function openPdfGrab(tabId, requestId, clickMode, key) {
-  const st = { tabId: tabId, done: false, createdId: 0, click: !!clickMode, armAt: Date.now(), timer: null, poll: null, probed: new Set(), onCreated: null, onUpdated: null, onNav: null, onNavTarget: null, finish: null, key: String(key || ''), pageUrl: '', navPending: '', gotPdf: false, armed: false, synthAt: 0, pendingCreated: null, pendingCandidates: [], claimed: false };
+  const st = { tabId: tabId, done: false, createdId: 0, click: !!clickMode, armAt: Date.now(), timer: null, poll: null, probed: new Set(), onCreated: null, onUpdated: null, onNav: null, onNavTarget: null, finish: null, key: String(key || ''), pageUrl: '', navPending: '', gotPdf: false, armed: false, synthAt: 0, userAt: 0, pendingCreated: null, pendingCandidates: [], claimed: false };
   /* 记住原页地址：同标签页跳转后要拨回来，也用来认出「这次导航不是本页」 */
   try {
     chrome.tabs.get(tabId, (tab) => {
@@ -925,12 +939,11 @@ function openPdfGrab(tabId, requestId, clickMode, key) {
     if (!tab || tab.id == null || tab.id === tabId) return false;
     if (tab.openerTabId == null || tab.openerTabId !== tabId) return false;
     if (!grabMaybeClaim(st)) return false;
-    /* 【2026-12-29】「替用户点」的那次只认我方合成点击（synthAt）之后 1.2 秒内出现的标签；
-     * 没有钩子信号时以发起时刻 armAt 起算同样的窗口。用户的真实点击会立刻让内容脚本中止会话，
-     * 因此他随后开出来的标签永远不会被认作抓取产物。 */
+    /* 【2026-12-30 · m06282】「替用户点」的那次：整个会话期（12 秒）都认，但只认
+     * 「见过我方合成点击、且之后没有用户手势」的产物；用户动手后开出来的标签永远不会被认作抓取产物。
+     * 旧版 1.2 秒短窗会把页面异步（>1 秒）才开标签的 PDF 全判成超时。 */
     if (st.click) {
-      const startAt = st.synthAt || st.armAt;
-      if (Date.now() - startAt > PDF_GRAB_TOUCH_MS) return false;
+      if (!grabSynthFresh(st)) return false;
     } else if (Date.now() - st.armAt > 3000) {
       return false;
     }
@@ -997,7 +1010,7 @@ function openPdfGrab(tabId, requestId, clickMode, key) {
     if (st.done || st.navPending === u) return;
     /* 【2.0.22.6 · 用户 m05859】拨回原页动的是用户正在看的那张主标签，必须是我方合成点击引起的导航：
      * 没有 synthAt 或已超窗（用户自己点了 PDF 链接）就整段不认，绝不把他的主页拨走。 */
-    if (!st.click || !st.synthAt || Date.now() - st.synthAt > PDF_GRAB_TOUCH_MS) return;
+    if (!grabSynthFresh(st)) return;
     st.navPending = u;
     setTimeout(() => {
       if (st.done) return;
@@ -1025,7 +1038,7 @@ function openPdfGrab(tabId, requestId, clickMode, key) {
     if (Date.now() - st.armAt > PDF_GRAB_NAV_MS) return;
     /* 【2.0.22.6 · 用户 m05859】新标签同样只认我方合成点击的产物：没有 synthAt / 已超窗，
      * 说明这一下是用户自己点的（isTrusted）—— 标签留给他，地址也不当抓取结果。 */
-    if (!st.click || !st.synthAt || Date.now() - st.synthAt > PDF_GRAB_TOUCH_MS) return;
+    if (!grabSynthFresh(st)) return;
     const u = navCandidate(d.url);
     if (!u || u === st.pageUrl) return;
     headIsPdf(u, st.pageUrl).then((ok) => {
@@ -1129,6 +1142,16 @@ function pdfGrabSynth(msg) {
   }
   return { ok: true };
 }
+/** 【2026-12-30 · m06282】用户真实手势通知：只记录时刻，不结束会话、不撤钩子。
+ *  之后出现的标签/查看器候选/导航不再算作这次自动抓取的产物。 */
+function pdfGrabUser(msg, sender) {
+  const requestId = String((msg && msg.requestId) || '');
+  const st = PDF_GRABS.get(requestId);
+  if (!st || st.done) return { ok: false };
+  if (sender && sender.tab && st.tabId != null && sender.tab.id !== st.tabId) return { ok: false };
+  st.userAt = Date.now();
+  return { ok: true };
+}
 /* 【2.0.23.38 · 同页查看器】内容脚本观察到 iframe/embed/object 的候选地址。
  * 只接受发起这次抓取的标签页；只验证/认领，不关标签、不切前台。
  * blob:/data: 由内容脚本在页面源里读出字节并核过 %PDF-，走 PDF_GRAB_DONE；这里只接 HTTP(S)
@@ -1146,15 +1169,15 @@ function pdfGrabCandidate(msg, sender) {
   if (!http || !/^https?:/i.test(http)) return { ok: false, error: '不是可验证的地址' };
   /* 合成点击的会话必须见过我方点击信号：信号还在路上就先挂起。 */
   if (st.click && st.armed && !st.synthAt) {
-    if (Date.now() - st.armAt <= PDF_GRAB_TOUCH_MS) {
+    if (Date.now() - st.armAt <= 3000) {
       if (!st.pendingCandidates) st.pendingCandidates = [];
       st.pendingCandidates.push({ url: raw, at: Date.now() });
       return { ok: true, queued: true };
     }
     return { ok: false, error: '没见到本次合成点击' };
   }
-  if (st.click && st.armed && Date.now() - st.synthAt > PDF_GRAB_TOUCH_MS) {
-    return { ok: false, error: '超出本次点击窗口' };
+  if (st.click && st.armed && !grabSynthFresh(st)) {
+    return { ok: false, error: '这段是用户操作打开的，不算自动抓取' };
   }
   st.consider(raw);
   return { ok: true };
@@ -2174,6 +2197,7 @@ const HANDLERS = {
   [MSG.PDF_GRAB_DONE]: (msg, sender) => pdfGrabDone(msg, sender),
   [MSG.PDF_GRAB_ABORT]: (msg, sender) => pdfGrabAbort(msg, sender),
   [MSG.PDF_GRAB_SYNTH]: (msg) => pdfGrabSynth(msg),
+  [MSG.PDF_GRAB_USER]: (msg, sender) => pdfGrabUser(msg, sender),
   [MSG.PDF_GRAB_CANDIDATE]: (msg, sender) => pdfGrabCandidate(msg, sender),
   [MSG.PDF_DIRECT_PROBE]: (msg, sender) => pdfDirectProbe(msg, sender),
   [MSG.PDF_STASH_QUERY]: (msg) => pdfStashQuery(msg),

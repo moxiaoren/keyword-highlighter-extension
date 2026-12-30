@@ -9,7 +9,7 @@
  * 真浏览器里“从未显示过一帧”由 .tmp/probe-pdf-stealth.cjs 覆盖。
  */
 const H = require('../harness');
-const { suite, test, eq, truthy } = H;
+const { suite, test, eq, truthy, falsy } = H;
 const fs = require('fs');
 const path = require('path');
 
@@ -289,11 +289,14 @@ module.exports = async function run() {
     truthy(/\[' \+ ATTR \+ '\]::backdrop\{display:none !important;\}/.test(src));
     truthy(/if \(stealth\) stealth\.maskViewer\(el\)/.test(src));
     truthy(/doClick \? \{\s*stealth: true,\s*dismissOnHit:/.test(src), '只有合成自动点击传 stealth 与命中即关闭');
-    truthy(/let activeAutoGrab = null;/.test(src) && /activeAutoGrab\.abort\(\)/.test(src), '用户真点时必须撤销正在进行的自动静默会话');
+    truthy(/let activeAutoGrab = null;/.test(src), '自动静默会话仍需可撤销（翻页/提交走 cancelAutoPdf）');
+    const userClickBody = src.slice(src.indexOf('function bindAutoPdfUserClick'), src.indexOf('const autoPdfTriedByKey'));
+    falsy(/activeAutoGrab\.abort\(\)/.test(userClickBody), '用户真点不许中止自动会话（用户操作与自动抓取两条线隔离）');
+    truthy(/if \(activeAutoGrab \|\| autoPdfRunning \|\| autoPdfQueue\.length\) return;/.test(userClickBody), '自动抓取运行期间用户点击不另开旁听会话');
     truthy(/PDF_STEALTH_ROOT_SEL/.test(src) && /\.el-dialog__wrapper/.test(src) && /\.v-modal/.test(src), '常见组件库弹层与独立遮罩纳入静默根');
     truthy(/!localPdfUrlOf\(raw\) && looksLikePdfViewer\(el, raw\)/.test(src), 'blob/data 先取字节再关；明确的查看器才命中即关');
     truthy(/cleanup\(true, true\)/.test(src), '抓到地址后关闭隐藏容器');
-    truthy(/cleanup\(true, false\)/.test(src), '超时/失败只恢复，不关闭站点页面');
+    falsy(/cleanup\(true, false\)/.test(src), '超时/失败也先尝试用站点关闭入口收起，避免恢复时闪烁');
     truthy(/function createPdfStealth\(\)/.test(src));
     truthy(/function findCloseControl\(root\)/.test(src));
     truthy(/PDF_STEALTH_ATTR = 'data-pdf-stealth'/.test(src));

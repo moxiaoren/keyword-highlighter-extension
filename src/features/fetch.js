@@ -1193,12 +1193,13 @@
         if (typeof document !== 'undefined' && document.removeEventListener) {
           document.removeEventListener('kh:pdf:grabbed', onGrab, true);
           document.removeEventListener('kh:pdf:synth', onSynth, true);
+          document.removeEventListener('kh:pdf:user', onUser, true);
         }
       } catch (e) {}
       if (stopViewer) { try { stopViewer(!!closeHidden); } catch (e) {} stopViewer = null; }
       if (selfGrab && activeAutoGrab === selfGrab) activeAutoGrab = null;
       if (autoPdfClicking) autoPdfClicking.delete(host);
-      /* 【2026-12-29】会话没抓到就收尾（超时/用户动手/页面切走）：通知后台立刻撤主世界钩子并结束会话，
+      /* 【2026-12-29】会话没抓到就收尾（超时/页面切走）：通知后台立刻撤主世界钩子并结束会话，
        * 否则钩子会挂到 12 秒超时，期间用户自己点开的窗口会被一直旁听甚至误认成 PDF。 */
       if (markDone && !took && requested && MSG.PDF_GRAB_ABORT) {
         requested = false;
@@ -1256,6 +1257,14 @@
       if (!d || d.requestId !== requestId) return;
       try { rt.sendMessage({ type: MSG.PDF_GRAB_SYNTH, requestId: requestId }, () => { void rt.lastError; }); } catch (e) {}
     }
+    /* 【2026-12-30】用户真点了页面（isTrusted）：只告诉后台「这是用户的动作」，
+     * 自动会话不中止、不顶替——后台据此不把用户随后打开的标签/查看器算作自动抓取的结果。 */
+    function onUser(ev) {
+      let d = ev && ev.detail;
+      if (typeof d === 'string') { try { d = JSON.parse(d); } catch (e) { d = null; } }
+      if (!d || d.requestId !== requestId) return;
+      try { rt.sendMessage({ type: MSG.PDF_GRAB_USER, requestId: requestId }, () => { void rt.lastError; }); } catch (e) {}
+    }
     function onGrab(ev) {
       let d = ev && ev.detail;
       if (typeof d === 'string') { try { d = JSON.parse(d); } catch (e) { d = null; } }
@@ -1279,13 +1288,14 @@
     }
     try {
       if (doClick) {
-        selfGrab = { host: host, abort: () => { if (finished) return; cleanup(true, false); settle(); } };
+        selfGrab = { host: host, abort: () => { if (finished) return; cleanup(true, true); settle(); } };
         activeAutoGrab = selfGrab;
       }
       rt.onMessage.addListener(onMsg);
       if (typeof document !== 'undefined' && document.addEventListener) {
         document.addEventListener('kh:pdf:grabbed', onGrab, true);
         document.addEventListener('kh:pdf:synth', onSynth, true);
+        document.addEventListener('kh:pdf:user', onUser, true);
       }
       if (!doClick) startViewer();
       /* click=真：这次是插件替用户点控件（钩子可以拦，不产生新标签）。
@@ -1293,7 +1303,7 @@
       /* key 是控件令牌（autoPdfTokenKey）：同标签页跳转会把页面带走，地址得靠它跨过重载认领回来 */
       requested = true;
       rt.sendMessage({ type: MSG.PDF_GRAB, requestId: requestId, click: !!doClick, key: autoPdfTokenKey(host) }, (res) => {
-        if (rt.lastError) { cleanup(true, false); settle(); return; }
+        if (rt.lastError) { cleanup(true, true); settle(); return; }
         /* 后台把钩子装好才回话：armed=true 就去点（点下去不会被开成新标签）；
          * armed=false 说明钩子装不上，仍点一次，靠后台把新标签压到后台再关掉。 */
         if (doClick) setTimeout(() => {
@@ -1312,8 +1322,8 @@
       });
       /* 替用户点的那次只用等一个抓取窗口：钩子命中是即时的，钩子没装上时后台也会在
        * 开标签后一两秒内认出 PDF。等太久会让串行队列在坏页面上一步一步拖满 9 秒。 */
-      setTimeout(() => { if (!finished) { cleanup(true, false); settle(); } }, doClick ? 6500 : 12000);
-    } catch (e) { cleanup(true, false); settle(); }
+      setTimeout(() => { if (!finished) { cleanup(true, true); settle(); } }, doClick ? 9000 : 12000);
+    } catch (e) { cleanup(true, true); settle(); }
   }
   /* 脚本 click 可能被页面当成不可信事件丢掉（isTrusted=false）→ 用户真点时也开一个抓取窗口，
    * 这次不再模拟点击，只盯他点开的新标签：抓得到就记住地址，抓完由后台把标签关掉。 */
@@ -1327,9 +1337,10 @@
        * 「用户点击」另开一个 click=false 的会话 —— 否则会把前一个会话顶掉，
        * 既丢掉合成点击的归属校验，也会让同页查看器的候选找不到存活的抓取窗口。 */
       try { if (t.closest('[data-pdf-arm]')) return; } catch (e) {}
-      /* 【2026-12-29】用户真实动手 = 他接管了页面：立刻中止正在进行的自动抓取会话（恢复它的临时样式、
-       * 撤掉主世界钩子、让它后面排队的 PDF 也作废），他只点开的东西不会被算成抓取结果。 */
-      if (activeAutoGrab) { try { activeAutoGrab.abort(); } catch (e) {} }
+      /* 【2026-12-30 · m06282】用户点击 ≠ 取消自动任务：两条线隔离。
+       * 自动抓取正在跑（或队列还有活）时，用户点击不中止它、不顶替它，
+       * 也不为这次用户点击另开 click=false 的旁听会话——同一页只留一个会话，另开会把自动会话顶掉。 */
+      if (activeAutoGrab || autoPdfRunning || autoPdfQueue.length) return;
       let host = null;
       try { host = t.closest(AUTO_PDF_SEL); } catch (e) { host = null; }
       if (!host || pdfRefOf(host) || autoPdfOf(host)) return;
