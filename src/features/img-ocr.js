@@ -94,6 +94,11 @@
    * 锚点重算 PDF 条目，不再为了多一份 PDF 重跑整页扫描（其他规则、图片条目保持原对象）。 */
   let lastCfg = null;
   let autoAnchors = [];
+  /* 【2.0.30 · 翻页/提交丢弃】clear 时旧锚点全部脱离文档，先只记下当时在途任务属于哪些条目，
+   * 不立刻取消 —— 同一次重建可能只是抓取/重绘造成的同一页刷新。等本轮 build 算出新页条目：
+   * 在途任务对应的 key 仍出现在新页 ⇒ 同一页重绘，任务继续跑完；
+   * 一个都不在 ⇒ 才是换了内容，整批丢弃。 */
+  let pendingPageSwitch = null;
   /** src → {text, conf, at}，跨重建复用（LRU：超上限丢最旧的） */
   const textCache = new Map();
   /**
@@ -2798,6 +2803,20 @@
       appendPdfItems(next, autoAnchor);
     }
     mergeManualInto(next, cfg);
+    if (pendingPageSwitch) {
+      const swKeys = pendingPageSwitch;
+      pendingPageSwitch = null;
+      let carried = 0;
+      for (const k of swKeys) { if (next.has(k)) carried += 1; }
+      if (carried === 0) {
+        /* items 还没换成 next：discardUnfinished 只把旧页条目置取消并通知后台撤任务 */
+        discardUnfinished('pageswitch');
+        /* 新页条目里此前因 inflight 同 src 被置 pending 的，额度已归还 ⇒ 回到 idle 重新提交 */
+        for (const it of next.values()) {
+          if (it && it.state === 'pending') it.state = 'idle';
+        }
+      }
+    }
     items = next;
     autoAnchors = nextAutoAnchors;
     /* 采集完再统一排队（先建表再提交，避免结果回来时条目还没建） */
@@ -2910,12 +2929,20 @@
        */
       clear(root, opts) {
         const destroy = !!(opts && opts.reason === 'destroy');
-        /* 【翻页/提交丢弃】页面内容整块换成新一页（旧锚点格全部脱离文档）时，
-         * 旧页排队中/在途的图片与 PDF 识别全部作废并通知后台撤销，立即让出额度给本页。 */
-        if (!destroy && root == null && oldAnchorsDetached()) {
-          discardUnfinished('pageswitch');
-          /* 旧页的图片/PDF 识别 task 已作废；同一批旧页尚未抓到地址的自动 PDF 抓取也不许再占着会话。 */
-          try { if (KH.Fetch && typeof KH.Fetch.cancelAutoPdf === 'function') KH.Fetch.cancelAutoPdf(); } catch (e) { /* Fetch 未就绪时忽略 */ }
+        /* 【翻页/提交丢弃】旧锚点格全部脱离文档时，先只登记待判定；是否整批丢弃由紧接着的
+         * build 按「新页条目是否还含在途任务的 key」决定（见 build）。
+         * 这里不再连带取消自动 PDF 抓取：抓取与 OCR 是两条线，且同一页重绘不能把地址抓取打断；
+         * 真正换页/停用由 core destroy() → Fetch.cancelAutoPdf() 负责。 */
+        if (!destroy && root == null) {
+          if (oldAnchorsDetached()) {
+            const keys = new Set();
+            for (const rec of held.values()) if (rec && rec.key) keys.add(rec.key);
+            pendingPageSwitch = keys.size ? keys : null;
+          } else {
+            pendingPageSwitch = null;
+          }
+        } else if (destroy) {
+          pendingPageSwitch = null;
         }
         /* 销毁（换页/停用）连 `manual` 一起清；普通重建只把扫描链条目清底，
          * 右键识别的行**留着**（它不属于本轮命中，清掉就等于用户白右键一次） */

@@ -963,6 +963,10 @@
    * 只认 `.pdf` 地址、9 秒窗口、抓到即关标签；同一个元素只试一次。 */
   const AUTO_PDF_SEL = '.content-pdf, [class*="content-pdf"], [data-pdf]';
   const autoPdfCache = new WeakMap();
+  /* 【2.0.30 · 键漂移】页面重绘可能在抓取途中改变同签名控件的文档序（ord）或行标签，
+   * 同一个节点前后算出两把不同的键 ⇒ 地址记到了新键名下、旧键的占位永远「正在抓取」/错配。
+   * 按节点记住首次算出的键（同一页内不变），并让 rememberAutoPdf 用抓取会话开始时的键。 */
+  const autoPdfKeyMemo = (typeof WeakMap === 'function') ? new WeakMap() : null;
   const autoPdfByKey = (typeof Map === 'function') ? new Map() : null;
   const AUTO_PDF_MEMO_MAX = 200;
   const AUTO_PDF_TRIED_MAX = 240;
@@ -1078,6 +1082,14 @@
   function autoPdfKeyOf(host) {
     if (!host || typeof document === 'undefined' || !document.querySelectorAll) return '';
     const base = (typeof location !== 'undefined' && location.href) ? String(location.href).split('#')[0] : '';
+    if (autoPdfKeyMemo) {
+      const memo = autoPdfKeyMemo.get(host);
+      if (memo && memo.base === base) return memo.key;
+    }
+    const keep = (k) => {
+      if (autoPdfKeyMemo && k) { try { autoPdfKeyMemo.set(host, { base: base, key: k }); } catch (e) {} }
+      return k;
+    };
     const label = autoPdfRowLabel(host);
     const sig = autoPdfSigOf(host);
     const ord = autoPdfOrdOf(host, label, sig);
@@ -1088,7 +1100,7 @@
         const same = tr ? tr.querySelectorAll(AUTO_PDF_SEL) : [];
         for (let i = 0; i < same.length; i++) { if (same[i] === host) { inRow = i; break; } }
       } catch (e) { inRow = 0; }
-      return base + '#r:' + label + ':' + inRow + ':' + sig + ':o' + ord;
+      return keep(base + '#r:' + label + ':' + inRow + ':' + sig + ':o' + ord);
     }
     let idx = -1;
     try {
@@ -1098,7 +1110,7 @@
     if (idx < 0) return '';
     /* 取不到行：退回整页下标（老页面兜底）。下标会随重画漂移，所以同样带签名 ——
      * 漂到别的控件身上时签名对不上，宁可当作「还没抓到」再点一次，也不许张冠李戴。 */
-    return base + '#' + idx + ':' + sig + ':o' + ord;
+    return keep(base + '#' + idx + ':' + sig + ':o' + ord);
   }
   function autoPdfOf(el) {
     const host = autoPdfHostOf(el) || el;
@@ -1145,19 +1157,19 @@
    * （用户口径 m11077：「如果确实一样，合并是合理且符合预期的」）。
    * 要修的是"配的是 A、抓回来的却是 B 的地址"——那属于认领错了标签，
    * 由后台的按标签认领 + 每页同时只允许一个抓取窗口来保证，不在这里做地址去重。 */
-  function rememberAutoPdf(el, url) {
+  function rememberAutoPdf(el, url, keyOverride) {
     const host = autoPdfHostOf(el) || el;
     if (!host || !url) return;
     const val = String(url);
-    const mark = (node) => {
+    const mark = (node, forcedKey) => {
       if (!node) return;
       autoPdfCache.set(node, val);
       if (autoPdfByKey) {
-        const key = autoPdfKeyOf(node);
+        const key = forcedKey || autoPdfKeyOf(node);
         autoPdfMemoSet(key, { url: val, sig: autoPdfSigOf(node) });
       }
     };
-    mark(host);
+    mark(host, keyOverride);
     /* 控件簇最外层也要记一份：取值时只认最外层（见 autoPdfControlOf），否则「外层类名也含
      * content-pdf」的页面里地址记在了里层、取值却问外层 ⇒ 拿不到地址，占位与文字都错。 */
     const root = autoPdfRootOf(host);
@@ -1173,6 +1185,8 @@
     const rt = (typeof chrome !== 'undefined' && chrome.runtime) ? chrome.runtime : null;
     if (!rt || !rt.sendMessage || !MSG.PDF_GRAB) { if (onDone) onDone(''); return; }
     const requestId = 'khp' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    /* 会话开始就把控件键定死：页面重绘后同节点再算可能算出漂移的键，地址不能写错地方 */
+    const grabKey = autoPdfKeyOf(host);
     let finished = false;
     let stopViewer = null;
     let selfGrab = null;
@@ -1211,7 +1225,7 @@
       if (finished || !u) return;
       took = u;
       cleanup(true, true);
-      rememberAutoPdf(host, u);
+      rememberAutoPdf(host, u, grabKey);
       settle();
     }
     function take(url) {
@@ -1317,6 +1331,8 @@
         if (doClick) setTimeout(() => {
           try {
             if (finished) return;
+            /* 排队期间控件已脱离文档（页面重绘/换页）：不再盲点，立即收尾让队列继续下一份 */
+            if (host && host.isConnected === false) { cleanup(true, true); settle(); return; }
             startViewer();
             /* 【2.0.14.6 · 用户 m13895】主世界钩子靠这个标记认出「这次点击是插件发起的」。
              * 标记内的锚点不论有没有 .pdf 后缀，钩子都截下 href 并拦掉跳转 —— 服务端返回 PDF 的
@@ -1361,6 +1377,10 @@
   /* 一页最多点 24 次：一个值格挂三份 PDF 也要够用（旧值 8 在「证书 3 份 + 授权书 1 份 + 别的行」时就截断）。 */
   const AUTO_PDF_MAX_GRABS = 24;
   let autoPdfGrabCount = 0;
+  /* 抓取预算按「当前页地址 + 连续失败」计：旧实现从不清零，长时间不刷新的 SPA 里 24 次用完后
+   * 此后所有控件永远停在「正在抓取 PDF 地址」，只有取消 OCR 触发 cancelAutoPdf 才恢复。
+   * 成功一份就清零；URL 变化也清零。 */
+  let autoPdfGrabBase = '';
   /* 【2.0.14.5 · 用户 m13119】抓 PDF 必须**一份一份来**：
    * 旧实现每次取文都直接开抓取窗口，一个值格里三份 PDF 就是三次点击同时发生 —— 页面瞬间开三个
    * 标签，而后台同一页只留一个抓取会话（`PDF_GRAB_BY_TAB`），后来的把先来的顶掉，先前那份 PDF
@@ -1406,6 +1426,7 @@
     if (activeAutoGrab) { try { activeAutoGrab.abort(); } catch (e) {} }
     if (autoPdfTriedByKey) autoPdfTriedByKey.clear();
     autoPdfGrabCount = 0;
+    autoPdfGrabBase = '';
   }
   function kickAutoPdf(el) {
     const host = autoPdfHostOf(el);
@@ -1448,6 +1469,7 @@
   }
   function enqueueAutoPdfGrab(host) {
     if (!host || autoPdfOf(host) || (autoPdfTried && autoPdfTried.has(host))) return;
+    if (host.isConnected === false) return;
     if (autoPdfQueued && autoPdfQueued.has(host)) return;
     if (autoPdfClicking && autoPdfClicking.has(host)) return;
     /* 【用户实测 m05720】页面每重画一次控件就换新节点，WeakSet 记不住它 ⇒ 反复开抓取窗口，
@@ -1456,6 +1478,8 @@
      * 并给一页最多 24 次的上限。 */
     const key = autoPdfKeyOf(host);
     if (key && autoPdfTriedByKey && autoPdfTriedByKey.has(key)) return;
+    const base = (typeof location !== 'undefined') ? String(location.href || '').split('#')[0] : '';
+    if (base !== autoPdfGrabBase) { autoPdfGrabBase = base; autoPdfGrabCount = 0; }
     if (autoPdfGrabCount >= AUTO_PDF_MAX_GRABS) return;
     if (autoPdfQueued) autoPdfQueued.add(host);
     autoPdfQueue.push({ host: host, key: key });
@@ -1464,7 +1488,12 @@
   /** 队列泵：同一时刻只有一个抓取窗口在跑；结束后隔一拍再点下一份（连点太快页面会合并事件）。 */
   function autoPdfQueuePump() {
     if (autoPdfRunning) return;
-    const job = autoPdfQueue.shift();
+    let job = autoPdfQueue.shift();
+    /* 排队期间页面重绘：旧控件已脱离文档，跳过它直接抓下一份，别白等 9 秒超时 */
+    while (job && job.host && job.host.isConnected === false) {
+      if (autoPdfQueued) autoPdfQueued.delete(job.host);
+      job = autoPdfQueue.shift();
+    }
     if (!job) return;
     autoPdfRunning = true;
     autoPdfGrabCount++;
@@ -1476,6 +1505,7 @@
       autoPdfRunning = false;
       if (autoPdfQueued) autoPdfQueued.delete(job.host);
       if (autoPdfTried) autoPdfTried.add(job.host);
+      if (url) autoPdfGrabCount = 0;
       /* 没抓到才记「试过」：抓到了由 `autoPdfOf(host)` 挡第二次，不需要再吃一条重试配额。 */
       if (!url && job.key && autoPdfTriedByKey) {
         autoPdfTriedByKey.delete(job.key);

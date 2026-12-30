@@ -181,4 +181,29 @@ module.exports = async function run() {
       truthy(got.every((g) => g.src === same), '★ 地址都指向同一份');
     } finally { document.body.removeChild(table); }
   });
+
+  await test('★ 2.0.30 抓取稳定：同节点键不随重绘漂移、预算按页/成功清零、OCR 清底不连带取消抓取', () => {
+    const src = readSrc('src/features/fetch.js');
+    truthy(/const autoPdfKeyMemo = /.test(src), '控件键按节点记忆，页面重绘不漂移');
+    truthy(/rememberAutoPdf\(host, u, grabKey\)/.test(src), '认领地址用抓取会话开始时的键');
+    truthy(/if \(url\) autoPdfGrabCount = 0;/.test(src), '成功一份就清零连续失败预算');
+    truthy(/let autoPdfGrabBase = '';/.test(src) && /base !== autoPdfGrabBase/.test(src), '预算按当前页地址重置（防止 SPA 长会话用满 24 次后永久停抓）');
+    truthy(/while \(job && job\.host && job\.host\.isConnected === false\)/.test(src), '队列跳过已脱离文档的旧控件');
+    const ocrSrc = readSrc('src/features/img-ocr.js');
+    const clearBody = (ocrSrc.match(/clear\(root, opts\) \{[\s\S]*?\n      \}\n    \}\)/) || [''])[0];
+    truthy(clearBody && !/KH\.Fetch\.cancelAutoPdf\s*\(/.test(clearBody), 'OCR clear 不再连带取消自动 PDF 抓取（两条线隔离）');
+
+    const c1 = H.el('span', { class: 'content-pdf' });
+    const r = rowOf('APP电子版权证书', [c1]);
+    const table = tableOf([r]);
+    try {
+      const F = KH.Fetch;
+      const k1 = F.autoPdfKeyOf(c1);
+      truthy(!!k1, '先算出控件键');
+      c1.className = 'content-pdf changed';
+      eq(F.autoPdfKeyOf(c1), k1, '同一节点在重绘/改类名后仍沿用原键，地址不会记到漂移的新键名下');
+      F.rememberAutoPdf(c1, 'https://x.test/stable.pdf');
+      eq(F.autoPdfOf(c1), 'https://x.test/stable.pdf');
+    } finally { document.body.removeChild(table); }
+  });
 };

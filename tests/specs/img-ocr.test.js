@@ -1,4 +1,4 @@
-﻿/* tests/specs/img-ocr.test.js — 图片命中：**读不出地址的图也必须留在表里并带上原因**（K62 / v1.99.99.32）
+/* tests/specs/img-ocr.test.js — 图片命中：**读不出地址的图也必须留在表里并带上原因**（K62 / v1.99.99.32）
  * ----------------------------------------------------------------------------
  * 用户现场：「图片识别: 条目=0 缓存=0 排队=0 在途=0」—— 抓取字段能把图片显示出来，OCR 却毫无反应。
  * 根因（真浏览器探针 `_e2e/probe-ocr-diag2.js` 复现）：
@@ -996,7 +996,7 @@ module.exports = async function run() {
    */
   suite('翻页/提交：旧页未完成的识别整批丢弃（2026-12-29 · m02561）');
 
-  await test('★ 旧锚点全部脱离 ⇒ 清底时作废旧页任务并让后台撤销，新页条目立刻提交且旧回执不占额度', () => {
+  await test('★ 旧锚点全部脱离 ⇒ 等新页条目确认换了内容才作废旧页任务，新页条目立刻提交且旧回执不占额度；不连带取消 PDF 抓取', () => {
     KH.features.get('img-ocr').clear(null, { reason: 'destroy' });
     const sent = global.__OCR_SENT__;
     const a = anchorWith([srcImg('data:image/png;base64,pageOld1')]);
@@ -1016,16 +1016,17 @@ module.exports = async function run() {
     const nBefore = sent.length;
     KH.features.get('img-ocr').clear(null, { reason: 'rebuild' });
     if (F) { if (hadCancel === undefined) delete F.cancelAutoPdf; else F.cancelAutoPdf = hadCancel; }
-    const cancel = sent.slice(nBefore).find((m) => m.type === KH.MSG.OCR_CANCEL);
-    truthy(cancel, '旧页清底必须发 OCR_CANCEL 让后台撤掉旧页图片/PDF 任务');
-    eq(cancel.pageId, old.pageId, '取消带同一页 pageId');
-    eq(fetchCanceled, 1, '同批旧页未抓到地址的自动 PDF 抓取也必须作废');
+    eq(sent.slice(nBefore).filter((m) => m.type === KH.MSG.OCR_CANCEL).length, 0, 'clear 只登记待判定，不能凭锚点脱离就立刻取消（同页重绘会误杀）');
+    eq(fetchCanceled, 0, 'OCR 重建不得连带取消自动 PDF 抓取（两条线隔离）');
 
-    /* 新页：紧接着提交的新条目必须真的发出（不被旧任务占着额度） */
+    /* 新页：build 算出新页条目与旧在途 key 完全不同 ⇒ 才作废旧任务，并立刻提交新条目 */
     const b = anchorWith([srcImg('data:image/png;base64,pageNew1')]);
     global.document.body.appendChild(b.table);
     const n2 = sent.length;
     O.build({}, {}, [hitOf(b)]);
+    const cancel = sent.slice(n2).find((m) => m.type === KH.MSG.OCR_CANCEL);
+    truthy(cancel, '确认换页后必须发 OCR_CANCEL 让后台撤掉旧页图片/PDF 任务');
+    eq(cancel.pageId, old.pageId, '取消带同一页 pageId');
     const fresh = sent.slice(n2).find((m) => m.type === KH.MSG.OCR_IMAGE);
     truthy(fresh, '新页的图必须立刻提交');
     eq(O.items()[0].state, 'pending', '新页条目在途');
@@ -1033,6 +1034,33 @@ module.exports = async function run() {
     /* 旧页迟到的回执：作废，不许改新页条目、不许吃新页回执额度 */
     O._onResult({ requestId: oldReq, ok: true, src: '', text: '旧页迟到的结果' });
     truthy(O.items()[0].state === 'pending' && !String(O.items()[0].text || '').includes('旧页迟到'), '旧页回执不能写进新页条目');
+    global.document.body.removeChild(b.table);
+    KH.features.get('img-ocr').clear(null, { reason: 'destroy' });
+  });
+
+  await test('★ 同一页重绘（锚点脱离但新页条目 key 与在途任务相同）⇒ 保留在途任务，不取消、额度继续复用', () => {
+    KH.features.get('img-ocr').clear(null, { reason: 'destroy' });
+    const sent = global.__OCR_SENT__;
+    const src = 'data:image/png;base64,pageRerender1';
+    const a = anchorWith([srcImg(src)]);
+    global.document.body.appendChild(a.table);
+    O.build({}, {}, [hitOf(a)]);
+    const first = sent[sent.length - 1];
+    eq(O.items()[0].state, 'pending');
+
+    /* 页面重绘：旧表格整块换新（同样是这张图） */
+    global.document.body.removeChild(a.table);
+    KH.features.get('img-ocr').clear(null, { reason: 'rebuild' });
+    const b = anchorWith([srcImg(src)]);
+    global.document.body.appendChild(b.table);
+    const nBefore = sent.length;
+    O.build({}, {}, [hitOf(b)]);
+    eq(sent.slice(nBefore).filter((m) => m.type === KH.MSG.OCR_CANCEL).length, 0, '同一页重绘不得取消在途 OCR');
+    eq(sent.slice(nBefore).filter((m) => m.type === KH.MSG.OCR_IMAGE).length, 0, '同一张图已在途，不重复提交');
+    eq(O.items()[0].state, 'pending', '新页条目沿用在途状态');
+    O._onResult({ requestId: first.requestId, ok: true, src: src, text: '保留的结果' });
+    eq(O.items()[0].state, 'done', '在途结果照常落进新页条目');
+    truthy(String(O.items()[0].text).includes('保留的结果'));
     global.document.body.removeChild(b.table);
     KH.features.get('img-ocr').clear(null, { reason: 'destroy' });
   });
