@@ -538,8 +538,12 @@ const JOB_ABS_MAX_MS = 240000;      // 绝对上限：进度也救不回来的�
    * B → A 是同一个 tabId，而 B 的 pagehide 是异步到的：只按 tabId 撤会把 A 刚排上的图
    * 当旧的撤掉（真机实测 14.9s → 20.0s）。没给 pageId 的（导航开始、关标签页）按整个标签页撤。
    */
-  function cancelTab(tabId, pageId) {
+  function cancelTab(tabId, pageId, ids) {
     const pid = pageId ? String(pageId) : '';
+    /* 【2.0.30 竞态】内容脚本换页丢弃时会立刻重新提交同一 pageId 的任务。
+     * 取消消息若晚到、又按 tabId+pageId 无差别撤，会把刚提交的新任务一起撤掉（结果永不回来）。
+     * 调用方给了被丢弃任务的 requestId 列表时只撤这些 id，离屏也只按 requestIds 撤。 */
+    const only = Array.isArray(ids) ? ids.filter(Boolean) : [];
     if (tabId != null) {
       if (pid) {
         const key = pageCancelKey(tabId, pid);
@@ -554,13 +558,15 @@ const JOB_ABS_MAX_MS = 240000;      // 绝对上限：进度也救不回来的�
         for (const k of Array.from(pageCancelGen.keys())) if (k.indexOf(prefix) === 0) pageCancelGen.delete(k);
       }
     }
-    const ids = [];
+    const gone = [];
     for (const [id, job] of Array.from(imageJobs.entries())) {
       if (job.tabId !== tabId) continue;
-      if (pid && job.pageId && job.pageId !== pid) continue;
-      imageJobs.delete(id); disarm(job); ids.push(id);
+      if (only.length) {
+        if (only.indexOf(id) < 0) continue;
+      } else if (pid && job.pageId && job.pageId !== pid) continue;
+      imageJobs.delete(id); disarm(job); gone.push(id);
     }
-    return cancelOffscreen({ tabId: tabId, pageId: pid }, ids);
+    return cancelOffscreen(only.length ? { requestIds: only } : { tabId: tabId, pageId: pid }, gone);
   }
 
   self.OcrHost = {

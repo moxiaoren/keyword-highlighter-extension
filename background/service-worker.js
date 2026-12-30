@@ -718,6 +718,12 @@ function mainWorldPdfHook(rid, KEY, clickMode) {
   try { if (prev && typeof prev.stop === 'function') prev.stop(); } catch (e) {}
   var st = { rid: rid, stopped: false, open: window.open, stub: null, click: null, timer: 0, until: 0, restoreTimer: 0, synthAt: 0, userAt: 0, gesturing: false };
   var SYNTH_WINDOW_MS = 1000;
+  /* 【2.0.30】地址一眼是不是 PDF：用户动手之后才异步开的非 PDF 窗（预览/下载/图片）不能被吞掉。 */
+  function looksPdfUrl(u) {
+    var s = String(u == null ? '' : u);
+    try { s = decodeURIComponent(s); } catch (e) {}
+    return /\.pdf(?=$|[?#&\/])/i.test(s) || /[?&](file|url|src|pdf|download)=[^&]*\.pdf/i.test(s);
+  }
   /* 还原 window.open 前先确认「现在挂的还是我们那个」：页面自己换过就不许覆盖。 */
   function restoreOpen() {
     try { if (st.stub && window.open === st.stub) window.open = st.open; } catch (e) {}
@@ -737,6 +743,12 @@ function mainWorldPdfHook(rid, KEY, clickMode) {
         /* 只排除「用户手势当下同步调用的 window.open」；页面在用户点了别处之后才异步开出的窗口，
          * 仍是我方合成点击的产物，照样截下地址。 */
         if (st.until && st.synthAt && !st.gesturing && u) {
+          /* 【2.0.30】用户已动过手、且这个地址一眼不是 PDF（预览/下载/图片）⇒ 当作页面给用户开的窗：
+           * 走原生开窗并通知后台别把这张新标签认成抓取产物；不再吞掉用户的窗口。 */
+          if (st.userAt > st.synthAt && !looksPdfUrl(u)) {
+            try { doc.dispatchEvent(new CustomEvent('kh:pdf:useropen', { detail: JSON.stringify({ requestId: rid }) })); } catch (e) {}
+            return st.open.apply(window, arguments);
+          }
           try { send(u); } catch (e) {}
           restoreOpen();
           /* 页面可能拿返回值当窗口用（`.focus()` / `.close()`），给个哑对象比 null 安全。 */
@@ -757,6 +769,23 @@ function mainWorldPdfHook(rid, KEY, clickMode) {
     try { setTimeout(function () { st.gesturing = false; }, 0); } catch (e) {}
     try {
       doc.dispatchEvent(new CustomEvent('kh:pdf:user', { detail: JSON.stringify({ requestId: rid }) }));
+    } catch (e) {}
+  }
+  /* 【2.0.30】用户这次点击若落在链接上：
+   *  · target=_blank / 修饰键 / 中键 ⇒ 浏览器马上自己开新标签 → 告诉后台 600ms 内别认领；
+   *  · 普通链接 ⇒ 这是用户的同页跳转（不是抓取产物），告诉后台后续 4s 的 PDF 导航不要拨回。 */
+  function markLink(ev) {
+    try {
+      var t = ev && ev.target;
+      var a = t && t.closest ? t.closest('a[href], area[href]') : null;
+      if (!a) return;
+      var tg = String(a.getAttribute('target') || '').toLowerCase();
+      var blank = tg === '_blank' || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.button === 1;
+      if (blank) {
+        try { doc.dispatchEvent(new CustomEvent('kh:pdf:useropen', { detail: JSON.stringify({ requestId: rid }) })); } catch (e) {}
+      } else {
+        try { doc.dispatchEvent(new CustomEvent('kh:pdf:user', { detail: JSON.stringify({ requestId: rid, link: 1 }) })); } catch (e) {}
+      }
     } catch (e) {}
   }
   function send(url) {
@@ -791,6 +820,7 @@ function mainWorldPdfHook(rid, KEY, clickMode) {
       if (!clickMode) return;
       /* 用户真实动手：只记时刻并通知内容脚本（后台据此不把用户随后打开的标签/查看器算作抓取产物），
        * 不撤 window.open 拦截、不结束自动会话——自动抓取继续等自己那一份。 */
+      if (ev && ev.isTrusted) { markLink(ev); }
       if (ev && ev.isTrusted) { markUser(); return; }
       var t = ev && ev.target;
       if (!t || !t.closest) return;
@@ -813,10 +843,16 @@ function mainWorldPdfHook(rid, KEY, clickMode) {
       if (href && /^https?:/i.test(href)) { send(href); ev.preventDefault(); return; }
     } catch (e) {}
   };
-  st.gesture = function (ev) { try { if (ev && ev.isTrusted) markUser(); } catch (e) {} };
+  st.gesture = function (ev) {
+    try {
+      if (!ev || !ev.isTrusted) return;
+      if (ev.type === 'auxclick') { markLink(ev); return; }
+      markUser();
+    } catch (e) {}
+  };
   if (clickMode) {
     doc.addEventListener('click', st.click, true);
-    ['pointerdown', 'mousedown', 'touchstart', 'keydown'].forEach(function (t) {
+    ['pointerdown', 'mousedown', 'touchstart', 'keydown', 'auxclick'].forEach(function (t) {
       try { doc.addEventListener(t, st.gesture, true); } catch (e) {}
     });
   }
@@ -826,7 +862,7 @@ function mainWorldPdfHook(rid, KEY, clickMode) {
     restoreOpen();
     try { doc.removeEventListener('click', st.click, true); } catch (e) {}
     try {
-      ['pointerdown', 'mousedown', 'touchstart', 'keydown'].forEach(function (t) { doc.removeEventListener(t, st.gesture, true); });
+      ['pointerdown', 'mousedown', 'touchstart', 'keydown', 'auxclick'].forEach(function (t) { doc.removeEventListener(t, st.gesture, true); });
     } catch (e) {}
     try { if (st.timer) clearTimeout(st.timer); } catch (e) {}
     st.timer = 0;
@@ -836,8 +872,11 @@ function mainWorldPdfHook(rid, KEY, clickMode) {
   try { st.timer = setTimeout(function () { try { st.stop(); } catch (e) {} }, 15000); } catch (e) {}
   window[KEY] = st;
 }
-function mainWorldPdfHookStop(KEY) {
-  try { if (window[KEY] && typeof window[KEY].stop === 'function') window[KEY].stop(); } catch (e) {}
+function mainWorldPdfHookStop(KEY, rid) {
+  try {
+    /* 【2.0.30】只停自己的会话：上一会话迟到的 stop 绝不能把下一会话刚装好的钩子杀掉。 */
+    if (window[KEY] && (rid == null || window[KEY].rid === rid) && typeof window[KEY].stop === 'function') window[KEY].stop();
+  } catch (e) {}
 }
 function khPdfHookInstall(tabId, requestId, clickMode) {
   return new Promise((resolve) => {
@@ -857,12 +896,12 @@ function khPdfHookInstall(tabId, requestId, clickMode) {
     } catch (e) { resolve(false); }
   });
 }
-function khPdfHookStop(tabId) {
+function khPdfHookStop(tabId, requestId) {
   try {
     chrome.scripting.executeScript({
       target: { tabId: tabId },
       world: 'MAIN',
-      args: [PDF_HOOK_KEY],
+      args: [PDF_HOOK_KEY, requestId],
       func: mainWorldPdfHookStop
     }, () => { void chrome.runtime.lastError; });
   } catch (e) {}
@@ -919,7 +958,7 @@ function openPdfGrab(tabId, requestId, clickMode, key) {
     if (st.done) return;
     st.done = true;
     stopWatch();
-    khPdfHookStop(tabId);
+    khPdfHookStop(tabId, requestId);
     if (PDF_GRABS.get(requestId) === st) PDF_GRABS.delete(requestId);
     if (PDF_GRAB_BY_TAB.get(tabId) === st) PDF_GRAB_BY_TAB.delete(tabId);
     /* 只有「插件替用户点」那次才允许关标签/切前台；用户自己点的标签一律不碰（用户口径 m05354） */
@@ -1017,6 +1056,8 @@ function openPdfGrab(tabId, requestId, clickMode, key) {
     /* 【2.0.22.6 · 用户 m05859】拨回原页动的是用户正在看的那张主标签，必须是我方合成点击引起的导航：
      * 没有 synthAt 或已超窗（用户自己点了 PDF 链接）就整段不认，绝不把他的主页拨走。 */
     if (!grabSynthFresh(st)) return;
+    /* 用户刚点过普通链接（同页跳转）⇒ 随后 4s 的导航是用户自己的，不拨回、不认。 */
+    if (st.userNavAt && Date.now() - st.userNavAt <= PDF_GRAB_NAV_MS) return;
     st.navPending = u;
     setTimeout(() => {
       if (st.done) return;
@@ -1035,6 +1076,7 @@ function openPdfGrab(tabId, requestId, clickMode, key) {
   st.onNav = (d) => {
     if (st.done || !d || d.frameId !== 0 || d.tabId !== tabId) return;
     if (Date.now() - st.armAt > PDF_GRAB_NAV_MS) return;
+    if (st.userNavAt && Date.now() - st.userNavAt <= PDF_GRAB_NAV_MS) return;
     const u = navCandidate(d.url);
     if (!u || u === st.pageUrl) return;
     headIsPdf(u, st.pageUrl).then((ok) => { if (ok && !st.done) restoreThenFinish(u); });
@@ -1045,6 +1087,7 @@ function openPdfGrab(tabId, requestId, clickMode, key) {
     /* 【2.0.22.6 · 用户 m05859】新标签同样只认我方合成点击的产物：没有 synthAt / 已超窗，
      * 说明这一下是用户自己点的（isTrusted）—— 标签留给他，地址也不当抓取结果。 */
     if (!grabSynthFresh(st)) return;
+    if (st.userNavAt && Date.now() - st.userNavAt <= PDF_GRAB_NAV_MS) return;
     const u = navCandidate(d.url);
     if (!u || u === st.pageUrl) return;
     headIsPdf(u, st.pageUrl).then((ok) => {
@@ -1156,6 +1199,7 @@ function pdfGrabUser(msg, sender) {
   if (!st || st.done) return { ok: false };
   if (sender && sender.tab && st.tabId != null && sender.tab.id !== st.tabId) return { ok: false };
   st.userAt = Date.now();
+  if (msg && msg.link) st.userNavAt = Date.now();
   return { ok: true };
 }
 /** 用户在手势当下自己调用的 window.open：之后 600ms 内出现的新标签不认（会话不中止）。 */
@@ -1350,9 +1394,9 @@ function cancelPdfPrefetch(tabId, pageId) {
     try { if (token.ctl) token.ctl.abort(); } catch (e) { /* ignore */ }
   }
 }
-function cancelOcrForTab(tabId, pageId) {
+function cancelOcrForTab(tabId, pageId, ids) {
   cancelPdfPrefetch(tabId, pageId);
-  try { self.OcrHost.cancelTab(tabId, pageId); } catch (e) { /* ignore */ }
+  try { self.OcrHost.cancelTab(tabId, pageId, ids); } catch (e) { /* ignore */ }
 }
 async function ocrPdfWithSharedBytes(msg, sender) {
   const cache = (self.KH && self.KH.PdfByteCache) || null;
@@ -2255,7 +2299,8 @@ const HANDLERS = {
 
   [MSG.OCR_CANCEL]: (msg, sender) => cancelOcrForTab(
     (sender && sender.tab && sender.tab.id != null) ? sender.tab.id : msg.tabId,
-    msg.pageId
+    msg.pageId,
+    msg.ids
   ),
 
   [MSG.OCR_LANG_STATE]: (msg) => self.OcrHost.ask(msg),

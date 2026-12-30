@@ -217,6 +217,18 @@
     return true;
   }
 
+  /** 收集本页当前可撤销的任务 id（held 的 reqId + pending 键，去重）。
+   *  OCR_CANCEL 必须带上它们：后台/离屏只按「这些 id」撤，
+   *  避免取消消息晚到时把同一 pageId 刚重新提交的新任务一起撤掉（2.0.30 卡「排队中」的根因）。 */
+  function cancelIdsOf() {
+    const out = [];
+    const seen = {};
+    const add = (id) => { if (id && !seen[id]) { seen[id] = 1; out.push(id); } };
+    for (const rec of held.values()) if (rec && rec.reqId) add(rec.reqId);
+    for (const id of pending.keys()) add(id);
+    return out;
+  }
+
   /* 【2.0.22.9 · P2-2】返回注销函数：面板反复挂载/销毁时旧实现只 push 不 pop，
    * 监听器只增不减（每个都还攥着上一个面板实例）⇒ 越开越卡、旧面板还会被 notify 唤醒。 */
   function onChange(fn) {
@@ -2877,6 +2889,7 @@
       n += 1;
     }
     sessionEpoch += 1;
+    const cancelIds = cancelIdsOf();
     for (const rec of held.values()) noteStaleReq(rec.reqId);
     for (const id of pending.keys()) noteStaleReq(id);
     held.clear();
@@ -2889,7 +2902,7 @@
       if (w.timer) clearTimeout(w.timer);
       try { w.reject(Object.assign(new Error('识别已取消'), { code: 'cancelled' })); } catch (e) { /* ignore */ }
     }
-    try { chrome.runtime.sendMessage({ type: MSG.OCR_CANCEL, pageId: PAGE_ID }); } catch (e) { /* 后台不在：忽略 */ }
+    try { chrome.runtime.sendMessage({ type: MSG.OCR_CANCEL, pageId: PAGE_ID, ids: cancelIds }); } catch (e) { /* 后台不在：忽略 */ }
     if (n) notify();
     return n;
   }
@@ -2952,6 +2965,10 @@
         if (destroy) {
           /* 新一轮：作废回调，记住上一轮所有 requestId（按 src 兜底也不许把旧结果认成新图）。 */
           sessionEpoch += 1;
+          const cancelIds = cancelIdsOf();
+          /* 【2.0.30】销毁后清底：残留的 auto-pdf 定时刷新再调 refreshAutoPdfs 时没有锚点可复活。 */
+          lastCfg = null;
+          autoAnchors = [];
           for (const rec of held.values()) noteStaleReq(rec.reqId);
           for (const id of pending.keys()) noteStaleReq(id);
           held.clear();
@@ -2968,7 +2985,7 @@
             if (w.timer) clearTimeout(w.timer);
             try { w.reject(Object.assign(new Error('识别已取消'), { code: 'cancelled' })); } catch (e) { /* ignore */ }
           }
-          try { chrome.runtime.sendMessage({ type: MSG.OCR_CANCEL, pageId: PAGE_ID }); } catch (e) { /* 后台不在：忽略 */ }
+          try { chrome.runtime.sendMessage({ type: MSG.OCR_CANCEL, pageId: PAGE_ID, ids: cancelIds }); } catch (e) { /* 后台不在：忽略 */ }
         }
         notify();
       }
@@ -2998,7 +3015,7 @@
    * 用 pagehide 而不是 unload：unload 在新版浏览器里常被忽略，pagehide 一定发。 */
   if (typeof window !== 'undefined' && window.addEventListener) {
     window.addEventListener('pagehide', () => {
-      try { chrome.runtime.sendMessage({ type: MSG.OCR_CANCEL, pageId: PAGE_ID }); } catch (e) { /* 后台不在：忽略 */ }
+      try { chrome.runtime.sendMessage({ type: MSG.OCR_CANCEL, pageId: PAGE_ID, ids: cancelIdsOf() }); } catch (e) { /* 后台不在：忽略 */ }
     });
   }
 
@@ -3093,12 +3110,13 @@
         n += 1;
       }
       /* 已取消的 requestId 记黑名单：用户随后重试同一张图时，旧任务的迟到回执不许按 src 认领新账。 */
+      const cancelIds = cancelIdsOf();
       for (const id of pending.keys()) noteStaleReq(id);
       /* 额度与在途集必须整批清：`releaseHold` 是幂等的，重复调用不会把账减成负数 */
       for (const t of Array.from(held.keys())) releaseHold(t);
       awaitingId = 0;
       inflight.clear();
-      try { chrome.runtime.sendMessage({ type: MSG.OCR_CANCEL, pageId: PAGE_ID }); } catch (e) { /* 后台不在：忽略 */ }
+      try { chrome.runtime.sendMessage({ type: MSG.OCR_CANCEL, pageId: PAGE_ID, ids: cancelIds }); } catch (e) { /* 后台不在：忽略 */ }
       if (n) notify();
       return n;
     },

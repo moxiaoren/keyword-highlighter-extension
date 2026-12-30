@@ -192,6 +192,25 @@ module.exports = async function run() {
     const ocrSrc = readSrc('src/features/img-ocr.js');
     const clearBody = (ocrSrc.match(/clear\(root, opts\) \{[\s\S]*?\n      \}\n    \}\)/) || [''])[0];
     truthy(clearBody && !/KH\.Fetch\.cancelAutoPdf\s*\(/.test(clearBody), 'OCR clear 不再连带取消自动 PDF 抓取（两条线隔离）');
+    /* 【2.0.30 收口】以下四条钉住本轮修的根因，防止回退。 */
+    const ocrBg = readSrc('background/ocr.js');
+    const swSrc = readSrc('background/service-worker.js');
+    truthy(/function cancelTab\(tabId, pageId, ids\)/.test(ocrBg) && /only\.length \? \{ requestIds: only \}/.test(ocrBg) && /cancelOcrForTab\(tabId, pageId, ids\)/.test(swSrc) && /ids: cancelIds/.test(ocrSrc),
+      'OCR 取消按被丢弃任务的 requestId 列表精确撤，晚到的取消不误伤同 pageId 的新提交');
+    truthy(/function mainWorldPdfHookStop\(KEY, rid\)/.test(swSrc) && /window\[KEY\]\.rid === rid/.test(swSrc) && /khPdfHookStop\(tabId, requestId\)/.test(swSrc),
+      '主世界钩子 stop 带会话归属，迟到的 stop 不会杀下一会话的钩子');
+    truthy(/function cancelAutoPdf\(\) \{[\s\S]{0,400}clearTimeout\(autoPdfRefreshTimer\)[\s\S]{0,120}autoPdfDirty = false;/.test(src),
+      'cancelAutoPdf 清残留刷新定时器与 dirty，销毁后不再幽灵刷新');
+    truthy(/const AUTO_PDF_RETRY_MS = 20000;/.test(src) && /autoPdfTriedFresh\(host\)/.test(src) && /autoPdfStructuralOf\(host\) !== grabFp/.test(src),
+      '失败可按 TTL 重试；SPA 复用节点结构变了不写回旧字段');
+    /* 【2.0.30 收口 · 静默遮罩】影子树、复用弹层前快照、只遮 iframe 的空壳、失败占位。 */
+    truthy(/if \(p && p\.nodeType === 11 && p\.host\) return p\.host;/.test(src), 'shadow root 沿 host 跨出影子边界');
+    truthy(/function ensureStyleFor\(el\)/.test(src) && /shadowStyles\.set\(rt, st\)/.test(src), '被压制的节点在影子树里时给同 shadow root 注入同款临时样式');
+    truthy(/cur\.childElementCount !== 0\) break;/.test(src), '只遮 iframe 时收掉因此变空的本次新建上层壳体');
+    truthy(/const all = document\.getElementsByTagName \? document\.getElementsByTagName\('\*'\) : \[\];/.test(src), '会话开始给常见容器拍点击前快照（复用弹层自造类名也有 prev 隐藏态）');
+    truthy(/const autoPdfFailedTokens = \(typeof Set === 'function'\) \? new Set\(\) : null;/.test(src) && /khin-pdf-failed/.test(src) && /未抓到 PDF 地址，可重新点击该控件重试/.test(src), '重试用尽后占位显示失败并可重试');
+    const img2 = ocrSrc;
+    truthy(/lastCfg = null;\s*\n\s*autoAnchors = \[\];/.test(img2), 'img-ocr 销毁清底：lastCfg/autoAnchors 置空');
 
     const c1 = H.el('span', { class: 'content-pdf' });
     const r = rowOf('APP电子版权证书', [c1]);

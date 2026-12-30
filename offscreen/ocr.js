@@ -3203,6 +3203,14 @@
       /* PDF：排队项直接摘除并回 cancelled；运行项直接中止 fetch/worker。 */
       if (msg.requestId) cancelled += cancelPdfForRequest(msg.requestId);
       if (msg.tabId != null) cancelled += cancelPdfForTab(msg.tabId, msg.pageId);
+      /* 【2.0.30】按 id 精确撤：换页丢弃后立刻重提的新任务不在这批 id 里，晚到的取消也不会误伤它。 */
+      if (Array.isArray(msg.requestIds)) {
+        for (const rid of msg.requestIds) {
+          if (!rid) continue;
+          cancelled += cancelForRequest(rid);
+          cancelled += cancelPdfForRequest(rid);
+        }
+      }
       /* activeRequestId 只在“本次取消把正在跑的图片标成了中止”时回填。
        * 后台据此在宽限期内等 cancelled 结果；等不到就硬回收 offscreen，防 WASM 单线程不返回取消事件。 */
       const activeIds = [];

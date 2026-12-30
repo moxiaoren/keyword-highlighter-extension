@@ -469,6 +469,19 @@ module.exports = async function run() {
     eq(h.styles().length, 0);
   });
 
+  await test('2.0.30 晚到查看器：会话收尾后 2 秒观察窗内才弹出的查看器仍被收起并清掉样式', () => {
+    const h = makeStealthHarness(F);
+    const stop = h.start(() => {}, { stealth: true });
+    stop(true); // 这次抓取还没看到任何查看器就收尾了
+    const m = buildModal(h);
+    h.append(h.body, m.wrapper); // 页面在收尾之后才异步弹出查看器
+    h.tick();
+    h.tick();
+    truthy(m.wrapper.parentNode === null || !h.isVisible(m.wrapper), '晚到查看器被收起，不留在页面上');
+    eq(h.attrOf(m.wrapper), null, '晚到会话的 token 不残留');
+    eq(h.styles().length, 0, '晚到会话的临时样式随收尾移除');
+  });
+
   await test('不传 opts（用户手动点击路径）：不创建压制样式、不隐藏弹层', () => {
     const h = makeStealthHarness(F);
     const m = buildModal(h);
