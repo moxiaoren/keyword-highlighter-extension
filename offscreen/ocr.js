@@ -2819,6 +2819,16 @@
    * · PDF_BEAT_MS = 解析期间心跳，后台据此续命 —— 排队时间不再被算成超时。 */
   const PDF_PARSE_MS = 90000;
   const PDF_BEAT_MS = 5000;
+  /* 【2.0.32】扫描件 PDF 回退：本地打包的 pdf.js 把每页渲染成位图，再交给现有 OCR 引擎。
+   * 只在文字层为空（image-only / no-text / unmapped 等）时触发；文本型 PDF 的解析口径与性能不动。
+   * 全程在本机 offscreen 文档里完成，不把 PDF 字节或识别文本发到扩展以外。 */
+  const PDFJS_DIR = 'vendor/pdfjs/';
+  const PDF_OCR_MAX_PAGES = 20;             // 只识别前 20 页，避免长扫描件长期占住串行链
+  const PDF_OCR_TARGET_EDGE = 2000;         // 渲染出的页面最长边（像素）
+  const PDF_OCR_MIN_SCALE = 1.5;
+  const PDF_OCR_MAX_SCALE = 2.5;
+  const PDF_OCR_ENGINE_MS = 120000;         // 单页识别上限（主引擎）
+  const PDF_OCR_TESS_MS = 60000;            // 单页识别上限（兼容引擎）
   let pdfChain = Promise.resolve();
   let pdfWorkerSeq = 0;
   /* PDF 显式串行队列：入队即回执，最终结果单独投递。取消时排队项直接摘除，运行项
@@ -3051,6 +3061,55 @@
     const warnings = Array.isArray(out.warnings) ? out.warnings.slice() : [];
     let lines = (Array.isArray(out.lines) ? out.lines : []).map((s) => String(s)).filter(Boolean);
     let text = lines.join('\n');
+    let reason = out.reason || '';
+    /* 【2.0.32】纯图片扫描件本来就没有字体，「没有 /Font 只能降级」是文字层的噪音，不该给用户看。 */
+    if (reason === 'image-only') {
+      for (let i = warnings.length - 1; i >= 0; i--) if (String(warnings[i]).indexOf('/Font') >= 0) warnings.splice(i, 1);
+    }
+    /* 【2.0.32】扫描件 PDF 回退：文字层为空 ⇒ 用本地 pdf.js 渲染每页 → 现有 OCR 引擎。
+     * G1 的「无法判定」由内容侧按 ocrState/emptyReason 决定；这里只负责尽量把字拿到。 */
+    const ocr = {
+      state: '', engine: '', engineReason: '', pages: 0, totalPages: 0, truncated: false, error: ''
+    };
+    if (!text.trim()) {
+      const force = !!(msg && msg.pdfForceOcr);
+      const autoOn = !(msg && msg.pdfAutoOcr === false);
+      const eligible = reason !== 'encrypted' && reason !== 'not-pdf';
+      if (!eligible) {
+        ocr.state = 'skipped';
+      } else if (autoOn || force) {
+        ocr.state = 'failed';
+        ocr.engine = String((msg && msg.engine) || '');
+        try {
+          ocr.engine = '';
+          const got = await pdfOcrPages(buf, msg, entry);
+          ocr.engine = got.engine || '';
+          ocr.engineReason = got.engineReason || '';
+          ocr.pages = got.pages | 0;
+          ocr.totalPages = got.total | 0;
+          ocr.truncated = !!got.truncated;
+          if (got.lines && got.lines.length) {
+            ocr.state = 'done';
+            text = got.lines.join('\n');
+            warnings.length = 0; /* 文字层已经由本地 OCR 取代，它的警告不再适用 */
+            if (got.truncated) warnings.push('扫描件只识别了前 ' + ocr.pages + ' 页（共 ' + ocr.totalPages + ' 页）');
+            reason = '';
+          } else {
+            ocr.state = 'empty';
+            reason = 'ocr-empty';
+            if (got.truncated) warnings.push('扫描件只识别了前 ' + ocr.pages + ' 页（共 ' + ocr.totalPages + ' 页），未识别到文字');
+          }
+        } catch (e) {
+          if (entry && entry.cancelled) throw pdfCancelledErr();
+          ocr.state = 'failed';
+          ocr.error = String((e && e.message) || e);
+          if (e && e.code) ocr.engineReason = String(e.code);
+          if (e && e.engine) ocr.engine = String(e.engine);
+        }
+      } else {
+        ocr.state = 'off';
+      }
+    }
     if (text.length > PDF_MAX_CHARS) {
       text = text.slice(0, PDF_MAX_CHARS);
       lines = text.split('\n');
@@ -3061,10 +3120,148 @@
     return {
       via: 'pdf', src, lines, text,
       pages: out.pages | 0, fonts: out.fonts | 0, mapped: out.mapped | 0,
-      /* 抽不到字时给原因（encrypted / image-only / unmapped / partial），面板据此换提示语 */
-      reason: out.reason || '', chars: out.chars | 0,
-      warnings: warnings, conf: 0
+      /* 抽不到字时给原因（encrypted / image-only / unmapped / partial / ocr-empty），面板据此换提示语 */
+      reason: reason, chars: text ? text.length : (out.chars | 0),
+      warnings: warnings, conf: 0,
+      ocrState: ocr.state, ocrEngine: ocr.engine, ocrEngineReason: ocr.engineReason,
+      ocrPages: ocr.pages, ocrTotalPages: ocr.totalPages, ocrTruncated: ocr.truncated,
+      ocrError: ocr.error, engine: ocr.engine || '', engineReason: ocr.engineReason || ''
     };
+  }
+
+  /* ---------------- 【2.0.32】扫描件 PDF：本地渲染 + 本地 OCR 回退 ---------------- */
+  function pdfjsLib() {
+    const lib = self.pdfjsLib;
+    if (!lib || typeof lib.getDocument !== 'function') return null;
+    if (!lib.__khWorkerSet) {
+      try {
+        lib.GlobalWorkerOptions.workerSrc = chrome.runtime.getURL(PDFJS_DIR + 'pdf.worker.min.js');
+        lib.__khWorkerSet = true;
+      } catch (e) { return null; }
+    }
+    return lib;
+  }
+
+  /* tesseract 结果 → 与 runJob 内 linesFrom 等价的行结构（单块整页：chunk=(0,0)、scale=1、margin=0）。 */
+  function linesFromTessPdf(res) {
+    const arr = (res && res.data && res.data.lines) || [];
+    const out = [];
+    for (const ln of arr) {
+      const t = String((ln && ln.text) || '').replace(/\s+/g, ' ').trim();
+      if (!t) continue;
+      const bbox = (ln && ln.bbox) || {};
+      out.push({
+        t: t, conf: (ln && ln.confidence) || 0,
+        y: Math.max(0, Math.round(bbox.y0 || 0)), x: Math.max(0, Math.round(bbox.x0 || 0))
+      });
+    }
+    return out;
+  }
+
+  /**
+   * 渲染 + 识别整份 PDF（最多 PDF_OCR_MAX_PAGES 页）。返回 { lines, pages, total, truncated, engine }。
+   * 任何一步失败都抛错（带 code），由 extractPdf 兜住并如实回执；不把字节/文字发到扩展以外。
+   */
+  async function pdfOcrPages(buf, msg, entry) {
+    const lib = pdfjsLib();
+    if (!lib) throw pdfErr('pdfjs-missing', '内置 PDF 渲染引擎没加载（扩展需要重新加载）');
+    const plan = await chooseEngine(msg && msg.engine);
+    if (!plan || plan.fail) {
+      const f = (plan && plan.fail) || {};
+      const e = pdfErr(f.code || 'engine-unavailable', f.error || 'OCR 引擎不可用');
+      e.engine = f.engine || ''; e.engineReason = f.engineReason || (f.code || '');
+      throw e;
+    }
+    const kind = plan.kind;
+    let ppocrSvc = null, worker = null;
+    if (kind === ENGINE_PPOCR) {
+      ppocrSvc = await getPpocr();
+    } else {
+      const langs = await pickLangs(msg && msg.keyword);
+      worker = await getEngine(langs);
+      try {
+        await worker.setParameters({
+          tessedit_pageseg_mode: '6', user_defined_dpi: '300', preserve_interword_spaces: '1'
+        });
+      } catch (e) { /* 个别内核不支持某个参数：忽略 */ }
+    }
+    const requestId = (msg && msg.requestId) || '';
+    let aborted = false;
+    const onAbort = () => { aborted = true; };
+    if (entry) entry.abortParse = onAbort;
+    const beat = setInterval(() => {
+      emitProgress({ job: 'pdf', requestId: requestId, phase: 'ocr', heartbeat: 1 });
+    }, PDF_BEAT_MS);
+    if (beat && typeof beat.unref === 'function') beat.unref();
+    let task = null, doc = null;
+    const all = [];
+    let pages = 0, total = 0, truncated = false;
+    try {
+      task = lib.getDocument({
+        data: new Uint8Array(buf),
+        cMapUrl: chrome.runtime.getURL(PDFJS_DIR + 'cmaps/'),
+        cMapPacked: true,
+        isEvalSupported: false,
+        disableFontFace: true,
+        useSystemFonts: false,
+        disableRange: true,
+        disableStream: true,
+        useWorkerFetch: false
+      });
+      doc = await task.promise;
+      total = doc.numPages | 0;
+      pages = Math.min(total, PDF_OCR_MAX_PAGES);
+      truncated = total > pages;
+      for (let i = 1; i <= pages; i++) {
+        if (aborted || (entry && entry.cancelled)) throw pdfCancelledErr();
+        emitProgress({ job: 'pdf', requestId: requestId, phase: 'ocr-page', page: i, total: pages });
+        const page = await doc.getPage(i);
+        try {
+          const vp0 = page.getViewport({ scale: 1 });
+          const maxEdge = Math.max(vp0.width || 1, vp0.height || 1);
+          const scale = Math.max(PDF_OCR_MIN_SCALE, Math.min(PDF_OCR_MAX_SCALE, PDF_OCR_TARGET_EDGE / maxEdge));
+          const vp = page.getViewport({ scale: scale });
+          const cw = Math.max(1, Math.round(vp.width));
+          const ch = Math.max(1, Math.round(vp.height));
+          const cv = document.createElement('canvas');
+          cv.width = cw; cv.height = ch;
+          const ctx = cv.getContext('2d');
+          ctx.fillStyle = '#fff';
+          ctx.fillRect(0, 0, cw, ch);
+          await page.render({ canvasContext: ctx, viewport: vp }).promise;
+          if (aborted || (entry && entry.cancelled)) throw pdfCancelledErr();
+          let raw = [];
+          if (kind === ENGINE_PPOCR) {
+            const r = await timeout(ppocrSvc.recognize(cv, {
+              noCache: true, flatten: true, strategy: 'per-box', minimumConfidence: 0
+            }), PDF_OCR_ENGINE_MS, '识别');
+            raw = linesFromPpocr(r, { x: 0, y: 0 }, { scale: 1, margin: 0, w: cw, h: ch });
+          } else {
+            const blob = await new Promise((resolve) => cv.toBlob(resolve, 'image/png'));
+            if (!blob) throw pdfErr('render-failed', 'PDF 页渲染结果为空');
+            const r = await timeout(worker.recognize(blob), PDF_OCR_TESS_MS, '识别');
+            raw = linesFromTessPdf(r);
+          }
+          if (aborted || (entry && entry.cancelled)) throw pdfCancelledErr();
+          const kept = raw.filter(keepLine).sort((a, b) => (a.y - b.y) || (a.x - b.x));
+          for (const l of kept) {
+            const t = cleanLineText(l.t);
+            if (t) all.push(t);
+          }
+        } finally {
+          try { page.cleanup(); } catch (e) { /* ignore */ }
+        }
+      }
+      return {
+        pages: pages, total: total, truncated: truncated, lines: all,
+        engine: kind, engineReason: plan.reason || ''
+      };
+    } finally {
+      if (beat) clearInterval(beat);
+      if (entry && entry.abortParse === onAbort) entry.abortParse = null;
+      try { if (doc) doc.destroy(); } catch (e) { /* ignore */ }
+      try { if (!doc && task) task.destroy(); } catch (e) { /* ignore */ }
+    }
   }
 
   /* ---------------- 消息 ---------------- */

@@ -3674,6 +3674,9 @@
     if (!ocrWired) { ocrWired = true; wireOcr(); }
     const sel = $('ocr-engine');
     if (sel) sel.value = ocrEngine();
+    /* 【2.0.32】扫描件 PDF 自动 OCR 回退（默认开，只认显式 false 为关）。 */
+    const pdfAuto = $('ocr-pdf-auto');
+    if (pdfAuto) pdfAuto.checked = !(cfg && cfg.imgOcr && cfg.imgOcr.pdfAutoOcr === false);
     renderOcrMigrate();
     renderOcrModels();
     renderOcrLangs();
@@ -3819,6 +3822,17 @@
           : (e === 'tesseract' ? '已设为「只用兼容引擎」：更省内存，识别质量与速度由 Tesseract 决定'
             : '已设为「自动」：先用主引擎，起不来就用兼容引擎兜底（并会在结果里告知你）'), 'ok');
         renderOcrAdv();
+      });
+    }
+
+    /* 【2.0.32】扫描件 PDF 自动 OCR 回退开关 */
+    const pdfAutoChk = $('ocr-pdf-auto');
+    if (pdfAutoChk) {
+      pdfAutoChk.addEventListener('change', async () => {
+        const on = pdfAutoChk.checked === true;
+        await mutate(() => KH.Store.patch({ imgOcr: Object.assign({}, cfg.imgOcr, { pdfAutoOcr: on }) }));
+        D.toast(on ? '已开启：扫描件 PDF 会在本机自动做 OCR'
+          : '已关闭：扫描件 PDF 只显示「无法判定」，可在面板里点「重试」手动识别', 'ok');
       });
     }
 

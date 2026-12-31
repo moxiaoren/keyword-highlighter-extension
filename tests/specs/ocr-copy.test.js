@@ -39,6 +39,8 @@ const PLACEHOLDERS = ['n', 'host', 'matched', 'd', 'w', 'tag',
   'tag', 'w', 't',
   /* 【2.0.22.9 · P1-3】面板图片识别进度条：{done}/{total}=完成数与总数、{failed}=失败数 */
   'done', 'total', 'failed',
+  /* 【2.0.32】扫描件 PDF 本地 OCR 失败原因（`pdfOcrFail`，由 important-note.js 的灯箱提示渲染） */
+  'error',
   ];
 
 module.exports = async function run() {

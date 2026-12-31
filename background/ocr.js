@@ -82,6 +82,12 @@ const JOB_ABS_MAX_MS = 240000;      // 绝对上限：进度也救不回来的�
     return normalizeEngine(r && r.imgOcr && r.imgOcr.engine);
   }
 
+  /* 【2.0.32】扫描件 PDF 自动 OCR 开关（默认开）。关掉后文字层为空的 PDF 只给「无法判定」+ 手动识别入口。 */
+  async function readPdfAutoOcr() {
+    const r = await storageGet('imgOcr');
+    return !(r && r.imgOcr && r.imgOcr.pdfAutoOcr === false);
+  }
+
   /* ---------------- offscreen 文档生命周期 ---------------- */
 
   let creating = null;
@@ -395,8 +401,9 @@ const JOB_ABS_MAX_MS = 240000;      // 绝对上限：进度也救不回来的�
     const tabId = sender && sender.tab ? sender.tab.id : null;
     const isExtPage = /^chrome-extension:\/\//i.test(String((sender && sender.url) || ''));
     /* 引擎在这里定下（唯一读配置的点），随后原样注入 offscreen —— 内容脚本压根不知道这个字段。
-     * PDF 抽文字不经过任何引擎，给了也是噪音 ⇒ 空串（offscreen 收到 pdf 任务压根不读它）。 */
-    const engine = kind === 'pdf' ? '' : await readEngine();
+     * 【2.0.32】PDF 也要引擎了：文字层为空时走本地渲染 + OCR 回退（扫描件）。 */
+    const engine = await readEngine();
+    const pdfAutoOcr = kind === 'pdf' ? await readPdfAutoOcr() : true;
     /* readEngine 是异步点：期间可能已有旧页切走并启动回收。等回收结束再登记/派发，
      * 保证本任务不会被塞进即将被关闭的旧文档，也不会被强回收漏掉。 */
     if (recovery) {
@@ -412,6 +419,7 @@ const JOB_ABS_MAX_MS = 240000;      // 绝对上限：进度也救不回来的�
     const priority = !!(msg && msg.priority);
     const outbound = kind === 'pdf'
       ? { to: 'offscreen', type: MSG.OCR_PDF, requestId: requestId, tabId: tabId, pageId: (msg && msg.pageId) ? String(msg.pageId) : '', src: msg.src, keyword: msg.keyword, priority: priority,
+        engine: engine, pdfAutoOcr: pdfAutoOcr, pdfForceOcr: !!(msg && msg.forceOcr),
         /* 页面内 blob:/data: PDF 只有发起页自己能读：内容脚本已核过文件头，随任务带原始字节的 base64。 */
         pdfData: (typeof msg.pdfData === 'string' && msg.pdfData) ? msg.pdfData : undefined }
       : {

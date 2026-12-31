@@ -1547,6 +1547,11 @@
       });
     }
     const missing = items.filter((i) => !i.ok).map((i) => i.name);
+    /* 【2.0.32】空文本（扫描件没识别出文字 / 抽取失败）不能断言「图上没有」：
+     * 判为 unknown（无法判定），既不标红也不计入不一致聚合。 */
+    if (!raw.trim()) {
+      return { state: 'unknown', items: items, missing: [], empty: true };
+    }
     return { state: missing.length ? 'diff' : 'same', items: items, missing: missing };
   }
   /** 判决 = `judgeInfo().hits`（唯一实现；诊断字段由 `judgeInfo` 带出） */
@@ -2023,6 +2028,8 @@
         const localPdf = KH.Fetch && KH.Fetch.localPdfBytesOf ? KH.Fetch.localPdfBytesOf(cls.src) : null;
         if (localPdf && localPdf.b64) payload.pdfData = localPdf.b64;
       } catch (e) { /* 没有本地字节就按普通地址走 */ }
+      /* 【2.0.32】手动重试：即使关闭了自动扫描件 OCR，也强制走一次本地渲染 + OCR */
+      if (entry.forceOcr) { payload.forceOcr = true; entry.forceOcr = false; }
     } else if (cls.viaCanvas) {
       let dataUrl = null;
       try { dataUrl = canvasDataUrl(entry.img); } catch (e) { dataUrl = null; }
@@ -2330,6 +2337,10 @@
         lineList: isPdf ? pdfLineList : (msg.lineList || []),
         pages: isPdf ? (msg.pages | 0) : 0,
         emptyReason: isPdf ? String(msg.reason || '') : '',
+        /* 【2.0.32】扫描件 OCR 回退的结果状态：区分「没开 OCR」「OCR 试了没认出」「OCR 失败」 */
+        ocrState: isPdf ? String(msg.ocrState || '') : '',
+        ocrEngine: isPdf ? String(msg.ocrEngine || '') : '',
+        ocrError: isPdf ? String(msg.ocrError || '') : '',
         warnings: isPdf && Array.isArray(msg.warnings) ? msg.warnings.slice() : []
       });
     }
@@ -2375,6 +2386,11 @@
          * 也不许让他以为"主引擎一直在正常工作"。 */
         it.engine = msg.engine || '';
         it.engineReason = msg.engineReason || '';
+        if (it.kind === 'pdf') {
+          it.ocrState = String(msg.ocrState || '');
+          it.ocrEngine = String(msg.ocrEngine || '');
+          it.ocrError = String(msg.ocrError || '');
+        }
       } else {
         it.state = 'fail';
         it.error = msg.error || '识别失败';
@@ -2667,6 +2683,9 @@
         item.ocrMs = cached.ocrMs;
         item.pages = cached.pages | 0;
         item.emptyReason = cached.emptyReason || '';
+        item.ocrState = cached.ocrState || '';
+        item.ocrEngine = cached.ocrEngine || '';
+        item.ocrError = cached.ocrError || '';
         item.warnings = Array.isArray(cached.warnings) ? cached.warnings.slice() : [];
       } else if (failSrc.has(src) && Date.now() - failSrc.get(src) < FAIL_MEMO_MS) {
         item.state = 'fail';
@@ -3163,15 +3182,31 @@
       if (!s) return 0;
       forgetFail(s);
       forgetFail(String(src));
+      /* 【2.0.32】重跑就作废之前那份（可能是空的）结果缓存，别让重建又把旧的「没抽到字」顶回来 */
+      try {
+        textCache.delete(s);
+        textCache.delete(String(src));
+      } catch (e) { /* ignore */ }
       let n = 0;
       for (const it of items.values()) {
         if (!it || !it.src) continue;
         if (it.src !== s && it.src !== String(src)) continue;
-        if (it.state !== 'fail' && it.state !== 'blocked') continue;
+        /* 失败/取不到字节的照旧可重试；【2.0.32】扫描件 PDF 读完了但一个字没抽到的，也允许手动重跑
+         * （点灯箱侧栏「重试」= 强制走一次本地渲染 + OCR，不受自动 OCR 开关限制）。 */
+        const emptyPdf = it.kind === 'pdf' && it.state === 'done' && !String(it.text || '').trim()
+          && it.emptyReason !== 'encrypted' && it.emptyReason !== 'not-pdf';
+        if (it.state !== 'fail' && it.state !== 'blocked' && !emptyPdf) continue;
         it.state = 'idle';
         it.why = '';
         it.error = '';
         it.errorCode = '';
+        it.text = '';
+        it.cmp = null;
+        it.emptyReason = '';
+        it.ocrState = '';
+        it.ocrError = '';
+        it.warnings = [];
+        if (it.kind === 'pdf') it.forceOcr = true;
         n += 1;
       }
       if (n) { notify(); pump(); }

@@ -5,6 +5,8 @@
  * 回退口径（2.0.19.21 = 方案 A 之前）：匿名取文件、只跑内置抽取器、不校验 %PDF 头、
  * 不做分段与整份兜底、不发阶段进度、不加载 pdf.js。
  * 保留：2.0.19.26 的「失败原因单独成表 + 卡片/灯箱可重试」——它只显示结果，不改读取方式。
+ * 2.0.32 起：空文本（扫描件/无文字层）重新引入本地 pdf.js 渲染 + 现有 OCR 引擎的回退；
+ * 文本型 PDF 仍走内置抽取器，回退只在文字层为空时触发；空文本读完后也可在灯箱里手动「重试」。
  */
 'use strict';
 
@@ -34,7 +36,8 @@ await test('★ failOf/retry 导出给面板用，且重试不会把自己卡在
   truthy(src.indexOf('retry(src) {') >= 0, '面板要能触发重试');
   truthy(src.indexOf('retryLater: !!at && (Date.now() - at) < FAIL_MEMO_MS') >= 0, '要告诉面板是否仍在冷却期');
   truthy(src.indexOf('forgetFail(String(src));') >= 0, '重试要按原样 src 与规范化 src 各清一次');
-  truthy(src.indexOf("if (it.state !== 'fail' && it.state !== 'blocked') continue;") >= 0, '只重置失败/取不到字节的条目');
+  truthy(src.indexOf("if (it.state !== 'fail' && it.state !== 'blocked' && !emptyPdf) continue;") >= 0, '失败/取不到字节的照旧可重试，空文本扫描件 PDF 也允许手动重试');
+  truthy(src.indexOf('if (it.kind === \'pdf\') it.forceOcr = true;') >= 0, '重试扫描件要强制走一次本地渲染 + OCR（不受自动 OCR 开关限制）');
   truthy(src.indexOf('if (n) { notify(); pump(); }') >= 0, '重置后要通知面板并重新排队');
 });
 
@@ -59,19 +62,23 @@ await test('★ 文案键齐全（UI 里不许写死中文）', () => {
   truthy(read('src/features/important-note.js').indexOf('KH.OcrCopy.VIEW.lbRetry') >= 0, '灯箱按钮文案必须取真源');
 });
 
-await test('★ 读取内核仍是 2.0.19.21（不加载 pdf.js、不校验 %PDF），2.0.19.28 只加了 worker 与计时', () => {
+await test('★ 【2.0.32】空文本回退：内置 pdf.js 本地渲染 + 现有 OCR 引擎，文本型 PDF 不走这条', () => {
   const ocr = read('offscreen/ocr.js');
   truthy(ocr.indexOf('const PDF_FETCH_MS = 20000;') >= 0, '取文件回到 20s 一处超时');
-  eq(ocr.indexOf("self.pdfjsLib"), -1, '不再有 pdf.js 引擎加载');
-  eq(ocr.indexOf('pdfjsExtract'), -1, 'pdf.js 兜底已移除');
-  eq(ocr.indexOf('PDF_JOB_MS'), -1, '整份兜底已移除');
+  truthy(ocr.indexOf('self.pdfjsLib') >= 0, '空文本回退走本地 pdf.js 渲染');
+  truthy(ocr.indexOf('async function pdfOcrPages(') >= 0, '要有渲染 + OCR 回退（用扩展现有的识别引擎）');
   truthy(ocr.indexOf('const PDF_PARSE_MS = 90000;') >= 0, '2.0.19.28：解析上限挪进 worker 那一层');
   eq(ocr.indexOf('withTimeout'), -1, 'withTimeout 已移除');
-  eq(ocr.indexOf("%PDF"), -1, '%PDF 头校验已移除');
+  eq(ocr.indexOf('%PDF'), -1, '%PDF 头校验已移除');
   eq(ocr.indexOf("credentials: 'include'"), -1, '取 PDF 不再一上来带凭据');
-  truthy(read('offscreen/ocr.html').indexOf('pdf.min.js') < 0, 'offscreen 不再加载 pdf.js');
+  truthy(read('offscreen/ocr.html').indexOf('pdf.min.js') >= 0, 'offscreen 加载内置 pdf.js（只在空文本时才会用到）');
   truthy(read('src/features/img-ocr.js').indexOf('const PDF_STALE_MS = 400000;') >= 0, '2.0.19.28：PDF 前端上限对齐排队+解析');
-    truthy(read('scripts/package.js').indexOf('const SIZE_TOTAL_MAX = 23.15 * 1024 * 1024;') >= 0, '体积预算 23.15 MB（含 zxing wasm、2.0.24.9 深查修复与 2.0.29 抓取隔离，见 RELEASE.md）');
-  eq(fs.existsSync(path.join(root, 'vendor/pdfjs')), false, 'vendor/pdfjs 已随回退删除');
+  truthy(read('scripts/package.js').indexOf('const SIZE_TOTAL_MAX = 26 * 1024 * 1024;') >= 0, '体积预算 26 MB（含内置 pdf.js，见 RELEASE.md）');
+  truthy(fs.existsSync(path.join(root, 'vendor/pdfjs/pdf.min.js')), 'vendor/pdfjs 随 2.0.32 回退内置');
+  truthy(fs.existsSync(path.join(root, 'vendor/pdfjs/pdf.worker.min.js')), '渲染 worker 也跟着打包');
+  /* 回退只在空文本时触发：加密 / 非 PDF 不进入，文本型 PDF 仍走自研抽取器，口径与性能不变 */
+  truthy(ocr.indexOf("const eligible = reason !== 'encrypted' && reason !== 'not-pdf';") >= 0, '加密 / 非 PDF 不进入 OCR 回退');
+  truthy(/if \(!text\.trim\(\)\) \{[\s\S]*?pdfOcrPages\(buf, msg, entry\)/.test(ocr), '只有文字层为空才触发本地 OCR');
+  truthy(read('src/core/config.js').indexOf('pdfAutoOcr: true') >= 0, '自动 OCR 默认开启（唯一真源在 config defaults）');
 });
 };

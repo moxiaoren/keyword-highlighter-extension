@@ -541,7 +541,10 @@
          *  `ppocr` = 只用主引擎（失败如实报错，不回落 —— 给排障用）；
          *  `tesseract` = 只用兼容引擎。
          * 三档都不含"参数可调"：块高/PSM/边数上限等 10 个引擎参数一律不给用户改（票 #17 D-17.7）。 */
-        engine: 'auto'
+        engine: 'auto',
+        /** 【2.0.32】扫描件（无文字层）PDF 自动走「本地 pdf.js 渲染 + 本地 OCR」回退。
+         *  只认显式 false 为关闭；关掉后识别结果为空文本、面板给「无法判定」，用户可点「重试」手动识别。 */
+        pdfAutoOcr: true
       },
 
       /* 【2.0.8.6 需求①】图文合并：一行「抓取字段 → 自定义标题」，可默认收起。
@@ -735,6 +738,11 @@
       if (cfg.imgOcr && !ENUMS['imgOcr.engine'].includes(cfg.imgOcr.engine)) {
         cfg.imgOcr.engine = this.defaults.imgOcr.engine;
         changed.invalid.push('imgOcr.engine');
+      }
+      /* ②c1 【2.0.32】扫描件 PDF 自动 OCR 回退：只认布尔，坏值回默认 true。 */
+      if (cfg.imgOcr && typeof cfg.imgOcr.pdfAutoOcr !== 'boolean') {
+        cfg.imgOcr.pdfAutoOcr = this.defaults.imgOcr.pdfAutoOcr;
+        changed.invalid.push('imgOcr.pdfAutoOcr');
       }
       /* ②d 档位 → 引擎的一次性迁移（S2 / #12 裁决）。**判据是"存储里还有没有 `imgOcr.quality`"**，
        * 不是它的值：`best` 与 `fast` 都落 `auto` —— 换引擎后"更准"由主引擎承担，

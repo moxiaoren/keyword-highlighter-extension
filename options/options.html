@@ -590,6 +590,11 @@
           </select>
         </div>
       </div>
+      <label class="kh-check"><input type="checkbox" id="ocr-pdf-auto"> 扫描件 PDF 自动做本地 OCR</label>
+      <p class="kh-muted">
+        默认开启：PDF 没有文字层时，在本机把每页渲染成图片再交给上面的识别引擎（最多前 20 页），不上传文件也不外发识别文本。
+        关闭后这类 PDF 只显示「无法判定」，仍可在面板里点「重试」手动识别一次。
+      </p>
       <p class="kh-muted">
         主引擎 PP-OCR 在<strong>截屏小字</strong>上更快更准（值格约 <strong>26ms</strong>、整页约 <strong>0.5s</strong>）；
         Tesseract 留着兜底与排障。<strong>识别全在本机</strong>，图片不上传，唯一的联网动作是下面两栏的资产下载（也能手动导入）。
@@ -1003,8 +1008,8 @@
         <p>能（2.0.2.2 起）。<strong>全局默认</strong>在「重要笔记 → 面板外观 → 正文字号 (px)」（6–72px，默认 11）；想只让某个词/分组不一样：打开该关键词（或分组）的编辑弹窗，在「重要笔记」区把<strong>字号</strong>填上 —— 该区要先勾选<strong>重要</strong>才会亮（关掉只是置灰，填过的内容保留）。<strong>留空＝继承全局默认</strong>。词级字号同时管住面板里的<strong>笔记正文</strong>与<strong>抓取字段表格</strong>；图片尺寸（同一区的「尺寸」）不走这条链路，它只管图片。</p>
         <h4>Q15：PDF 里的文字能命中吗？怎么用？</h4>
         <p>能（<strong>2.0.6.5</strong> 起）。前提是<strong>页面里引用了这份 PDF</strong> —— 抓到的值格里有 <code>&lt;a href="….pdf"&gt;</code> 链接，或有 <code>&lt;iframe&gt;</code> / <code>&lt;embed&gt;</code> / <code>&lt;object&gt;</code> 嵌着 PDF，扩展就会自己去取、抽文字，命中判据与图片识别<strong>完全同一套</strong>（「图片固定词」里照常填词即可，PDF 里的字与网页正文一样能对上）。<strong>2.0.7.1 起</strong>还认「<strong>点击才跳转</strong>」的控件：真地址藏在 <code>data-href</code> / <code>data-src</code> / <code>download</code> / <code>onclick</code> / <code>title</code> 里、或地址像下载入口且控件自己写着 PDF，一样能取到并命中。</p>
-        <p>它在面板里是一枚 <strong>PDF 占位牌</strong>（<strong>不渲染 PDF 源文件</strong>，只标「这里有一份 PDF」），三色边框：<strong>蓝</strong>＝正在读、<strong>绿</strong>＝读完了<strong>没命中</strong>（或没抽到字）、<strong>红</strong>＝<strong>命中</strong>；<strong>悬停</strong>会告诉你命中/未命中的原因。<strong>点一下占位牌</strong>就能看这份 PDF 的<strong>全文与命中内容</strong>（命中词标亮，全文可选中、可复制）。</p>
-        <p><strong>读不到的情况</strong>（都是设计使然，不是故障）：① 你<strong>直接打开的那个 PDF 标签页</strong>读不到 —— 那是浏览器自带阅读器，扩展脚本不在那里运行；② <strong>扫描件 PDF</strong> 只有图片没有文字层，抽不出字（牌子变绿并提示「没抽到文字，可能是扫描件」），要识别它得用截图 + OCR 那条路；③ 带密码 / 加密的 PDF 不解密；④ 单份上限 40MB、抽出正文上限 20 万字（超出截断并提示）；⑤ 压缩方式只解最常见的 FlateDecode，少数用 LZW / JPEG2000 之类打包的内容可能缺字（面板文案会标出来）。超大 PDF 换个思路 —— 只看其中几页更稳。</p>
+        <p>它在面板里是一枚 <strong>PDF 占位牌</strong>（<strong>不渲染 PDF 源文件</strong>，只标「这里有一份 PDF」），边框色：<strong>蓝</strong>＝正在读、<strong>绿</strong>＝读完了<strong>没命中</strong>、<strong>红</strong>＝<strong>命中</strong>、<strong>灰</strong>＝<strong>无法判定</strong>（没读到可用于比对的文字，<strong>不代表图上没有</strong>）；<strong>悬停</strong>会告诉你命中/未命中/无法判定的原因。<strong>点一下占位牌</strong>就能看这份 PDF 的<strong>全文与命中内容</strong>（命中词标亮，全文可选中、可复制）。</p>
+        <p><strong>读不到的情况</strong>（都是设计使然，不是故障）：① 你<strong>直接打开的那个 PDF 标签页</strong>读不到 —— 那是浏览器自带阅读器，扩展脚本不在那里运行；② <strong>扫描件 PDF</strong> 只有图片没有文字层：<strong>2.0.32 起</strong>会自动在本机把每页渲染成图片再交给识别引擎（默认开启，最多前 20 页；可在「图片识别 → 引擎」里关掉）；自动 OCR 没认出字、失败或已关闭时，比对结论显示「无法判定」而不标红，点开占位牌后可在侧栏点<strong>「重试」</strong>手动识别一次；③ 带密码 / 加密的 PDF 不解密；④ 单份上限 40MB、抽出正文上限 20 万字（超出截断并提示）；⑤ 压缩方式只解最常见的 FlateDecode，少数用 LZW / JPEG2000 之类打包的内容可能缺字（面板文案会标出来）。超大 PDF 换个思路 —— 只看其中几页更稳。</p>
         <h4>Q16：<code>#表</code> 标记是什么？（让图 / PDF 里的「词：值」并进笔记表格）</h4>
         <p>在「<strong>图片固定词</strong>」里，给某个<strong>词尾加上 <code>#表</code></strong>（也认 <code>#kv</code>），图（或 PDF）里读到的<strong>「这个词：值」</strong>就会作为<strong>一行</strong>并进重要笔记的表格 —— 左边是命中词、右边是取到的值。例：<code>登记号#表|著作权人#表</code> 会把「登记号：2025SR0456628」「著作权人：某某公司」各变成一行；<strong>不加 <code>#表</code> 的词只判命中、不进表格</strong>。</p>
         <p><strong>写法要点</strong>：多个词用 <code>|</code> 分隔；<strong>2.0.6.5 起逗号 / 顿号 / 分号 / 空格也能当分隔符</strong>（<code>登记号#表,著作权人#表</code> 与上面等价，老版本里这种写法会被当成一个词而失效）。值的取法：同一表格里<strong>命中格右边的单元格</strong> → 同一行的<strong>冒号 / 竖线后面</strong> → 值<strong>换行写在下一行</strong>，三种都能取到（取不到值时那一行不出现，宁缺不乱）。</p>

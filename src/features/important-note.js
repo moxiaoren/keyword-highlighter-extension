@@ -2044,6 +2044,10 @@
     const V = (KH.OcrCopy && KH.OcrCopy.VIEW) || {};
     const cmp = it && it.cmp;
     if (!cmp || String(it.state || '') !== 'done') return '';
+    /* 【2.0.32】没读到文字（扫描件没识别出 / 抽取失败）⇒ 无法判定，不许说「图上没有」。 */
+    if (cmp.state === 'unknown') {
+      return String(V.imgCmpUnknownTip || '无法判定：没有读到可用于比对的文字（不代表图上没有）');
+    }
     const names = (cmp.items || []).map((x) => (x && x.name) || '').filter(Boolean);
     if (cmp.state === 'diff') {
       const miss = (cmp.missing || []).filter(Boolean);
@@ -2147,9 +2151,19 @@
     } else if (isPdf) {
       const bare = !String(it.text || '').trim();
       const reason = String(it.emptyReason || '');
+      const ocrSt = String(it.ocrState || '');
+      const ocrErr = String(it.ocrError || '');
       let why = '';
       if (bare) {
-        if (reason === 'image-only') why = V.pdfEmptyScan || V.pdfEmptyTip || '';
+        /* 【2.0.32】扫描件回退的几种结果分开说：没开自动 OCR / 本地 OCR 试了没认出 / OCR 失败。 */
+        if (reason === 'ocr-empty' || ocrSt === 'empty') why = V.pdfOcrEmpty || V.pdfEmptyScan || V.pdfEmptyTip || '';
+        else if (ocrSt === 'failed') {
+          const tpl = String(V.pdfOcrFail || '');
+          why = (tpl && KH.OcrCopy && typeof KH.OcrCopy.render === 'function')
+            ? KH.OcrCopy.render(tpl, { error: ocrErr || V.imgFailTip || '' })
+            : (tpl || V.pdfEmptyScan || V.pdfEmptyTip || '');
+        } else if (ocrSt === 'off') why = V.pdfOcrOff || V.pdfEmptyScan || V.pdfEmptyTip || '';
+        else if (reason === 'image-only') why = V.pdfEmptyScan || V.pdfEmptyTip || '';
         else if (reason === 'encrypted') why = V.pdfEmptyEncrypted || V.pdfEmptyTip || '';
         else if (reason === 'unmapped' || reason === 'partial') why = V.pdfEmptyUnmapped || V.pdfEmptyTip || '';
         else if (reason === 'not-pdf') why = V.pdfEmptyNotPdf || V.pdfEmptyTip || '';
@@ -2449,14 +2463,17 @@
       if (!tr) return;
       let box = rows.get(tr);
       if (!box) { box = { items: new Map() }; rows.set(tr, box); }
+      /* 【2.0.32】这一条记录是「空文本 ⇒ 无法判定」时，它缺的比对项不能算 diff。 */
+      const unknown = String((it.cmp && it.cmp.state) || '') === 'unknown';
       for (const one of it.cmp.items) {
         const name = String((one && one.name) || '');
         if (!name) continue;
         const prev = box.items.get(name);
         const ok = !!(one && one.ok);
-        if (!prev) box.items.set(name, { ok: ok, kind: String((one && one.kind) || ''), values: Number((one && one.values) || 0) });
+        if (!prev) box.items.set(name, { ok: ok, kind: String((one && one.kind) || ''), values: Number((one && one.values) || 0), unknown: unknown });
         else {
           if (ok) prev.ok = true;
+          if (!unknown) prev.unknown = false;
           prev.values = Math.max(prev.values, Number((one && one.values) || 0));
         }
       }
@@ -2489,10 +2506,13 @@
       const hit = [];
       const miss = [];
       const empty = [];
+      const unknownNames = [];
       for (const pair of box.items) {
         const name = pair[0];
         const one = pair[1];
         if (one.ok) { hit.push(name); continue; }
+        /* 【2.0.32】空文本（无法判定）的项不进「缺项」、不参与不一致。 */
+        if (one.unknown) { unknownNames.push(name); continue; }
         miss.push(name);
         /* 「页面这个字段就没取到值」与「图上有值但文字不同」要分开说：前者去查字段名，后者才去查图。 */
         if (one.kind === 'need' && !(one.values > 0)) empty.push(name);
@@ -2500,9 +2520,9 @@
       /* 缺项还要分两类：有基准值却没在图上找到 = 明确不一致；根本没取到基准值 = 无法判断。
        * 后者以前也涂成「不一致」的浅黄，用户分不出「对不上」和「没法比」。 */
       const gone = miss.filter((n) => empty.indexOf(n) < 0);
-      const state = !miss.length ? 'same' : (gone.length ? 'diff' : 'unknown');
+      const state = (!miss.length && !unknownNames.length) ? 'same' : (gone.length ? 'diff' : 'unknown');
       const lines = [];
-      if (!miss.length) {
+      if (!miss.length && !unknownNames.length) {
         lines.push(R(V.imgCmpSameTip, { names: hit.join('、') }));
       } else {
         /* 有对上的项时把「有哪项、缺哪项」一起说（旧行为是用 ◐ 表达部分一致，
@@ -2510,11 +2530,12 @@
         if (gone.length && hit.length) lines.push(R(V.imgCmpPartTip, { names: hit.join('、'), missing: gone.join('、') }));
         else if (gone.length) lines.push(R(V.imgCmpDiffTip, { missing: gone.join('、') }));
         if (empty.length) lines.push(R(V.imgCmpEmptyTip, { names: empty.join('、') }));
+        if (unknownNames.length) lines.push(R(V.imgCmpUnknownTip, { names: unknownNames.join('、') }));
         if (!lines.length) lines.push(R(V.imgCmpDiffTip, { missing: miss.join('、') }));
       }
       if (V.imgCmpRuleTip) lines.push(V.imgCmpRuleTip);
       const tip = lines.filter(Boolean).join('\n');
-      const sig = state + '|' + hit.join('、') + '|' + miss.join('、');
+      const sig = state + '|' + hit.join('、') + '|' + miss.join('、') + (unknownNames.length ? '|' + unknownNames.join('、') : '');
       if (sigOf(tr) === sig) continue;
       tr.setAttribute('data-kh-imgcmp-sig', sig);
       tintRow(tr, colorOf(state));
@@ -5272,9 +5293,17 @@
               if (!one || absSrc(one.src) !== ps) continue;
               const st = String(one.state || '');
               const why = String(one.emptyReason || '');
-              if (st === 'fail' || st === 'blocked') pRetry = true;
+              const ocrSt = String(one.ocrState || '');
+              const ocrErr = String(one.ocrError || '');
+              /* 【2.0.32】扫描件读完还是空文本（自动 OCR 关了 / 没认出 / 失败）⇒ 也允许在灯箱里手动「重试」一次。 */
+              const canRetryEmpty = st === 'done' && !String(one.text || '').trim() && why !== 'encrypted' && why !== 'not-pdf';
+              if (st === 'fail' || st === 'blocked' || canRetryEmpty) pRetry = true;
               if (st === 'fail' || st === 'blocked') pHint = V.lbPdfTextFail;
               else if (st && st !== 'done') pHint = V.lbPdfReading;
+              else if (ocrSt === 'off') pHint = V.lbPdfOcrOff || V.lbPdfScan;
+              else if (why === 'ocr-empty' || ocrSt === 'empty') pHint = V.lbPdfOcrEmpty || V.lbPdfScan;
+              else if (ocrSt === 'failed') pHint = (V.pdfOcrFail && KH.OcrCopy && typeof KH.OcrCopy.render === 'function')
+                ? KH.OcrCopy.render(V.pdfOcrFail, { error: ocrErr || '' }) : (V.lbPdfTextFail || V.lbPdfScan);
               else if (why === 'image-only') pHint = V.lbPdfScan;
               else if (why === 'encrypted') pHint = V.lbPdfEncrypted;
               else if (why === 'unmapped' || why === 'partial') pHint = V.lbPdfUnmapped;
