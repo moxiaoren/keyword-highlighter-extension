@@ -590,11 +590,7 @@
           </select>
         </div>
       </div>
-      <label class="kh-check"><input type="checkbox" id="ocr-pdf-auto"> 扫描件 PDF 自动做本地 OCR</label>
-      <p class="kh-muted">
-        默认开启：PDF 没有文字层时，在本机把每页渲染成图片再交给上面的识别引擎（最多前 20 页），不上传文件也不外发识别文本。
-        关闭后这类 PDF 只显示「无法判定」，仍可在面板里点「重试」手动识别一次。
-      </p>
+      <label class="kh-check"><input type="checkbox" id="ocr-pdf-auto"> 扫描件 PDF 自动做本地 OCR（默认开，最多 20 页，本地不上传；关闭后只显示「无法判定」，可在面板点「重试」手动识别）</label>
       <p class="kh-muted">
         主引擎 PP-OCR 在<strong>截屏小字</strong>上更快更准（值格约 <strong>26ms</strong>、整页约 <strong>0.5s</strong>）；
         Tesseract 留着兜底与排障。<strong>识别全在本机</strong>，图片不上传，唯一的联网动作是下面两栏的资产下载（也能手动导入）。
