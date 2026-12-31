@@ -66,4 +66,19 @@ module.exports = async function run() {
         truthy(/pdfQueue\.push\(entry\);/.test(off), '离屏 PDF 队列必须 FIFO push');
         falsy(/pdfQueue\.unshift\(entry\)/.test(off), '离屏 PDF 队列不许再 unshift 插队');
       });
+
+      await test('★ 解析 Worker 必须收到真正的副本：transfer 不能把扫描件回退还要用的原始 buf 分离', () => {
+        const body = off.slice(off.indexOf('function pdfParseInWorker'), off.indexOf('async function extractPdf'));
+        truthy(/const view = new Uint8Array\(buf\);/.test(body), '先从原 buf 取视图');
+        truthy(/const copy = new Uint8Array\(view\.length\);/.test(body), '必须另分配一份独立内存（new Uint8Array(buf) 只是视图）');
+        truthy(/copy\.set\(view\);/.test(body), '把原字节拷进副本');
+        truthy(/w\.postMessage\(\{ type: 'extract', id: id, buf: copy\.buffer \}, \[copy\.buffer\]\)/.test(body),
+          'transfer 的必须是副本的 buffer');
+        falsy(/const copy = new Uint8Array\(buf\);\s*\n\s*w\.postMessage\(/.test(body), '不许直接把原 buffer 的视图 postMessage 转移（会 detach 原 buf）');
+      });
+
+      await test('★ pdf.js 渲染不能依赖 rAF：离屏文档是隐藏页，rAF 不触发，必须用 intent:print 走微任务调度', () => {
+        truthy(/page\.render\(\{ canvasContext: ctx, viewport: vp, intent: 'print' \}\)\.promise/.test(off),
+          'page.render 必须传 intent:print（pdf.js 内部 PRINT 意图 useRequestAnimationFrame=false）');
+      });
 };

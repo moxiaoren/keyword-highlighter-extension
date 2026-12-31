@@ -3079,7 +3079,11 @@
         done(reject, pdfErr('pdf-parse-timeout', '这份 PDF 解析超时（' + Math.round(PDF_PARSE_MS / 1000) + 's），已跳过'));
       }, PDF_PARSE_MS);
       try {
-        const copy = new Uint8Array(buf);
+        /* 【2.0.31.3】transfer 会把原 buf 分离成 detached。扫描件回退还要用同一份 buf 渲染，
+         * 必须给 Worker 一份**真正的副本**（旧写法 new Uint8Array(buf) 只是同一 buffer 的视图）。 */
+        const view = new Uint8Array(buf);
+        const copy = new Uint8Array(view.length);
+        copy.set(view);
         w.postMessage({ type: 'extract', id: id, buf: copy.buffer }, [copy.buffer]);
       } catch (e) {
         done(reject, pdfErr('pdf-worker-post-failed', '把 PDF 交给解析线程失败：' + String((e && e.message) || e)));
@@ -3294,7 +3298,10 @@
           const ctx = cv.getContext('2d');
           ctx.fillStyle = '#fff';
           ctx.fillRect(0, 0, cw, ch);
-          await page.render({ canvasContext: ctx, viewport: vp }).promise;
+          /* 【2.0.31.3】离屏文档是隐藏页，requestAnimationFrame 不会触发；pdf.js 默认渲染循环用 rAF，
+           * 在隐藏文档里 page.render().promise 永远不 resolve（真机卡满 240s 看门狗）。
+           * 传 intent:'print' 后 pdf.js 走微任务调度（其内部 useRequestAnimationFrame=false），渲染照常完成。 */
+          await page.render({ canvasContext: ctx, viewport: vp, intent: 'print' }).promise;
           if (aborted || (entry && entry.cancelled)) throw pdfCancelledErr();
           let raw = [];
           /* 渲染不占引擎；识别前才拿闸门，识别完立刻释放，页与页之间让等待中的图片任务穿插。 */
