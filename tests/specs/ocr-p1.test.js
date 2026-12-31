@@ -41,8 +41,9 @@ module.exports = async function run() {
   });
 
   /* 【2.0.27 · 用户】软著/电子版权证书必须真的"第一个"识别：内容侧允许证书越过已占满的普通并发槽；
-   * 后台把 priority 透传给离屏；离屏图片/PDF 队列的优先任务排到普通排队任务之前（在跑的那条不动）。 */
-  await test('★ 2.0.27 证书优先通道：内容侧溢出额度、后台透传、离屏队列插到普通任务前', () => {
+   * 后台把 priority 透传给离屏；离屏图片队列的优先任务排到普通排队任务之前（在跑的那条不动）。
+   * 【2.0.32 修正】证书优先只给图片：PDF 一律按创建顺序 FIFO，不再 unshift 插队。 */
+  await test('★ 2.0.27 证书优先通道：内容侧溢出额度、后台透传、离屏图片队列插到普通任务前', () => {
     truthy(/const PRIORITY_OVERFLOW = 2;/.test(img), '证书类要有独立的小段溢出额度');
     truthy(/const limit = priority \? MAX_INFLIGHT \+ PRIORITY_OVERFLOW : MAX_INFLIGHT;/.test(img),
       '★ 只有证书类能用溢出额度，普通图并发上限仍是 MAX_INFLIGHT');
@@ -51,8 +52,12 @@ module.exports = async function run() {
     truthy(/engine: engine, priority: priority/.test(bg), '后台图片出站要透传 priority');
     truthy(/if \(job\.tabId != null && !job\.priority\) queue\.push\(job\);/.test(off),
       '离屏图片队列：普通任务排队，优先任务走队首');
-    truthy(/if \(entry\.priority\) pdfQueue\.unshift\(entry\); else pdfQueue\.push\(entry\);/.test(off),
-      '离屏 PDF 队列：优先任务走队首');
+    truthy(/const priority = entry\.kind !== 'pdf' && certRank\(entry\) === 0;/.test(img),
+      '2.0.32：内容侧只给非 PDF 条目 priority，PDF 不再占用证书溢出额度');
+    truthy(/if \(it && it\.kind === 'pdf'\) return 1;/.test(img),
+      '2.0.32：certRank 对 PDF 一律普通档（保持建表顺序）');
+    truthy(/pdfQueue\.push\(entry\);/.test(off) && !/pdfQueue\.unshift\(entry\)/.test(off),
+      '2.0.32：离屏 PDF 队列一律 FIFO，不再有优先任务走队首');
     truthy(/priority: !!msg\.priority,/.test(off), '离屏 OCR_IMAGE 分支要把 priority 带进 job');
   });
 

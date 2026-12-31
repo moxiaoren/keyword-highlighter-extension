@@ -80,7 +80,11 @@
 
   function timeout(promise, ms, tag) {
     return new Promise((resolve, reject) => {
-      const t = setTimeout(() => reject(new Error('超时：' + tag + '（' + ms + 'ms）')), ms);
+      const t = setTimeout(() => {
+        const e = new Error('超时：' + tag + '（' + ms + 'ms）');
+        e.code = 'timeout';
+        reject(e);
+      }, ms);
       Promise.resolve(promise).then(
         (v) => { clearTimeout(t); resolve(v); },
         (e) => { clearTimeout(t); reject(e); }
@@ -284,6 +288,18 @@
 
   let engine = null;          // { key, worker, langs, timer }
   let creating = null;        // 建引擎中的 promise（并发请求共用一次创建）
+  /* ---------------- 【2.0.32 · 引擎公平闸门】图片 OCR 与扫描件 PDF OCR 共用同一套引擎 ----------------
+   * ppu-paddle-ocr 的 recognize 没有并发锁，onnxruntime-web 的 wasm session 也不允许同一 session
+   * 并发 run。2026-12-31 用户反馈「电子版权证书 PDF 插队提取文字后整条链路卡住」：图片 drain() 与
+   * pdfOcrPages() 会同时调用同一个 ppocrSvc / tesseract worker，互斥缺失时两边都可能卡死在引擎里。
+   * 这里用一把 FIFO 闸门顺序化所有引擎调用：
+   *   · 图片任务：drain() 每条 runJob（含任务空档的用量重建销毁）全程持有；
+   *   · PDF 扫描件：每页渲染完再拿闸门识别、页间释放 —— 等着的图片任务可以穿插，不被长扫描件饿死；
+   *   · 证书优先：等待闸门的图片任务带 priority，可排到 PDF 页之前（PDF 页永远普通排队）；
+   *   · 空闲销毁：只在这把闸门空闲时才开始计时，识别途中绝不销毁正在用的会话。 */
+  let engineBusy = false;
+  const engineWaiters = [];
+  let engineTainted = false;
 
   function corePathOf() {
     /* 只用 simd+lstm 版：minimum_chrome_version 105 起 SIMD 必然可用，
@@ -294,7 +310,10 @@
   function touchEngine() {
     if (!engine) return;
     clearTimeout(engine.timer);
-    engine.timer = setTimeout(() => { destroyEngine(); }, IDLE_MS);
+    engine.timer = null;
+    /* 【2.0.32】空闲销毁只在引擎空闲时计时：忙碌时 arm 会在 60s 后 terminate 正在 recognize 的 worker。 */
+    if (engineBusy) return;
+    engine.timer = setTimeout(() => { if (!engineBusy) destroyEngine(); }, IDLE_MS);
   }
 
   /* 批次九死代码扫描：原签名 `destroyEngine(why)` 的 `why` 在函数体里从未出现（3 个调用点
@@ -306,6 +325,41 @@
     engine = null;
     clearTimeout(e.timer);
     try { await e.worker.terminate(); } catch (err) { /* 销毁失败无所谓 */ }
+  }
+
+  /** 拿共享引擎闸门。priority=true 的等待者可排到普通等待者前面（证书图片优先）。 */
+  async function acquireEngine(priority) {
+    if (engineBusy) {
+      await new Promise((resolve) => {
+        if (priority) engineWaiters.unshift(resolve); else engineWaiters.push(resolve);
+      });
+    }
+    engineBusy = true;
+    /* 空闲销毁的第二通道移到这里（原在 getPpocr 里）：定时器在隐藏文档里可能被节流，
+     * 超龄的引擎在真正被下一次任务复用之前补一刀。此时闸门已归本任务独占，销毁不会撞上身。 */
+    if (ppocr && ppocrLastUseAt && Date.now() - ppocrLastUseAt > IDLE_MS) {
+      try { await destroyPpocr(); } catch (e) { /* 销毁失败就继续用旧的，不影响本次识别 */ }
+    }
+  }
+
+  /** 释放共享引擎闸门；没人等了才算真空闲，这时才重新起空闲销毁计时。 */
+  function releaseEngine() {
+    const next = engineWaiters.shift();
+    if (next) { next(); return; }
+    engineBusy = false;
+    if (ppocr) touchPpocr();
+    if (engine) touchEngine();
+  }
+
+  /** 【2.0.32】识别超时后退役被污染的引擎：底层 recognize 可能还挂在旧会话上，不能交给下一个任务。
+   * 销毁最多等 3s，等不到就放弃等待 —— 旧会话引用已摘掉，新任务会建新会话，不会再撞上它。 */
+  async function retireEngines() {
+    const ps = [];
+    if (ppocr) ps.push(Promise.resolve(destroyPpocr()).catch(() => {}));
+    if (engine) ps.push(Promise.resolve(destroyEngine()).catch(() => {}));
+    for (const p of ps) {
+      try { await Promise.race([p, new Promise((r) => setTimeout(r, 3000))]); } catch (e) { /* ignore */ }
+    }
   }
 
   async function getEngine(langs) {
@@ -502,13 +556,18 @@
     const slots = Object.keys(st.files || {});
     const ready = slots.length > 0 && slots.every((k) => st.files[k] && st.files[k].cached);
     if (!ready) return { ok: false, skipped: 'models-missing', cachedBytes: st.cachedBytes, totalBytes: st.totalBytes };
-    if (ppocr) { touchPpocr(); return { ok: true, reused: true }; }
-    const t0 = performance.now();
+    await acquireEngine(false);
     try {
-      await getPpocr();
-      return { ok: true, reused: false, ms: Math.round(performance.now() - t0) };
-    } catch (e) {
-      return { ok: false, error: String((e && e.message) || e) };
+      if (ppocr) { touchPpocr(); return { ok: true, reused: true }; }
+      const t0 = performance.now();
+      try {
+        await getPpocr();
+        return { ok: true, reused: false, ms: Math.round(performance.now() - t0) };
+      } catch (e) {
+        return { ok: false, error: String((e && e.message) || e) };
+      }
+    } finally {
+      releaseEngine();
     }
   }
 
@@ -558,7 +617,10 @@
       await idbDel(modelCacheKeyOf(cacheKey, meta.file));
       cleared.push(s);
     }
-    if (cleared.length) await destroyPpocr();
+    if (cleared.length) {
+      await acquireEngine(false);
+      try { await destroyPpocr(); } finally { releaseEngine(); }
+    }
     return { cleared: cleared };
   }
 
@@ -591,7 +653,11 @@
     ppocrLastUseAt = Date.now();
     if (!ppocr) return;
     clearTimeout(ppocr.timer);
-    ppocr.timer = setTimeout(() => { destroyPpocr(); }, IDLE_MS);
+    ppocr.timer = null;
+    /* 【2.0.32】空闲销毁只在闸门空闲时 arm：PDF 扫描件一页可识别 100s+，旧实现 60s 定时器会在
+     * PDF OCR 中途销毁正在使用的 ONNX 会话，把整条链路卡死。 */
+    if (engineBusy) return;
+    ppocr.timer = setTimeout(() => { if (!engineBusy) destroyPpocr(); }, IDLE_MS);
   }
 
   async function destroyPpocr() {
@@ -607,15 +673,9 @@
 
   async function getPpocr() {
     if (ppocr) {
-      /* 【2.0.22.9 · P1-1】第二通道：空闲销毁的定时器被节流时，**用之前**补一刀。
-       * 超龄的引擎处于漂移态（40 张实测后 5 张均 14.9 s vs 前 5 张 11.3 s），
-       * 继续用它比重新建一个更慢；用户的等待时间就多这一次引擎建立。 */
-      if (ppocrLastUseAt && Date.now() - ppocrLastUseAt > IDLE_MS) {
-        try { await destroyPpocr(); } catch (e) { /* 销毁失败就继续用旧的，不影响本次识别 */ }
-      } else {
-        touchPpocr();
-        return ppocr.svc;
-      }
+      /* 空闲销毁的第二通道已移到 acquireEngine（拿闸门时、引擎确定没人用才执行）。 */
+      touchPpocr();
+      return ppocr.svc;
     }
     if (ppocrCreating) return ppocrCreating;
     ppocrCreating = (async () => {
@@ -2164,12 +2224,19 @@
         const job = queue.shift();
         /* 排到它时页面已经走了 ⇒ 一次都不跑（省掉整张图的所有遍数） */
         if (isAborted(job.requestId)) { ABORTED.delete(job.requestId); continue; }
-        await runJob(job);
-        lastJobEndAt = Date.now();
-        /* 【2.0.22.8 · P0-3】任务空档按用量重建引擎（下一条任务会自然重建，用户只多等一次
-         * 引擎建立时间，换来的是"第 40 张和第 1 张一样快"）。销毁失败不影响后续任务。 */
-        if (shouldRebuildPpocr()) {
-          try { await destroyPpocr(); } catch (e) { /* 销毁失败就继续用旧引擎 */ }
+        /* 【2.0.32】图片任务全程持有引擎闸门（含空档的用量重建销毁）；证书图片可越过等待中的 PDF 页。 */
+        await acquireEngine(!!job.priority);
+        try {
+          await runJob(job);
+          lastJobEndAt = Date.now();
+          if (engineTainted) { engineTainted = false; try { await retireEngines(); } catch (e) { /* ignore */ } }
+          /* 【2.0.22.8 · P0-3】任务空档按用量重建引擎（下一条任务会自然重建，用户只多等一次
+           * 引擎建立时间，换来的是"第 40 张和第 1 张一样快"）。销毁失败不影响后续任务。 */
+          if (shouldRebuildPpocr()) {
+            try { await destroyPpocr(); } catch (e) { /* 销毁失败就继续用旧引擎 */ }
+          }
+        } finally {
+          releaseEngine();
         }
       }
       /* 【2.0.22.9 · P1-1】队排空了：从"最后一张真的识别完"重新起算空闲 ——
@@ -2317,15 +2384,29 @@
            * 【2.0.2.19 需求①】`strategy:'per-box'` + `minimumConfidence:0`：逐框识别（默认 per-line 会被
            * 边框大框带崩，丢整块文字，见 `linesFromPpocr` 头注），行归我们自己来做，置信度闸门也只留
            * `keepLine` 那一道（引擎那道用符号阈值 +0.3，会把本来就认对的行吞掉）。 */
-          const r = await timeout(
-            ppocrSvc.recognize(pre.canvas || pre.blob, {
-              noCache: true, flatten: true, strategy: 'per-box', minimumConfidence: 0
-            }),
-            120000, '识别'
-          );
+          let r;
+          try {
+            r = await timeout(
+              ppocrSvc.recognize(pre.canvas || pre.blob, {
+                noCache: true, flatten: true, strategy: 'per-box', minimumConfidence: 0
+              }),
+              120000, '识别'
+            );
+          } catch (e) {
+            /* 【2.0.32】timeout 只拒绝不取消底层 recognize：底层 ORT 还在跑时绝不能把这个会话
+             * 交给下一个任务（并发 run 同一 wasm session 会卡死）。标记污染，本任务收口时退役重建。 */
+            if (e && e.code === 'timeout') engineTainted = true;
+            throw e;
+          }
           return linesFromPpocr(r, chunk, pre);
         }
-        const r = await timeout(worker.recognize(pre.blob), 60000, '识别');
+        let r;
+        try {
+          r = await timeout(worker.recognize(pre.blob), 60000, '识别');
+        } catch (e) {
+          if (e && e.code === 'timeout') engineTainted = true;
+          throw e;
+        }
         return linesFrom(r, chunk, pre);
       };
       /* 【2.0.4 需求③】非文字过滤口径搬到模块级 `keepLine`（`__khOcrPure.keepLine` 可测） */
@@ -2842,10 +2923,11 @@
     const entry = {
       msg: msg, cancelled: false, abortFetch: null, abortParse: null, at: Date.now(),
       requestId: (msg && msg.requestId) || '', tabId: msg ? msg.tabId : undefined,
-      pageId: (msg && msg.pageId) ? String(msg.pageId) : '',
-      priority: !!(msg && msg.priority)
+      pageId: (msg && msg.pageId) ? String(msg.pageId) : ''
     };
-    if (entry.priority) pdfQueue.unshift(entry); else pdfQueue.push(entry);
+    /* 【2.0.32】PDF 串行队列一律 FIFO：证书优先只服务图片任务。扫描件回退要渲染 + OCR、可能跑很久，
+     * 让证书 PDF 插队（unshift）会把其余 PDF 全部饿到后台看门狗超时（2026-12-31 用户反馈）。 */
+    pdfQueue.push(entry);
     drainPdf();
     return entry;
   }
@@ -3165,26 +3247,10 @@
   async function pdfOcrPages(buf, msg, entry) {
     const lib = pdfjsLib();
     if (!lib) throw pdfErr('pdfjs-missing', '内置 PDF 渲染引擎没加载（扩展需要重新加载）');
-    const plan = await chooseEngine(msg && msg.engine);
-    if (!plan || plan.fail) {
-      const f = (plan && plan.fail) || {};
-      const e = pdfErr(f.code || 'engine-unavailable', f.error || 'OCR 引擎不可用');
-      e.engine = f.engine || ''; e.engineReason = f.engineReason || (f.code || '');
-      throw e;
-    }
-    const kind = plan.kind;
-    let ppocrSvc = null, worker = null;
-    if (kind === ENGINE_PPOCR) {
-      ppocrSvc = await getPpocr();
-    } else {
-      const langs = await pickLangs(msg && msg.keyword);
-      worker = await getEngine(langs);
-      try {
-        await worker.setParameters({
-          tessedit_pageseg_mode: '6', user_defined_dpi: '300', preserve_interword_spaces: '1'
-        });
-      } catch (e) { /* 个别内核不支持某个参数：忽略 */ }
-    }
+    /* 【2.0.32】引擎选择 / 获取延迟到每一页的闸门里面：一是与图片任务互斥，二是引擎可能在
+     * 这份 PDF 排队期间被图片任务重建过，不能把旧的 ppocrSvc / worker 缓存跨页直接复用。 */
+    let kind = '';
+    let engineReason = '';
     const requestId = (msg && msg.requestId) || '';
     let aborted = false;
     const onAbort = () => { aborted = true; };
@@ -3231,16 +3297,47 @@
           await page.render({ canvasContext: ctx, viewport: vp }).promise;
           if (aborted || (entry && entry.cancelled)) throw pdfCancelledErr();
           let raw = [];
-          if (kind === ENGINE_PPOCR) {
-            const r = await timeout(ppocrSvc.recognize(cv, {
-              noCache: true, flatten: true, strategy: 'per-box', minimumConfidence: 0
-            }), PDF_OCR_ENGINE_MS, '识别');
-            raw = linesFromPpocr(r, { x: 0, y: 0 }, { scale: 1, margin: 0, w: cw, h: ch });
-          } else {
-            const blob = await new Promise((resolve) => cv.toBlob(resolve, 'image/png'));
-            if (!blob) throw pdfErr('render-failed', 'PDF 页渲染结果为空');
-            const r = await timeout(worker.recognize(blob), PDF_OCR_TESS_MS, '识别');
-            raw = linesFromTessPdf(r);
+          /* 渲染不占引擎；识别前才拿闸门，识别完立刻释放，页与页之间让等待中的图片任务穿插。 */
+          await acquireEngine(false);
+          try {
+            if (aborted || (entry && entry.cancelled)) throw pdfCancelledErr();
+            const plan = await chooseEngine(msg && msg.engine);
+            if (!plan || plan.fail) {
+              const f = (plan && plan.fail) || {};
+              const e = pdfErr(f.code || 'engine-unavailable', f.error || 'OCR 引擎不可用');
+              e.engine = f.engine || ''; e.engineReason = f.engineReason || (f.code || '');
+              throw e;
+            }
+            kind = plan.kind;
+            engineReason = plan.reason || '';
+            try {
+              if (kind === ENGINE_PPOCR) {
+                const ppocrSvc = await getPpocr();
+                const r = await timeout(ppocrSvc.recognize(cv, {
+                  noCache: true, flatten: true, strategy: 'per-box', minimumConfidence: 0
+                }), PDF_OCR_ENGINE_MS, '识别');
+                raw = linesFromPpocr(r, { x: 0, y: 0 }, { scale: 1, margin: 0, w: cw, h: ch });
+              } else {
+                const langs = await pickLangs(msg && msg.keyword);
+                const worker = await getEngine(langs);
+                try {
+                  await worker.setParameters({
+                    tessedit_pageseg_mode: '6', user_defined_dpi: '300', preserve_interword_spaces: '1'
+                  });
+                } catch (e) { /* 个别内核不支持某个参数：忽略 */ }
+                const blob = await new Promise((resolve) => cv.toBlob(resolve, 'image/png'));
+                if (!blob) throw pdfErr('render-failed', 'PDF 页渲染结果为空');
+                const r = await timeout(worker.recognize(blob), PDF_OCR_TESS_MS, '识别');
+                raw = linesFromTessPdf(r);
+              }
+            } catch (e) {
+              /* timeout 只拒绝不取消底层 recognize：标记污染，离开闸门前把引擎退役，避免下一个任务撞上旧会话。 */
+              if (e && e.code === 'timeout') engineTainted = true;
+              throw e;
+            }
+          } finally {
+            if (engineTainted) { engineTainted = false; try { await retireEngines(); } catch (e) { /* ignore */ } }
+            releaseEngine();
           }
           if (aborted || (entry && entry.cancelled)) throw pdfCancelledErr();
           const kept = raw.filter(keepLine).sort((a, b) => (a.y - b.y) || (a.x - b.x));
@@ -3254,7 +3351,7 @@
       }
       return {
         pages: pages, total: total, truncated: truncated, lines: all,
-        engine: kind, engineReason: plan.reason || ''
+        engine: kind, engineReason: engineReason || ''
       };
     } finally {
       if (beat) clearInterval(beat);
@@ -3424,7 +3521,12 @@
     if (msg.type === MSG.OCR_LANG_STATE) return settle(langState().then((s) => ({ state: s, engine: engine ? engine.key : null })));
     if (msg.type === MSG.OCR_LANG_DOWNLOAD) return settle(downloadLang(msg.lang, { base: msg.base, force: msg.force }));
     if (msg.type === MSG.OCR_LANG_IMPORT) return settle(importLang(msg.lang, msg.base64, { name: msg.name }));
-    if (msg.type === MSG.OCR_LANG_CLEAR) return settle(clearLangs(msg.langs).then((r) => { if (engine) destroyEngine(); return r; }));
+    if (msg.type === MSG.OCR_LANG_CLEAR) return settle(clearLangs(msg.langs).then(async (r) => {
+      /* 【2.0.32】拆引擎也走闸门：别把正在 recognize 的 worker 抽走。 */
+      await acquireEngine(false);
+      try { if (engine) await destroyEngine(); } finally { releaseEngine(); }
+      return r;
+    }));
     /* 主引擎的模型资产（S2-c）：四条与语言包那四条一一对应 */
     if (msg.type === MSG.OCR_MODEL_STATE) return settle(modelState());
     if (msg.type === MSG.OCR_MODEL_DOWNLOAD) return settle(downloadModels(msg.force));

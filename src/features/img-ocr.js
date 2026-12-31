@@ -2009,7 +2009,10 @@
   }
 
   function submit(entry, cfg) {
-    const priority = certRank(entry) === 0;
+    /* 【2.0.32 · 链路优化】证书优先只给图片：PDF 抽文字走自己的一条串行队列，扫描件还要跑
+     * 「渲染 + OCR」，一旦抢占前面会让后面所有 PDF 都压到看门狗超时（2026-12-31 用户反馈
+     * 「电子版权证书插队提取文字导致整个链路卡住」）。PDF 一律按创建顺序排队。 */
+    const priority = entry.kind !== 'pdf' && certRank(entry) === 0;
     const limit = priority ? MAX_INFLIGHT + PRIORITY_OVERFLOW : MAX_INFLIGHT;
     if (quotaUsed() >= limit) return false;
     const cls = entry.cls;
@@ -2623,6 +2626,8 @@
   }
   /** 0 = 两类证书（最先）／1 = 普通图／2 = 授权书（最后） */
   function certRank(it) {
+    /* PDF 不参与证书插队：保持建表顺序（rank 1），避免证书 PDF 把整条 PDF 链饿死。 */
+    if (it && it.kind === 'pdf') return 1;
     const hint = docHintOf(it);
     if (CERT_LAST_RX.test(hint)) return 2;
     if (CERT_FIRST_RX.test(hint)) return 0;
