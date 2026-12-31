@@ -1860,4 +1860,157 @@ module.exports = async function run() {
     truthy(hidden.indexOf('kh-auto-kids') >= 0, 'PDF 父项仍展示时，自动值继续归到它下面而不是散成顶层行');
   });
 
+  /* ============ 2026-12-31 用户实测：隐藏角标/隐藏说明不进值 + el-link 正文链接不再被误杀 ============ */
+
+  suite('fetch · 隐藏节点过滤（hidden / aria-hidden / 内联与计算样式）');
+
+  await test('★ 隐藏角标（el-badge sup display:none）不进值：主标题 / 副标题 / 包名', () => {
+    const mkVal = (value) => {
+      const td = H.el('td');
+      if (value) td.appendChild(H.txt(value));
+      const wrap = H.el('div', { class: 'el-badge ml-10' });
+      const btn = H.el('button'); btn.appendChild(H.txt('选择条例')); wrap.appendChild(btn);
+      const sup = H.el('sup', { class: 'el-badge__content', style: 'display: none;' });
+      sup.appendChild(H.txt('0')); wrap.appendChild(sup);
+      td.appendChild(wrap);
+      return td;
+    };
+    const title = mkVal('印可');
+    eq(F.cellText(title, false), '印可', '主标题不得带隐藏的 0');
+    eq(F.cellVisualText(title), '印可', '视觉行路径同样不得带 0');
+    const sub = mkVal('');
+    eq(F.cellText(sub, false), '', '副标题只有隐藏 0 → 空');
+    eq(F.cellVisualText(sub), '', '副标题视觉行 → 空（不显示 0）');
+    eq(F.cellText(mkVal('cn.yinjikeji.yinke'), false), 'cn.yinjikeji.yinke', '包名不得被 0 拼接');
+    eq(F.cellVisualText(mkVal('cn.yinjikeji.yinke')), 'cn.yinjikeji.yinke');
+
+    /* 触发判据：右格只剩隐藏 0 + 按钮 → 不算有内容（副标题整行不出现） */
+    const t = table([
+      ['关键词', 'x'],
+      ['副标题', { html: (() => {
+        const wrap = H.el('div', { class: 'el-badge ml-10' });
+        const btn = H.el('button'); btn.appendChild(H.txt('选择条例')); wrap.appendChild(btn);
+        const sup = H.el('sup', { class: 'el-badge__content', style: 'display: none;' });
+        sup.appendChild(H.txt('0')); wrap.appendChild(sup);
+        return [wrap];
+      })() }]
+    ]);
+    falsy(F.triggerOk(t.rows[1].children[0]), '右格只剩隐藏角标 + 按钮 → 不应触发');
+  });
+
+  await test('★ 隐藏判据：hidden 属性 / aria-hidden / 内联 display:none、visibility:hidden', () => {
+    const td = H.el('td');
+    td.appendChild(H.txt('可见'));
+    const hiddenAttr = H.el('span', { hidden: '' }); hiddenAttr.appendChild(H.txt('H1')); td.appendChild(hiddenAttr);
+    const hiddenProp = H.el('span'); hiddenProp.hidden = true; hiddenProp.appendChild(H.txt('H2')); td.appendChild(hiddenProp);
+    const aria = H.el('span', { 'aria-hidden': 'true' }); aria.appendChild(H.txt('A1')); td.appendChild(aria);
+    const inlineD = H.el('span', { style: 'display: none' }); inlineD.appendChild(H.txt('D1')); td.appendChild(inlineD);
+    const inlineV = H.el('span', { style: 'display:block;visibility: hidden !important' }); inlineV.appendChild(H.txt('V1')); td.appendChild(inlineV);
+    const propD = H.el('span'); propD.style.display = 'none'; propD.appendChild(H.txt('D2')); td.appendChild(propD);
+    const propV = H.el('span'); propV.style.visibility = 'hidden'; propV.appendChild(H.txt('V2')); td.appendChild(propV);
+    eq(F.cellText(td, false), '可见');
+    eq(F.cellVisualText(td), '可见');
+  });
+
+  await test('★ 隐藏判据：类名隐藏靠 getComputedStyle 兜住（display:none / visibility:hidden），可见内容不动', () => {
+    const prevCS = global.getComputedStyle;
+    global.getComputedStyle = (el) => ({
+      display: (el.getAttribute && el.getAttribute('data-cs-d')) || 'block',
+      visibility: (el.getAttribute && el.getAttribute('data-cs-v')) || 'visible'
+    });
+    try {
+      const td = H.el('td');
+      td.appendChild(H.txt('正文'));
+      const d = H.el('span', { class: 'el-popover', 'data-cs-d': 'none' }); d.appendChild(H.txt('隐藏说明')); td.appendChild(d);
+      const vWrap = H.el('div', { 'data-cs-v': 'hidden' });
+      const inner = H.el('span'); inner.appendChild(H.txt('隐身说明')); vWrap.appendChild(inner);
+      td.appendChild(vWrap);
+      const ok = H.el('span', { class: 'el-popover' }); ok.appendChild(H.txt('可见说明')); td.appendChild(ok);
+      eq(F.cellText(td, false), '正文可见说明', '隐藏说明/继承隐藏的说明不得进值，可见说明照旧');
+      const vt = F.cellVisualText(td);
+      truthy(vt.indexOf('正文') >= 0 && vt.indexOf('可见说明') >= 0, '视觉行应保留可见内容：' + JSON.stringify(vt));
+      truthy(vt.indexOf('隐藏说明') < 0 && vt.indexOf('隐身说明') < 0, '视觉行不得带隐藏说明：' + JSON.stringify(vt));
+    } finally {
+      if (prevCS === undefined) delete global.getComputedStyle; else global.getComputedStyle = prevCS;
+    }
+  });
+
+  await test('隐藏判定按元素缓存：cellText / cellVisualText 各建一份 WeakMap（大表格性能不回退）', () => {
+    const fs = require('fs');
+    const path = require('path');
+    const src = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'features', 'fetch.js'), 'utf8');
+    const textStart = src.indexOf('function cellText(');
+    const visualStart = src.indexOf('function cellVisualText(');
+    const anchorStart = src.indexOf('function applyAnchor(');
+    truthy(textStart >= 0 && visualStart > textStart && anchorStart > visualStart, '函数定位：cellText → cellVisualText → applyAnchor');
+    const textBlock = src.slice(textStart, visualStart);
+    const visualBlock = src.slice(visualStart, anchorStart);
+    truthy(textBlock.indexOf('const hiddenCache = new WeakMap()') >= 0, 'cellText 内应有隐藏判定缓存');
+    truthy(visualBlock.indexOf('const hiddenCache = new WeakMap()') >= 0, 'cellVisualText 内应有隐藏判定缓存');
+    truthy(textBlock.indexOf('isHiddenNode(node, el, hiddenCache)') >= 0, 'cellText 传给 isHiddenNode 的必须是这份缓存');
+    truthy(visualBlock.indexOf('isHiddenNode(n, cell, hiddenCache)') >= 0, 'cellVisualText 传给 isHiddenNode 的必须是这份缓存');
+    const hiddenStart = src.indexOf('function isHiddenNode(');
+    truthy(hiddenStart >= 0 && src.indexOf('if (cache && cache.has(el)) { hit = cache.get(el); break; }', hiddenStart) >= 0,
+      'isHiddenNode 必须读缓存，命中即停（不再逐层问样式）');
+    truthy(src.indexOf('if (cache) for (const e of chain) cache.set(e, hit);', hiddenStart) >= 0,
+      'isHiddenNode 必须把本轮走过的元素写回缓存');
+  });
+
+  suite('fetch · <a> 正文链接不再误判为控件（el-link / text-link）');
+
+  await test('★ el-link 正文链接（开发者公司名）不再被当控件：抓到并能按 ^高 截出公司名', () => {
+    const t = table([
+      ['关键词', 'x'],
+      ['开发者', { html: (() => {
+        const a = H.el('a', { class: 'el-link el-link--primary text-add' });
+        a.appendChild(H.txt('某公司名称'));
+        const icon = H.el('i', { class: 'el-icon-copy-document' });
+        const s1 = H.el('span');
+        s1.appendChild(H.txt('高价值开发者等级：'));
+        const s1v = H.el('span'); s1v.appendChild(H.txt('无结果')); s1.appendChild(s1v);
+        const s2 = H.el('span');
+        s2.appendChild(H.txt('高嫌疑开发者等级：'));
+        const s2v = H.el('span'); s2v.appendChild(H.txt('无结果')); s2.appendChild(s2v);
+        return [a, icon, s1, s2];
+      })() }]
+    ]);
+    const labelCell = t.rows[1].children[0];
+    const valCell = t.rows[1].children[1];
+    truthy(F.triggerOk(labelCell), '开发者右格有公司名 → 触发');
+    truthy(F.cellText(valCell, false).indexOf('某公司名称') >= 0, 'cellText 应含公司名');
+    truthy(F.cellVisualText(valCell).indexOf('某公司名称') >= 0, 'cellVisualText 应含公司名');
+    falsy(F.isInteractive(valCell.querySelector('a')), 'el-link 正文链接不是控件');
+    const tn = t.rows[0].children[0].childNodes[0];
+    const got = F.extractFor(tn, '开发者^高');
+    eq(got.length, 1, '开发者行应抓到');
+    eq(got[0].rows[0][0].t, '某公司名称', '锚点 ^高 截出公司名');
+  });
+
+  await test('★ text-link / 任意正文 <a> 都能抓到；操作链接仍剔除', () => {
+    for (const cls of ['el-link', 'el-link el-link--primary', 'text-link', 'link']) {
+      const td = H.el('td');
+      const a = H.el('a', { class: cls, href: '/detail/1' });
+      a.appendChild(H.txt('南京公司'));
+      td.appendChild(a);
+      eq(F.cellText(td, false), '南京公司', cls + ' 正文链接应保留');
+      eq(F.cellVisualText(td), '南京公司', cls + ' 视觉行也应保留');
+    }
+    const controls = [
+      ['el-link', '删除', null],
+      ['el-link', '删除', 'javascript:;'],
+      ['more-link', '查看更多', null],
+      ['link', '操作', null],
+      ['edit', '编辑', null],
+      ['', '编辑', 'javascript:void(0)']
+    ];
+    for (const [cls, text, href] of controls) {
+      const td = H.el('td');
+      const attrs = {}; if (cls) attrs.class = cls; if (href) attrs.href = href;
+      const a = H.el('a', attrs); a.appendChild(H.txt(text)); td.appendChild(a);
+      eq(F.cellText(td, false), '', cls + ' / ' + text + ' 操作链接不应进值');
+      eq(F.cellVisualText(td), '', cls + ' / ' + text + ' 视觉行也不应进值');
+      truthy(F.isInteractive(a), cls + ' / ' + text + ' 应判控件');
+    }
+  });
+
 };

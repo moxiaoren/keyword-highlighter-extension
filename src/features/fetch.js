@@ -1824,7 +1824,14 @@
       const aRole = String(node.getAttribute('role') || '').toLowerCase();
       if (aRole === 'button' || aRole === 'menuitem' || aRole === 'checkbox' || aRole === 'switch' || aRole === 'tab') return true;
       if (actionHref(node)) return true;
-      return clsHit();
+      /* 【2026-12-31 用户实测】`<a>` 不能因为 class 里带 `link` 就判控件：Element UI 的
+       * `el-link el-link--primary` 包的就是正文（开发者公司名），旧逻辑把整段公司名丢掉 →
+       * 锚点「截到『高』之前」截出空串 → 整行消失。这里沿用白名单：明确操作词照旧判控件；
+       * `link` 只在下面的弱信号守卫（`weakControlElement`：整段文字都是操作词）里参与，
+       * 所以 `<a class="el-link">删除</a>` 仍剔除、`<a class="el-link">某公司名称</a>` 保留。 */
+      if (cls && /\b(btn|button|more|toggle|expand|collapse|operation|action)\b/i.test(cls)) return true;
+      if (cls && /查看更多|收起|展开|更多|操作/.test(cls)) return true;
+      return weakControlElement(node);
     }
 
     const role = String(node.getAttribute('role') || '').toLowerCase();
@@ -1842,6 +1849,58 @@
       p = p.parentElement;
     }
     return false;
+  }
+
+  /**
+   * 节点是否位于"不可见"子树（抓取用：隐藏角标 / 隐藏 tooltip / popover 说明不算字段值）。
+   * 判据：hidden 属性 / `aria-hidden="true"` / 内联 display:none、visibility:hidden（含 `!important`），
+   * 以及（拿得到时）getComputedStyle 的 display:none、visibility:hidden|collapse（覆盖类名隐藏）。
+   * 先看属性/内联（零布局成本），最后才问计算样式；结果按元素在**本次取值内**用 WeakMap 缓存，
+   * 避免大表格里每个文本节点逐层重算（同 `underOverlay` 的缓存思路）。
+   */
+  function selfHidden(el) {
+    if (!el || el.nodeType !== 1) return false;
+    try {
+      if (el.hidden === true) return true;
+      if (el.hasAttribute && el.hasAttribute('hidden')) return true;
+      if (el.getAttribute && String(el.getAttribute('aria-hidden')).trim().toLowerCase() === 'true') return true;
+      const st = el.style;
+      if (st) {
+        if (typeof st.display === 'string' && st.display.trim() === 'none') return true;
+        if (typeof st.visibility === 'string' && st.visibility.trim() === 'hidden') return true;
+      }
+      const raw = el.getAttribute && el.getAttribute('style');
+      if (raw && /(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*(?:hidden|collapse))\b/i.test(raw)) return true;
+      if (typeof getComputedStyle === 'function') {
+        const cs = getComputedStyle(el);
+        if (cs) {
+          if (cs.display === 'none') return true;
+          if (cs.visibility === 'hidden' || cs.visibility === 'collapse') return true;
+        }
+      }
+    } catch (err) { /* 取不到样式 → 当可见内容 */ }
+    return false;
+  }
+
+  /**
+   * 节点自身或其在值格内的祖先是否不可见。
+   * cache：WeakMap<Element, boolean>，按元素缓存「自身或祖先隐藏」的结果（每次取值新建一个，不跨轮陈旧）。
+   */
+  function isHiddenNode(node, cell, cache) {
+    let el = node;
+    if (!el) return false;
+    if (el.nodeType !== 1) el = el.parentElement;
+    const chain = [];
+    let hit = false;
+    while (el) {
+      if (cache && cache.has(el)) { hit = cache.get(el); break; }
+      chain.push(el);
+      if (selfHidden(el)) { hit = true; break; }
+      if (el === cell) break;
+      el = el.parentElement;
+    }
+    if (cache) for (const e of chain) cache.set(e, hit);
+    return hit;
   }
 
   /* ---------------------------------------------------------------- 图片 */
@@ -1963,13 +2022,16 @@
     const segs = [];
     /* 同一次取值里，同一个 PDF 只留一条占位（控件常有多层节点同时命中） */
     const pdfSeen = {};
+    /* 隐藏判定按元素缓存（一次取值一个 WeakMap；隐藏角标/隐藏说明不进值） */
+    const hiddenCache = new WeakMap();
     const walk = (node) => {
       if (node.nodeType === 3) {
         /* 浮层里的文字不算字段内容（`underOverlay` 从**父元素**往上找，所以这里传文本节点是对的） */
-        if (!underOverlay(node)) segs.push(node.textContent || '');
+        if (!isHiddenNode(node, el, hiddenCache) && !underOverlay(node)) segs.push(node.textContent || '');
         return;
       }
       if (node.nodeType !== 1) return;
+      if (isHiddenNode(node, el, hiddenCache)) return;      // 隐藏子树整块跳过（角标 / 隐藏 tooltip / popover 说明）
       const tag = (node.tagName || '').toUpperCase();
       if (tag === 'BR') { segs.push('\n'); return; }
       if (tag === 'IMG') { const ph = imgPlaceholder(node); if (ph) segs.push(ph); return; }
@@ -2107,11 +2169,14 @@
      * 只有在候选 ≥2 段时才需要按矩形判断"是不是同一视觉行"。 */
     const cands = [];
     const pdfSeen = {};
+    const hiddenCache = new WeakMap();
     const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, null);
     let n;
     while ((n = walker.nextNode())) {
       /* K79：读这一层的值时跳过它内部嵌的表格（文字与图片都跳过） */
       if (skipNested && insideNestedTable(n, cell)) continue;
+      /* 隐藏角标 / 隐藏 tooltip / popover 说明不算字段值（图片、PDF 占位同样跳） */
+      if (isHiddenNode(n, cell, hiddenCache)) continue;
       if (n.nodeType === 1) {
         if (n.tagName !== 'IMG') {
           /* PDF 引用（2.0.6.5 需求②）：`cellText` 那条 walk 已经会放占位符，这里**必须也放**、

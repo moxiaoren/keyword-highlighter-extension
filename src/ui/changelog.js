@@ -4,6 +4,15 @@
  */
   const CHANGELOG = [
   {
+    version: '2.0.31.4',
+    when: '2026-12-31',
+    items: [
+      '值格里的隐藏内容不再进值：display:none 的角标（如 Element UI 的 el-badge sup「0」）、hidden / aria-hidden、visibility:hidden 等隐藏节点及其子树整块跳过，主标题 / 副标题 / 包名不再多出「0」，只剩隐藏角标的副标题不再被误触发成行',
+      '正文里的链接不再被当成按钮剔除：<a> 只按明确交互特征（onclick / role=button / javascript: 链接 / 按钮类 class 或整段文字都是「删除」「查看更多」等操作词）判控件，Element UI 的 el-link 等正文链接照常抓取，开发者公司名等字段恢复显示，锚点（如「^高」）照常截断',
+      '〔自检〕单测 2170 通过 / 0 失败（175 spec、11994 断言）· 机械红线 97 项通过 · 完整性通过',
+    ],
+  },
+  {
     version: '2.0.31.3',
     when: '2026-12-31',
     items: [
